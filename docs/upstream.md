@@ -47,6 +47,7 @@ Fassung bringen.
 
 | Was | Entwurf | Vor dem Senden |
 | --- | --- | --- |
+| Mesa NVK: VAs beim Freigeben asynchron lösen (`nvkmd_nouveau_va_free`) | `mesa-nvk-async-unmap/out/0001-…patch` (Zweig `nvk-async-unmap` auf main 7f6d869; wir tragen ihn: `recipes/patches/mesa/0001`) | Als Merge Request auf gitlab.freedesktop.org (mesa/mesa, Label `NVK`); vorher auf Hardware belegen: `freed N GPU objects` im Journal unter 1 ms, keine Fehler `vm_bind failed`, kein GPU-Fehler im Kernel-Log (Messbau 0.5.134) |
 | systemd: kein Timeout, solange polkit fragt (PID 1 und run0), für Issue [#44507](https://github.com/systemd/systemd/issues/44507) | `systemd-run0-timeout/` (wir tragen ihn: `recipes/patches/systemd/0002`) | Fassung für main liegt bereit: `systemd-run0-timeout/main/` (main startet run0 über ptybrokerd, dessen Varlink-Aufruf 45 s wartete; jetzt auch ohne Timeout, wie resolvectl/journalctl es halten). Offen: kompilieren, im Beize-Smoke prüfen, sobald Beize systemd mit ptybroker hat |
 | systemd veritysetup-generator: `usrhash=`-Gerät wartet 90 s nach Fehlschlag | `systemd-veritysetup-cmdline-device/` (Patch + Issue) | Passt auf main; #44880 (18.11.) hat den Generator geändert, Verhalten neu belegen |
 | systemd gpt-auto: verschlüsseltes Root scheitert nach 90 s an der Passwortabfrage | `systemd-gpt-auto-timeout/ISSUE.md` | gegen main neu belegen |

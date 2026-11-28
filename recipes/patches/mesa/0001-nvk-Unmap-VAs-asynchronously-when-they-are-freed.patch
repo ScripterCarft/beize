@@ -1,0 +1,118 @@
+From 8cbc4ff7246b55fb01b693a45a990c012cb529c9 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Sat, 28 Nov 2026 20:10:18 +0100
+Subject: [PATCH] nvk: Unmap VAs asynchronously when they are freed
+
+Every nvkmd_va_free() on nouveau issued a synchronous DRM_NOUVEAU_VM_BIND
+unmap, which makes the kernel wait for the bind job to be scheduled and
+run (nouveau_job_submit() waits on its done fence). On a GA104 with GSP
+that is about a millisecond per VA. Images with a non-zero PTE kind get
+a VA of their own (nvk_image_plane_bind()), and on Turing and later that
+is every block-linear colour image (GENERIC_MEMORY), so destroying such
+an image or freeing an imported dma-buf always costs one. A Wayland
+compositor freeing a client's old buffers during an interactive resize
+lost 9-18 ms per frame to this, its frame loop blocked.
+
+Nothing needs to wait for the unmap of a VA that is going away: the
+application guarantees the GPU is done with it, the kernel updates the
+GPU VA space at submit time and runs VM_BIND jobs in submission order on
+the client's scheduler entity, so a later bind that reuses the range
+runs after the unmap. Submit the unmap with DRM_NOUVEAU_VM_BIND_RUN_ASYNC
+and give the range back to the heap right away.
+
+Sparse VAs stay synchronous: unmapping a sparse region marks it dirty,
+and a bind overlapping a dirty region fails until it is cleaned up.
+
+An error in the asynchronous job is no longer seen here; the submit
+itself still reports invalid arguments.
+---
+ .../vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c   | 29 +++++++++++++++----
+ 1 file changed, 23 insertions(+), 6 deletions(-)
+
+diff --git a/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c b/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c
+index c7ed94b..7c0c241 100644
+--- a/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c
++++ b/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c
+@@ -97,10 +97,12 @@ free_heap_addr(struct nvkmd_nouveau_dev *dev,
+ static VkResult MUST_CHECK
+ vm_bind(struct nvkmd_nouveau_dev *dev,
+         struct vk_object_base *log_obj,
+-        struct drm_nouveau_vm_bind_op *op)
++        struct drm_nouveau_vm_bind_op *op,
++        uint32_t flags)
+ {
+    struct drm_nouveau_vm_bind vmbind = {
+       .op_count = 1,
++      .flags = flags,
+       .op_ptr = (uint64_t)(uintptr_t)(void *)op,
+    };
+    int err = drmCommandWriteRead(dev->ws_dev->fd, DRM_NOUVEAU_VM_BIND,
+@@ -148,7 +150,7 @@ nvkmd_nouveau_alloc_va(struct nvkmd_dev *_dev,
+          .range = size_B,
+          .flags = DRM_NOUVEAU_VM_BIND_SPARSE,
+       };
+-      result = vm_bind(dev, log_obj, &bind);
++      result = vm_bind(dev, log_obj, &bind, 0);
+       if (result != VK_SUCCESS)
+          goto fail_addr;
+    }
+@@ -180,13 +182,28 @@ nvkmd_nouveau_va_free(struct nvkmd_va *_va)
+ 
+    STATIC_ASSERT(VK_SUCCESS == 0);
+ 
++   /* Nothing waits for the unmap of a VA that is going away: the client
++    * guarantees the GPU is done with it, and the kernel runs VM_BIND jobs
++    * in submission order on the client's scheduler entity, so a later bind
++    * that reuses the range runs after this unmap.  The GPU VA space in the
++    * kernel is updated at submit time, so the range can go back to the
++    * heap right away.  Synchronously, each free waited for its job to be
++    * scheduled and run (about a millisecond on GA104 with GSP), which
++    * stalls applications that free memory or images every frame, such as
++    * compositors freeing client buffers during an interactive resize.
++    *
++    * Sparse VAs stay synchronous: their region becomes dirty on unmap, and
++    * a bind overlapping a dirty region fails until it is cleaned up.
++    */
++   const uint32_t unmap_flags = (va->base.flags & NVKMD_VA_SPARSE) ?
++                                0 : DRM_NOUVEAU_VM_BIND_RUN_ASYNC;
+    {
+       struct drm_nouveau_vm_bind_op bind = {
+          .op = DRM_NOUVEAU_VM_BIND_OP_UNMAP,
+          .addr = va->base.addr,
+          .range = va->base.size_B,
+       };
+-      result |= vm_bind(dev, NULL, &bind);
++      result |= vm_bind(dev, NULL, &bind, unmap_flags);
+    }
+ 
+    if (va->base.flags & NVKMD_VA_SPARSE) {
+@@ -196,7 +213,7 @@ nvkmd_nouveau_va_free(struct nvkmd_va *_va)
+          .range = va->base.size_B,
+          .flags = DRM_NOUVEAU_VM_BIND_SPARSE,
+       };
+-      result |= vm_bind(dev, NULL, &bind);
++      result |= vm_bind(dev, NULL, &bind, 0);
+    }
+ 
+    /* If unbinding fails, we leak the VA range */
+@@ -228,7 +245,7 @@ nvkmd_nouveau_va_bind_mem(struct nvkmd_va *_va,
+       .bo_offset = mem_offset_B,
+       .flags = va->base.pte_kind,
+    };
+-   return vm_bind(dev, log_obj, &bind);
++   return vm_bind(dev, log_obj, &bind, 0);
+ }
+ 
+ static VkResult
+@@ -245,7 +262,7 @@ nvkmd_nouveau_va_unbind(struct nvkmd_va *_va,
+       .addr = va->base.addr + va_offset_B,
+       .range = range_B,
+    };
+-   return vm_bind(dev, log_obj, &bind);
++   return vm_bind(dev, log_obj, &bind, 0);
+ }
+ 
+ const struct nvkmd_va_ops nvkmd_nouveau_va_ops = {
+-- 
+2.53.0
+
