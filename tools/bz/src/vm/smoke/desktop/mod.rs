@@ -566,6 +566,7 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
 
     // M maximizes it: it fills the screen below the menu bar; again, and it
     // is back in its place and size.
+    let moves = compositor_count(&shell, MOVED)?;
     keys(&qmp, &["m"])?;
     wait_for_pattern(
         &shell,
@@ -574,8 +575,11 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
         (screen.0, screen.1 - MENU_BAR - DOCK_ZONE),
         "maximized",
     )?;
-    // Maximized, its corners are the screen's: square.
-    let maximized = Image::read_ppm(&fs::read(machine.logs.join("maximized-screen.ppm"))?)?;
+    // Maximized and at rest, its corners are the screen's: square. Its
+    // content is in place a little before its frame rests (it is not
+    // stretched), the frame still round.
+    wait_for_compositor_count(&shell, MOVED, moves + 1)?;
+    let maximized = image::screen(&machine, "maximized-rest")?;
     ensure!(
         maximized.pixel(0, MENU_BAR) == QUADRANTS[0],
         "the maximized window has a round corner"
@@ -833,6 +837,9 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
     remove_screens(&machine.logs)?;
     machine.remove()
 }
+
+/// The compositor ended a window's move to a new place (`animation`).
+const MOVED: &str = "animation: .* moved";
 
 #[cfg(test)]
 mod tests {

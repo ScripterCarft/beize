@@ -399,14 +399,25 @@ impl Animations {
                 reshape.aim = true;
             }
             let shown = reshape.shown(at).unwrap_or(frame);
-            // Its corners and shadow as it has them in the new place, or had
-            // them in the old: maximizing, it is round until it rests.
-            let shadow = shadow.or_else(|| {
-                reshape
-                    .rounded
-                    .then(|| Shadow::new(window, frame.to_logical(1)))
-            });
-            let radius = shadow.as_ref().map(|_| crate::corners::RADIUS as f32);
+            // Its corners and shadow as it has them in the new place. Going
+            // where it has none (maximized), it keeps those it had while it
+            // flies and loses them over its last pixels, as far as its
+            // corners reach: square and without shadow as it rests, no jump.
+            let (shadow, radius) = match shadow {
+                Some(shadow) => (Some(shadow), Some(crate::corners::RADIUS as f32)),
+                None if reshape.rounded => {
+                    let left = edges_of(shown)
+                        .iter()
+                        .zip(edges_of(frame))
+                        .map(|(s, f)| (s - f).abs())
+                        .fold(0.0, f64::max);
+                    let kept = (left / f64::from(crate::corners::corner())).min(1.0) as f32;
+                    let shadow = Shadow::new(window, frame.to_logical(1)).faded(kept);
+                    let radius = (kept > 0.0).then_some(crate::corners::RADIUS as f32 * kept);
+                    ((kept > 0.0).then_some(shadow), radius)
+                }
+                None => (None, None),
+            };
             return match reshape.live.draw(renderer, own, anchor) {
                 Ok(drawn) => {
                     for (id, state) in drawn.states {
