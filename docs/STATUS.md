@@ -6,8 +6,8 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 ## Stand (28.11.2026)
 
 - **M3 Compositor:** Desktop mit Shell (ADR 0028 (a)–(f)) läuft auf dem PC des Besitzers
-  (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, der letzte Messbau 0.5.132
-  (`~/hw-logs/results-20261128-110133`, mit binärem Journal).
+  (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, der letzte Messbau 0.5.133
+  (`~/hw-logs/results-20261128-193402`, mit binärem Journal), ausgewertet 28.11.
 - **Animationen (ADR 0032) fertig, auf Hardware abgenommen** (0.5.131: „viel besser“, 0.5.132:
   „sah schon gut aus“). Schließen animiert seit 0.5.132 auf Hardware (Beize-UI-Apps rissen beim
   Beenden die Verbindung ab, a716d2d). Alt+Tab-Ring 0,1 s (Besitzer, 28.11.).
@@ -17,21 +17,27 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
   26.3.1, LLVM 23.1.6, Vulkan 1.4.369, linux-firmware 20261124, neun Basis-Pakete, Rust-Locks.
   xkeyboard-config bleibt 2.48 (#20). Dependabot #45 (parley 0.13, skrifa 0.49, resvg 0.50,
   xkbcommon 0.9) rot: parleys API (`Layout::align`) – gehört zur Schrift im UI-Overhaul.
-- **Späte Bilder seit 0.5.132: Mechanismus im Code belegt** (Gutachter 28.11.). Die Phase
-  `begin` von `render/mod.rs` `submit()` enthält nur eine Arbeit, die Millisekunden kosten kann:
-  `shared.collect()` (`beize-vulkan/src/device.rs`) zerstört vor dem Aufzeichnen alles, was die
-  GPU nicht mehr braucht, je Bild ein `vkFreeMemory`. NVK (Mesa 26.3.1,
-  `nvkmd_nouveau_va_free`) hebt dabei die Abbildung mit `DRM_NOUVEAU_VM_BIND` synchron auf, also
-  ein Kernel-Aufruf mit Warten je Bild. Jedes `Picture` und jede Blur-Kette hat eigenen Speicher
-  (`image.rs:170`, `target.rs:209`), entsteht je Animation neu und wird beim Ende freigegeben,
-  passend zu „dialog closes“ 57, „menu closes“ 52, „comes back“ 44. Beim Live-Resize geben alte
-  dmabuf-Importe frei. „flip event repeated“ verfälscht „late“ nicht (`pacing.rs:213`).
-  **Seit 28.11. auf `main`, auf Hardware noch nicht gesehen:** Freigaben laufen erst nach dem
-  Commit an KMS (`free_finished`), Beizes Bilder und Puffer liegen in Blöcken des
-  Sub-Allokators `gpu-allocator` (`beize-vulkan/src/memory.rs`; dmabuf-Importe bleiben eigen,
-  Upload-Puffer bevorzugen jetzt CPU-sichtbaren VRAM wie bei wgpu). Dauert eine Freigabe ≥ 1 ms,
-  steht „freed N GPU objects in X ms“ im Journal – der nächste Hardware-Test belegt damit die
-  Millisekunden ohne eigenen Messbau.
+- **Späte Bilder, 0.5.133 ausgewertet (28.11.):** je Animation gegen 0.5.132 „dialog closes“
+  57 → 1, „comes back“ 44 → 2, „dialog appears“ 38 → 4, „menu closes“ 52 → 20, „moves“ 18 → 15.
+  Die Phase `begin` (dort lag 0.5.132 die Freigabe) ist leer. Was blieb, hat drei Ursachen, alle
+  im Code belegt:
+  1. **Hell/Dunkel umschalten** (alle späten Bilder mit Szene ~21 ms im Kontrollzentrum):
+     `Backdrop::new` las den Hintergrund-Streifen über `read_image` zurück, das einreichte und
+     sofort wartete. Behoben (ed3c3ac): Kopie wie Smithays GLES zweistufig, abgeholt im ersten
+     Bild danach (`Backdrop::measure`); Smoke wartet auf die gemessene dunkle Tönung.
+  2. **Lange Freigaben** (326 ≥ 1 ms, bis 18,65 ms): NVK gibt jedem gekachelten Bild auf
+     Turing+ einen eigenen Adressbereich (PTE-Art `GENERIC_MEMORY` 0x06,
+     `nvk_image_plane_bind`), auch im Sub-Allokator; `nvkmd_nouveau_va_free` löst ihn mit
+     synchronem `VM_BIND`, der Kernel wartet auf den Bind-Job (`nouveau_sched.c`
+     `dma_fence_wait`). Beim Ziehen/Größe-Ändern stand die Bildschleife so bis 18 ms (zählt nicht
+     als „late“, zeigt sich als „change to screen“ bis 17 ms). Anlegen kostet dagegen kaum
+     (Szene ≤ 0,4 ms beim Öffnen). Behoben mit eigenem Mesa-Patch (37bb708,
+     `recipes/patches/mesa/0001`, asynchrones Lösen; der Besitzer sendet ihn, `docs/upstream.md`).
+     Darum **kein Pool** (A1): ohne die synchronen Lösungen bringt er nichts mehr.
+  3. **„late (GPU)“ beim Schließen von Menüs und Ziehen:** eingereicht 2–4 ms vor dem vblank,
+     die GPU braucht in diesen Bildern 2–3,8 ms statt median 0,4 (Blur bis 2 ms statt 0,25).
+     Erschlossen, nicht belegt: der GPU-Takt nach Leerlauf (§9 CLAUDE.md) oder die Shell, die
+     zugleich zeichnet (NVK ohne GPU-Priorität). Klärt 0.5.134 mit den GPU-Zeiten der Shell.
 - **Upstream:** `docs/upstream.md` (27.11. geprüft): nouveau GSP-IRQDEST in Mainline (7.4, Cc
   stable); systemd #44842 „needs-rework“, v2 und die run0-Fassung für main liegen in `~/upstream`.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
@@ -39,30 +45,24 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 
 ## Als Nächstes: der Gesamtplan (28.11.)
 
-**Nächster Schritt: Messbau 0.5.133 auswerten** (`~/hw-logs/results-20261128-193402`, mit
-binärem Journal; Zweig/Tag `measure/desktop-0.5.133`). Erster Blick (noch nicht ausgewertet):
-späte Bilder während Animationen 49, in der Sitzung 117; „dialog closes“ 1 bei 4 (0.5.132: 57),
-„comes back“ 2 (44) – A1 wirkt dort; **„menu closes“ 20 bei 24 Mal** und „moves“ 15 bei 10
-bleiben; `MEASURE 0.5.133 frees >= 1 ms: 326, longest 18.65 ms` – Freigaben kosten weiter
-Millisekunden, jetzt nach dem Commit. Zu klären im Code und im Journal: liegen die späten Bilder
-von „menu closes“ auf den langen Freigaben (Zeitstempel vergleichen), und läuft die Freigabe im
-selben Thread vor dem nächsten Bild (dann: Pool aus A1 oder Freigabe in einen eigenen Thread wie
-wgpu/gpu-allocator es erlauben)? Danach B3.2.
+**Nächster Schritt: Messbau 0.5.134** (`ci/measure.sh start 0.5.134`): misst (a) Freigaben mit
+dem Mesa-Patch (`freed … in X ms` soll unter 1 ms fallen; kein `vm_bind failed`, kein Fehler im
+Kernel-Log), (b) Hell/Dunkel im Kontrollzentrum ohne spätes Bild, (c) für Ursache 3 die GPU-Zeit
+der Shell neben der des Compositors in denselben Bildern. Der Besitzer sieht dabei das neue
+Einrasten (Hinweis in der Release-Nachricht). Danach B3.2.
 
-**Vom Besitzer auf Hardware (28.11.):** das Urteil zum Aussehen (Kontrollzentrum, Dock-Glas,
-Haarlinie, dunkle Menüs 94 %, Dock-Menü an der Kante) fragt der nächste Chat nach. Gesehen hat er:
-**beim Einrasten wird das Fenster während der Animation gestreckt** – die Titelleiste („Terminal“)
-wird groß und blendet dann über; kein Fehler, aber unsauber. Ursache im Code belegen
-(`os/beize-compositor/src/animation/`, Einrasten: das alte Bild wird auf die neue Größe skaliert
-und überblendet; derselbe Ort wie „Schatten mitgestreckt“ unten), Vorbild prüfen (niri und
-Mutter überblenden das alte Bild skaliert, KWin „Maximize“ ebenso; macOS-Kacheln animieren den
-Rahmen) und eine sauberere Lösung vorschlagen, etwa Titelleiste und Ecken unskaliert
-(Neun-Teilung) oder nur den Rahmen animieren und den Inhalt erst in der neuen Größe zeigen.
+**Einrasten neu (3c61fa9, auf Hardware noch nicht gesehen):** Der Besitzer sah auf 0.5.133 die
+Titelleiste beim Einrasten wachsen und überblenden: das alte und das neue Bild wurden auf den
+animierten Rahmen gestreckt. Jetzt federt nur der Rahmen und wirft seinen eigenen Schatten; das
+Fenster steht ab dem Commit in neuer Größe, auf den Rahmen zugeschnitten (rund), und wo der Rahmen
+noch größer ist, laufen Leiste und Hintergrund bis zu seinem Rand weiter (`reshape::extended`) –
+wie macOS, das Leiste und Inhalt beim Rahmen-Animieren nie skaliert. Kein Überblenden mehr, kein
+altes Bild. Belegt auf 30-fach verlangsamten Bildern in der VM.
 
-Der erste Anlauf von B3.1 (Kontrollzentrum als eine Fläche, Dock 84/R28, ein breiter Schatten)
-gefiel dem Besitzer nicht („hingerotzt“); zwei Wertesätze (B2) erübrigten sich. Gebaut ist jetzt:
-abgenommenes Layout auf dem neuen System, Gutachten 28.11. eingearbeitet (ein Akzent, Haarlinie,
-Dock-Menü an der Dock-Kante). Offen aus dem Gutachten für B3.2: Dialog-Werte (Ränder 20 statt 12,
+**Vom Besitzer auf Hardware (28.11.):** das neue Glas (Kontrollzentrum, Dock-Glas, Haarlinie,
+dunkle Menüs, Dock-Menü an der Kante) gefällt – B3.2 baut darauf auf.
+
+B3.1 ist auf Hardware abgenommen (s. o.). Offen aus dem Gutachten für B3.2: Dialog-Werte (Ränder 20 statt 12,
 Knopf 35 statt 32, Text bei 28), Menüzeilen 30 statt 28, Alt+Tab-Auswahl „Fläche gewählt“; die
 Tinte der transparenten Menüleiste (weiß auf hellem Hintergrund 2,3 : 1, Regel aus ADR 0028 §3,
 bewusst wie macOS) zur Entscheidung des Besitzers.
@@ -75,9 +75,8 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
 
 ### Phase A: Fundament (unsichtbar, macht alles Spätere billiger)
 
-- **A1 GPU-Speicher:** Freigeben nach dem Commit und der Sub-Allokator sind gebaut (oben). Offen
-  nur, wenn die Hardware danach noch späte Bilder beim Öffnen zeigt: ein Pool für Bildziele und
-  Blur-Ketten nach Größe (niri `OffscreenBuffer`, KWin `OffscreenEffect`). Ohne Beleg nicht bauen.
+- **A1 GPU-Speicher:** erledigt. Freigeben nach dem Commit, Sub-Allokator, Mesa-Patch für
+  asynchrones Lösen; ein Pool erübrigt sich (Auswertung 0.5.133 oben).
 - **A2 Struktur:** erledigt (28.11.). Compositor `render/`, `animation/`, `state/`, `windows/`;
   Beize UI `app/`; die Shell `struct Shell` mit `turn()` (eine Methode je Quelle), `bar.rs`,
   `menus.rs`; die Aufräumliste. Der allgemeine Weg „eine Fläche geht mit ihrem Bild“ kommt mit
@@ -188,8 +187,7 @@ logind v2 mit TEST-35, danach trägt Beize die gesendete Fassung.
   „TPM entsperrt“ (`main.rs:149`); Recovery-Keys in beize-tpm als `String`; ein abgestürzter
   Compositor führt zurück in die angemeldete Konsole (vor dem Sperrbildschirm lösen).
 - **Compositor:** Glas der Vorschau meldet sich als undurchsichtig, `take_shown` löst FIFO der
-  Fenster dahinter (`backdrop.rs` `opaque_regions`). Beim Einrasten wird der Schatten mitgestreckt (`animation.rs` `stretched`);
-  Popups eines Fensters liegen während des Trichters ungebogen am Ziel (`scene.rs` ~115).
+  Fenster dahinter (`backdrop.rs` `opaque_regions`). Popups eines Fensters liegen während des Trichters ungebogen am Ziel (`scene.rs` ~115).
 - **Terminal:** Schrift-Verzeichnis je Zelle neu gelesen (`beize-draw/src/text.rs:183`).
 - **NVK:** Tabelle im Shader las Unsinn (Index belegt im Bereich) – Treiberfehler erschlossen,
   Reproduzierer auf Hardware fehlt; Kommentare in `quad.frag`, `backdrop.frag`, `quad.vert`.
