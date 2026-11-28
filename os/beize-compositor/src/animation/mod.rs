@@ -83,7 +83,7 @@ use minimize::genie_unseen;
 use picture::scaled;
 use reshape::edges_of;
 #[cfg(test)]
-use reshape::{cropped, extended, stretched};
+use reshape::{cropped, extended};
 
 /// Opening in place and closing, closing faster (macOS 26; gnome-shell
 /// takes 150 ms). 0.3 / 0.25 until 0.5.130: too slow on hardware (the owner).
@@ -144,8 +144,6 @@ pub struct Animations {
     dialogs_closing: Vec<DialogClosing>,
     genies: Vec<Genie>,
     reshapes: Vec<Reshape>,
-    /// Buffers of reshapes stopped, until the next frame went to the GPU.
-    released: Vec<Held>,
     /// The snap preview fading in.
     preview: Motion,
 }
@@ -157,6 +155,9 @@ struct Reshape {
     app: String,
     /// Its frame when its new size was asked for.
     old_frame: Rectangle<i32, Physical>,
+    /// Round with a shadow there: it keeps both while it moves, also into
+    /// a maximized place (the frame flies over the desktop until it rests).
+    rounded: bool,
     /// The configure with the new size: the commit that acknowledges it
     /// moves the frame. None once it did.
     asked: Option<Serial>,
@@ -303,7 +304,6 @@ impl Animations {
             dialogs_closing: Vec::new(),
             genies: Vec::new(),
             reshapes: Vec::new(),
-            released: Vec::new(),
             preview: Motion::new(1.0, UNSEEN),
         }
     }
@@ -399,8 +399,13 @@ impl Animations {
                 reshape.aim = true;
             }
             let shown = reshape.shown(at).unwrap_or(frame);
-            // Its corners and shadow as it has them in the new place (none
-            // maximized).
+            // Its corners and shadow as it has them in the new place, or had
+            // them in the old: maximizing, it is round until it rests.
+            let shadow = shadow.or_else(|| {
+                reshape
+                    .rounded
+                    .then(|| Shadow::new(window, frame.to_logical(1)))
+            });
             let radius = shadow.as_ref().map(|_| crate::corners::RADIUS as f32);
             return match reshape.live.draw(renderer, own, anchor) {
                 Ok(drawn) => {
@@ -411,7 +416,7 @@ impl Animations {
                     // frame as shown, its edges drawn on under it, then the
                     // shadow the frame casts as it is.
                     let live = &reshape.live;
-                    let inset = crate::corners::RADIUS;
+                    let inset = crate::corners::corner();
                     live.element_cropped(frame, shown, radius, 1.0)
                         .into_iter()
                         .chain(
@@ -536,12 +541,7 @@ impl Animations {
             .genies
             .iter_mut()
             .flat_map(|g| std::mem::take(&mut g.kept));
-        let released = std::mem::take(&mut self.released);
-        windows
-            .chain(dialogs)
-            .chain(genies)
-            .chain(released)
-            .collect()
+        windows.chain(dialogs).chain(genies).collect()
     }
 
     /// Ends what is done by `at`.
@@ -874,16 +874,6 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_follows_its_frame_stretched() {
-        // A frame 400 x 300 at (100, 100), its shadow 20 past each side.
-        let (frame, place) = (rect(100, 100, 400, 300), rect(80, 80, 440, 340));
-        assert_eq!(stretched(place, frame, frame), place);
-        // The frame moved and twice as wide: the shadow's part too.
-        let to = rect(10, 50, 800, 300);
-        assert_eq!(stretched(place, frame, to), rect(-30, 30, 880, 340));
-    }
-
-    #[test]
     fn a_frame_snapped_rests_after_its_spring() {
         // ADR 0032 §5: 0.4 s; a frame's edge 600 px away rests where a
         // quarter pixel is left, some 1.06 times the spring's duration.
@@ -901,40 +891,48 @@ mod tests {
     #[test]
     fn a_window_smaller_than_its_frame_has_its_edges_drawn_on() {
         // The new picture 600 x 400 at (0, 0), the frame shown 800 x 500
-        // at (100, 100), corners of 16.
+        // at (100, 100), corners reaching 24.
         let (place, shown) = (rect(0, 0, 600, 400), rect(100, 100, 800, 500));
-        let pieces = extended(place, place, shown, 16);
+        let pieces = extended(place, place, shown, 24);
         let rects: Vec<_> = pieces.iter().map(|(dst, _)| *dst).collect();
-        // Right: from 16 inside its right edge to the frame's, down to 16
+        // Right: from 24 inside its right edge to the frame's, down to 24
         // above its bottom; bottom: from its left to there; the corner.
         assert_eq!(
             rects,
             [
-                rect(684, 100, 216, 384),
-                rect(100, 484, 584, 116),
-                rect(684, 484, 216, 116)
+                rect(676, 100, 224, 376),
+                rect(100, 476, 576, 124),
+                rect(676, 476, 224, 124)
             ]
         );
-        // Its column 583 row for row, its row 383 column for column, their
+        // Its column 575 row for row, its row 375 column for column, their
         // pixel.
-        let srcs: Vec<_> = pieces.iter().map(|(_, src)| *src).collect();
         let r = |x: f64, y: f64, w: f64, h: f64| Rectangle::new((x, y).into(), (w, h).into());
+        let srcs: Vec<_> = pieces.iter().map(|(_, src)| *src).collect();
         assert_eq!(
             srcs,
             [
-                r(583.0, 0.0, 1.0, 384.0),
-                r(0.0, 383.0, 584.0, 1.0),
-                r(583.0, 383.0, 1.0, 1.0)
+                r(575.0, 0.0, 1.0, 376.0),
+                r(0.0, 375.0, 576.0, 1.0),
+                r(575.0, 375.0, 1.0, 1.0)
             ]
         );
         // As large as its frame or larger: nothing.
-        assert!(extended(place, place, rect(0, 0, 600, 400), 16).is_empty());
-        assert!(extended(place, place, rect(0, 0, 500, 300), 16).is_empty());
+        assert!(extended(place, place, rect(0, 0, 600, 400), 24).is_empty());
+        assert!(extended(place, place, rect(0, 0, 500, 300), 24).is_empty());
         // Only wider: the right and the corner, cut to the frame.
-        let wider: Vec<_> = extended(place, place, rect(0, 0, 700, 400), 16)
+        let wider: Vec<_> = extended(place, place, rect(0, 0, 700, 400), 24)
             .into_iter()
             .map(|(dst, _)| dst)
             .collect();
-        assert_eq!(wider, [rect(584, 0, 116, 384), rect(584, 384, 116, 16)]);
+        assert_eq!(wider, [rect(576, 0, 124, 376), rect(576, 376, 124, 24)]);
+        // An app's own shadow 20 around its frame: the same places, the
+        // frame's column and row in the picture, not the shadow's.
+        let shadowed = extended(rect(-20, -20, 640, 440), place, shown, 24);
+        assert_eq!(
+            shadowed[0],
+            (rect(676, 100, 224, 376), r(595.0, 20.0, 1.0, 376.0))
+        );
+        assert_eq!(shadowed[2].1, r(595.0, 395.0, 1.0, 1.0));
     }
 }

@@ -59,9 +59,11 @@ impl State {
             self.animations.stop_reshape(window);
             return;
         }
-        let frame = crate::decorations::frame(window, geometry).to_physical(1);
+        let frame = crate::decorations::frame(window, geometry);
+        let rounded = crate::corners::rounded(window, frame);
         let app = crate::windows::app_id(window);
-        self.animations.reshape(window, app, frame, asked);
+        self.animations
+            .reshape(window, app, frame.to_physical(1), rounded, asked);
     }
 
     /// `window` as it shows now, drawn into a picture while its buffers are

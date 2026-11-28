@@ -27,7 +27,7 @@ use std::cell::RefCell;
 pub const RADIUS: i32 = 16;
 
 /// The squares the corners' curves lie in, along each edge.
-fn corner() -> i32 {
+pub fn corner() -> i32 {
     (RADIUS as f32 * CORNER_EXTENT).ceil() as i32
 }
 

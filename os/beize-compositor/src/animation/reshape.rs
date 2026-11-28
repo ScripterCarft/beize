@@ -76,28 +76,33 @@ pub(super) fn cropped(
     Some((dst, src))
 }
 
-/// Where the frame `shown` reaches past a picture of `place` placed as
-/// `cropped` places it: the picture's column and row `inset` in from its
-/// right and bottom edge – inside its round corners – drawn on to the
+/// Where the frame `shown` reaches past the window's frame `frame` in its
+/// picture of `place`, placed as `cropped` places it: the frame's column
+/// and row `inset` in from its right and bottom edge – past its round
+/// corners, whose curves reach `corners::corner` – drawn on to the shown
 /// frame's right and bottom, and their pixel into the corner between, each
-/// starting `inset` inside the picture to lie under its corners. A window's
-/// bar and background go on, as a window's background shows where its
-/// content has not reached yet on macOS. Each: where it is drawn and the
-/// part of the picture stretched there.
+/// starting `inset` inside the frame to lie under its corners. By the frame,
+/// not the picture: an app's own shadow around it is not drawn on. A
+/// window's bar and background go on, as a window's background shows where
+/// its content has not reached yet on macOS. Each: where it is drawn and
+/// the part of the picture stretched there.
 pub(super) fn extended(
     place: Rectangle<i32, Physical>,
     frame: Rectangle<i32, Physical>,
     shown: Rectangle<i32, Physical>,
     inset: i32,
 ) -> Vec<(Rectangle<i32, Physical>, Rectangle<f64, Buffer>)> {
-    let at = Rectangle::new(shown.loc + (place.loc - frame.loc), place.size);
-    let (right, bottom) = (at.loc.x + at.size.w, at.loc.y + at.size.h);
+    // The picture's corner on the screen, and the frame within it.
+    let origin = shown.loc + (place.loc - frame.loc);
+    let inside = frame.loc - place.loc;
+    let (right, bottom) = (shown.loc.x + frame.size.w, shown.loc.y + frame.size.h);
     let (far_right, far_bottom) = (shown.loc.x + shown.size.w, shown.loc.y + shown.size.h);
-    if at.is_empty() || (far_right <= right && far_bottom <= bottom) {
+    if frame.is_empty() || (far_right <= right && far_bottom <= bottom) {
         return Vec::new();
     }
-    let inset = inset.clamp(0, at.size.w.min(at.size.h) - 1);
-    let (column, row) = (at.size.w - 1 - inset, at.size.h - 1 - inset);
+    let inset = inset.clamp(0, frame.size.w.min(frame.size.h) - 1);
+    let column = inside.x + frame.size.w - 1 - inset;
+    let row = inside.y + frame.size.h - 1 - inset;
     let (inner_right, inner_bottom) = (right - inset, bottom - inset);
     let rect = |x0: i32, y0: i32, x1: i32, y1: i32| {
         Rectangle::<i32, Physical>::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
@@ -106,14 +111,14 @@ pub(super) fn extended(
         // Down the right: its column, row for row.
         (
             far_right > right,
-            rect(inner_right, at.loc.y, far_right, inner_bottom),
+            rect(inner_right, shown.loc.y, far_right, inner_bottom),
             true,
             false,
         ),
         // Along the bottom: its row, column for column.
         (
             far_bottom > bottom,
-            rect(at.loc.x, inner_bottom, inner_right, far_bottom),
+            rect(shown.loc.x, inner_bottom, inner_right, far_bottom),
             false,
             true,
         ),
@@ -131,12 +136,12 @@ pub(super) fn extended(
         .filter_map(|(_, piece, rows, columns)| {
             let dst = piece.intersection(shown).filter(|d| !d.is_empty())?;
             let (x, w) = if columns {
-                (f64::from(dst.loc.x - at.loc.x), f64::from(dst.size.w))
+                (f64::from(dst.loc.x - origin.x), f64::from(dst.size.w))
             } else {
                 (f64::from(column), 1.0)
             };
             let (y, h) = if rows {
-                (f64::from(dst.loc.y - at.loc.y), f64::from(dst.size.h))
+                (f64::from(dst.loc.y - origin.y), f64::from(dst.size.h))
             } else {
                 (f64::from(row), 1.0)
             };
@@ -145,36 +150,21 @@ pub(super) fn extended(
         .collect()
 }
 
-/// `place`, which lies about the frame `from`, stretched as `from` is to
-/// `to`.
-#[cfg(test)]
-pub(super) fn stretched(
-    place: Rectangle<i32, Physical>,
-    from: Rectangle<i32, Physical>,
-    to: Rectangle<i32, Physical>,
-) -> Rectangle<i32, Physical> {
-    let sx = f64::from(to.size.w) / f64::from(from.size.w.max(1));
-    let sy = f64::from(to.size.h) / f64::from(from.size.h.max(1));
-    let x = |v: i32| (f64::from(to.loc.x) + f64::from(v - from.loc.x) * sx).round() as i32;
-    let y = |v: i32| (f64::from(to.loc.y) + f64::from(v - from.loc.y) * sy).round() as i32;
-    let (left, top) = (x(place.loc.x), y(place.loc.y));
-    let (right, bottom) = (x(place.loc.x + place.size.w), y(place.loc.y + place.size.h));
-    Rectangle::new((left, top).into(), (right - left, bottom - top).into())
-}
-
 impl Animations {
     /// `window` of `app` was asked for a new size, snapped, maximized or
-    /// back (`asked`), its frame at `frame`. Moving already, it goes on
-    /// from where its frame is.
+    /// back (`asked`), its frame at `frame`, `rounded` with corners and a
+    /// shadow there. Moving already, it goes on from where its frame is.
     pub fn reshape(
         &mut self,
         window: &Window,
         app: String,
         frame: Rectangle<i32, Physical>,
+        rounded: bool,
         asked: Serial,
     ) {
         if let Some(reshape) = self.reshapes.iter_mut().find(|r| r.window == *window) {
             reshape.old_frame = frame;
+            reshape.rounded |= rounded;
             reshape.asked = Some(asked);
             return;
         }
@@ -182,6 +172,7 @@ impl Animations {
             window: window.clone(),
             app,
             old_frame: frame,
+            rounded,
             asked: Some(asked),
             edges: None,
             frame,
