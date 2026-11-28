@@ -121,7 +121,7 @@ impl State {
         if toplevel.is_initial_configure_sent()
             && let Some(asked) = toplevel.send_pending_configure()
         {
-            self.reshape_picture(window, asked);
+            self.reshape_frame(window, asked);
         }
     }
 

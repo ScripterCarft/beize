@@ -354,6 +354,16 @@ impl Shadow {
         }
     }
 
+    /// Cast by `caster`, the frame as an animation shows it (a reshape):
+    /// drawn for that rectangle, never stretched.
+    pub fn cast_by(mut self, caster: Rectangle<i32, Physical>) -> Shadow {
+        if caster != self.caster {
+            self.caster = caster;
+            self.commit.increment();
+        }
+        self
+    }
+
     /// As faded as what casts it.
     pub fn faded(mut self, opacity: f32) -> Shadow {
         self.opacity = opacity.clamp(0.0, 1.0);

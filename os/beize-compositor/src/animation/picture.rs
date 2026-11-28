@@ -76,6 +76,31 @@ impl Picture {
             commit: self.commit,
             texture,
             dst,
+            src: None,
+            rounding: None,
+            alpha,
+        })
+    }
+
+    /// At its own size, its frame `frame` (where it lay) moved to `shown`'s
+    /// corner and cut to `shown`, round with `radius`, at `alpha`: nothing
+    /// in it is stretched (`reshape::cropped`).
+    pub fn element_cropped(
+        &self,
+        frame: Rectangle<i32, Physical>,
+        shown: Rectangle<i32, Physical>,
+        radius: Option<f32>,
+        alpha: f32,
+    ) -> Option<PictureElement> {
+        let texture = self.target.as_ref()?.picture()?.clone();
+        let (dst, src) = super::reshape::cropped(self.place, frame, shown)?;
+        Some(PictureElement {
+            id: self.id.clone(),
+            commit: self.commit,
+            texture,
+            dst,
+            src: Some(src),
+            rounding: radius.map(|r| (shown, r)),
             alpha,
         })
     }
@@ -89,7 +114,34 @@ impl Picture {
             commit: self.commit,
             texture,
             dst: scaled(self.place, self.anchor, SMALL + (1.0 - SMALL) * shown),
+            src: None,
+            rounding: None,
             alpha: shown as f32,
+        })
+    }
+}
+
+impl Picture {
+    /// Its part `src` stretched onto `dst`, under `id` – the same picture
+    /// shows more than once in a frame –, cut round to `frame` with corners
+    /// of `radius` (`reshape::extended`).
+    pub fn element_part(
+        &self,
+        id: Id,
+        dst: Rectangle<i32, Physical>,
+        src: Rectangle<f64, Buffer>,
+        frame: Rectangle<i32, Physical>,
+        radius: Option<f32>,
+    ) -> Option<PictureElement> {
+        let texture = self.target.as_ref()?.picture()?.clone();
+        Some(PictureElement {
+            id,
+            commit: self.commit,
+            texture,
+            dst,
+            src: Some(src),
+            rounding: radius.map(|r| (frame, r)),
+            alpha: 1.0,
         })
     }
 }
@@ -174,8 +226,10 @@ impl Element for PictureElement {
     }
 
     fn src(&self) -> Rectangle<f64, Buffer> {
-        let size = self.texture.size();
-        Rectangle::from_size((f64::from(size.w), f64::from(size.h)).into())
+        self.src.unwrap_or_else(|| {
+            let size = self.texture.size();
+            Rectangle::from_size((f64::from(size.w), f64::from(size.h)).into())
+        })
     }
 
     fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
@@ -189,6 +243,27 @@ impl Element for PictureElement {
 
 impl<R: Effects> RenderElement<R> for PictureElement {
     fn draw(
+        &self,
+        frame: &mut R::Frame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+    ) -> std::result::Result<(), <R as RendererSuper>::Error> {
+        let Some((mut rect, radius)) = self.rounding else {
+            return self.draw_plain::<R>(frame, src, dst, damage, opaque_regions);
+        };
+        // Where it is drawn: elsewhere when relocated (behind live glass).
+        rect.loc += dst.loc - self.dst.loc;
+        R::set_rounding(frame, Some((rect, radius)));
+        let drawn = self.draw_plain::<R>(frame, src, dst, damage, opaque_regions);
+        R::set_rounding(frame, None);
+        drawn
+    }
+}
+
+impl PictureElement {
+    fn draw_plain<R: Effects>(
         &self,
         frame: &mut R::Frame<'_, '_>,
         src: Rectangle<f64, Buffer>,

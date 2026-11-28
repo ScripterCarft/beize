@@ -1,5 +1,8 @@
 //! Snapping, maximizing and back: the frame springs from the old
-//! rectangle to the new, the picture from before fades into the new.
+//! rectangle to the new, its shadow cast by it as it moves. The window
+//! shows at its new size from the commit that has it, cut to the frame
+//! (`cropped`), its edges drawn on where the frame reaches past it
+//! (`extended`): nothing is stretched, a title bar keeps its size.
 
 use super::*;
 
@@ -14,19 +17,17 @@ impl Reshape {
         ))
     }
 
-    /// Drawn as a reshape: from the commit in its new place until frame
-    /// and crossfade rest and no new size is awaited.
+    /// Drawn as a reshape: from the commit in its new place until the
+    /// frame rests and no new size is awaited.
     pub(super) fn shows(&self) -> bool {
         self.edges.is_some()
     }
 
-    /// Asks for frames: while an edge or the crossfade moves. Waiting at
+    /// Asks for frames: while an edge moves. Waiting at
     /// rest for an app's answer to a new aim asks for none – a slow or
     /// hung app costs no frames.
     pub(super) fn moving(&self) -> bool {
         self.aim
-            || self.fade_aim
-            || self.fade.moving()
             || self
                 .edges
                 .as_ref()
@@ -36,12 +37,10 @@ impl Reshape {
     pub(super) fn done(&self) -> bool {
         self.asked.is_none()
             && !self.aim
-            && !self.fade_aim
             && self
                 .edges
                 .as_ref()
                 .is_some_and(|edges| edges.iter().all(|e| !e.moving()))
-            && !self.fade.moving()
     }
 }
 
@@ -55,8 +54,100 @@ pub(super) fn edges_of(frame: Rectangle<i32, Physical>) -> [f64; 4] {
     ]
 }
 
+/// A picture of `place`, which lay about its frame `frame`, at its own
+/// size with that frame's corner on `shown`'s, cut to `shown`: where it is
+/// drawn and the part of the picture (its pixels are the screen's). None
+/// where nothing of it is in `shown`.
+pub(super) fn cropped(
+    place: Rectangle<i32, Physical>,
+    frame: Rectangle<i32, Physical>,
+    shown: Rectangle<i32, Physical>,
+) -> Option<(Rectangle<i32, Physical>, Rectangle<f64, Buffer>)> {
+    let at = Rectangle::new(shown.loc + (place.loc - frame.loc), place.size);
+    let dst = at.intersection(shown).filter(|d| !d.is_empty())?;
+    let src = Rectangle::new(
+        (
+            f64::from(dst.loc.x - at.loc.x),
+            f64::from(dst.loc.y - at.loc.y),
+        )
+            .into(),
+        (f64::from(dst.size.w), f64::from(dst.size.h)).into(),
+    );
+    Some((dst, src))
+}
+
+/// Where the frame `shown` reaches past a picture of `place` placed as
+/// `cropped` places it: the picture's column and row `inset` in from its
+/// right and bottom edge – inside its round corners – drawn on to the
+/// frame's right and bottom, and their pixel into the corner between, each
+/// starting `inset` inside the picture to lie under its corners. A window's
+/// bar and background go on, as a window's background shows where its
+/// content has not reached yet on macOS. Each: where it is drawn and the
+/// part of the picture stretched there.
+pub(super) fn extended(
+    place: Rectangle<i32, Physical>,
+    frame: Rectangle<i32, Physical>,
+    shown: Rectangle<i32, Physical>,
+    inset: i32,
+) -> Vec<(Rectangle<i32, Physical>, Rectangle<f64, Buffer>)> {
+    let at = Rectangle::new(shown.loc + (place.loc - frame.loc), place.size);
+    let (right, bottom) = (at.loc.x + at.size.w, at.loc.y + at.size.h);
+    let (far_right, far_bottom) = (shown.loc.x + shown.size.w, shown.loc.y + shown.size.h);
+    if at.is_empty() || (far_right <= right && far_bottom <= bottom) {
+        return Vec::new();
+    }
+    let inset = inset.clamp(0, at.size.w.min(at.size.h) - 1);
+    let (column, row) = (at.size.w - 1 - inset, at.size.h - 1 - inset);
+    let (inner_right, inner_bottom) = (right - inset, bottom - inset);
+    let rect = |x0: i32, y0: i32, x1: i32, y1: i32| {
+        Rectangle::<i32, Physical>::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
+    };
+    let pieces = [
+        // Down the right: its column, row for row.
+        (
+            far_right > right,
+            rect(inner_right, at.loc.y, far_right, inner_bottom),
+            true,
+            false,
+        ),
+        // Along the bottom: its row, column for column.
+        (
+            far_bottom > bottom,
+            rect(at.loc.x, inner_bottom, inner_right, far_bottom),
+            false,
+            true,
+        ),
+        // The corner: one pixel.
+        (
+            true,
+            rect(inner_right, inner_bottom, far_right, far_bottom),
+            false,
+            false,
+        ),
+    ];
+    pieces
+        .into_iter()
+        .filter(|&(needed, ..)| needed)
+        .filter_map(|(_, piece, rows, columns)| {
+            let dst = piece.intersection(shown).filter(|d| !d.is_empty())?;
+            let (x, w) = if columns {
+                (f64::from(dst.loc.x - at.loc.x), f64::from(dst.size.w))
+            } else {
+                (f64::from(column), 1.0)
+            };
+            let (y, h) = if rows {
+                (f64::from(dst.loc.y - at.loc.y), f64::from(dst.size.h))
+            } else {
+                (f64::from(row), 1.0)
+            };
+            Some((dst, Rectangle::new((x, y).into(), (w, h).into())))
+        })
+        .collect()
+}
+
 /// `place`, which lies about the frame `from`, stretched as `from` is to
-/// `to`: a picture with its shadow follows the frame.
+/// `to`.
+#[cfg(test)]
 pub(super) fn stretched(
     place: Rectangle<i32, Physical>,
     from: Rectangle<i32, Physical>,
@@ -73,40 +164,30 @@ pub(super) fn stretched(
 
 impl Animations {
     /// `window` of `app` was asked for a new size, snapped, maximized or
-    /// back (`asked`): its `picture` from before, of its frame at `frame`,
-    /// its buffers `kept` until it is drawn. Moving already, it goes on
-    /// from where its frame is, and its picture is the new one.
+    /// back (`asked`), its frame at `frame`. Moving already, it goes on
+    /// from where its frame is.
     pub fn reshape(
         &mut self,
         window: &Window,
         app: String,
-        picture: Picture,
         frame: Rectangle<i32, Physical>,
-        kept: Vec<Held>,
         asked: Serial,
     ) {
         if let Some(reshape) = self.reshapes.iter_mut().find(|r| r.window == *window) {
-            reshape.old = picture;
             reshape.old_frame = frame;
-            reshape.kept.extend(kept);
             reshape.asked = Some(asked);
-            reshape.fade = Motion::new(1.0, UNSEEN);
-            reshape.fade_aim = false;
             return;
         }
         self.reshapes.push(Reshape {
             window: window.clone(),
             app,
-            old: picture,
             old_frame: frame,
-            kept,
             asked: Some(asked),
             edges: None,
             frame,
             aim: false,
-            fade_aim: false,
-            fade: Motion::new(1.0, UNSEEN),
             live: Picture::new(),
+            edge_ids: [Id::new(), Id::new(), Id::new()],
         });
     }
 
@@ -143,9 +224,12 @@ impl Animations {
                 reshape.edges =
                     Some(edges_of(reshape.old_frame).map(|e| Motion::new(e, EDGE_UNSEEN)));
             }
-            reshape.fade_aim = true;
+            // Its first commit in the new place aims the frame there.
+            reshape.frame = frame;
+            reshape.aim = true;
+            return;
         }
-        if reshape.edges.is_some() && (frame != reshape.frame || reshape.fade_aim) {
+        if reshape.edges.is_some() && frame != reshape.frame {
             reshape.frame = frame;
             reshape.aim = true;
         }
@@ -154,16 +238,10 @@ impl Animations {
     /// `window` shows in its model's place at once: taken by the pointer,
     /// or gone.
     pub fn stop_reshape(&mut self, window: &Window) {
-        let released = &mut self.released;
-        self.reshapes.retain_mut(|r| {
+        self.reshapes.retain(|r| {
             let stops = r.window == *window;
-            if stops {
-                if r.shows() {
-                    info!("animation: {} stopped moving", r.app);
-                }
-                // Its picture may be in the frame on its way: its buffers
-                // go back with that frame (`drawn`), not before.
-                released.append(&mut r.kept);
+            if stops && r.shows() {
+                info!("animation: {} stopped moving", r.app);
             }
             !stops
         });

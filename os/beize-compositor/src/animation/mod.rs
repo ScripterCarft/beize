@@ -34,10 +34,13 @@
 //!
 //! A window snapped, maximized or back from either changes its place with
 //! the commit of its new size (ADR 0028 §2); from that commit its frame
-//! springs from the old rectangle to the new, and its picture from before,
-//! taken as the configure went out (gnome-shell clones it so), fades into
-//! the new, both stretched to the frame as it moves. The model has the new
-//! place at once: clicks hit it there.
+//! springs from the old rectangle to the new and casts its shadow as it
+//! moves. The window shows at its new size from that commit, cut to the
+//! frame and round, its edges drawn on where the frame is larger – as
+//! macOS keeps a window's title bar and content unscaled while its frame
+//! animates. gnome-shell, KWin and niri crossfade a picture from before
+//! into the new, both stretched: a title bar grew, two titles showed
+//! (0.5.133). The model has the new place at once: clicks hit it there.
 //!
 //! Each runs on a spring (`beize_draw::spring`), from the vblank before the
 //! first frame that shows it, and says in the journal when it begins and
@@ -78,7 +81,9 @@ pub use dialog::{centre, grows, is_dialog, mark_dialog, mark_grows};
 #[cfg(test)]
 use minimize::genie_unseen;
 use picture::scaled;
-use reshape::{edges_of, stretched};
+use reshape::edges_of;
+#[cfg(test)]
+use reshape::{cropped, extended, stretched};
 
 /// Opening in place and closing, closing faster (macOS 26; gnome-shell
 /// takes 150 ms). 0.3 / 0.25 until 0.5.130: too slow on hardware (the owner).
@@ -115,12 +120,9 @@ const GENIE_UNSEEN: f64 = 0.25;
 /// (0.5.130 on hardware: aimed at its place, it crept the last pixels for
 /// 0.6 s more, its shadow already there around the bent picture).
 const BACK: f64 = END - 1.0;
-/// Snapping and maximizing: the frame from the old rectangle to the new,
-/// and the old picture fading into the new (gnome-shell 250 ms with a
-/// clone, Windows 11): its picture is stretched meanwhile, so short.
-/// 0.4 / 0.25 until 0.5.130.
+/// Snapping and maximizing: the frame from the old rectangle to the new
+/// (gnome-shell 250 ms, Windows 11). 0.4 until 0.5.130.
 const RESHAPE: Spring = Spring::new(0.3, 0.0);
-const CROSSFADE: Spring = Spring::new(0.2, 0.0);
 /// An edge moves less than a quarter of a pixel: the frame has ended.
 const EDGE_UNSEEN: f64 = 0.25;
 /// The size a window opens from and closes to, of its own.
@@ -153,12 +155,8 @@ pub struct Animations {
 struct Reshape {
     window: Window,
     app: String,
-    /// The window as it was when its new size was asked for, and its frame
-    /// then.
-    old: Picture,
+    /// Its frame when its new size was asked for.
     old_frame: Rectangle<i32, Physical>,
-    /// Its buffers, until that picture is drawn.
-    kept: Vec<Held>,
     /// The configure with the new size: the commit that acknowledges it
     /// moves the frame. None once it did.
     asked: Option<Serial>,
@@ -167,13 +165,13 @@ struct Reshape {
     edges: Option<[Motion; 4]>,
     /// Where the frame goes, the model's.
     frame: Rectangle<i32, Physical>,
-    /// New springs for the edges and the crossfade with the next frame.
+    /// New springs for the edges with the next frame.
     aim: bool,
-    fade_aim: bool,
-    /// How much of the old picture shows over the new.
-    fade: Motion,
     /// The window as it is, drawn anew each frame.
     live: Picture,
+    /// Its edges drawn on (`reshape::extended`): the picture shows up to
+    /// four times, each under an id of its own.
+    edge_ids: [Id; 3],
 }
 
 /// A window going into its app's symbol, or coming out of it.
@@ -355,7 +353,7 @@ impl Animations {
                 g.p.to(g.toward, genie, from);
             }
         }
-        let (reshape, crossfade) = (self.spring(RESHAPE), self.spring(CROSSFADE));
+        let reshape = self.spring(RESHAPE);
         for r in &mut self.reshapes {
             if r.aim
                 && let Some(edges) = &mut r.edges
@@ -365,17 +363,13 @@ impl Animations {
                     edge.to(to, reshape, from);
                 }
             }
-            if r.fade_aim {
-                r.fade_aim = false;
-                r.fade.to(0.0, crossfade, from);
-            }
         }
     }
 
     /// What a frame shown `at` draws of `window`, its frame at `frame`: its
     /// `own` elements and its `shadow`, or while it opens its picture of
     /// them, while it comes out of its symbol its picture of them bent,
-    /// while it moves to a new place its picture of them stretched to the
+    /// while it moves to a new place its picture of them cut to the
     /// frame under the old one fading – their states joining `states`.
     #[allow(clippy::too_many_arguments)]
     pub fn shown(
@@ -405,31 +399,37 @@ impl Animations {
                 reshape.aim = true;
             }
             let shown = reshape.shown(at).unwrap_or(frame);
-            let fade = reshape.fade.at(at).clamp(0.0, 1.0) as f32;
-            let own = own.into_iter().chain(shadow.map(scene::Element::Shadow));
-            return match reshape.live.draw(renderer, own.collect(), anchor) {
+            // Its corners and shadow as it has them in the new place (none
+            // maximized).
+            let radius = shadow.as_ref().map(|_| crate::corners::RADIUS as f32);
+            return match reshape.live.draw(renderer, own, anchor) {
                 Ok(drawn) => {
                     for (id, state) in drawn.states {
                         states.states.entry(id).or_insert(state);
                     }
-                    let old = &reshape.old;
-                    let old = (fade > 0.0)
-                        .then(|| {
-                            old.element_at(stretched(old.place, reshape.old_frame, shown), fade)
-                        })
-                        .flatten();
+                    // Front to back: the window at its new size cut to the
+                    // frame as shown, its edges drawn on under it, then the
+                    // shadow the frame casts as it is.
                     let live = &reshape.live;
-                    let live = live.element_at(stretched(live.place, frame, shown), 1.0);
-                    old.into_iter()
-                        .chain(live)
+                    let inset = crate::corners::RADIUS;
+                    live.element_cropped(frame, shown, radius, 1.0)
+                        .into_iter()
+                        .chain(
+                            reshape::extended(live.place(), frame, shown, inset)
+                                .into_iter()
+                                .zip(&reshape.edge_ids)
+                                .filter_map(|((dst, src), id)| {
+                                    live.element_part(id.clone(), dst, src, shown, radius)
+                                }),
+                        )
                         .map(scene::Element::Picture)
+                        .chain(shadow.map(|s| scene::Element::Shadow(s.cast_by(shown))))
                         .collect()
                 }
                 // Shown as it is from the next frame on.
                 Err(e) => {
                     warn!("animation: {} moves without its picture: {e}", reshape.app);
-                    let gone = self.reshapes.remove(i);
-                    self.released.extend(gone.kept);
+                    self.reshapes.remove(i);
                     Vec::new()
                 }
             };
@@ -536,15 +536,10 @@ impl Animations {
             .genies
             .iter_mut()
             .flat_map(|g| std::mem::take(&mut g.kept));
-        let reshapes = self
-            .reshapes
-            .iter_mut()
-            .flat_map(|r| std::mem::take(&mut r.kept));
         let released = std::mem::take(&mut self.released);
         windows
             .chain(dialogs)
             .chain(genies)
-            .chain(reshapes)
             .chain(released)
             .collect()
     }
@@ -598,7 +593,6 @@ impl Animations {
         });
         self.reshapes.retain_mut(|r| {
             r.shown(at);
-            r.fade.at(at);
             let done = r.done();
             if done {
                 info!("animation: {} moved", r.app);
@@ -715,6 +709,10 @@ pub struct PictureElement {
     commit: CommitCounter,
     texture: VkTexture,
     dst: Rectangle<i32, Physical>,
+    /// The part of the picture shown, else all of it.
+    src: Option<Rectangle<f64, Buffer>>,
+    /// Cut round to a rectangle with corners of a radius: a window's frame.
+    rounding: Option<(Rectangle<i32, Physical>, f32)>,
     alpha: f32,
 }
 
@@ -853,6 +851,29 @@ mod tests {
         assert!(animations.closing.iter().all(|c| !c.placed));
     }
     #[test]
+    fn a_picture_is_cut_to_its_frame_at_its_own_size() {
+        // The new picture of a frame 800 x 600 at (0, 0), the frame shown
+        // still 500 x 400 at (100, 50): drawn from the frame's corner, cut.
+        let (frame, shown) = (rect(0, 0, 800, 600), rect(100, 50, 500, 400));
+        let (dst, src) = cropped(frame, frame, shown).expect("in the frame");
+        assert_eq!(dst, shown);
+        assert_eq!(
+            src,
+            Rectangle::new((0.0, 0.0).into(), (500.0, 400.0).into())
+        );
+        // The old one, smaller than the frame shown: whole, at the corner.
+        let (dst, src) =
+            cropped(rect(10, 10, 300, 200), rect(10, 10, 300, 200), shown).expect("in the frame");
+        assert_eq!(dst, rect(100, 50, 300, 200));
+        assert_eq!(src.size, (300.0, 200.0).into());
+        // A part reaching left of its frame (a subsurface) is cut there.
+        let (dst, src) =
+            cropped(rect(-20, 0, 120, 100), rect(0, 0, 100, 100), shown).expect("in the frame");
+        assert_eq!(dst, rect(100, 50, 100, 100));
+        assert_eq!(src.loc, (20.0, 0.0).into());
+    }
+
+    #[test]
     fn a_picture_follows_its_frame_stretched() {
         // A frame 400 x 300 at (100, 100), its shadow 20 past each side.
         let (frame, place) = (rect(100, 100, 400, 300), rect(80, 80, 440, 340));
@@ -875,15 +896,45 @@ mod tests {
             })
             .unwrap_or(0);
         assert!((400..700).contains(&rest), "{rest} ms");
-        // The old picture is gone sooner than the frame rests.
-        let mut fade = Motion::new(1.0, UNSEEN);
-        fade.to(0.0, CROSSFADE, ms(0));
-        let gone = (1..3000)
-            .find(|&n| {
-                fade.at(ms(n));
-                !fade.moving()
-            })
-            .unwrap_or(0);
-        assert!(gone < rest, "{gone} ms, the frame {rest} ms");
+    }
+
+    #[test]
+    fn a_window_smaller_than_its_frame_has_its_edges_drawn_on() {
+        // The new picture 600 x 400 at (0, 0), the frame shown 800 x 500
+        // at (100, 100), corners of 16.
+        let (place, shown) = (rect(0, 0, 600, 400), rect(100, 100, 800, 500));
+        let pieces = extended(place, place, shown, 16);
+        let rects: Vec<_> = pieces.iter().map(|(dst, _)| *dst).collect();
+        // Right: from 16 inside its right edge to the frame's, down to 16
+        // above its bottom; bottom: from its left to there; the corner.
+        assert_eq!(
+            rects,
+            [
+                rect(684, 100, 216, 384),
+                rect(100, 484, 584, 116),
+                rect(684, 484, 216, 116)
+            ]
+        );
+        // Its column 583 row for row, its row 383 column for column, their
+        // pixel.
+        let srcs: Vec<_> = pieces.iter().map(|(_, src)| *src).collect();
+        let r = |x: f64, y: f64, w: f64, h: f64| Rectangle::new((x, y).into(), (w, h).into());
+        assert_eq!(
+            srcs,
+            [
+                r(583.0, 0.0, 1.0, 384.0),
+                r(0.0, 383.0, 584.0, 1.0),
+                r(583.0, 383.0, 1.0, 1.0)
+            ]
+        );
+        // As large as its frame or larger: nothing.
+        assert!(extended(place, place, rect(0, 0, 600, 400), 16).is_empty());
+        assert!(extended(place, place, rect(0, 0, 500, 300), 16).is_empty());
+        // Only wider: the right and the corner, cut to the frame.
+        let wider: Vec<_> = extended(place, place, rect(0, 0, 700, 400), 16)
+            .into_iter()
+            .map(|(dst, _)| dst)
+            .collect();
+        assert_eq!(wider, [rect(584, 0, 116, 384), rect(584, 384, 116, 16)]);
     }
 }

@@ -47,20 +47,21 @@ impl State {
     }
 
     /// `window` was asked for a new size to snap, maximize or come back
-    /// from either (`asked`): drawn as it shows now, with its shadow, it
-    /// fades into the new once that commit moves its frame (`animation`).
-    /// Without a screen, and fullscreen, it changes at once.
-    pub fn reshape_picture(&mut self, window: &Window, asked: Serial) {
+    /// from either (`asked`): the commit that has it moves its frame from
+    /// where it is now (`animation`). Without a screen, and fullscreen, it
+    /// changes at once.
+    pub fn reshape_frame(&mut self, window: &Window, asked: Serial) {
         let Some(geometry) = self.space.element_geometry(window) else {
             return;
         };
-        let frame = crate::decorations::frame(window, geometry).to_physical(1);
-        let Some(shot) = self.window_picture(window, false) else {
+        let shows = self.gpu.as_ref().is_some_and(|gpu| gpu.shows());
+        if !shows || crate::windows::fullscreen(window) {
             self.animations.stop_reshape(window);
             return;
-        };
-        self.animations
-            .reshape(window, shot.app, shot.picture, frame, shot.kept, asked);
+        }
+        let frame = crate::decorations::frame(window, geometry).to_physical(1);
+        let app = crate::windows::app_id(window);
+        self.animations.reshape(window, app, frame, asked);
     }
 
     /// `window` as it shows now, drawn into a picture while its buffers are
