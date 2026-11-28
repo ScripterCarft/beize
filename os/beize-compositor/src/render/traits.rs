@@ -1,6 +1,8 @@
 //! Smithay's renderer traits for `VkRenderer`: binding targets, importing
 //! shm and dmabufs, reading back.
 
+use std::cell::OnceCell;
+
 use super::*;
 
 impl VkRenderer {
@@ -53,7 +55,11 @@ impl VkRenderer {
         set.into_iter().collect()
     }
 
-    /// Copies `region` of an image to the CPU, waiting for it.
+    /// Copies `region` of an image to the CPU with a submission of its own,
+    /// without waiting: the mapping waits when it is read (`map_texture`),
+    /// as Smithay's GLES renderer reads into a pixel buffer and maps it
+    /// later. Until 0.5.133 it waited here, and the background's tone
+    /// held the frame of each change of appearance some 20 ms.
     pub(super) fn read_image(
         &mut self,
         image: vk::Image,
@@ -81,18 +87,22 @@ impl VkRenderer {
             region,
             family: self.family,
         };
-        let submission = self.submit(None, Some(&copy));
-        let result = submission.and_then(|value| {
-            self.shared.wait(value)?;
-            let mut data = vec![0; bytes as usize];
-            // SAFETY: the copy is done; the mapping holds `bytes` bytes.
-            unsafe { std::ptr::copy_nonoverlapping(pointer, data.as_mut_ptr(), bytes as usize) };
-            Ok(data)
-        });
-        self.shared
-            .defer(self.submitted, Garbage::Buffer { buffer, memory });
+        let submission = match self.submit(None, Some(&copy)) {
+            Ok(submission) => submission,
+            Err(e) => {
+                self.shared
+                    .defer(self.submitted, Garbage::Buffer { buffer, memory });
+                return Err(e);
+            }
+        };
         Ok(VkMapping {
-            data: result?,
+            shared: self.shared.clone(),
+            buffer,
+            memory,
+            pointer,
+            bytes: bytes as usize,
+            submission,
+            data: OnceCell::new(),
             size: region.size,
             fourcc,
         })
@@ -303,12 +313,61 @@ impl ImportDma for VkRenderer {
 
 impl ImportDmaWl for VkRenderer {}
 
-/// Pixels read back from the GPU.
-#[derive(Debug)]
+/// Pixels read back from the GPU (`read_image`): in a host buffer until
+/// the copy's submission is done, then copied out once when mapped.
 pub struct VkMapping {
-    data: Vec<u8>,
+    shared: Arc<Shared>,
+    buffer: vk::Buffer,
+    memory: beize_vulkan::memory::Memory,
+    /// The buffer's mapping, `bytes` long, alive as long as `memory`.
+    pointer: *const u8,
+    bytes: usize,
+    submission: u64,
+    data: OnceCell<Vec<u8>>,
     size: Size<i32, Buffer>,
     fourcc: Fourcc,
+}
+
+impl VkMapping {
+    /// Whether the copy is done: mapping it would not wait.
+    pub fn ready(&self) -> bool {
+        self.shared.completed() >= self.submission
+    }
+
+    /// The pixels, waiting for the copy if it is not done.
+    fn pixels(&self) -> Result<&[u8]> {
+        if let Some(data) = self.data.get() {
+            return Ok(data);
+        }
+        self.shared.wait(self.submission)?;
+        let mut data = vec![0; self.bytes];
+        // SAFETY: the copy is done (waited for); the mapping holds `bytes`
+        // bytes and lives until `Drop` defers the buffer.
+        unsafe { std::ptr::copy_nonoverlapping(self.pointer, data.as_mut_ptr(), self.bytes) };
+        Ok(self.data.get_or_init(|| data))
+    }
+}
+
+impl std::fmt::Debug for VkMapping {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VkMapping")
+            .field("size", &self.size)
+            .field("fourcc", &self.fourcc)
+            .field("submission", &self.submission)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for VkMapping {
+    fn drop(&mut self) {
+        self.shared.defer(
+            self.submission,
+            Garbage::Buffer {
+                buffer: self.buffer,
+                memory: self.memory,
+            },
+        );
+    }
 }
 
 impl Texture for VkMapping {
@@ -379,7 +438,7 @@ impl ExportMem for VkRenderer {
     }
 
     fn map_texture<'a>(&mut self, mapping: &'a VkMapping) -> Result<&'a [u8]> {
-        Ok(&mapping.data)
+        mapping.pixels()
     }
 }
 

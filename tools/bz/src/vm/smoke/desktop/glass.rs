@@ -194,8 +194,12 @@ pub(super) fn control_center_glass(
         shell_count(shell, "appearance Dark")?,
         shell_count(shell, "appearance Light")?,
     );
+    let dark_measured = compositor_count(shell, DARK_MEASURED)?;
     click(qmp, screen, tile, 1)?;
     wait_for_shell_count(shell, "appearance Dark", darks + 1)?;
+    // The dark background's strip behind the menu bar comes back from the
+    // GPU without a frame waiting for it (`Backdrop::measure`), and arrives.
+    wait_for_compositor_count(shell, DARK_MEASURED, dark_measured + 1)?;
     wait_until_screen(machine, "glass-dark", |shown| {
         check(shown, GLASS_TINT_DARK, GLASS_DENSE_DARK, false)
     })?;
@@ -211,10 +215,14 @@ pub(super) fn control_center_glass(
         "  ok: over a terminal full of text the control center's dense glass hid the text and \
          came out at {light_tone:.3} light ({light_expected:.3} by its recipe), {dark_tone:.3} \
          dark ({dark_expected:.3}); its title held {light_contrast:.1}:1 and \
-         {dark_contrast:.1}:1"
+         {dark_contrast:.1}:1; the dark background's tone came back from the GPU"
     );
     Ok(())
 }
+
+/// The compositor measured a dark background behind the menu bar
+/// (`backdrop.rs` `tone`).
+const DARK_MEASURED: &str = "background behind the menu bar: luminance .*, Dark";
 
 /// The darkest (`darkest`) or lightest pixel's relative luminance in `xs` ×
 /// `ys`.

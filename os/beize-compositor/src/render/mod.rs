@@ -50,6 +50,7 @@ pub use frame::VkFrame;
 pub use sync::{pending, signalled_at};
 pub use target::{Target, VkFramebuffer};
 pub use texture::VkTexture;
+pub use traits::VkMapping;
 
 /// Frames recorded or on the GPU at once.
 const IN_FLIGHT: usize = 2;

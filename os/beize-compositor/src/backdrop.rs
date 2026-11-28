@@ -19,7 +19,7 @@
 //! shows the bar opaque there).
 
 use crate::error::{Context, Result, error};
-use crate::render::{Material, VkRenderer, VkTexture};
+use crate::render::{Material, VkMapping, VkRenderer, VkTexture};
 use beize_draw::{measures, tokens};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
@@ -120,6 +120,15 @@ impl Appearance {
         }
     }
 
+    /// The menu bar's ink the appearance suggests: its background is light
+    /// in light, dark in dark (Beize's own background, ADR 0028 §6).
+    fn tone(self) -> Tone {
+        match self {
+            Appearance::Light => Tone::Light,
+            Appearance::Dark => Tone::Dark,
+        }
+    }
+
     fn tint(self) -> tokens::Tint {
         match self {
             Appearance::Light => tokens::TINT_LIGHT,
@@ -217,6 +226,9 @@ pub struct Backdrop {
     /// The same, as the glass reads it.
     picture: VkTexture,
     tone: Tone,
+    /// The strip behind the menu bar on its way back from the GPU; until
+    /// it is (`measure`), `tone` is what the appearance suggests.
+    measuring: Option<VkMapping>,
     scrim: TextureBuffer<VkTexture>,
     /// The glass below the menu bar over a fullscreen window (`plate`)
     /// until `LiveGlass` first gives it what lies behind: drawn again when
@@ -227,8 +239,8 @@ pub struct Backdrop {
 }
 
 impl Backdrop {
-    /// Draws the background with the next frame and measures it behind the
-    /// menu bar (waiting for the GPU, once per background); `generation`
+    /// Draws the background with the next frame and reads back the strip
+    /// behind the menu bar without waiting for it (`measure`); `generation`
     /// numbers it.
     pub fn new(
         renderer: &mut VkRenderer,
@@ -238,7 +250,8 @@ impl Backdrop {
     ) -> Result<Backdrop> {
         let buffer: Size<i32, Buffer> = (size.w, size.h).into();
         let wallpaper = renderer.draw_wallpaper(buffer, appearance.index())?;
-        let tone = tone(renderer, &wallpaper)?;
+        let strip = Rectangle::from_size((buffer.w, BAR_STRIP.min(buffer.h)).into());
+        let measuring = Some(renderer.copy_texture(&wallpaper, strip, Fourcc::Abgr8888)?);
         let scrim = scrim(renderer)?;
         // Opaque: nothing below it is drawn.
         let opaque = Some(vec![Rectangle::from_size(buffer)]);
@@ -250,7 +263,8 @@ impl Backdrop {
             appearance,
             wallpaper,
             picture,
-            tone,
+            tone: appearance.tone(),
+            measuring,
             scrim,
             plate: (Id::new(), CommitCounter::default(), None),
             generation,
@@ -324,11 +338,25 @@ impl Backdrop {
     /// The menu bar's ink: on glass over a fullscreen window (`plate`) as
     /// the appearance has it, else as measured on the background.
     pub fn bar_tone(&self, on_plate: bool) -> Tone {
-        match (on_plate, self.appearance) {
-            (false, _) => self.tone,
-            (true, Appearance::Light) => Tone::Light,
-            (true, Appearance::Dark) => Tone::Dark,
+        if on_plate {
+            self.appearance.tone()
+        } else {
+            self.tone
         }
+    }
+
+    /// Takes the tone from the strip read back once the GPU is done with
+    /// it: a frame or two after the background is drawn, never waiting.
+    /// Whether it is still on its way.
+    pub fn measure(&mut self, renderer: &mut VkRenderer) -> bool {
+        let Some(mapping) = self.measuring.take_if(|m| m.ready()) else {
+            return self.measuring.is_some();
+        };
+        match renderer.map_texture(&mapping) {
+            Ok(pixels) => self.tone = tone(pixels, self.size.w),
+            Err(e) => tracing::warn!("measuring the background: {e}; ink as the appearance has it"),
+        }
+        false
     }
 
     /// The background, behind everything.
@@ -540,16 +568,12 @@ pub enum Behind {
     SnapPreview,
 }
 
-/// How light `wallpaper` is behind the menu bar, the scrim over it as a
-/// frame blends it (on the colours as encoded): its strip read back
-/// (waiting for the GPU), the mean relative luminance against white ink's
+/// How light the background is behind the menu bar, the scrim over it as
+/// a frame blends it (on the colours as encoded): the mean relative
+/// luminance of its strip `pixels`, `width` wide, against white ink's
 /// least contrast.
-fn tone(renderer: &mut VkRenderer, wallpaper: &VkTexture) -> Result<Tone> {
-    let size = smithay::backend::renderer::Texture::size(wallpaper);
-    let strip = Rectangle::from_size((size.w, BAR_STRIP.min(size.h)).into());
-    let mapping = renderer.copy_texture(wallpaper, strip, Fourcc::Abgr8888)?;
-    let pixels = renderer.map_texture(&mapping)?;
-    let width = size.w.max(1) as usize;
+fn tone(pixels: &[u8], width: i32) -> Tone {
+    let width = width.max(1) as usize;
     let mut sum = 0.0;
     let mut n = 0.0;
     for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
@@ -565,7 +589,7 @@ fn tone(renderer: &mut VkRenderer, wallpaper: &VkTexture) -> Result<Tone> {
         Tone::Dark
     };
     tracing::info!("background behind the menu bar: luminance {luminance:.3}, {tone:?}");
-    Ok(tone)
+    tone
 }
 
 /// The scrim: one column, stretched across the screen; black,

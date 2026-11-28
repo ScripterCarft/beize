@@ -239,7 +239,9 @@ impl State {
         };
         let upper = scene::lend(source, true, shown, &mut elements);
         let mut plated = false;
+        let mut measuring = false;
         if let Some(backdrop) = &mut self.backdrop {
+            measuring = backdrop.measure(gpu.renderer());
             let glass = plate.map(|band| backdrop.plate(band));
             plated = glass.is_some();
             self.shell_windows.set_tone(backdrop.bar_tone(plated));
@@ -359,6 +361,12 @@ impl State {
             }
         }
         self.watch_flip();
+        // The background's tone comes back from the GPU with this frame at
+        // the latest: the next frame takes it, even if nothing else changes.
+        if measuring {
+            self.redraw = true;
+            self.schedule_render();
+        }
         self.animate_cursor(began);
         self.animations.end(shown_at);
     }
