@@ -49,7 +49,7 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 
 **Nächster Schritt:**
 1. Phase C ohne eigene Oberfläche: **C0 Skalierung nach ADR 0034** (angenommen 29.11.: gleiche
-   physische Größe überall, keine Prozent-Stufen; Schritte 1–2 erledigt, weiter mit 3), dann Ton, dann Updates. Apps installieren:
+   physische Größe überall, keine Prozent-Stufen; Schritte 1–3 erledigt, weiter mit 4), dann Ton, dann Updates. Apps installieren:
    der Besitzer möchte ein eigenes Format, aber jede App wie bei macOS installierbar (z. B.
    JetBrains Toolbox) – vor dem Bau gemeinsam besprechen. Mitteilungen bekommt das Facelift.
    Was der Besitzer will (29.11.): kein Store mit Such-UI nötig, sondern ein verlässliches
@@ -82,19 +82,29 @@ ein Configure. Compositor: Global, jede Fläche hört den Faktor (Anlage, jeder 
 Titelleisten fremder Apps mit dem Faktor gerastert. Belegt: Faktor 1 pixelgleich bis auf die
 Uhr; 4K mit 1,5 Text, Menüs und Terminal scharf in 1440p-Größe.
 
-**Als Nächstes C0 Schritt 3** (Shell in logischen Punkten; Bestandsaufnahme 29.11.):
-- App-Symbole: `beize-shell/src/apps.rs` wählt die Datei für `size` Pixel – bei 1,5 ein zu
-  kleines Bitmap, hochgezogen; die Wahl muss Größe × Faktor kennen (das Atlas rastert schon
-  in Pixeln, `glyphs.image(path, size)`), also den Faktor an die Szene oder die Wahl beim
-  Zeichnen.
-- „Auf ganzen Pixeln“ gerundet in Punkten (`dock.rs` 62–68, 422; `bar.rs` 93; `menu.rs`
-  `(ROW * SCALE).round()`): bei gebrochenem Faktor halbe Pixel; `quads` rastet Rechtecke
-  ohnehin ein – prüfen, was Punkt-Rundung noch braucht, und Kommentare „px“ → Punkte
-  (`measures::SCALE` → `MACOS_TO_BEIZE`, ADR 0034 §8).
-- `beize-terminal/src/view.rs` (123, 310) nennt Fenstergrößen Pixel.
-- Offen dazu: Zeigerbilder von Clients (`cursor.rs` `surface_image`) zeigen ihre Pixel 1:1
-  ohne ihren `buffer_scale` – bei Faktor > 1 falsch groß (Mutter skaliert sie); Beize hat
-  noch keine App, die eigene Zeigerbilder schickt.
+**C0 Schritt 3 erledigt (dfe9f3e, 29.11.):** Die Shell liegt in Punkten.
+- App-Symbole tragen alle Größen ihres Themes (`beize_draw::IconFiles`); die Datei wählt erst
+  `Scene::quads` nach Größe × Faktor (Icon Theme Specification). Vorher galt die Datei für
+  56 px überall: Alt+Tab und das Abzeichen des Dialogs bekamen sie verkleinert, bei 1,5 das
+  Dock hochgezogen.
+- Zeigerbilder von Clients sind so groß wie ihre Fläche in Punkten, aus dem Puffer auf den
+  Faktor umgerechnet, beim Wechsel des Faktors neu (wie Mutter). Vorher Pixel für Pixel, der
+  Hotspot (Punkte) als Pixel genommen.
+- `measures::SCALE` heißt `MACOS_TO_BEIZE`; Kommentare sagen Punkte, wo sie Punkte meinen.
+- Rundungen in Punkten bleiben (wie GTK 4: ganze logische Einheiten, der Renderer rastet auf
+  Pixel); Regel an der Szene und in ADR 0034 §5. Belegt: alle 28 Galeriebilder pixelgleich
+  (auch die Uhr); Tests mit Gegenprobe.
+
+**Als Nächstes C0 Schritt 4** (Vorgabefaktor aus dem EDID):
+- `scale.rs` `chosen(size)` liest heute nur `BEIZE_SCALE`; `output.rs` hat `size_mm` aus dem
+  EDID. Dazu: ppi aus Breite in Pixeln und mm, Faktor = ppi / 109, `snapped`, nie unter 1.
+- Unplausible mm (0, Beamer, VMs) verwerfen wie Mutter (`meta_monitor_calculate_mode_scale`:
+  Grenzen im Quelltext belegen), dann nach Auflösung (4K → 2), sonst 1.
+- eDP (Laptop) mit eigenem Bezug: die Zahl aus Mutters Rechnung belegen, nicht schätzen.
+- Vorrang: `BEIZE_SCALE` vor dem Vorgabefaktor. Unit-Tests mit den Beispielen aus ADR §2.
+- **Für Schritt 5 (Galerie in drei Größen):** Die Shell meldet Klickziele in Punkten
+  („menu bar buttons …“), `@click` und der Smoke klicken in Bildschirmpixeln
+  (`console.rs` `click`). Bei Faktor ≠ 1 also mal Faktor rechnen, an einer Stelle im Smoke.
 
 **Was sich mit B3.2/B3.3 sichtbar änderte** (Regeln aus ADR 0033, keine neuen Werte):
 Dialog-Radius 26 → 28; Feld und Menü-Hervorhebung Radius 10 → 12, die Hervorhebung 4 statt 6
@@ -225,7 +235,7 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
 ### Phase C: Systeme, je mit eigenem ADR, auf A und B
 
 0. **Skalierung je Bildschirm** (Besitzer 28.11.: in HD groß, auf 1440p wie heute, auf 4K
-   kleiner): heute ist `measures::SCALE` 1,25 fest einkompiliert und gilt für jeden Bildschirm.
+   kleiner): ADR 0034, Schritte 1–3 erledigt (oben).
    Vorbild Mutter/KWin/niri: Skalierung je Ausgang nach physischer Größe und Abstand
    (EDID-mm → ppi), gebrochen über `wp_fractional_scale_v1` + `wp_viewporter`; Beize UI zeichnet
    in logischen Punkten. Eigenes ADR, vor den Einstellungen (dort wählbar). Die Tokens sind dafür
