@@ -30,9 +30,9 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
      NVK/nouveau (Einreichen, GSP), nicht die Clients. Nicht weiter untersucht; ein
      Werkzeug dafür wäre die Zeit von Submit bis zum ersten Zeitstempel je Bild in Mesa.
   3. **Menüs:** 43-mal geschlossen, 49 späte Bilder dabei. Der Besitzer sah beim Wechsel mit
-     den Pfeiltasten: „sieht aus wie 10 fps, hängt bisschen“. Das ist Verhalten/Leistung, nicht
-     Aussehen: vor oder in D mit dem Mechanismus belegen (Schließ-Animation und neues Menü je
-     Pfeiltaste), nicht nur neu gestalten.
+     den Pfeiltasten: „sieht aus wie 10 fps, hängt bisschen“. Verhalten/Leistung, nicht
+     Aussehen: **vor D beheben** (Mechanismus im Code belegen: Schließ-Animation und neues
+     Menü je Pfeiltaste), auf Hardware bestätigt im Messbau zur Skalierung (Besitzer, 29.11.).
 - **Upstream:** `docs/upstream.md` (27.11. geprüft): nouveau GSP-IRQDEST in Mainline (7.4, Cc
   stable); systemd #44842 „needs-rework“, v2 und die run0-Fassung für main liegen in `~/upstream`.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
@@ -41,13 +41,14 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 ## Als Nächstes: der Gesamtplan (28.11., Facelift 29.11.)
 
 **Wo wir stehen (29.11.):** Phase A fertig, B1 fertig, B2 entfallen, B3.1 auf Hardware
-abgenommen, **B3.2/B3.3 technisch erledigt** (8bead68: Menüs, Dialog, Feld, Alt+Tab, Fenster,
+abgenommen, **B3.2/B3.3 technisch erledigt, B3.4 erledigt** (8bead68: Menüs, Dialog, Feld, Alt+Tab, Fenster,
 Titelleiste, Menüleiste aus `tokens`; `beize-ui::theme` entfernt). Messbau 0.5.135 gebaut.
 
 **Nächster Schritt:**
-1. Ohne Messbau bis D: B3.4 parley 0.13, B4 (Verhalten), Phase C ohne eigene
-   Oberfläche. Die Skalierung je Bildschirm (C0) prüft der Besitzer vor D noch einmal genau
-   auf Hardware (29.11.).
+1. B4 (Verhalten), darin der Menüwechsel mit den Pfeiltasten (oben 3), dann Phase C ohne
+   eigene Oberfläche.
+2. Ein Messbau vor D: die Skalierung je Bildschirm (C0), die der Besitzer genau prüft, und
+   der Menüwechsel (Besitzer, 29.11.).
 
 **Was sich mit B3.2/B3.3 sichtbar änderte** (Regeln aus ADR 0033, keine neuen Werte):
 Dialog-Radius 26 → 28; Feld und Menü-Hervorhebung Radius 10 → 12, die Hervorhebung 4 statt 6
@@ -63,7 +64,6 @@ Grund auf gestaltet.
     und Menüleiste aus `tokens` statt eigener Zahlen, damit das Facelift Werte an einer Stelle
     ändert. Keine Wertefeinarbeit mehr (die offenen Gutachten-Werte unten wandern ins
     Facelift).
-  - B3.4 parley 0.13.
   - B4, soweit es Verhalten ist (Ausblenden als Zustand, Dock-Klick, polkit-Text).
   - Phase C ohne eigene Oberfläche: C0 Skalierung je Bildschirm (Voraussetzung, um im Facelift
     HD, 1440p und 4K zu prüfen), Ton, Apps installieren, Updates.
@@ -160,7 +160,9 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
   2. **Erledigt (8bead68), technisch:** Menüs, Dialog, Feld, Alt+Tab, Pillen auf `tokens`.
   3. **Erledigt (8bead68), technisch:** Fenster, Titelleiste, Menüleiste auf `tokens`. Die
      Menüleiste über Vollbild liegt seit B3.1 auf dichtem Glas, Tinte nach Erscheinungsbild.
-  4. Schrift: parley 0.13 (Dependabot #45) zusammen mit der Schriftskala.
+  4. **Erledigt:** parley 0.13, skrifa 0.49, resvg 0.50, xkbcommon 0.9 (Dependabot #45);
+     `Layout::align` entfällt (parley richtet beim Umbruch aus). Die Gewichte der Menüleiste
+     aus `tokens` (App-Name 600 statt 700).
 - **B4 Abläufe:**
   - „Ausblenden“ als eigener Zustand (heute minimiert es; „Alle einblenden“ holt auch absichtlich
     Minimiertes);
