@@ -6,9 +6,9 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 ## Stand (29.11.2026)
 
 - **M3 Compositor:** Desktop mit Shell (ADR 0028 (a)–(f)) läuft auf dem PC des Besitzers
-  (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6 (dd6ec7c). **Messbau 0.5.134**
-  (Branch/Tag `measure/desktop-0.5.134`, 1c0f1ee) ist am 29.11. getestet und ausgewertet
-  (unten).
+  (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6 (5f34ec2). **Messbau 0.5.135**
+  (Branch/Tag `measure/desktop-0.5.135`) ist gebaut und liegt auf dem Stick: der **letzte
+  Messbau vor Phase D** (Besitzer, 29.11.). 0.5.134 ist ausgewertet (unten).
 - **Animationen (ADR 0032) fertig, auf Hardware abgenommen** (0.5.131: „viel besser“, 0.5.132:
   „sah schon gut aus“). Schließen animiert seit 0.5.132 auf Hardware (Beize-UI-Apps rissen beim
   Beenden die Verbindung ab, a716d2d). Alt+Tab-Ring 0,1 s (Besitzer, 28.11.).
@@ -25,8 +25,8 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
      Lösen des Adressbereichs) wirkt: Freigaben ≥ 1 ms 326 → 3, die längste 18,65 → 1,73 ms;
      `vm_bind failed` 0, nouveau-Fehler 0. Kein Pool nötig. Der Besitzer sendet den Patch
      (`docs/upstream.md`).
-  2. **Hell/Dunkel: in 0.5.134 nicht gelöst, seitdem behoben (0737df3, auf Hardware
-     offen).** 8 Wechsel, 16 späte Bilder: genau zwei je Wechsel, beide
+  2. **Hell/Dunkel: in 0.5.134 nicht gelöst, seitdem behoben (0737df3), 0.5.135 prüft es**
+     (späte Bilder nach einem Wechsel, Tintensprünge = zwei Töne an die Shell je Wechsel). 8 Wechsel, 16 späte Bilder: genau zwei je Wechsel, beide
      mit `scene` 6–8 ms (0.5.133: eines mit ~21 ms).
      - Bild 1: `Backdrop::new` legt bei jedem Wechsel ein neues Bild in Bildschirmgröße an
        (2560×1440, ~15 MB) und zeichnet den Hintergrund neu.
@@ -45,8 +45,10 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
      - Von 84 „late (GPU)“ warteten 36 über 1 ms, bevor die GPU überhaupt anfing (`stalled`,
        Mittel 1,36 ms). Die GPU war also mit anderer Arbeit beschäftigt.
      - Wahrscheinlich die Shell oder das Terminal, die zugleich zeichnen (NVK ohne
-       GPU-Priorität). Das ist erschlossen, nicht belegt: Die GPU-Zeiten der Shell hat 0.5.134
-       entgegen dem Plan **nicht** gemessen (der Messbau hat nur `pacing.rs` erweitert).
+       GPU-Priorität). Das ist erschlossen, nicht belegt. **0.5.135 misst es:** Beize UI
+       (Shell, Terminal) schreibt Zeitstempel um jedes Bild, kalibriert auf CLOCK_MONOTONIC wie
+       der Compositor; `hw-test.sh` sagt je spätem oder langsamem Compositor-Bild, wer auf der
+       GPU war, während es wartete und während es lief.
   - Daneben: Einrasten beginnt mit einem Bild `scene` 6,3 ms (198,98 s). Noch nicht
     untersucht.
 - **Upstream:** `docs/upstream.md` (27.11. geprüft): nouveau GSP-IRQDEST in Mainline (7.4, Cc
@@ -57,16 +59,23 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 ## Als Nächstes: der Gesamtplan (28.11., Facelift 29.11.)
 
 **Wo wir stehen (29.11.):** Phase A fertig, B1 fertig, B2 entfallen, B3.1 auf Hardware
-abgenommen. Messbau 0.5.134 ist ausgewertet (oben). Einrasten auf Hardware abgenommen
-(Besitzer 29.11.: „die Titelleiste beim Einrasten ist jetzt besser. Gut.“).
+abgenommen, **B3.2/B3.3 technisch erledigt** (8bead68: Menüs, Dialog, Feld, Alt+Tab, Fenster,
+Titelleiste, Menüleiste aus `tokens`; `beize-ui::theme` entfernt). Messbau 0.5.135 gebaut.
 
 **Nächster Schritt:**
-1. Hell/Dunkel: **gebaut** (0737df3): beide Hintergründe je Größe vorab, der Wechsel wählt nur
-   aus, Tönung per Tabelle. Auf Hardware im nächsten Messbau: 0 späte Bilder nach einem Wechsel,
-   keine springende Tinte.
-2. Ursache 3 belegen: im nächsten Messbau die GPU-Zeiten der Shell und des Terminals neben
-   denen des Compositors.
-3. Die Fundament-Stufen von B (unten).
+1. Besitzer: 0.5.135 liegt auf dem Stick (D:eize-0.5.135, D:eize-test); Test auf
+   Hardware, Ergebnisse nach `~/hw-logs`. Er misst Hell/Dunkel und die GPU-Zeiten von Shell und Terminal (oben 2 und 3);
+   ansehen: Menüs, Dialog, Alt+Tab, Fenster auf `tokens` (Hinweise unten).
+2. Danach ohne Messbau bis D: B3.4 parley 0.13, B4 (Verhalten), Phase C ohne eigene
+   Oberfläche. Die Skalierung je Bildschirm (C0) prüft der Besitzer vor D noch einmal genau
+   auf Hardware (29.11.).
+
+**Was sich mit B3.2/B3.3 sichtbar änderte** (Regeln aus ADR 0033, keine neuen Werte):
+Dialog-Radius 26 → 28; Feld und Menü-Hervorhebung Radius 10 → 12, die Hervorhebung 4 statt 6
+eingerückt (konzentrisch); Alt+Tab konzentrisch (Fläche 28, Kachel 16 im Abstand 12,
+Vorschaubild 12); Fehlertext „Gefahr“ statt Apples Rot; Kürzel und Platzhalter in Tinte 2;
+Dialogtitel 600 statt 700; Fenstertitel in der Tinte der Palette (#1d1d1d / #f2f2f2 statt
+#1a1a1a / Weiß); dunkles Feld Weiß 8 % statt 9 % (der Kontrast-Test).
 
 **Der Weg bis zum Facelift (Besitzer, 29.11.):** Beize wird erst fertig gebaut, dann einmal von
 Grund auf gestaltet.
@@ -104,10 +113,16 @@ Grund auf gestaltet.
 **Vom Besitzer auf Hardware (28.11.):** Das neue Glas gefällt (Kontrollzentrum, Dock-Glas,
 Haarlinie, dunkle Menüs, Dock-Menü an der Kante). B3.1 ist damit abgenommen, B3.2 baut darauf auf.
 
-**Offen aus dem Gutachten für B3.2:**
-- Dialog-Werte: Ränder 20 statt 12, Knopf 35 statt 32, Text bei 28.
+**Offen fürs Facelift (Gutachten und Funde aus B3.2/B3.3):**
+- Dialog-Werte: Ränder 20 statt 12, Knopf 35 statt 32, Text bei 28 (dann ist auch der Dialog
+  konzentrisch).
 - Menüzeilen 30 statt 28.
-- Alt+Tab-Auswahl „Fläche gewählt“.
+- Alt+Tab-Auswahl „Fläche gewählt“; die Pillen der Leiste „Fläche gewählt“ (ADR 0033 §6; heute
+  die vom Besitzer gewählten Werte, `tokens::Bar`).
+- Platzhalter im dunklen Feld: Tinte 2 hält im schwersten Fall (dunkles Glas über Weiß) nur
+  2 : 1 (`tokens.rs`, Test); vorher ~2,5 : 1, im Hellen ~1,7 → jetzt ~6 : 1.
+- Die Ampelfarben der Titelleiste stehen in `titlebar.rs` (zum `Look` gehörig, nicht in
+  `tokens`).
 - Zur Entscheidung des Besitzers: die Tinte der transparenten Menüleiste (weiß auf hellem
   Hintergrund 2,3 : 1, Regel aus ADR 0028 §3, bewusst wie macOS).
 
@@ -157,21 +172,15 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
   - Es gibt einen Satz Tokens, keine Unterordner in `build/gallery/`.
   - Die Bilder in `D:\beize-ref\` bleiben Anregung, keine Vorlage: Aufnehmen, was zu einem
     Desktop für Maus und Tastatur passt.
-- **B3 Umbau in Stufen**, jede vom Gutachter geprüft. Die Hardware-Abnahme läuft gebündelt mit
-  der Messung der späten Bilder.
+- **B3 Umbau in Stufen.** Die Hardware-Abnahme läuft gebündelt mit 0.5.135.
   1. **Material: erledigt**, auf Hardware abgenommen (0.5.133, 28.11.). `beize-draw::tokens` mit
      Kontrast-Test (Compile-Zeit-Prüfung für Raster und Radien); `beize_glass_v1` mit Dichten
      und Schattenhöhen (`floating`, `resting`); flüssiges Glas, Grundglas, Rauch und Gauß-Pässe
      entfernt; Kontrollzentrum und Dock im abgenommenen Layout auf Beize-Glas, Haarlinie,
      Menüleiste über Vollbild dicht. Smoke `control_center_glass`.
-  2. **Als Nächstes:** Menüs, Dialog, Feld, Alt+Tab und Pillen auf Tokens (Radien aus `tokens`,
-     dazu die offenen Werte aus dem Gutachten oben):
-     - konzentrisch;
-     - Fehlerrot mit 4,5:1;
-     - Alt+Tab-Auswahl leiser als Vollblau.
-  3. Fenster (Radius = Element aus `tokens`, heute fest 16 in `corners.rs`), Titelleiste und
-     Menüleiste; dabei die Menüleiste über Vollbild: helle Schrift auf dunklem dünnem Glas über
-     einem weißen Vollbild hält nur ~1,3 : 1 (vor ADR 0033 ebenso).
+  2. **Erledigt (8bead68), technisch:** Menüs, Dialog, Feld, Alt+Tab, Pillen auf `tokens`.
+  3. **Erledigt (8bead68), technisch:** Fenster, Titelleiste, Menüleiste auf `tokens`. Die
+     Menüleiste über Vollbild liegt seit B3.1 auf dichtem Glas, Tinte nach Erscheinungsbild.
   4. Schrift: parley 0.13 (Dependabot #45) zusammen mit der Schriftskala.
 - **B4 Abläufe:**
   - „Ausblenden“ als eigener Zustand (heute minimiert es; „Alle einblenden“ holt auch absichtlich
