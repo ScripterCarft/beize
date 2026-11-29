@@ -69,6 +69,7 @@ Prüfen aller Quellen: `./bz verify`
 | `pcre2` | Nicholas Wilson | `A955 3620 4A3B B489 7152 3128 2A98 E77E B6F2 4CA8` | keyserver.ubuntu.com; deckungsgleich mit `SECURITY.md` des Projekts; signiert mit Unterschlüssel `BACF 71F1 0404 D576 1C09 D392 021D E40B FB63 B406` |
 | `polkit` | polkit signiert weder Tags (leichtgewichtig) noch Commits und veröffentlicht keine eigenen Archive (geprüft 2026-10-11) | Commit des Release-Tags gepinnt |
 | `procps-ng` | Craig Small | `5D2F B320 B825 D939 04D2 0519 3938 F96B DF50 FEA5` | keys.openpgp.org (keyserver.ubuntu.com hat eine Fassung, die 2026-10-17 abläuft; diese gilt bis 2028-09-16); deckungsgleich mit Arch Linux' `validpgpkeys`; signiert mit Unterschlüssel `5D3D F0F5 38B3 27C0 AA7A 77A2 0221 66C0 FF3C 84E3` |
+| `pulseaudio` | Arun Raghavan (asymptotic.io; PulseAudio-Maintainer) | `52DF A7B8 BAC7 4687 C8A8 8EF4 8165 E3D1 987E 2132` | keyserver.ubuntu.com; signiert die Release-Tags (17.0), die Archive nicht |
 | `seatd` | seatd signiert weder Tags noch Archive (geprüft 2026-10-21) | Commit des Release-Tags gepinnt; derselbe Tag, aus dem Arch Linux baut |
 | `sed` | Jim Meyering | `155D 3FC5 00C8 3448 6D1E EA67 7FD9 FCCB 000B EEEE` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
 | `systemd` | Luca Boccassi | `AC24 AAC7 DDC4 20F1 8ECA 6B91 286B F7EF CD77 241E` | keyserver.ubuntu.com, signierter Git-Tag |
