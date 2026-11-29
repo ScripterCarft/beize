@@ -12,6 +12,7 @@ Prüfen aller Quellen: `./bz verify`
 | Schlüsselbund | Signiert von | Fingerprint | Bezogen über |
 | --- | --- | --- | --- |
 | `acl` | Andreas Grünbacher (signiert attr und acl) | `259B 3792 B3D6 D319 212C C4DC D5BF 9FEB 0313 653A` | keyserver.ubuntu.com |
+| `alsa` | ALSA Release Team (Package Signing Key v1; signiert alsa-lib und alsa-ucm-conf) | `F04D F507 37AC 1A88 4C4B 3D71 8380 596D A6E5 9C91` | keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys` |
 | `bash` | Chet Ramey | `7C01 35FB 088A AF6C 66C6 50B9 BB58 69F0 64EA 74AB` | GNU-Keyring |
 | `binutils` | Nick Clifton | `3A24 BC1E 8FB4 09FA 9F14 3718 13FC EF89 DD9E 3C4F` | GNU-Keyring |
 | `ca-certificates` | Weder Mozillas `certdata.txt` noch curls PEM-Auszug daraus sind signiert (geprüft 2026-10-09) | Datei per SHA-256 gepinnt, über HTTPS von curl.se, Prüfsumme deckungsgleich mit der veröffentlichten `.sha256` |
