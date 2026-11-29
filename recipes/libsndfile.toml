@@ -49,6 +49,12 @@ cpe = ["cpe:2.3:a:libsndfile_project:libsndfile"]
 "CVE-2024-50612" = "in ogg_vorbis.c, not built (no Vorbis)"
 "CVE-2024-50613" = "in mpeg_l3_encode.c, not built (no MPEG)"
 "CVE-2025-56226" = "in mpeg_l3_encode.c, not built (no MPEG)"
+# Checked 2026-11-29: built, but reached only by opening a file through
+# libsndfile, which nothing in the image does. libpulse (src/pulse) never
+# calls it; only pacat and pactl do (sndfile-util.c), and they live on bz's
+# test medium. Revisit when a program in the image reads sound files.
+"CVE-2025-52194" = "the IRCAM reader; no program in the image opens files through libsndfile (libpulse never calls it, pacat/pactl are test tools)"
+"CVE-2026-37555" = "IMA ADPCM in WAV; no program in the image opens files through libsndfile (libpulse never calls it, pacat/pactl are test tools)"
 
 [files]
 image = [

@@ -63,11 +63,10 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      Sitzung) nach der Display-Sitzung des Nutzers; PipeWire 1.6.12 schickt den rtkit-Aufruf
      ohne Antwort und sieht ein „Access denied“ nie (master behandelt die Antwort).
      Offen aus Stufe 2:
-     - **Entscheidung des Besitzers:** libsndfile 1.2.2 (2023, signiert) hat zwei offene
-       NVD-Lücken in gebautem Code (CVE-2025-52194 IRCAM, CVE-2026-37555 IMA-ADPCM in WAV);
-       erreichbar nur über pacat/pactl (Test-Medium), libpulse ruft libsndfile nie auf
-       (`src/pulse`). Empfehlung: mit dieser Begründung in `[sbom.cve-ignore]`. Bis dahin ist
-       `bz cve` rot (wöchentlicher CI-Lauf).
+     - libsndfile 1.2.2 (2023, das letzte signierte Release): alle fünf NVD-Lücken bewertet
+       (`recipes/libsndfile.toml`, Besitzer 29.11.). Zwei liegen in gebautem Code (IRCAM,
+       IMA-ADPCM), erreichbar nur, wenn ein Programm im Image Dateien über libsndfile öffnet –
+       neu prüfen, sobald eins das tut (etwa Systemklänge aus Dateien); oder ein neues Release.
      - Exposition wie die Units kommen (rtkit 7,0, pipewire 7,4, pipewire-pulse 6,7,
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
