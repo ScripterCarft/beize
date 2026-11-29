@@ -71,15 +71,30 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **CI-Stand beim Wechsel:** Lauf 46306336153 (82f6f4d) baut mit dem neuen Buildroot neu,
-     dauert lange. Stufe 3 lokal committen und erst pushen, wenn er grün ist – ein Push
-     bricht den laufenden Lauf ab (`cancel-in-progress`).
-   - **Stufe 3 als Nächstes:** sbc, fdk-aac-free (Fedora, wtaymans), liblc3, bluez 5.88,
-     iwd 3.12 (+ ell), PipeWire `-Dbluez5=enabled` mit den Codecs, im WirePlumber-Drop-in
-     (`recipes/wireplumber.toml`) `hardware.bluetooth` wieder an; Smoke mit
-     `hci_vhci`/`mac80211_hwsim`, im Szenario `sound` oder daneben. Stufe 4: Shell
-     (libpulse-FFI – `libpulse-dev` liegt schon im Buildroot –, sd-bus zu BlueZ/iwd, MPRIS,
-     Helligkeit logind/DDC-CI, Geräte-Kette). Stufe 5: ein Messbau.
+   - **Push ausstehend (29.11. abends):** Stufe 3 und die Doku-Commits liegen nur lokal auf
+     `main` (Gate grün). Erst pushen, wenn CI-Lauf 46306336153 (82f6f4d, Buildroot-Neubau)
+     grün ist: `gh run list -L 3`. Ist er rot, zuerst die Ursache dort klären.
+   - **Stufe 3 erledigt** (lokal committet, siehe oben): sbc 2.2, fdk-aac-free 2.0.3, liblc3
+     1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
+     PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
+     Bluetooth. bluetoothd über `bluetooth.target`, iwd über eine eigene udev-Regel am
+     Funkgerät (`ieee80211`); WLAN per networkd (`80-beize-wlan.network`, Metrik 600, Kabel
+     jetzt 100). PKCS#8-Parser fest im Kernel statt iwds `modules-load.d` (sonst liefe
+     `systemd-modules-load` bei jedem Start). Eigener PipeWire-Patch 0001: kein Fehler, wenn
+     UPower fehlt (`docs/upstream.md`). `bz outdated` kennt `latest = { fedora = … }`.
+     Smoke `sound` prüft auch: ohne Hardware läuft nichts; btvirt-Controller → bluetoothd an,
+     A2DP und HFP bei BlueZ, SBC/AAC/LC3 geladen; hwsim-Zugangspunkt von iwd, Anmeldung mit
+     gespeichertem Netz, DHCP mit Metrik 600 neben dem Kabel mit 100; keine Warnung.
+     Offen aus Stufe 3:
+     - Finden und Koppeln zweier Controller prüft erst der Test der Shell (Stufe 4): Suchen
+       braucht einen Agenten, der mit BlueZ verbunden bleibt.
+     - iwds D-Bus-Regel lässt nur `wheel`/`netdev` an iwd. Ein Standardnutzer könnte kein
+       WLAN wählen (macOS erlaubt es): in Stufe 4 entscheiden, mit Vorbild.
+     - Kein UPower: das Headset bekommt keinen Akkustand des Rechners (auf dem PC des
+       Besitzers ohnehin keiner); mit Laptops neu prüfen.
+   - **Stufe 4 als Nächstes:** Shell (libpulse-FFI – `libpulse-dev` liegt schon im
+     Buildroot –, sd-bus zu BlueZ/iwd als Agent, MPRIS, Helligkeit logind/DDC-CI,
+     Geräte-Kette). Stufe 5: ein Messbau (btmon, wpctl auf dem Messzweig).
    - Quellen zum Lesen in WSL `~/scratch/src` (pipewire, wireplumber, bluez, iwd,
      pulseaudio, alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR.
