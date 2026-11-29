@@ -7,10 +7,8 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 
 - **M3 Compositor:** Desktop mit Shell (ADR 0028 (a)–(f)) läuft auf dem PC des Besitzers
   (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6 (dd6ec7c). **Messbau 0.5.134**
-  (Branch/Tag `measure/desktop-0.5.134`, 1c0f1ee) ist gebaut und liegt seit 29.11. auf dem
-  Stick (`D:\beize-0.5.134`, `D:\beize-test`, byteweise verglichen); der Hardware-Test des
-  Besitzers läuft. Der letzte ausgewertete Messbau ist 0.5.133
-  (`~/hw-logs/results-20261128-193402`, mit binärem Journal).
+  (Branch/Tag `measure/desktop-0.5.134`, 1c0f1ee) ist am 29.11. getestet und ausgewertet
+  (unten).
 - **Animationen (ADR 0032) fertig, auf Hardware abgenommen** (0.5.131: „viel besser“, 0.5.132:
   „sah schon gut aus“). Schließen animiert seit 0.5.132 auf Hardware (Beize-UI-Apps rissen beim
   Beenden die Verbindung ab, a716d2d). Alt+Tab-Ring 0,1 s (Besitzer, 28.11.).
@@ -20,48 +18,77 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
   26.3.1, LLVM 23.1.6, Vulkan 1.4.369, linux-firmware 20261124, neun Basis-Pakete, Rust-Locks.
   xkeyboard-config bleibt 2.48 (#20). Dependabot #45 (parley 0.13, skrifa 0.49, resvg 0.50,
   xkbcommon 0.9) rot: parleys API (`Layout::align`) – gehört zur Schrift im UI-Overhaul.
-- **Späte Bilder, 0.5.133 ausgewertet (28.11.):** je Animation gegen 0.5.132 „dialog closes“
-  57 → 1, „comes back“ 44 → 2, „dialog appears“ 38 → 4, „menu closes“ 52 → 20, „moves“ 18 → 15.
-  Die Phase `begin` (dort lag 0.5.132 die Freigabe) ist leer. Was blieb, hat drei Ursachen, alle
-  im Code belegt:
-  1. **Hell/Dunkel umschalten** (alle späten Bilder mit Szene ~21 ms im Kontrollzentrum):
-     `Backdrop::new` las den Hintergrund-Streifen über `read_image` zurück, das einreichte und
-     sofort wartete. Behoben (ed3c3ac): Kopie wie Smithays GLES zweistufig, abgeholt im ersten
-     Bild danach (`Backdrop::measure`); Smoke wartet auf die gemessene dunkle Tönung.
-  2. **Lange Freigaben** (326 ≥ 1 ms, bis 18,65 ms): NVK gibt jedem gekachelten Bild auf
-     Turing+ einen eigenen Adressbereich (PTE-Art `GENERIC_MEMORY` 0x06,
-     `nvk_image_plane_bind`), auch im Sub-Allokator; `nvkmd_nouveau_va_free` löst ihn mit
-     synchronem `VM_BIND`, der Kernel wartet auf den Bind-Job (`nouveau_sched.c`
-     `dma_fence_wait`). Beim Ziehen/Größe-Ändern stand die Bildschleife so bis 18 ms (zählt nicht
-     als „late“, zeigt sich als „change to screen“ bis 17 ms). Anlegen kostet dagegen kaum
-     (Szene ≤ 0,4 ms beim Öffnen). Behoben mit eigenem Mesa-Patch (37bb708,
-     `recipes/patches/mesa/0001`, asynchrones Lösen; der Besitzer sendet ihn, `docs/upstream.md`).
-     Darum **kein Pool** (A1): ohne die synchronen Lösungen bringt er nichts mehr.
-  3. **„late (GPU)“ beim Schließen von Menüs und Ziehen:** eingereicht 2–4 ms vor dem vblank,
-     die GPU braucht in diesen Bildern 2–3,8 ms statt median 0,4 (Blur bis 2 ms statt 0,25).
-     Erschlossen, nicht belegt: der GPU-Takt nach Leerlauf (§9 CLAUDE.md) oder die Shell, die
-     zugleich zeichnet (NVK ohne GPU-Priorität). Klärt 0.5.134 mit den GPU-Zeiten der Shell.
+- **Späte Bilder, 0.5.134 ausgewertet (29.11.,** `~/hw-logs/results-20261129-105800`**):**
+  116 späte Bilder in der Sitzung (0.5.133: 117), 64 während Animationen. Die Zahlen je Animation
+  sind nicht direkt vergleichbar: Diesmal 31-mal gezogen statt 10-mal.
+  1. **Freigaben: gelöst.** Der Mesa-Patch (37bb708, `recipes/patches/mesa/0001`, asynchrones
+     Lösen des Adressbereichs) wirkt: Freigaben ≥ 1 ms 326 → 3, die längste 18,65 → 1,73 ms;
+     `vm_bind failed` 0, nouveau-Fehler 0. Kein Pool nötig. Der Besitzer sendet den Patch
+     (`docs/upstream.md`).
+  2. **Hell/Dunkel: nicht gelöst.** 8 Wechsel, 16 späte Bilder: genau zwei je Wechsel, beide
+     mit `scene` 6–8 ms (0.5.133: eines mit ~21 ms).
+     - Bild 1: `Backdrop::new` legt bei jedem Wechsel ein neues Bild in Bildschirmgröße an
+       (2560×1440, ~15 MB) und zeichnet den Hintergrund neu.
+     - Bild 2: `Backdrop::measure` → `tone()` rechnet für 2560×32 Pixel je drei `powf`. Das
+       kostet 1,9 ms auf diesem PC (`rustc -O`, gleiche Rechnung). Der Rest der ~7 ms ist nicht
+       belegt.
+     - Dazu ein sichtbarer Fehler: Bis zur Messung gilt `appearance.tone()`. Beim Wechsel auf
+       Hell bekommt die Shell erst „Light“ und 14 ms später „Dark“ (gemessen 0,367: weiße
+       Tinte). Die Tinte der Menüleiste springt also einmal hin und her.
+     - **Lösung:** Hintergründe beider Erscheinungen einmal je Bildschirmgröße anlegen (beim
+       Start hinter dem Schwarz), Tönung je Hintergrund einmal messen (Tabelle statt `powf` je
+       Pixel). Der Wechsel wählt dann nur noch aus: keine neuen Bilder, keine Messung, kein
+       Tintensprung. 15 MB VRAM mehr.
+  3. **„late (GPU)“: GPU-Takt nach Leerlauf widerlegt.** 1397 Bilder mit GPU > 1,5 ms
+     (Mittel 1,89, Blur nur 0,25), davon **0 nach einer Pause**, alle mitten im Bildfluss.
+     - Von 84 „late (GPU)“ warteten 36 über 1 ms, bevor die GPU überhaupt anfing (`stalled`,
+       Mittel 1,36 ms). Die GPU war also mit anderer Arbeit beschäftigt.
+     - Wahrscheinlich die Shell oder das Terminal, die zugleich zeichnen (NVK ohne
+       GPU-Priorität). Das ist erschlossen, nicht belegt: Die GPU-Zeiten der Shell hat 0.5.134
+       entgegen dem Plan **nicht** gemessen (der Messbau hat nur `pacing.rs` erweitert).
+  - Daneben: Einrasten beginnt mit einem Bild `scene` 6,3 ms (198,98 s). Noch nicht
+    untersucht.
 - **Upstream:** `docs/upstream.md` (27.11. geprüft): nouveau GSP-IRQDEST in Mainline (7.4, Cc
   stable); systemd #44842 „needs-rework“, v2 und die run0-Fassung für main liegen in `~/upstream`.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
 - **CI:** schneller Lauf je Push, nachts voll; zuletzt alles grün. Push braucht entsperrtes 1Password.
 
-## Als Nächstes: der Gesamtplan (28.11.)
+## Als Nächstes: der Gesamtplan (28.11., Facelift 29.11.)
 
 **Wo wir stehen (29.11.):** Phase A fertig, B1 fertig, B2 entfallen, B3.1 auf Hardware
-abgenommen. Messbau 0.5.134 liegt beim Besitzer. Danach kommen B3.2, B3.3, B3.4, dann B4 und
-Phase C.
+abgenommen. Messbau 0.5.134 ist ausgewertet (oben). Offen ist nur noch das Urteil des Besitzers
+über Einrasten und Maximieren.
 
-**Nächster Schritt: 0.5.134 auswerten** (Ergebnisse in `D:\beize-test\results-*`, dann nach
-`~/hw-logs/`):
-- (a) Freigaben mit dem Mesa-Patch: `freed … in X ms` soll unter 1 ms fallen, ohne
-  `vm_bind failed` und ohne Fehler im Kernel-Log.
-- (b) Hell/Dunkel im Kontrollzentrum ohne spätes Bild.
-- (c) Für Ursache 3 die GPU-Zeit der Shell neben der des Compositors in denselben Bildern
-  (Takt nach Pause oder Shell).
-- Dazu das Urteil des Besitzers über das neue Einrasten und Maximieren.
+**Nächster Schritt:**
+1. Hell/Dunkel ohne spätes Bild (Lösung oben unter 2.).
+2. Ursache 3 belegen: im nächsten Messbau die GPU-Zeiten der Shell und des Terminals neben
+   denen des Compositors.
+3. Die Fundament-Stufen von B (unten).
 
-Danach B3.2. Es hängt nicht an den Messwerten und kann beginnen, während der Besitzer testet.
+**Der Weg bis zum Facelift (Besitzer, 29.11.):** Beize wird erst fertig gebaut, dann einmal von
+Grund auf gestaltet.
+- **Erst das Grundgerüst** – alles, worauf das Design später steht:
+  - B3.2/B3.3 nur noch technisch: Menüs, Dialog, Feld, Alt+Tab, Pillen, Fenster, Titelleiste
+    und Menüleiste aus `tokens` statt eigener Zahlen, damit das Facelift Werte an einer Stelle
+    ändert. Keine Wertefeinarbeit mehr (die offenen Gutachten-Werte unten wandern ins
+    Facelift).
+  - B3.4 parley 0.13.
+  - B4, soweit es Verhalten ist (Ausblenden als Zustand, Dock-Klick, polkit-Text).
+  - Phase C ohne eigene Oberfläche: C0 Skalierung je Bildschirm (Voraussetzung, um im Facelift
+    HD, 1440p und 4K zu prüfen), Ton, Apps installieren, Updates.
+- **Dann das Facelift (Phase D):** ein Agent auf hoher Stufe übernimmt Beize wie ein liegen
+  gebliebenes Projekt, das er zu einem verkaufsfertigen Betriebssystem macht.
+  - Er hat Freiheit über alles: jedes UI-Element, jeden Wert, Farben, Abläufe, Kürzel. Er sieht
+    jedes Element und jeden Zustand an, in HD, 1440p und 4K gleich groß, bis alles harmoniert
+    und nichts zu groß oder zu klein ist.
+  - Die Bilder in `D:\beize-ref\` sind Anregung, keine Vorlage.
+  - Fest zu lösen: Vollbild. Beim Zoomen sieht man oben und unten den Hintergrund.
+  - Maßstab: „Minimal ist nicht möglichst wenig, sondern möglichst viel Intuition“, wie macOS
+    oder visionOS: die wichtigen Infos überall, alles reagiert sofort.
+  - Was dem Besitzer schon gefällt, erkennt er selbst. Es wird ihm nicht vorgegeben (Beispiele
+    stehen in der Erinnerung des Besitzers, nicht hier).
+- **Direkt danach, im neuen Design:** Sperrbildschirm, Mitteilungen (C1) und alles weitere mit
+  eigener Oberfläche.
 
 **Einrasten neu (3c61fa9, e14c249, dd6ec7c; auf Hardware zum ersten Mal in 0.5.134):**
 - Der Besitzer sah auf 0.5.133, wie die Titelleiste beim Einrasten wuchs und überblendete:
