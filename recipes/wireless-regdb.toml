@@ -1,0 +1,35 @@
+# The wireless regulatory database (ADR 0035): which channels and how much
+# transmit power each country allows. cfg80211 loads regulatory.db as
+# firmware and checks its signature (regulatory.db.p7s) against the keys
+# built into the kernel (CFG80211_USE_KERNEL_REGDB_KEYS) – without it Wi-Fi
+# keeps to the world domain, the narrowest. The files of the release as
+# upstream signs them, as Fedora installs them (`make install`); rebuilding
+# would need upstream's private key for the signature.
+name = "wireless-regdb"
+version = "2026.09.03"
+stage = "target"
+
+[source]
+latest = { release-monitoring = 15257 }
+url = "https://cdn.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-{version}.tar.xz"
+sha256 = "b22e0901227b820cd1c280abe681a15b773a5103a5e10dc442e94ebb34cbf58d"
+signature = "https://cdn.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-{version}.tar.sign"
+signed = "uncompressed"
+keyring = "wireless-regdb"
+
+[build]
+script = '''
+install -Dm644 "$SRC/regulatory.db" "$SRC/regulatory.db.p7s" -t "$PKG/usr/lib/firmware"
+'''
+
+[sbom]
+# As Fedora's package states it.
+license = "ISC"
+# No CPE: data; the NVD lists no product for it.
+cpe = []
+
+[files]
+image = [
+  "usr/lib/firmware/regulatory.db",
+  "usr/lib/firmware/regulatory.db.p7s",
+]

@@ -63,10 +63,13 @@ fn sort(recipe: &Recipe, files: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     let mut used = BTreeSet::new();
     let mut found = String::new();
     let mut shipped = Vec::new();
-    if !recipe.files.omit.is_empty() {
+    if !(recipe.files.omit.is_empty()
+        && recipe.files.descend.is_empty()
+        && recipe.files.runtime.is_empty())
+    {
         let _ = writeln!(
             found,
-            "  {}: [files] omit is for linux-firmware only",
+            "  {}: [files] omit, descend and runtime are for linux-firmware only",
             recipe.name
         );
     }

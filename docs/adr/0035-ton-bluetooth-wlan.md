@@ -170,9 +170,11 @@ die Firmware für sie.
 Jedes Gerät durchläuft eine Kette: **Hardware da → Treiber gebunden → Firmware geladen →
 Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
 
-1. **Beim Bauen:** `bz hw-check <journal>` prüft neben PCI auch USB-Geräte (das Journal
-   nennt sie mit `idVendor`/`idProduct`) und ob die Firmware der zuständigen Treiber im Image
-   liegt (§4).
+1. **Beim Bauen:** Jede Firmware, die ein Treiber anfordert, liegt im Image, oder der Bau
+   bricht (§4). `bz hw-check <journal>` prüft neben PCI auch USB-Geräte: Das Journal nennt
+   sie mit `idVendor`/`idProduct` (`CONFIG_USB_ANNOUNCE_NEW_DEVICES`, wie Fedora). Ein
+   Treiber, der nach Klasse geht (USB-Audio, HID), entscheidet erst beim Start; das Journal
+   kennt die Klassen der Schnittstellen nicht.
 2. **Im Smoke**, mit den Testgeräten des Kernels, so wie sich die Projekte selbst testen:
    - Ton: eine emulierte HDA-Karte (`intel-hda` + `hda-duplex`, `-audiodev none`), derselbe
      Treiber wie auf dem PC des Besitzers;

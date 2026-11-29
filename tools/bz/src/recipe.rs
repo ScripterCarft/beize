@@ -82,10 +82,17 @@ pub struct Files {
     /// Files only for building other packages, each with its reason.
     #[serde(default)]
     pub build: Vec<BuildOnly>,
-    /// linux-firmware only: firmware the kernel's modules request that the
-    /// image leaves out, each with its reason (`crate::firmware`).
+    /// linux-firmware only (`crate::firmware`), each with its reason:
+    /// firmware the kernel's modules request that the image leaves out,
     #[serde(default)]
-    pub omit: Vec<Omitted>,
+    pub omit: Vec<FirmwareRule>,
+    /// requested names whose driver steps down from the version it names
+    /// to the newest one there is,
+    #[serde(default)]
+    pub descend: Vec<FirmwareRule>,
+    /// and names a driver composes at run time, which `modinfo` lacks.
+    #[serde(default)]
+    pub runtime: Vec<FirmwareRule>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,7 +104,7 @@ pub struct BuildOnly {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Omitted {
+pub struct FirmwareRule {
     /// Pattern below `/usr/lib/firmware`, as the modules name the file.
     pub path: String,
     pub why: String,

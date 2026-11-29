@@ -24,3 +24,16 @@ omit = [
   # owner's RTX 3070 Ti (ADR 0027). Remove this when nouveau drops 535.
   { path = "nvidia/*/gsp/*-535.113.01.bin", why = "older GSP release, never loaded beside 570.144 (59 MiB)" },
 ]
+# What modinfo does not tell (ADR 0035 §4).
+descend = [
+  # iwlwifi names only the newest API of each chip family and steps down
+  # until a file loads (iwl-drv.c, iwl_request_firmware); it also names
+  # steps of chips never sold (A0 silicon), which linux-firmware lacks.
+  { path = "iwlwifi-*", why = "iwlwifi loads the newest firmware at or below the API it names" },
+]
+runtime = [
+  # btintel builds the name of newer controllers' firmware from their
+  # hardware variant while it runs (btintel.c, btintel_get_fw_name_tlv:
+  # intel/ibt-%04x-%04x.sfi and .ddc); modinfo lists only the oldest.
+  { path = "intel/ibt-*", why = "btintel composes its firmware names at run time (the AX211's Bluetooth among them)" },
+]

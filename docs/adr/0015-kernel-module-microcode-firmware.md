@@ -74,13 +74,21 @@ Microcode und Firmware lieferte Beize nicht aus.
   Der Kernel spielt ihn ein, bevor er sonst etwas tut; ein Microcode-Update ist Teil
   des signierten Images.
 - **Firmware aus linux-firmware, nur was ein gebautes Modul anfordert**
-  (`modinfo -F firmware`). Bisher fordert keines welche an; `bz` bricht ab, sobald eines
-  es tut – die Auswahl kommt mit dem ersten solchen Treiber (WLAN, Bluetooth, GPU).
+  (`modinfo -F firmware`), ergänzt um das, was `modinfo` nicht sagt (ADR 0035 §4). Im Rezept
+  von linux-firmware steht jede Regel mit Grund, und jede muss treffen:
+  - `omit`: angefordert, aber nie geladen, etwa ältere GSP-Firmware neben der neuen;
+  - `descend`: Der Treiber nennt seine neueste Version und probiert abwärts (iwlwifi);
+    `bz` nimmt die neueste vorhandene darunter. Nennt er eine Chip-Stufe, von der
+    linux-firmware gar keine Datei hat (nie verkauftes A0-Silizium), bleibt sie draußen;
+  - `runtime`: Namen, die der Treiber erst zur Laufzeit bildet (btintel, `intel/ibt-*`).
+
+  Was ein Paket selbst mitbringt (`regulatory.db` aus wireless-regdb), gehört dem Paket.
+  Jede andere fehlende Anforderung bricht den Bau.
 - **Prüfungen:** `bz smoke` verlangt Lockdown „integrity“, einen Treiber für jedes
   PCI-Gerät der VM (Brücken ausgenommen) und dass der Kernel ein unsigniertes Modul
   abweist (per fw_cfg hineingereicht), dasselbe Modul signiert aus dem Image aber lädt.
-  `bz hw-check <journal>` zeigt vor einer Installation, welches PCI-Gerät eines echten
-  Rechners im Image einen Treiber hat.
+  `bz hw-check <journal>` zeigt vor einer Installation, welches PCI- und USB-Gerät eines
+  echten Rechners im Image einen Treiber hat.
 
 ## Konsequenzen
 

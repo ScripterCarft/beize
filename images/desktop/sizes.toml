@@ -1,7 +1,7 @@
 # What the desktop weighs (see the base's sizes.toml): its whole /usr, and
 # the programs it adds.
 
-usr = 164016
+usr = 200296
 
 [programs]
 "usr/lib/beize/beize-compositor" = 7574

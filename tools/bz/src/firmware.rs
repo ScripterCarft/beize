@@ -4,6 +4,13 @@
 //! a relative symlink to the one copy, as `copy-firmware.sh` installs it.
 //! Uncompressed: `/usr`'s EROFS compresses them already (zstd), and the
 //! kernel need not unpack them before handing them to the device.
+//!
+//! `modinfo` is not the whole truth for every driver (ADR 0035 §4), so the
+//! recipe adds two rules, each with its reason and each needing a match:
+//! `descend` for drivers that name their newest version and step down to
+//! what is there (iwlwifi), `runtime` for names a driver composes while it
+//! runs (btintel). A name a package already ships (wireless-regdb's
+//! `regulatory.db`) is that package's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -16,7 +23,7 @@ use anyhow::{Context, Result, bail};
 use crate::files;
 use crate::kernel::{self, Kernel};
 use crate::paths::Paths;
-use crate::recipe::{Omitted, Recipe};
+use crate::recipe::{Files, FirmwareRule, Recipe};
 use crate::say;
 use crate::stamp::{Fingerprint, Stamp};
 use crate::tree;
@@ -28,12 +35,15 @@ const FIRMWARE_DIR: &str = "usr/lib/firmware";
 
 /// Installs the firmware `kernel`'s modules request into `root`.
 pub fn install(paths: &Paths, kernel: &Kernel, root: &Path) -> Result<()> {
-    let requested = requested(paths, kernel)?;
+    let dest = root.join(FIRMWARE_DIR);
+    let requested: BTreeSet<String> = requested(paths, kernel)?
+        .into_iter()
+        .filter(|name| !dest.join(name).exists())
+        .collect();
     if requested.is_empty() {
         return Ok(());
     }
     let tree = build(paths, &requested)?;
-    let dest = root.join(FIRMWARE_DIR);
     fs::create_dir_all(&dest)?;
     util::run(
         Command::new("cp")
@@ -83,11 +93,19 @@ fn build(paths: &Paths, requested: &BTreeSet<String>) -> Result<PathBuf> {
     let top = source.stem()?;
     let work = tree::recreate(&paths.work.join("firmware-src"))?;
     extract(&archive, &work, &[format!("{top}/WHENCE")])?;
-    let links = parse_links(&fs::read_to_string(work.join(&top).join("WHENCE"))?);
+    let whence = Whence::parse(&fs::read_to_string(work.join(&top).join("WHENCE"))?);
+    let chosen = choose(&recipe.files, requested, &whence)?;
+    if !chosen.unreleased.is_empty() {
+        say!(
+            "  firmware: {} names of chips linux-firmware has no file for (unreleased steps), left out",
+            chosen.unreleased.len()
+        );
+    }
 
-    let resolved = requested
+    let resolved = chosen
+        .names
         .iter()
-        .map(|name| Ok((name.clone(), resolve(&links, name)?)))
+        .map(|name| Ok((name.clone(), resolve(&whence.links, name)?)))
         .collect::<Result<BTreeMap<_, _>>>()?;
     let files: BTreeSet<&String> = resolved.values().collect();
     extract(
@@ -127,14 +145,9 @@ fn build(paths: &Paths, requested: &BTreeSet<String>) -> Result<PathBuf> {
 
 /// `requested` without what linux-firmware's `[files] omit` leaves out. Each
 /// entry needs a reason and must match a request, so none outlives its cause.
-fn kept(omit: &[Omitted], requested: &BTreeSet<String>) -> Result<BTreeSet<String>> {
+fn kept(omit: &[FirmwareRule], requested: &BTreeSet<String>) -> Result<BTreeSet<String>> {
     for entry in omit {
-        if entry.why.trim().is_empty() {
-            bail!(
-                "linux-firmware: omitting {} needs a reason (why)",
-                entry.path
-            );
-        }
+        reasoned("omit", entry)?;
         if !requested
             .iter()
             .any(|name| files::matches(&entry.path, name))
@@ -150,6 +163,168 @@ fn kept(omit: &[Omitted], requested: &BTreeSet<String>) -> Result<BTreeSet<Strin
         .filter(|name| !omit.iter().any(|entry| files::matches(&entry.path, name)))
         .cloned()
         .collect())
+}
+
+fn reasoned(table: &str, rule: &FirmwareRule) -> Result<()> {
+    if rule.why.trim().is_empty() {
+        bail!("linux-firmware: {table} {} needs a reason (why)", rule.path);
+    }
+    Ok(())
+}
+
+/// What linux-firmware's `WHENCE` says is in the archive: every file and
+/// every link, by its name from the top.
+struct Whence {
+    files: BTreeSet<String>,
+    links: BTreeMap<String, String>,
+}
+
+impl Whence {
+    fn parse(text: &str) -> Self {
+        let files = text
+            .lines()
+            .filter_map(|line| {
+                line.strip_prefix("File:")
+                    .or_else(|| line.strip_prefix("RawFile:"))
+            })
+            .map(|name| name.trim().trim_matches('"').to_owned())
+            .collect();
+        Self {
+            files,
+            links: parse_links(text),
+        }
+    }
+
+    /// `name` reaches a file in the archive, through links or not.
+    fn has(&self, name: &str) -> Result<bool> {
+        Ok(self.files.contains(&resolve(&self.links, name)?))
+    }
+
+    /// Every name in the archive, files and links.
+    fn names(&self) -> impl Iterator<Item = &String> {
+        self.files.iter().chain(self.links.keys())
+    }
+}
+
+/// The firmware the image gets for the modules' requests.
+#[derive(Debug, Default, PartialEq)]
+struct Chosen {
+    names: BTreeSet<String>,
+    /// Requested names whose whole family linux-firmware lacks: chips that
+    /// were never sold in that step (iwlwifi names A0 silicon too).
+    unreleased: Vec<String>,
+}
+
+/// `requested` as the drivers will find it in linux-firmware: a name that
+/// is there as it is; one a `descend` rule covers as the newest version at
+/// or below it; and everything a `runtime` rule names. A request that is
+/// not there and no rule covers stops the build, as does a rule without a
+/// match.
+fn choose(rules: &Files, requested: &BTreeSet<String>, whence: &Whence) -> Result<Chosen> {
+    let mut chosen = Chosen::default();
+    let mut used = BTreeSet::new();
+    for name in requested {
+        if whence.has(name)? {
+            chosen.names.insert(name.clone());
+            continue;
+        }
+        let Some(rule) = rules
+            .descend
+            .iter()
+            .find(|rule| files::matches(&rule.path, name))
+        else {
+            bail!("{name}: a module requests it, but linux-firmware does not have it");
+        };
+        used.insert(&rule.path);
+        match descend(name, whence)? {
+            Step::Found(file) => {
+                chosen.names.insert(file);
+            }
+            Step::Unreleased => chosen.unreleased.push(name.clone()),
+        }
+    }
+    for rule in &rules.descend {
+        reasoned("descend", rule)?;
+        if !used.contains(&rule.path) {
+            bail!(
+                "linux-firmware: descend {} covers no missing firmware a module requests",
+                rule.path
+            );
+        }
+    }
+    for rule in &rules.runtime {
+        reasoned("runtime", rule)?;
+        let matching: Vec<String> = whence
+            .names()
+            .filter(|name| files::matches(&rule.path, name))
+            .cloned()
+            .collect();
+        if matching.is_empty() {
+            bail!(
+                "linux-firmware: runtime {} matches nothing in linux-firmware",
+                rule.path
+            );
+        }
+        chosen.names.extend(matching);
+    }
+    Ok(chosen)
+}
+
+/// Where stepping down from a missing name ends.
+#[derive(Debug, PartialEq)]
+enum Step {
+    /// The newest file of the family at or below the name's version.
+    Found(String),
+    /// linux-firmware has no file of the family at all.
+    Unreleased,
+}
+
+/// The version of `<family>-<version>.ucode` as iwlwifi orders it
+/// (`iwl-drv.c`): API numbers up to 102, then core releases `c<N>` above all
+/// of them (`ENCODE_CORE_AS_API`). A family's `.pnvm` goes with its ucode.
+fn version(name: &str) -> Option<(&str, u32)> {
+    let stem = name.strip_suffix(".ucode")?;
+    let (family, version) = stem.rsplit_once('-')?;
+    let key = match version.strip_prefix('c') {
+        Some(core) => 1000 + core.parse::<u32>().ok()?,
+        None => version.parse().ok()?,
+    };
+    Some((family, key))
+}
+
+/// Steps down from `name`, which linux-firmware lacks, as the driver does
+/// when it loads: the newest file of its family at or below its version.
+/// A family the archive has but nothing at or below stops the build, and so
+/// does a missing `.pnvm` of a family that is there.
+fn descend(name: &str, whence: &Whence) -> Result<Step> {
+    let in_family = |family: &str| {
+        whence
+            .names()
+            .filter_map(|other| version(other).filter(|(f, _)| *f == family))
+            .map(|(_, key)| key)
+            .collect::<Vec<_>>()
+    };
+    if let Some(family) = name.strip_suffix(".pnvm") {
+        if in_family(family).is_empty() {
+            return Ok(Step::Unreleased);
+        }
+        bail!("{name}: linux-firmware has the family's firmware, but not this file");
+    }
+    let Some((family, wanted)) = version(name) else {
+        bail!("{name}: a descend rule covers it, but it has no version to step down from");
+    };
+    let versions = in_family(family);
+    if versions.is_empty() {
+        return Ok(Step::Unreleased);
+    }
+    let Some(best) = versions.into_iter().filter(|key| *key <= wanted).max() else {
+        bail!("{name}: linux-firmware has only newer firmware of this family");
+    };
+    let found = whence
+        .names()
+        .find(|other| version(other) == Some((family, best)))
+        .context("the version found has a name")?;
+    Ok(Step::Found(found.clone()))
 }
 
 /// Extracts exactly `members` from `archive` into `dir`; tar fails when one
@@ -257,7 +432,7 @@ mod tests {
         ]
         .map(str::to_owned)
         .into();
-        let omit = |path: &str, why: &str| Omitted {
+        let omit = |path: &str, why: &str| FirmwareRule {
             path: path.to_owned(),
             why: why.to_owned(),
         };
@@ -269,6 +444,123 @@ mod tests {
         assert_eq!(kept, ["nvidia/ga102/gsp/gsp-570.144.bin".to_owned()].into());
         assert!(super::kept(&[omit("nvidia/*/gsp/*-999.bin", "x")], &requested).is_err());
         assert!(super::kept(&[omit("nvidia/*/gsp/*-535.113.01.bin", " ")], &requested).is_err());
+    }
+
+    /// linux-firmware's layout for iwlwifi and btintel, shortened.
+    const WIRELESS: &str = "Driver: iwlwifi\n\
+                            File: intel/iwlwifi/iwlwifi-so-a0-gf-a0-86.ucode\n\
+                            Link: iwlwifi-so-a0-gf-a0-86.ucode -> intel/iwlwifi/iwlwifi-so-a0-gf-a0-86.ucode\n\
+                            File: intel/iwlwifi/iwlwifi-so-a0-gf-a0-89.ucode\n\
+                            Link: iwlwifi-so-a0-gf-a0-89.ucode -> intel/iwlwifi/iwlwifi-so-a0-gf-a0-89.ucode\n\
+                            File: intel/iwlwifi/iwlwifi-so-a0-gf-a0.pnvm\n\
+                            Link: iwlwifi-so-a0-gf-a0.pnvm -> intel/iwlwifi/iwlwifi-so-a0-gf-a0.pnvm\n\
+                            File: intel/iwlwifi/iwlwifi-gl-c0-fm-c0-101.ucode\n\
+                            Link: iwlwifi-gl-c0-fm-c0-101.ucode -> intel/iwlwifi/iwlwifi-gl-c0-fm-c0-101.ucode\n\
+                            File: intel/iwlwifi/iwlwifi-gl-c0-fm-c0-c103.ucode\n\
+                            Link: iwlwifi-gl-c0-fm-c0-c103.ucode -> intel/iwlwifi/iwlwifi-gl-c0-fm-c0-c103.ucode\n\
+                            File: intel/iwlwifi/iwlwifi-gl-c0-fm-c0-c109.ucode\n\
+                            Link: iwlwifi-gl-c0-fm-c0-c109.ucode -> intel/iwlwifi/iwlwifi-gl-c0-fm-c0-c109.ucode\n\
+                            Driver: btusb\n\
+                            File: intel/ibt-0040-0041.sfi\n\
+                            File: intel/ibt-0040-0041.ddc\n\
+                            Link: intel/ibt-0040-4150.sfi -> ibt-0040-0041.sfi\n";
+
+    fn rule(path: &str) -> FirmwareRule {
+        FirmwareRule {
+            path: path.to_owned(),
+            why: "because".to_owned(),
+        }
+    }
+
+    fn rules(descend: &[&str], runtime: &[&str]) -> Files {
+        Files {
+            descend: descend.iter().map(|path| rule(path)).collect(),
+            runtime: runtime.iter().map(|path| rule(path)).collect(),
+            ..Files::default()
+        }
+    }
+
+    fn set(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn iwlwifi_versions_order_as_the_driver_steps_down() {
+        assert_eq!(version("iwlwifi-x-89.ucode"), Some(("iwlwifi-x", 89)));
+        assert_eq!(version("iwlwifi-x-c107.ucode"), Some(("iwlwifi-x", 1107)));
+        assert!(version("iwlwifi-x-102.ucode") < version("iwlwifi-x-c100.ucode"));
+        assert_eq!(version("iwlwifi-x.pnvm"), None);
+        assert_eq!(version("regulatory.db"), None);
+    }
+
+    #[test]
+    fn a_missing_version_steps_down_to_the_newest_below() {
+        let whence = Whence::parse(WIRELESS);
+        let requested = set(&[
+            // There as it is.
+            "iwlwifi-so-a0-gf-a0-89.ucode",
+            "iwlwifi-so-a0-gf-a0.pnvm",
+            // c107 is missing; c109 is newer than the driver knows, so c103.
+            "iwlwifi-gl-c0-fm-c0-c107.ucode",
+            // A step linux-firmware never had.
+            "iwlwifi-ma-a0-gf-a0-89.ucode",
+            "iwlwifi-ma-a0-gf-a0.pnvm",
+        ]);
+        let chosen = choose(&rules(&["iwlwifi-*"], &[]), &requested, &whence).unwrap();
+        assert_eq!(
+            chosen,
+            Chosen {
+                names: set(&[
+                    "iwlwifi-gl-c0-fm-c0-c103.ucode",
+                    "iwlwifi-so-a0-gf-a0-89.ucode",
+                    "iwlwifi-so-a0-gf-a0.pnvm",
+                ]),
+                unreleased: vec![
+                    "iwlwifi-ma-a0-gf-a0-89.ucode".to_owned(),
+                    "iwlwifi-ma-a0-gf-a0.pnvm".to_owned(),
+                ],
+            }
+        );
+    }
+
+    #[test]
+    fn what_no_rule_explains_stops_the_build() {
+        let whence = Whence::parse(WIRELESS);
+        // Missing, and no descend rule covers it.
+        let missing = set(&["iwlwifi-ma-a0-gf-a0-89.ucode"]);
+        assert!(choose(&rules(&[], &[]), &missing, &whence).is_err());
+        // Only newer versions of the family than the driver asks for.
+        let older = set(&["iwlwifi-gl-c0-fm-c0-90.ucode"]);
+        assert!(choose(&rules(&["iwlwifi-*"], &[]), &older, &whence).is_err());
+        // The family is there, its .pnvm is not.
+        let pnvm = set(&["iwlwifi-gl-c0-fm-c0.pnvm"]);
+        assert!(choose(&rules(&["iwlwifi-*"], &[]), &pnvm, &whence).is_err());
+        // A descend rule nothing needed.
+        let present = set(&["iwlwifi-so-a0-gf-a0-89.ucode"]);
+        assert!(choose(&rules(&["iwlwifi-*"], &[]), &present, &whence).is_err());
+        // A runtime pattern without a match, and a rule without a reason.
+        assert!(choose(&rules(&[], &["intel/ibt-9999-*"]), &present, &whence).is_err());
+        let mut unreasoned = rules(&[], &["intel/ibt-*"]);
+        unreasoned.runtime[0].why = " ".to_owned();
+        assert!(choose(&unreasoned, &present, &whence).is_err());
+    }
+
+    #[test]
+    fn runtime_names_come_with_their_links() {
+        let whence = Whence::parse(WIRELESS);
+        let chosen = choose(&rules(&[], &["intel/ibt-*"]), &BTreeSet::new(), &whence).unwrap();
+        assert_eq!(
+            chosen.names,
+            set(&[
+                "intel/ibt-0040-0041.ddc",
+                "intel/ibt-0040-0041.sfi",
+                "intel/ibt-0040-4150.sfi",
+            ])
+        );
+        assert_eq!(
+            resolve(&whence.links, "intel/ibt-0040-4150.sfi").unwrap(),
+            "intel/ibt-0040-0041.sfi"
+        );
     }
 
     #[test]

@@ -7,7 +7,7 @@
 # Each variant states its own /usr; programs only in the layer that brings
 # them (ADR 0025).
 
-usr = 116676
+usr = 151616
 
 [programs]
 "usr/lib/beize/beize-tpm" = 555

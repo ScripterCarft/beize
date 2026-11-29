@@ -26,11 +26,12 @@ systemd-journal-flush.service systemd-journalctl.socket systemd-journalctl-metri
 systemd-coredump.socket systemd-coredumpd.service systemd-coredump-register.service
 
 # Devices. udev loads the drivers; kmod-static-nodes creates the device nodes
-# of modules loaded on first access (ADR 0015). systemd-rfkill.socket comes
-# back with the first radio (WLAN, Bluetooth).
+# of modules loaded on first access (ADR 0015). systemd-rfkill keeps whether
+# each radio (Wi-Fi, Bluetooth) is on across boots (ADR 0035); its socket
+# listens on /dev/rfkill, which exists with the rfkill module.
 systemd-udevd.service systemd-udevd-kernel.socket systemd-udevd-varlink.socket
 systemd-udev-trigger.service systemd-udev-load-credentials.service
-kmod-static-nodes.service
+kmod-static-nodes.service systemd-rfkill.socket
 
 # Users, sessions, login (a console login until the compositor, M3). The
 # serial console has a login too, except in this test, which reads it
