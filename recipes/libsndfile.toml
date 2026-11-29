@@ -1,0 +1,56 @@
+# Reading and writing sound files (ADR 0035). libpulse needs it:
+# libpulsecommon links it for the client tools that play files (pacat).
+# Without FLAC, Ogg, Vorbis, Opus and MP3, for which Beize has no library:
+# WAV, AIFF and the other uncompressed formats only. Nothing in the image
+# reads files through it today; the shell decodes its own system sounds and
+# uploads samples (ADR 0035 §5).
+name = "libsndfile"
+version = "1.2.2"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 13277 }
+url = "https://github.com/libsndfile/libsndfile/releases/download/{version}/libsndfile-{version}.tar.xz"
+sha256 = "3799ca9924d3125038880367bf1468e53a1b7e3686a934f098b7e1d286cdb80e"
+signature = "https://github.com/libsndfile/libsndfile/releases/download/{version}/libsndfile-{version}.tar.xz.asc"
+keyring = "libsndfile"
+
+[build]
+# Upstream's CMake build, as Arch: it sets C99 itself, which the code needs
+# (its ALAC decoder names an enum constant `false`, a keyword in C23, GCC
+# 15's default); the autotools build does not. Release 1.2.2 is from 2023:
+# its cmake_minimum_required predates 3.5, which CMake 4 no longer accepts
+# without CMAKE_POLICY_VERSION_MINIMUM (as Arch).
+script = '''
+cmake -S "$SRC" -B . -G Ninja \
+  -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+  -DCMAKE_SYSROOT="$SYSROOT" -DCMAKE_C_COMPILER="$TARGET-gcc" -DCMAKE_CXX_COMPILER="$TARGET-g++" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=ON \
+  -DENABLE_EXTERNAL_LIBS=OFF -DENABLE_MPEG=OFF -DENABLE_EXPERIMENTAL=OFF \
+  -DBUILD_PROGRAMS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DBUILD_REGTEST=OFF \
+  -DENABLE_CPACK=OFF -DINSTALL_MANPAGES=OFF -DENABLE_PACKAGE_CONFIG=ON \
+  -DINSTALL_PKGCONFIG_MODULE=ON
+MAKEFLAGS="$JOBSERVER" cmake --build .
+DESTDIR="$PKG" cmake --install .
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "LGPL-2.1-or-later AND GPL-2.0-or-later AND BSD-3-Clause"
+cpe = ["cpe:2.3:a:libsndfile_project:libsndfile"]
+
+[sbom.cve-ignore]
+# Checked 2026-11-29: code Beize does not build. ENABLE_EXTERNAL_LIBS=OFF
+# and ENABLE_MPEG=OFF leave ogg_vorbis.c and mpeg_l3_encode.c as stubs
+# (#if HAVE_EXTERNAL_XIPH_LIBS, #if HAVE_MPEG); the library needs only libc
+# and libm.
+"CVE-2024-50612" = "in ogg_vorbis.c, not built (no Vorbis)"
+"CVE-2024-50613" = "in mpeg_l3_encode.c, not built (no MPEG)"
+"CVE-2025-56226" = "in mpeg_l3_encode.c, not built (no MPEG)"
+
+[files]
+image = [
+  "usr/lib/libsndfile.so.*",
+]

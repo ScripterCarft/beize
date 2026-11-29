@@ -1,0 +1,35 @@
+# The use case manager's profiles (ADR 0035): what each sound card's jacks
+# are called and how they are switched – so WirePlumber shows the ALC4080 of
+# the owner's board (USB 0b05:1a52, USB-Audio.conf) as speakers and front
+# headphones, not as "Pro audio channel 3/4". Data only; installed as Fedora
+# and Arch install it. The DSP topologies of the same release belong to SOF
+# laptops and come with them (ADR 0035).
+name = "alsa-ucm-conf"
+version = "1.2.16.1"
+stage = "target"
+
+[source]
+latest = { release-monitoring = 141467 }
+url = "https://www.alsa-project.org/files/pub/lib/alsa-ucm-conf-{version}.tar.bz2"
+sha256 = "cf3d1c07e089a83c4ece2c20f05dd6a8aab7fcd108768c38811386880575492b"
+signature = "https://www.alsa-project.org/files/pub/lib/alsa-ucm-conf-{version}.tar.bz2.sig"
+keyring = "alsa"
+
+[build]
+script = '''
+mkdir -p "$PKG/usr/share/alsa"
+cp -a "$SRC/ucm2" "$PKG/usr/share/alsa/"
+# The README files of the tree are for authors of profiles.
+find "$PKG/usr/share/alsa/ucm2" -name 'README*' -delete
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "BSD-3-Clause"
+# No CPE: data; the NVD lists no product for it.
+cpe = []
+
+[files]
+image = [
+  "usr/share/alsa/ucm2/**",
+]

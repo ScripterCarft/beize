@@ -1,0 +1,98 @@
+# PipeWire 1.6 (ADR 0035): the sound server of Fedora, GNOME, KDE and Ubuntu.
+# With pipewire-pulse (the PulseAudio protocol nearly every app speaks) and
+# pipewire-alsa (for apps that only know ALSA); all start per user, through
+# their sockets, as on Fedora. WirePlumber, its session manager, has a
+# recipe of its own. Real time comes from rtkit through module-rt, never
+# from blanket limits (-Drlimits-install=false). Bluetooth comes with BlueZ
+# (step 3), JACK when an app needs it, video and cameras with screen sharing
+# and the portal, Flatpak's app identity (it needs GLib) with the decision
+# on app bundles (C3); each with its feature switched on here. No tools in the
+# image: pw-cli, pw-dump and pw-top are for developers.
+name = "pipewire"
+version = "1.6.12"
+stage = "target"
+deps = ["gcc", "glibc", "alsa-lib", "dbus", "systemd"]
+
+[source]
+latest = { release-monitoring = 57357 }
+git = "https://gitlab.freedesktop.org/pipewire/pipewire.git"
+tag = "{version}"
+commit = "d3069f761fe7d6e54980d55d59de22ce8cdf6bb4"
+unsigned = "PipeWire signs neither its release tags (lightweight) nor commits and publishes no archives of its own (checked 2026-11-29); pinned to the commit of the release tag, the tag Arch Linux builds from"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --sysconfdir=/etc --buildtype=release \
+  --wrap-mode=nodownload \
+  -Dsession-managers=[] -Ddocs=disabled -Dman=disabled -Dexamples=disabled \
+  -Dtests=disabled -Dinstalled_tests=disabled \
+  -Dspa-plugins=enabled -Dsupport=enabled -Daudiomixer=enabled \
+  -Daudioconvert=enabled -Dcontrol=enabled -Dalsa=enabled -Dudev=enabled \
+  -Ddbus=enabled -Dlibsystemd=enabled -Dlogind=enabled -Dlogind-provider=libsystemd \
+  -Dsystemd-user-service=enabled -Dsystemd-system-service=disabled \
+  -Dsystemd-user-unit-dir=/usr/lib/systemd/user -Dudevrulesdir=/usr/lib/udev/rules.d \
+  -Dpipewire-alsa=enabled -Dflatpak=disabled \
+  -Dlegacy-rtkit=false -Drlimits-install=false -Dpam-defaults-install=false \
+  -Dbluez5=disabled -Dbluez5-backend-hsp-native=disabled \
+  -Dbluez5-backend-hfp-native=disabled -Dbluez5-backend-native-mm=disabled \
+  -Dbluez5-backend-ofono=disabled -Dbluez5-backend-hsphfpd=disabled \
+  -Dbluez5-codec-aptx=disabled -Dbluez5-codec-ldac=disabled \
+  -Dbluez5-codec-ldac-dec=disabled -Dbluez5-codec-aac=disabled \
+  -Dbluez5-codec-lc3plus=disabled -Dbluez5-codec-opus=disabled \
+  -Dbluez5-codec-lc3=disabled -Dbluez5-codec-g722=disabled \
+  -Dbluez5-plc-spandsp=disabled \
+  -Dpipewire-jack=disabled -Djack=disabled -Djack-devel=false \
+  -Dpipewire-v4l2=disabled -Dv4l2=disabled -Dlibcamera=disabled \
+  -Dvideoconvert=disabled -Dvideotestsrc=disabled -Daudiotestsrc=disabled \
+  -Dvulkan=disabled -Dffmpeg=disabled -Dpw-cat=disabled -Dpw-cat-ffmpeg=disabled \
+  -Dsndfile=disabled -Dgstreamer=disabled -Dgstreamer-device-provider=disabled \
+  -Dselinux=disabled -Devl=disabled -Dtest=disabled -Dvolume=disabled \
+  -Dsdl2=disabled -Dlibmysofa=disabled -Dlibpulse=disabled -Droc=disabled \
+  -Davahi=disabled -Decho-cancel-webrtc=disabled -Dlibusb=disabled -Draop=disabled \
+  -Dlv2=disabled -Dx11=disabled -Dx11-xfixes=disabled -Dlibcanberra=disabled \
+  -Davb=disabled -Dreadline=disabled -Dgsettings=disabled \
+  -Dgsettings-pulse-schema=disabled -Dcompress-offload=disabled -Dopus=disabled \
+  -Dlibffado=disabled -Dsnap=disabled -Debur128=disabled -Dfftw=disabled \
+  -Donnxruntime=disabled
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+# pipewire-alsa: alsa-lib reads /usr/etc/alsa/conf.d (for systems that ship
+# only /usr, its own place for vendor configuration), so the links live
+# there and need no step at the first start. Fedora links the same files
+# from /etc/alsa/conf.d.
+install -d "$PKG/usr/etc/alsa/conf.d"
+for f in 50-pipewire.conf 99-pipewire-default.conf; do
+  test -f "$PKG/usr/share/alsa/alsa.conf.d/$f"
+  ln -s "../../../share/alsa/alsa.conf.d/$f" "$PKG/usr/etc/alsa/conf.d/$f"
+done
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "MIT AND LGPL-2.1-or-later AND GPL-2.0-only"
+# No CPE: the NVD lists no product for it (checked 2026-11-29).
+cpe = []
+
+[files]
+image = [
+  "usr/bin/pipewire",
+  "usr/bin/pipewire-pulse",
+  "usr/lib/libpipewire-0.3.so.*",
+  "usr/lib/pipewire-0.3/**",
+  "usr/lib/spa-0.2/**",
+  "usr/lib/alsa-lib/libasound_module_*.so",
+  "usr/lib/systemd/user/**",
+  "usr/lib/udev/rules.d/**",
+  "usr/share/pipewire/**",
+  "usr/share/alsa-card-profile/**",
+  "usr/share/alsa/alsa.conf.d/**",
+  "usr/etc/alsa/conf.d/**",
+]
+build = [
+  { path = "usr/bin/pw-*", why = "PipeWire's tools (pw-cli, pw-dump, pw-link …): for developers" },
+  { path = "usr/bin/spa-*", why = "tools for SPA plugins and ALSA card profiles: for developers" },
+  { path = "usr/bin/pipewire-aes67", why = "the daemon with the setup for AES67 network audio, a studio protocol" },
+  { path = "usr/bin/pipewire-avb", why = "the daemon with the setup for AVB network audio, a studio protocol" },
+  { path = "usr/share/locale/**", why = "translations of device descriptions: Beize runs in C.UTF-8 until M3" },
+]

@@ -57,6 +57,7 @@ Prüfen aller Quellen: `./bz verify`
 | `linux-firmware` | Josh Boyer | `4CDE 8575 E547 BF83 5FE1 5807 A31B 6BD7 2486 CFD6` | keyserver.ubuntu.com |
 | `linux-pam` | Dmitry V. Levin | `7BEC FE3A F7B2 80BB 52FF 77F1 04BA 4521 C996 DDE1` | keyserver.ubuntu.com; signiert mit Unterschlüssel `FB3D CD19 FF87 4735 E4F6 1CE6 4E9F E852 2F16 0EC2` |
 | `llvm` | Die gültigen Release-Manager aus `releases.llvm.org/release-keys.asc`; 23.1.3 signiert Tobias Hieta | `D574 BD5D 1D0E 9889 5E3B F900 44F2 485E 45D5 9042` (Hieta); dazu Hans Wennborg, Omair Javaid, Cullen Rhodes, Douglas Yung | releases.llvm.org über HTTPS; Hieta deckungsgleich mit keyserver.ubuntu.com |
+| `lua` | lua.org signiert keine Releases (geprüft 2026-11-29) | Archiv per SHA-256 gepinnt, die Prüfsumme, die lua.org über HTTPS daneben veröffentlicht; dasselbe, aus dem Arch Linux baut |
 | `lvm2` | Marian Csontos | `D501 A478 440A E2FD 130A 1BE8 B911 2431 E509 039F` | keys.openpgp.org |
 | `mesa` | Eric Engestrom (Release-Manager); seit 26.3 Dylan Baker (Release-Manager laut `docs/release-calendar.csv` des Projekts) | `5755 1DE1 5B96 8F63 41C2 48F6 8D8E 31AF C324 28A6`, `71C4 B756 20BC 7570 8B4B DB25 4C95 FAAB 3EB0 73EC` | keyserver.ubuntu.com; deckungsgleich mit keys.openpgp.org; Dylan Bakers Ankündigung von 26.3.1 (mesa-announce) nennt dieselbe SHA-256; die Rust-Crates für NVK pinnt Mesas signiertes Archiv mit SHA-256 (`subprojects/*.wrap`) |
 | `mpc` | Andreas Enge | `AD17 A21E F8AE D8F1 CC02 DBD9 F7D5 C9BF 765C 61E3` | GNU-Keyring |
@@ -67,6 +68,7 @@ Prüfen aller Quellen: `./bz verify`
 | `ntpd-rs` | David Venhoek (Tweede golf), SSH | `SHA256:xQQw30dT1YTuj8KC9IC7tJ9pGtcKOReK54ClMRIEABc` (RSA) | GitHub-Signaturschlüssel des Maintainers (seit 2023, Hardware-Token); signiert die Release-Commits, die Tags sind leichtgewichtig |
 | `openssl` | OpenSSL | `C46E D3F2 CBEF DA1F DAAD A442 64ED 7B1D CCE7 1CB2` | openssl-library.org/source/pubkeys.asc |
 | `pcre2` | Nicholas Wilson | `A955 3620 4A3B B489 7152 3128 2A98 E77E B6F2 4CA8` | keyserver.ubuntu.com; deckungsgleich mit `SECURITY.md` des Projekts; signiert mit Unterschlüssel `BACF 71F1 0404 D576 1C09 D392 021D E40B FB63 B406` |
+| `pipewire` | PipeWire signiert weder Tags (leichtgewichtig) noch Commits und veröffentlicht keine eigenen Archive (PipeWire, WirePlumber; geprüft 2026-11-29) | Commit des Release-Tags gepinnt; derselbe Tag, aus dem Arch Linux baut |
 | `polkit` | polkit signiert weder Tags (leichtgewichtig) noch Commits und veröffentlicht keine eigenen Archive (geprüft 2026-10-11) | Commit des Release-Tags gepinnt |
 | `procps-ng` | Craig Small | `5D2F B320 B825 D939 04D2 0519 3938 F96B DF50 FEA5` | keys.openpgp.org (keyserver.ubuntu.com hat eine Fassung, die 2026-10-17 abläuft; diese gilt bis 2028-09-16); deckungsgleich mit Arch Linux' `validpgpkeys`; signiert mit Unterschlüssel `5D3D F0F5 38B3 27C0 AA7A 77A2 0221 66C0 FF3C 84E3` |
 | `pulseaudio` | Arun Raghavan (asymptotic.io; PulseAudio-Maintainer) | `52DF A7B8 BAC7 4687 C8A8 8EF4 8165 E3D1 987E 2132` | keyserver.ubuntu.com; signiert die Release-Tags (17.0), die Archive nicht |

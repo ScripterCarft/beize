@@ -1,0 +1,45 @@
+# The ALSA library (ADR 0035): how PipeWire talks to the sound cards of the
+# kernel – PCM, mixer, the card's controls and the use case manager (UCM)
+# that reads alsa-ucm-conf's profiles. Its configuration (alsa.conf, the
+# card defaults) goes with it; pipewire-alsa hooks in from there. As Fedora,
+# without the old aload devices, the Lisp interpreter and Python; without
+# the topology library (it compiles DSP firmware descriptions, a tool for
+# SOF developers) and the sequencer is kept (MIDI, part of every distro's
+# libasound).
+name = "alsa-lib"
+version = "1.2.16.1"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 38 }
+url = "https://www.alsa-project.org/files/pub/lib/alsa-lib-{version}.tar.bz2"
+sha256 = "f740db7f488255944ffd4428416ee3390a96742856916433df468c281436480e"
+signature = "https://www.alsa-project.org/files/pub/lib/alsa-lib-{version}.tar.bz2.sig"
+keyring = "alsa"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --sysconfdir=/etc \
+  --disable-static --disable-aload --disable-python --disable-topology \
+  --disable-resmgr
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "LGPL-2.1-or-later"
+cpe = ["cpe:2.3:a:alsa-project:alsa-lib"]
+
+[files]
+# The library and its configuration; alsa.conf also reads /usr/etc/alsa/conf.d,
+# where pipewire-alsa's files are linked (ADR 0035).
+image = [
+  "usr/lib/libasound.so.*",
+  "usr/share/alsa/**",
+]
+build = [
+  { path = "usr/bin/aserver", why = "ALSA's network PCM server: an old tool for remote sound, not used by PipeWire" },
+]

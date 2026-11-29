@@ -1,0 +1,205 @@
+//! Sound (ADR 0035): a sound card – QEMU's Intel HDA with a duplex codec,
+//! the driver of the owner's PC (`snd-hda-intel`) – is bound with its codec.
+//! Until an app asks, nothing of sound runs: PipeWire and pipewire-pulse
+//! wait on their sockets, rtkit on the system bus. An app speaking the
+//! PulseAudio protocol through libpulse, as a browser does, reaches
+//! pipewire-pulse, and WirePlumber has made the card an output; what it
+//! plays drives the card – the DMA of the card runs. Meanwhile PipeWire's
+//! audio thread runs in real time, granted by rtkit, while its process may
+//! not raise itself to real time (no blanket limits, `-Drlimits-install=false`).
+//!
+//! The owner signs in on tty1 at the keyboard and starts the desktop: logind
+//! gives the sound devices to the active session at the seat (uaccess), and
+//! polkit grants rtkit's real time by the user's display session – not to
+//! the serial console's login; both share the owner's service manager.
+
+use std::thread;
+use std::time::Duration;
+
+use anyhow::{Context, Result, ensure};
+
+use super::Installed;
+use crate::paths::Paths;
+use crate::say;
+use crate::vm::console::{
+    Answers, OWNER_CONSOLE_CREDENTIALS, SMOKE_PASSWORD, SMOKE_USER, german_presses, keys,
+};
+use crate::vm::debug::Shell;
+use crate::vm::machine::{DESKTOP_MEMORY_MIB, test_medium};
+
+/// The tools that ask and play as an app does (libpulse), on the test medium.
+const PACTL: &str = "/run/t/pactl";
+const PACAT: &str = "/run/t/pacat";
+
+pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
+    let mut machine = installed.machine.copy_as(paths, "smoke-sound")?;
+    machine.test_medium = test_medium(paths)?;
+    machine.sound = true;
+    // The desktop runs (the display session); its memory, as in its tests.
+    machine.memory_mib = DESKTOP_MEMORY_MIB;
+    ensure!(
+        machine.test_medium.is_some(),
+        "no test medium: pactl and pacat are missing"
+    );
+    // run0 asks for the owner's password once: to mount the test medium.
+    let shell = Shell::boot(
+        &machine,
+        &Answers::passwords(&[SMOKE_PASSWORD]),
+        &OWNER_CONSOLE_CREDENTIALS,
+        false,
+    )?;
+    let result = check(&shell, &machine.qmp());
+    if result.is_err() {
+        let (_, lines) = shell.capture(
+            "journalctl -b --no-hostname -o short-monotonic -n 60 \
+             _SYSTEMD_USER_UNIT=pipewire.service + _SYSTEMD_USER_UNIT=wireplumber.service \
+             + _SYSTEMD_USER_UNIT=pipewire-pulse.service + _SYSTEMD_UNIT=rtkit-daemon.service \
+             + SYSLOG_IDENTIFIER=rtkit-daemon + _SYSTEMD_UNIT=polkit.service; \
+             loginctl list-sessions --no-legend; loginctl show-user smoke -p Display; \
+             p=$(systemctl --user show -P MainPID pipewire.service); \
+             for t in /proc/$p/task/*; do echo \"$(cat $t/comm) $(cut -d' ' -f41 $t/stat)\"; done; \
+             pkcheck --action-id org.freedesktop.RealtimeKit1.acquire-real-time --process $p; \
+             echo pkcheck=$?",
+        )?;
+        for line in lines {
+            say!("  | {line}");
+        }
+    }
+    result?;
+    shell.stop()
+}
+
+fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    // The card: the HDA controller's driver and its codec's.
+    let (_, lines) = shell.capture(
+        "cat /proc/asound/cards; for c in /sys/bus/hdaudio/devices/*/driver; do \
+         echo BEIZE-CODEC-$(basename $(readlink $c)); done",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l.contains("HDA-Intel"))
+            && lines
+                .iter()
+                .any(|l| l == "BEIZE-CODEC-snd_hda_codec_generic"),
+        "the sound card is not bound (snd-hda-intel with the generic codec): {lines:?}"
+    );
+
+    // Nothing of sound before an app asks: the sockets listen, the services
+    // and rtkit wait.
+    let (_, lines) = shell.capture(
+        "systemctl --user is-active pipewire.socket pipewire-pulse.socket pipewire.service \
+         pipewire-pulse.service wireplumber.service; systemctl is-active rtkit-daemon.service",
+    )?;
+    ensure!(
+        lines
+            == [
+                "active", "active", "inactive", "inactive", "inactive", "inactive"
+            ],
+        "before an app asks, only PipeWire's sockets should be active (pipewire.socket, \
+         pipewire-pulse.socket, pipewire, pipewire-pulse, wireplumber, rtkit): {lines:?}"
+    );
+    say!("  ok: the sound card is bound; until an app asks, only PipeWire's sockets listen");
+
+    sign_in_on_tty1(shell, qmp)?;
+    let (status, lines) = shell.capture(
+        "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t'",
+    )?;
+    ensure!(
+        status == 0,
+        "could not mount the test medium (exit status {status}): {lines:?}"
+    );
+
+    // An app asks through libpulse: pipewire-pulse answers, and WirePlumber
+    // makes the card an output, the default one.
+    let (_, lines) = shell.capture(&format!(
+        "for i in $(seq 300); do {PACTL} list short sinks 2>/dev/null | grep -q alsa_output. \
+         && break; sleep 0.2; done; {PACTL} info; {PACTL} list short sinks"
+    ))?;
+    ensure!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("Server Name: PulseAudio (on PipeWire ")),
+        "pipewire-pulse did not answer libpulse: {lines:?}"
+    );
+    let sink = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("Default Sink: "))
+        .filter(|s| s.starts_with("alsa_output."))
+        .with_context(|| format!("the sound card is not the default output: {lines:?}"))?
+        .to_owned();
+    say!("  ok: libpulse reaches pipewire-pulse; the card is the default output ({sink})");
+
+    // It plays: silence from libpulse, in the format of a browser, until the
+    // card's DMA runs; meanwhile PipeWire's audio thread is real time.
+    let (_, lines) = shell.capture(&format!(
+        "{PACAT} --raw --format=s16le --rate=48000 --channels=2 < /dev/zero & a=$!; \
+         for i in $(seq 300); do grep -qs RUNNING /proc/asound/card*/pcm*p/sub0/status && break; \
+         sleep 0.2; done; grep -hs ^state /proc/asound/card*/pcm*p/sub0/status; \
+         p=$(systemctl --user show -P MainPID pipewire.service); \
+         ps -L -o cls=,comm= -p $p | sed 's/^ */BEIZE-THREAD-/'; \
+         awk '/^Max realtime priority/ {{print \"BEIZE-RTPRIO-\" $4 \"-\" $5}}' /proc/$p/limits; \
+         systemctl is-active rtkit-daemon.service; kill $a"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "state: RUNNING"),
+        "what libpulse played did not drive the sound card: {lines:?}"
+    );
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-THREAD-RR data-loop.0"),
+        "PipeWire's audio thread does not run in real time (SCHED_RR, rtkit's policy): \
+         {lines:?}"
+    );
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-RTPRIO-0-0") && lines.iter().any(|l| l == "active"),
+        "real time should come from rtkit, not from limits that allow it to the whole \
+         process (RLIMIT_RTPRIO 0, rtkit active): {lines:?}"
+    );
+    say!(
+        "  ok: what libpulse plays drives the sound card; PipeWire's audio thread runs in real \
+         time, granted by rtkit"
+    );
+
+    // All of it without a warning: no plugin missing, no request refused.
+    let (_, lines) = shell.capture(
+        "journalctl -b -p warning -o cat --no-hostname _SYSTEMD_USER_UNIT=pipewire.service \
+         + _SYSTEMD_USER_UNIT=pipewire-pulse.service + _SYSTEMD_USER_UNIT=wireplumber.service \
+         | sed 's/^/BEIZE-WARNING /'",
+    )?;
+    let warnings: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.starts_with("BEIZE-WARNING "))
+        .collect();
+    ensure!(
+        warnings.is_empty(),
+        "PipeWire, pipewire-pulse or WirePlumber warned: {warnings:?}"
+    );
+    say!("  ok: PipeWire, pipewire-pulse and WirePlumber ran without a warning");
+    Ok(())
+}
+
+/// The owner signs in on tty1 at the keyboard and starts the desktop, as in
+/// front of the computer; done once that session is the user's display.
+/// polkit judges what runs outside any session – PipeWire in the owner's
+/// service manager – by that session (sd_uid_get_display), and rtkit asks
+/// polkit. The serial console signed in first; logind elects tty1 once
+/// beize-session makes it a Wayland session (as in the desktop test).
+fn sign_in_on_tty1(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    // Each line when the console has had time to ask: the password prompt
+    // discards keys typed ahead of it (as the desktop test types).
+    for (typed, pause) in [(SMOKE_USER, 1), (SMOKE_PASSWORD, 2), ("beize-session", 0)] {
+        keys(qmp, &german_presses(typed)?)?;
+        thread::sleep(Duration::from_secs(pause));
+    }
+    let (_, lines) = shell.capture(
+        "display() { d=$(loginctl show-user $(id -u) -P Display); \
+         [ \"$(loginctl show-session \"$d\" -P TTY)\" = tty1 ] && echo \"$d\"; }; \
+         for i in $(seq 300); do s=$(display); [ -n \"$s\" ] && break; sleep 0.2; done; \
+         loginctl show-session \"$s\" -p Active -p Name -p Seat -p Type",
+    )?;
+    for wanted in ["Active=yes", "Name=smoke", "Seat=seat0", "Type=wayland"] {
+        ensure!(
+            lines.iter().any(|l| l == wanted),
+            "the desktop on tty1 is not the user's display session with {wanted}: {lines:?}"
+        );
+    }
+    Ok(())
+}

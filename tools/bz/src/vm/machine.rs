@@ -58,6 +58,10 @@ pub(super) struct Machine {
     /// A virtio tablet beside the PS/2 mouse: an absolute pointer, so tests
     /// put it on a pixel (`console::drag`); libinput accelerates the mouse.
     pub(super) tablet: bool,
+    /// A sound card: QEMU's Intel HDA with a duplex codec (ADR 0035), the
+    /// driver of the owner's PC; its sound goes nowhere (`-audiodev none`),
+    /// at the pace of a real card.
+    pub(super) sound: bool,
     /// The screen's size, width and height, as its EDID names it; `None`:
     /// QEMU's 1280x800, which the smoke test's references have.
     pub(super) screen: Option<(u32, u32)>,
@@ -91,6 +95,7 @@ impl Machine {
             usb_stick: None,
             test_medium: None,
             tablet: false,
+            sound: false,
             screen: None,
             scale: 1.0,
             memory_mib: MEMORY_MIB,
@@ -567,6 +572,12 @@ pub(super) fn qemu(machine: &Machine, tpm: &Swtpm) -> Result<Command> {
                 "-device",
                 "virtio-blk-pci,drive=test,serial=beize-test,addr=0x11",
             ]);
+    }
+    if machine.sound {
+        // On a slot of its own, like the tablet.
+        cmd.args(["-audiodev", "none,id=sound"])
+            .args(["-device", "intel-hda,id=hda,addr=0x14"])
+            .args(["-device", "hda-duplex,bus=hda.0,audiodev=sound"]);
     }
     if machine.tablet {
         // On a slot of its own, like the test medium.

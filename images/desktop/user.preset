@@ -1,0 +1,10 @@
+# What the desktop enables in every user's service manager beyond the base
+# (see the base's user.preset).
+
+# Sound (ADR 0035), as Fedora's default user preset: PipeWire and
+# pipewire-pulse start through their sockets when the first app connects;
+# WirePlumber comes with PipeWire (WantedBy=pipewire.service). filter-chain
+# (PipeWire's effects host) stays off: nothing configures a chain.
+enable pipewire.socket
+enable pipewire-pulse.socket
+enable wireplumber.service

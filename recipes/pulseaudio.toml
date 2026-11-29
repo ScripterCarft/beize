@@ -1,0 +1,69 @@
+# libpulse, the client library of PulseAudio 17 (ADR 0035): browsers,
+# games and most apps play their sound through it, and pipewire-pulse
+# answers them – the daemon is PipeWire, not PulseAudio (-Ddaemon=false), as
+# on Fedora since 34. The shell sets volume and output through it too
+# (ADR 0035 §5). Without the GLib main loop (no app in Beize needs it yet),
+# D-Bus (only the daemon's modules use it), X11 and the other daemon
+# features. pactl and pacat check sound in the VM, on bz's test medium.
+name = "pulseaudio"
+version = "17.0"
+stage = "target"
+deps = ["gcc", "glibc", "libsndfile"]
+
+[source]
+latest = { release-monitoring = 3729 }
+git = "https://gitlab.freedesktop.org/pulseaudio/pulseaudio.git"
+tag = "v{version}"
+commit = "1f020889c9aa44ea0f63d7222e8c2b62c3f45f68"
+keyring = "pulseaudio"
+
+[build]
+script = '''
+# The version comes from git-version-gen, which reads .tarball-version or
+# git; the checkout has no tags of its own, so it is written here.
+echo "$VERSION" > "$SRC/.tarball-version"
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --sysconfdir=/etc --buildtype=release \
+  -Ddaemon=false -Dclient=true -Ddoxygen=false -Dgcov=false -Dman=false \
+  -Dtests=false -Ddatabase=simple -Dstream-restore-clear-old-devices=false \
+  -Dalsa=disabled -Dasyncns=disabled -Davahi=disabled -Dbluez5=disabled \
+  -Dbluez5-gstreamer=disabled -Dbluez5-native-headset=false \
+  -Dbluez5-ofono-headset=false -Dconsolekit=disabled -Ddbus=disabled \
+  -Delogind=disabled -Dfftw=disabled -Dglib=disabled -Dgsettings=disabled \
+  -Dgstreamer=disabled -Dgtk=disabled -Dhal-compat=false -Dipv6=true \
+  -Djack=disabled -Dlirc=disabled -Dopenssl=disabled -Dorc=disabled \
+  -Doss-output=disabled -Dsamplerate=disabled -Dsoxr=disabled -Dspeex=disabled \
+  -Dsystemd=disabled -Dtcpwrap=disabled -Dudev=disabled -Dvalgrind=disabled \
+  -Dx11=disabled -Dadrian-aec=false -Dwebrtc-aec=disabled \
+  -Dbashcompletiondir=no -Dzshcompletiondir=no
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+# client.conf only states the defaults, all commented out; libpulse runs
+# without it. Beize ships only /usr (ADR 0007).
+rm -r "$PKG/etc"
+install -d "$PKG/usr/lib/beize/test"
+mv "$PKG/usr/bin/pactl" "$PKG/usr/bin/pacat" "$PKG/usr/lib/beize/test/"
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "LGPL-2.1-or-later AND MIT"
+cpe = ["cpe:2.3:a:pulseaudio:pulseaudio"]
+
+[files]
+image = [
+  "usr/lib/libpulse.so.*",
+  "usr/lib/libpulse-simple.so.*",
+  "usr/lib/pulseaudio/libpulsecommon-*.so",
+]
+build = [
+  { path = "usr/lib/beize/test/pactl", why = "asks pipewire-pulse what it has, as an app sees it, on bz's test medium; not for computers" },
+  { path = "usr/lib/beize/test/pacat", why = "plays sound through libpulse, as a browser does, on bz's test medium; not for computers" },
+  { path = "usr/bin/pamon", why = "a link to pacat, which is on the test medium" },
+  { path = "usr/bin/paplay", why = "a link to pacat, which is on the test medium" },
+  { path = "usr/bin/parec", why = "a link to pacat, which is on the test medium" },
+  { path = "usr/bin/parecord", why = "a link to pacat, which is on the test medium" },
+  { path = "usr/bin/pa-info", why = "a script that collects PulseAudio's daemon state for bug reports" },
+  { path = "usr/share/vala/**", why = "bindings for Vala programs, for builds" },
+  { path = "usr/share/locale/**", why = "translations of the client tools, which are not in the image" },
+]

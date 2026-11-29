@@ -61,8 +61,9 @@ WLAN-Teil unter NetworkManager.
   Thread, der sie erbittet, begrenzt und überwacht.
 - **alsa-ucm-conf** für die Profile. Damit heißen die Buchsen des ALC4080 richtig
   („Lautsprecher“, „Kopfhörer vorn“) statt „Pro-Audio-Kanal 3/4“.
-- WirePlumber nutzt das Lua des Systems (5.4, eigenes Rezept, `-Dsystem-lua=true`), kein
-  mitgebündeltes Unterprojekt: jede Quelle bleibt gepinnt und signiert (ADR 0005).
+- WirePlumber nutzt Lua 5.5 aus einem eigenen Rezept (`-Dsystem-lua=true`), kein
+  mitgebündeltes Unterprojekt: jede Quelle bleibt gepinnt und geprüft (ADR 0005). Gelinkt wird
+  statisch, wie WirePlumber sein eigenes Unterprojekt linkt; im Image liegt kein Lua neben ihm.
 
 ### 2. Bluetooth: BlueZ
 
@@ -193,7 +194,9 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
 - **Neue Rezepte:** alsa-lib, alsa-ucm-conf, lua, libsndfile (libpulse braucht es),
   pulseaudio (nur libpulse), sbc, fdk-aac-free, liblc3, pipewire, wireplumber, rtkit, bluez,
   iwd. Neue Dienste in `security.toml`: rtkit-daemon, bluetoothd, iwd (jeweils so gehärtet,
-  wie ihre Units es zulassen). Die User-Units in `user.preset` und `running-units.txt`.
+  wie ihre Units es zulassen); PipeWire, pipewire-pulse und WirePlumber unter
+  `[user-exposure]`. Die User-Units in `user.preset`. `running-units.txt` ändert sich nicht:
+  Ohne App läuft nichts davon (Sockets, D-Bus-Aktivierung von rtkit).
 - **Kernel:** Ton (`snd-hda-intel` mit Realtek-, HDMI- und generischem Codec, `snd-usb-audio`),
   Bluetooth (`btusb`, `btintel`, `hci_vhci`), WLAN (`iwlwifi` MVM und MLD, `mac80211`,
   `cfg80211`, `mac80211_hwsim`) und die Kernel-Krypto, die iwd über `AF_ALG` und `keyctl`

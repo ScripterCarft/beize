@@ -1,6 +1,6 @@
 # The desktop (ADR 0025): the base and the user interface on top – Beize
 # for a computer, what `bz` builds unless told otherwise. It only adds to
-# the base: packages here, presets in system.preset, what runs in
+# the base: packages here, presets in system.preset and user.preset, what runs in
 # running-units.txt and its exposure in security.toml, each for what this
 # variant brings; a file without additions is left out.
 
@@ -14,8 +14,12 @@ extends = "base"
 # its own apps, with the shell and the terminal. The system fonts, the
 # symbols (Phosphor, ADR 0028 §8), the 3D images (Fluent Emoji, ADR 0031),
 # the pointers (Bibata) and the Compose tables for typing (ADR 0027 §9).
+# Sound (ADR 0035): PipeWire with pipewire-pulse and pipewire-alsa,
+# WirePlumber, libpulse for the apps, the UCM profiles that name the jacks,
+# and rtkit for real time.
 packages = [
   "mesa", "vulkan-loader", "beize-compositor", "beize-session", "beize-ui",
   "inter", "jetbrains-mono", "phosphor-icons", "fluent-emoji", "bibata-cursor",
   "libx11-compose",
+  "pipewire", "wireplumber", "pulseaudio", "alsa-ucm-conf", "rtkit",
 ]

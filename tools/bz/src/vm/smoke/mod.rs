@@ -44,6 +44,7 @@ use crate::{layout, secureboot, tree, util};
 mod access;
 mod desktop;
 mod integrity;
+mod sound;
 mod trust;
 mod updates;
 
@@ -70,6 +71,7 @@ enum Scenario {
     Desktop,
     DesktopMenus,
     Animations,
+    Sound,
     Gallery,
 }
 
@@ -82,7 +84,7 @@ use Scenario::*;
 /// release the broken update waits for. Those that start from a copy of
 /// the installation only if it passed, and only those that
 /// [`Scenario::applies`] to the variant.
-const AFTER_INSTALL: [Scenario; 19] = [
+const AFTER_INSTALL: [Scenario; 20] = [
     Update,
     InterruptedUpdate,
     KeyNotConfirmed,
@@ -91,6 +93,7 @@ const AFTER_INSTALL: [Scenario; 19] = [
     Desktop,
     DesktopMenus,
     Animations,
+    Sound,
     OtherTpm,
     ForeignDb,
     Privileges,
@@ -155,6 +158,9 @@ impl Scenario {
             DesktopMenus => {
                 "The shell's menus and dialogs open, act and close as on macOS, polkit's too"
             }
+            Sound => {
+                "An app's sound through libpulse reaches the card; rtkit gives PipeWire real time"
+            }
             Gallery => "The gallery: every state of the desktop, light and dark, as pictures",
             Animations => {
                 "Windows open and close as animations that hold up neither keys nor frames"
@@ -171,6 +177,7 @@ impl Scenario {
                 .packages()
                 .iter()
                 .any(|p| p == "beize-session"),
+            Sound => paths.variant.packages().iter().any(|p| p == "pipewire"),
             _ => true,
         }
     }
@@ -215,6 +222,7 @@ impl Scenario {
             DesktopMenus => desktop::desktop_menus(paths, smoke.installed()?),
             Gallery => desktop::gallery(paths, smoke.installed()?),
             Animations => desktop::animations(paths, smoke.installed()?),
+            Sound => sound::sound(paths, smoke.installed()?),
             InterruptedUpdate => {
                 updates::interrupted_update(paths, smoke.installed()?, smoke.next_release()?)
             }

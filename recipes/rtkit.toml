@@ -1,0 +1,51 @@
+# RealtimeKit (ADR 0035): grants real-time scheduling to the one thread that
+# asks for it – PipeWire's audio thread – limited and watched, with polkit
+# deciding (active sessions yes). Instead of blanket real-time limits for
+# every process of the user, as Fedora (`Requires: rtkit`). Started by the
+# system bus when the first request comes (D-Bus activation), so nothing
+# runs before a session plays sound. No installed tests.
+name = "rtkit"
+version = "0.14"
+stage = "target"
+deps = ["gcc", "glibc", "dbus", "libcap", "systemd"]
+
+[source]
+latest = { release-monitoring = 138132 }
+git = "https://gitlab.freedesktop.org/pipewire/rtkit.git"
+tag = "v{version}"
+commit = "c52db0a9849908613ab8775b519834671b7bec8b"
+keyring = "rtkit"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --libexecdir=/usr/lib/rtkit --buildtype=release \
+  -Dlibsystemd=enabled -Dinstalled_tests=false \
+  -Ddbus_systemservicedir=/usr/share/dbus-1/system-services \
+  -Ddbus_interfacedir=/usr/share/dbus-1/interfaces \
+  -Ddbus_rulesdir=/usr/share/dbus-1/system.d \
+  -Dpolkit_actiondir=/usr/share/polkit-1/actions \
+  -Dsystemd_systemunitdir=/usr/lib/systemd/system
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "GPL-3.0-or-later AND BSD-3-Clause"
+# No CPE: the NVD lists no product for it (checked 2026-11-29).
+cpe = []
+
+[files]
+image = [
+  "usr/lib/rtkit/rtkit-daemon",
+  "usr/lib/systemd/system/rtkit-daemon.service",
+  "usr/lib/sysusers.d/rtkit.conf",
+  "usr/share/dbus-1/system-services/org.freedesktop.RealtimeKit1.service",
+  "usr/share/dbus-1/system.d/org.freedesktop.RealtimeKit1.conf",
+  "usr/share/polkit-1/actions/org.freedesktop.RealtimeKit1.policy",
+]
+build = [
+  { path = "usr/bin/rtkitctl", why = "starts, stops and resets rtkit by hand: a tool for debugging" },
+  { path = "usr/share/dbus-1/interfaces/**", why = "the D-Bus interface description, for code generators" },
+]

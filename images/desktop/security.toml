@@ -2,6 +2,9 @@
 
 [exposure]
 "beize-compositor-check.service" = 0.8
+# Daemons from upstream, as their units come: rtkit answers every session
+# on the system bus (ADR 0035).
+"rtkit-daemon.service" = 7.0
 
 [user-exposure]
 # The compositor, in every user's service manager: what each app talks to
@@ -9,3 +12,8 @@
 "beize-compositor.service" = 1.2
 # The shell (ADR 0028 §1): sandboxed like the compositor, without network.
 "beize-shell.service" = 0.7
+# Sound (ADR 0035), as their units come: what every app talks to (PipeWire's
+# and the PulseAudio protocol's sockets) and the session manager.
+"pipewire.service" = 7.4
+"pipewire-pulse.service" = 6.7
+"wireplumber.service" = 7.4

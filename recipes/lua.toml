@@ -1,0 +1,45 @@
+# Lua for WirePlumber's policy scripts (ADR 0035). Linked statically into
+# WirePlumber, the way WirePlumber links its own bundled Lua (its subproject,
+# default_library=static) – but from a recipe of its own, so the source is
+# pinned and updated like every other (ADR 0005). No interpreter and no
+# shared library in the image: WirePlumber is its only user. Lua's own
+# Makefile builds the library; the pkg-config file is written here, as Lua
+# ships none (Fedora and Arch write theirs too).
+name = "lua"
+version = "5.5.1"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 1847 }
+url = "https://www.lua.org/ftp/lua-{version}.tar.gz"
+sha256 = "1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce"
+unsigned = "lua.org signs no releases; the archive is pinned to the SHA-256 that lua.org publishes over HTTPS beside it (checked 2026-11-29), the one Arch Linux builds from"
+
+[build]
+script = '''
+cp -a "$SRC/src" .
+# -fPIC: it ends up in WirePlumber's shared library.
+MAKEFLAGS="$JOBSERVER" make -C src liblua.a CC="$CC" AR="$AR rcu" RANLIB="$RANLIB" \
+  MYCFLAGS="$CFLAGS -fPIC -DLUA_USE_LINUX"
+install -Dm644 src/liblua.a -t "$PKG/usr/lib"
+install -Dm644 src/lua.h src/luaconf.h src/lualib.h src/lauxlib.h src/lua.hpp \
+  -t "$PKG/usr/include"
+install -d "$PKG/usr/lib/pkgconfig"
+cat > "$PKG/usr/lib/pkgconfig/lua.pc" <<EOF
+prefix=/usr
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: Lua
+Description: An extensible extension language (static, for WirePlumber)
+Version: $VERSION
+Libs: -L\${libdir} -llua -lm
+Cflags: -I\${includedir}
+EOF
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "MIT"
+cpe = ["cpe:2.3:a:lua:lua"]
