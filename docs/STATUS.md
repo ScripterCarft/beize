@@ -3,11 +3,14 @@
 Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den ADRs,
 Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht angehängt.
 
-## Stand (28.11.2026)
+## Stand (29.11.2026)
 
 - **M3 Compositor:** Desktop mit Shell (ADR 0028 (a)–(f)) läuft auf dem PC des Besitzers
-  (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, der letzte Messbau 0.5.133
-  (`~/hw-logs/results-20261128-193402`, mit binärem Journal), ausgewertet 28.11.
+  (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6 (dd6ec7c). **Messbau 0.5.134**
+  (Branch/Tag `measure/desktop-0.5.134`, 1c0f1ee) ist gebaut und liegt seit 29.11. auf dem
+  Stick (`D:\beize-0.5.134`, `D:\beize-test`, byteweise verglichen); der Hardware-Test des
+  Besitzers läuft. Der letzte ausgewertete Messbau ist 0.5.133
+  (`~/hw-logs/results-20261128-193402`, mit binärem Journal).
 - **Animationen (ADR 0032) fertig, auf Hardware abgenommen** (0.5.131: „viel besser“, 0.5.132:
   „sah schon gut aus“). Schließen animiert seit 0.5.132 auf Hardware (Beize-UI-Apps rissen beim
   Beenden die Verbindung ab, a716d2d). Alt+Tab-Ring 0,1 s (Besitzer, 28.11.).
@@ -45,27 +48,43 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 
 ## Als Nächstes: der Gesamtplan (28.11.)
 
-**Nächster Schritt: Messbau 0.5.134** (`ci/measure.sh start 0.5.134`): misst (a) Freigaben mit
-dem Mesa-Patch (`freed … in X ms` soll unter 1 ms fallen; kein `vm_bind failed`, kein Fehler im
-Kernel-Log), (b) Hell/Dunkel im Kontrollzentrum ohne spätes Bild, (c) für Ursache 3 die GPU-Zeit
-der Shell neben der des Compositors in denselben Bildern. Der Besitzer sieht dabei das neue
-Einrasten (Hinweis in der Release-Nachricht). Danach B3.2.
+**Wo wir stehen (29.11.):** Phase A fertig, B1 fertig, B2 entfallen, B3.1 auf Hardware
+abgenommen. Messbau 0.5.134 liegt beim Besitzer. Danach kommen B3.2, B3.3, B3.4, dann B4 und
+Phase C.
 
-**Einrasten neu (3c61fa9, auf Hardware noch nicht gesehen):** Der Besitzer sah auf 0.5.133 die
-Titelleiste beim Einrasten wachsen und überblenden: das alte und das neue Bild wurden auf den
-animierten Rahmen gestreckt. Jetzt federt nur der Rahmen und wirft seinen eigenen Schatten; das
-Fenster steht ab dem Commit in neuer Größe, auf den Rahmen zugeschnitten (rund), und wo der Rahmen
-noch größer ist, laufen Leiste und Hintergrund bis zu seinem Rand weiter (`reshape::extended`) –
-wie macOS, das Leiste und Inhalt beim Rahmen-Animieren nie skaliert. Kein Überblenden mehr, kein
-altes Bild. Belegt auf 30-fach verlangsamten Bildern in der VM.
+**Nächster Schritt: 0.5.134 auswerten** (Ergebnisse in `D:\beize-test\results-*`, dann nach
+`~/hw-logs/`):
+- (a) Freigaben mit dem Mesa-Patch: `freed … in X ms` soll unter 1 ms fallen, ohne
+  `vm_bind failed` und ohne Fehler im Kernel-Log.
+- (b) Hell/Dunkel im Kontrollzentrum ohne spätes Bild.
+- (c) Für Ursache 3 die GPU-Zeit der Shell neben der des Compositors in denselben Bildern
+  (Takt nach Pause oder Shell).
+- Dazu das Urteil des Besitzers über das neue Einrasten und Maximieren.
 
-**Vom Besitzer auf Hardware (28.11.):** das neue Glas (Kontrollzentrum, Dock-Glas, Haarlinie,
-dunkle Menüs, Dock-Menü an der Kante) gefällt – B3.2 baut darauf auf.
+Danach B3.2. Es hängt nicht an den Messwerten und kann beginnen, während der Besitzer testet.
 
-B3.1 ist auf Hardware abgenommen (s. o.). Offen aus dem Gutachten für B3.2: Dialog-Werte (Ränder 20 statt 12,
-Knopf 35 statt 32, Text bei 28), Menüzeilen 30 statt 28, Alt+Tab-Auswahl „Fläche gewählt“; die
-Tinte der transparenten Menüleiste (weiß auf hellem Hintergrund 2,3 : 1, Regel aus ADR 0028 §3,
-bewusst wie macOS) zur Entscheidung des Besitzers.
+**Einrasten neu (3c61fa9, e14c249, dd6ec7c; auf Hardware zum ersten Mal in 0.5.134):**
+- Der Besitzer sah auf 0.5.133, wie die Titelleiste beim Einrasten wuchs und überblendete:
+  altes und neues Bild wurden auf den animierten Rahmen gestreckt.
+- Jetzt federt nur der Rahmen und wirft seinen eigenen Schatten. Das Fenster steht ab dem Commit
+  in neuer Größe, auf den Rahmen zugeschnitten. Wo der Rahmen noch größer ist, laufen Leiste und
+  Hintergrund bis zu seinem Rand weiter (`reshape::extended`, ab der Ausdehnung der Ecken
+  `corners::corner`, vom Rahmen des Fensters, nicht seinem Bild) – wie macOS, das Leiste und
+  Inhalt beim Rahmen-Animieren nie skaliert.
+- Beim Maximieren bleibt das Fenster rund und mit Schatten. Über die letzten Pixel (so weit die
+  Ecken reichen) werden Ecken und Schatten kleiner, ohne Sprung bis eckig.
+- Gutachten 28.11. eingearbeitet. Offen: Apps mit eigenem Schatten (GTK, Chromium) auf Hardware
+  ansehen, sobald Beize solche Apps hat.
+
+**Vom Besitzer auf Hardware (28.11.):** Das neue Glas gefällt (Kontrollzentrum, Dock-Glas,
+Haarlinie, dunkle Menüs, Dock-Menü an der Kante). B3.1 ist damit abgenommen, B3.2 baut darauf auf.
+
+**Offen aus dem Gutachten für B3.2:**
+- Dialog-Werte: Ränder 20 statt 12, Knopf 35 statt 32, Text bei 28.
+- Menüzeilen 30 statt 28.
+- Alt+Tab-Auswahl „Fläche gewählt“.
+- Zur Entscheidung des Besitzers: die Tinte der transparenten Menüleiste (weiß auf hellem
+  Hintergrund 2,3 : 1, Regel aus ADR 0028 §3, bewusst wie macOS).
 
 Grundlage: Bestandsaufnahme vom 28.11. mit 28 Bildschirmfotos aller Zustände (hell und dunkel)
 sowie den Gutachten von `beize-design-auditor` (Werte, Material, Abläufe) und `beize-reviewer`
@@ -106,32 +125,22 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
   „außen = innen + Abstand“, Kapseln 32, Text ab 20; 15/13 px, Gewichte 400/500/600; Farben als
   Tokens (Akzent #0064d2); Beize-Glas in drei Dichten; zwei Höhen; Kontrast-Unit-Test in
   linearem Licht über dem schwersten Hintergrund.
-- **B2 Mock-ups (Besitzer, 28.11.): zwei Wertesätze, nach B3.1.** Die Mechanik (Tokens, Glas in
-  drei Dichten) wird einmal gebaut, dann zwei Token-Sätze, je Satz die Galerie am üblichen Ort:
-  `build/gallery/ohne-ref/` und `build/gallery/mit-ref/` (die Galerie bekommt dafür einen
-  Unterordner je Satz). Der Besitzer wählt (oder „Mischung“), der gewählte Satz geht auf Hardware.
-  - **ohne-ref:** nur ADR 0033.
-  - **mit-ref:** angeregt von den 16 Bildern in `D:\beize-ref\` – **keine Designvorlage**
-    (Besitzer, 28.11.): Sie zeigen UIs, die ihm gefallen, mal wegen des Layouts, mal wegen des
-    Designs, mal einfach wegen der Stimmigkeit; nicht alles davon passt zu einem PC-Betriebssystem
-    oder ist seine Vorstellung davon. Aufnehmen, was zu einem Desktop für Maus und Tastatur passt,
-    nichts übernehmen, weil es dort so aussieht. Am 28.11. gesehen (visionOS, smart, Li Auto,
-    Zeekr, Volvo, Rivian, tvOS-Kontrollzentrum, Sperrbildschirme, PS5), gemeinsam und
-    desktop-tauglich: mattes, warm-neutrales Glas, durch das die Farbe des Hintergrunds weich
-    scheint, ohne Lichtkanten; große Radien und viel Luft; Auswahl als Fläche statt Akzentblau;
-    Farbe sparsam; ein Kontrollzentrum als eine Fläche mit Kacheln. Ein möglicher Satz: wärmere
-    Tönung (etwa #F2F1EF / #2E2D2B), dicht ~70 % (Kontrast-Test entscheidet), Radien eine Stufe
-    größer (32/20/12), großzügigere Abstände, Menü-Hervorhebung als „Fläche gewählt“. Die Bilder
-    selbst ansehen und eigen urteilen.
+- **B2 entfallen (28.11.):** Die zwei Wertesätze (ohne/mit Referenzen) wurden nie gewählt.
+  - Der erste Anlauf von B3.1 gefiel dem Besitzer nicht („hingerotzt“: Kontrollzentrum als eine
+    große Fläche, Dock 84/R28). Damit erübrigten sich die Sätze.
+  - Gebaut wurde stattdessen das abgenommene Layout auf dem neuen System (31993f1).
+  - Es gibt einen Satz Tokens, keine Unterordner in `build/gallery/`.
+  - Die Bilder in `D:\beize-ref\` bleiben Anregung, keine Vorlage: Aufnehmen, was zu einem
+    Desktop für Maus und Tastatur passt.
 - **B3 Umbau in Stufen**, jede vom Gutachter geprüft. Die Hardware-Abnahme läuft gebündelt mit
   der Messung der späten Bilder.
-  1. **Material: gebaut 28.11.**, auf Hardware noch nicht gesehen. `beize-draw::tokens` mit
+  1. **Material: erledigt**, auf Hardware abgenommen (0.5.133, 28.11.). `beize-draw::tokens` mit
      Kontrast-Test (Compile-Zeit-Prüfung für Raster und Radien); `beize_glass_v1` mit Dichten
      und Schattenhöhen (`floating`, `resting`); flüssiges Glas, Grundglas, Rauch und Gauß-Pässe
      entfernt; Kontrollzentrum und Dock im abgenommenen Layout auf Beize-Glas, Haarlinie,
      Menüleiste über Vollbild dicht. Smoke `control_center_glass`.
-  2. Menüs, Dialog, Feld, Alt+Tab und Pillen auf Tokens (Radien aus `tokens`, bei mit-ref die
-     Menü-Hervorhebung als „Fläche gewählt“):
+  2. **Als Nächstes:** Menüs, Dialog, Feld, Alt+Tab und Pillen auf Tokens (Radien aus `tokens`,
+     dazu die offenen Werte aus dem Gutachten oben):
      - konzentrisch;
      - Fehlerrot mit 4,5:1;
      - Alt+Tab-Auswahl leiser als Vollblau.
