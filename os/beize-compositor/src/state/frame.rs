@@ -236,17 +236,28 @@ impl State {
             let location = (at - Point::from(hotspot)).to_f64();
             // Pixel for pixel, as the cursor plane shows it: the image is
             // read at the screen's scale already (`Cursor::set_scale`).
-            let size = self.cursor.image(began).map(|image| {
-                Size::<f64, Physical>::from((f64::from(image.width), f64::from(image.height)))
-                    .to_logical(scale)
-                    .to_i32_round()
-            });
+            // The whole buffer as the source: without one, Smithay reads
+            // the size in points from a buffer of scale 1 – at 1.5 the top
+            // left 24 of 36 pixels, stretched (`from_buffer`).
+            let (size, src) = self
+                .cursor
+                .image(began)
+                .map(|image| {
+                    let (w, h) = (f64::from(image.width), f64::from(image.height));
+                    (
+                        Size::<f64, Physical>::from((w, h))
+                            .to_logical(scale)
+                            .to_i32_round(),
+                        Rectangle::<f64, Logical>::from_size((w, h).into()),
+                    )
+                })
+                .unzip();
             match MemoryRenderBufferRenderElement::from_buffer(
                 gpu.renderer(),
                 location,
                 &buffer,
                 None,
-                None,
+                src,
                 size,
                 Kind::Cursor,
             ) {
