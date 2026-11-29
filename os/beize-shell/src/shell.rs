@@ -739,10 +739,19 @@ impl Shell {
         }
     }
 
-    /// Opens `to` below its button, after the one open is gone: the
-    /// compositor refuses a new grab over a popup still there.
+    /// Opens `to` below its button. From a menu along the bar to another,
+    /// the open popup moves there and shows the new menu, as macOS changes
+    /// menus at once while the pointer or the arrows go along the bar: no
+    /// menu fading out (ADR 0032 §5 is for a menu that goes), no new popup
+    /// and grab. Else after the one open is gone: the compositor refuses a
+    /// new grab over a popup still there.
     fn open_next(&mut self, (to, anchor, align): (Open, Rect, Align)) {
-        self.close_menu();
+        let along = self
+            .open
+            .filter(|(now, _)| now.along_bar() && to.along_bar());
+        if along.is_none() {
+            self.close_menu();
+        }
         let known = &mut self.known;
         let commands = match to {
             Open::AppName => self.active.as_ref().map(|window| {
@@ -770,6 +779,7 @@ impl Shell {
             _ => None,
         };
         let Some(size) = size else {
+            self.close_menu();
             return;
         };
         let popup = Popup {
@@ -778,6 +788,24 @@ impl Shell {
             align,
             above: false,
         };
+        if let Some((now, id)) = along {
+            if let Some((sub_id, ..)) = self.submenu.take() {
+                self.app.close(sub_id);
+            }
+            if self.app.move_popup(id, &popup) {
+                info!("{now:?} closed");
+                info!("{to:?} open");
+                self.beize_menu = Menu::new(beize_menu_entries());
+                self.dock_menu = commands.map(|(entries, list)| (Menu::new(entries), list));
+                self.open = Some((to, id));
+                self.on_menu = None;
+                // Drawn once the compositor configures its new size.
+                self.redraw_open = false;
+                self.redraw_bar = true;
+                return;
+            }
+            self.close_menu();
+        }
         match self.app.popup(self.bar, &popup) {
             Ok(id) => {
                 info!("{to:?} open");

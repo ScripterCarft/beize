@@ -175,6 +175,14 @@ seinen Inhalt dort, wo er lag, in ein eigenes Bild, solange sein Puffer da ist, 
 Form seines Glases als Geist, wie beim Dialog. Beides blendet über 0,2 s aus, ohne zu
 schrumpfen, vor allem anderen.
 
+Das gilt nur für ein Menü, das geht. **Entlang der Menüleiste** (Zeiger oder Pfeiltasten)
+wechselt macOS das Menü sofort, ohne Ausblenden. Beize setzt dafür dasselbe Popup um
+(`xdg_popup.reposition`, wie GTK 4 seine Popover bewegt): dieselbe Fläche, derselbe Grab,
+das neue Menü erscheint mit dem nächsten Configure an seinem Platz. Bis 0.5.135 schloss jeder
+Wechsel das Popup, mit Bild und Ausblenden, und öffnete ein neues; auf Hardware sah das aus wie
+„10 fps“ (Besitzer, 29.11.). Smoke `app_menus`: kein „menu closes“ beim Wechsel (Gegenprobe:
+schließen und neu öffnen, zwei Menüs blendeten aus).
+
 **Der Trichter** (Besitzer, 17.11.: „wirklich diese Verformung“): Eine Feder p von 0 bis 1
 treibt zwei überlappende Abschnitte, wie die bekannten Nachbauten und Magic Lamp:
 - **Biegen** bis p = 0,5: Die Seiten folgen von der Oberkante des Fensters bis zur Oberkante

@@ -174,6 +174,17 @@ impl Window {
         }
     }
 
+    /// A popup's handles, to move it (`App::move_popup`); none for other
+    /// windows.
+    pub(crate) fn popup_role(&self) -> Option<(&XdgWmBase, &XdgPopup)> {
+        match &self.role {
+            Role::Popup {
+                _wm_base, popup, ..
+            } => Some((_wm_base, popup)),
+            _ => None,
+        }
+    }
+
     /// A panel's size, with the surface's next commit.
     pub(crate) fn set_panel_size(&self, (w, h): (u32, u32)) {
         if let Role::Panel { layer, .. } = &self.role {

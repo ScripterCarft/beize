@@ -208,13 +208,22 @@ pub(super) fn app_menus(
     thread::sleep(Duration::from_millis(300));
     self::screen(machine, "app-menu")?.write_png(&machine.logs.join("app-menu.png"))?;
     // Onto File's title: File opens, Edit closes.
+    let fades = compositor_count(shell, "animation: menu closes")?;
     let m = shell_count(shell, "AppMenu(0) open")?;
     drag(qmp, screen, edit, file, false)?;
     wait_for_shell_count(shell, "AppMenu(0) open", m + 1)?;
     // The right arrow: Edit again.
     keys(qmp, &["right"])?;
     wait_for_shell_count(shell, edit_open, n + 2)?;
-    // Select All, its third row, reaches the app.
+    // Along the bar the one popup moved and changed its menu (macOS): none
+    // closed, so none faded out (ADR 0032 §5 is for a menu that goes).
+    let faded = compositor_count(shell, "animation: menu closes")? - fades;
+    ensure!(
+        faded == 0,
+        "{faded} menus faded out going along the bar: closed and opened, not moved"
+    );
+    // Select All, its third row, reaches the app: the moved popup shows
+    // Edit at Edit's place.
     let selected = 1 + usize::from(true);
     thread::sleep(Duration::from_millis(300));
     click(qmp, screen, row(edit, 2), 1)?;
@@ -237,8 +246,8 @@ pub(super) fn app_menus(
     wait_for_terminals(shell, count)?;
     park(qmp, screen)?;
     say!(
-        "  ok: the terminal's menus showed in the bar; moving and the arrows went from menu to \
-         menu; Select All, New Window and Close Window reached the app"
+        "  ok: the terminal's menus showed in the bar; moving and the arrows moved one menu \
+         along the bar, none faded; Select All, New Window and Close Window reached the app"
     );
 
     // A new shell hears them again.

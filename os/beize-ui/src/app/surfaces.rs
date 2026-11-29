@@ -116,7 +116,6 @@ impl App {
     /// handled; it shows once its first `configured` is drawn. Its content
     /// is translucent: glass may lie below it (`set_glass`).
     pub fn popup(&mut self, parent: WindowId, popup: &Popup) -> Result<WindowId> {
-        use xdg_positioner::{Anchor, ConstraintAdjustment, Gravity};
         let parent = self
             .windows
             .iter()
@@ -129,41 +128,7 @@ impl App {
             let wm_base: XdgWmBase = globals
                 .bind(qh, 1..=6, ())
                 .context("the compositor has no xdg_wm_base")?;
-            let positioner = wm_base.create_positioner(qh, ());
-            let px = |v: u32| i32::try_from(v.max(1)).unwrap_or(i32::MAX);
-            positioner.set_size(px(popup.size.0), px(popup.size.1));
-            let a = popup.anchor;
-            positioner.set_anchor_rect(
-                a.x.round() as i32,
-                a.y.round() as i32,
-                (a.w.round() as i32).max(1),
-                (a.h.round() as i32).max(1),
-            );
-            let (anchor, gravity) = match (popup.align, popup.above) {
-                (Align::Left, false) => (Anchor::BottomLeft, Gravity::BottomRight),
-                (Align::Right, false) => (Anchor::BottomRight, Gravity::BottomLeft),
-                (Align::Left, true) => (Anchor::TopLeft, Gravity::TopRight),
-                (Align::Right, true) => (Anchor::TopRight, Gravity::TopLeft),
-                (Align::Centre, false) => (Anchor::Bottom, Gravity::Bottom),
-                (Align::Centre, true) => (Anchor::Top, Gravity::Top),
-                (Align::Beside, _) => (Anchor::TopRight, Gravity::BottomRight),
-            };
-            positioner.set_anchor(anchor);
-            positioner.set_gravity(gravity);
-            if popup.align == Align::Beside {
-                positioner.set_offset(-BESIDE_OVERLAP, -BESIDE_RISE);
-                // No flip: Smithay flips anchor and gravity but not the offset,
-                // which would leave a gap where a press closes both menus.
-                positioner.set_constraint_adjustment(
-                    ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY,
-                );
-            } else {
-                positioner.set_constraint_adjustment(
-                    ConstraintAdjustment::SlideX
-                        | ConstraintAdjustment::SlideY
-                        | ConstraintAdjustment::FlipY,
-                );
-            }
+            let positioner = positioner(&wm_base, qh, popup);
             let xdg_surface = wm_base.get_xdg_surface(surface, qh, id);
             let xdg_parent = match &parent {
                 PopupParent::Xdg(xdg) => Some(xdg),
@@ -184,6 +149,31 @@ impl App {
                 popup: xdg_popup,
             })
         })
+    }
+
+    /// Moves the open popup `id` to `popup`'s place and size, keeping its
+    /// surface and grab (xdg_popup.reposition, as GTK 4 moves its popovers):
+    /// from one menu in a bar to the next, the menu changes at once, with
+    /// no popup closing and none opening (macOS). It shows there once the
+    /// `configured` that follows is drawn. False where the compositor's
+    /// xdg_wm_base is older than version 3: then close it and open anew.
+    pub fn move_popup(&mut self, id: WindowId, popup: &Popup) -> bool {
+        let qh = self.queue.handle();
+        let Some(window) = self.windows.iter().find(|w| w.id == id) else {
+            return false;
+        };
+        let Some((wm_base, xdg_popup)) = window.popup_role() else {
+            return false;
+        };
+        if xdg_popup.version() < 3 {
+            return false;
+        }
+        let positioner = positioner(wm_base, &qh, popup);
+        // The token names the move in `repositioned`; the size comes with
+        // the configure that follows it, which is all this waits for.
+        xdg_popup.reposition(&positioner, 0);
+        positioner.destroy();
+        true
     }
 
     /// A context menu's popup at `at` in the content of the window `parent`
@@ -446,4 +436,44 @@ impl App {
             &queue.handle(),
         )
     }
+}
+
+/// Where `popup` lies against its anchor and how it stays on the screen.
+fn positioner(wm_base: &XdgWmBase, qh: &QueueHandle<State>, popup: &Popup) -> XdgPositioner {
+    use xdg_positioner::{Anchor, ConstraintAdjustment, Gravity};
+    let positioner = wm_base.create_positioner(qh, ());
+    let px = |v: u32| i32::try_from(v.max(1)).unwrap_or(i32::MAX);
+    positioner.set_size(px(popup.size.0), px(popup.size.1));
+    let a = popup.anchor;
+    positioner.set_anchor_rect(
+        a.x.round() as i32,
+        a.y.round() as i32,
+        (a.w.round() as i32).max(1),
+        (a.h.round() as i32).max(1),
+    );
+    let (anchor, gravity) = match (popup.align, popup.above) {
+        (Align::Left, false) => (Anchor::BottomLeft, Gravity::BottomRight),
+        (Align::Right, false) => (Anchor::BottomRight, Gravity::BottomLeft),
+        (Align::Left, true) => (Anchor::TopLeft, Gravity::TopRight),
+        (Align::Right, true) => (Anchor::TopRight, Gravity::TopLeft),
+        (Align::Centre, false) => (Anchor::Bottom, Gravity::Bottom),
+        (Align::Centre, true) => (Anchor::Top, Gravity::Top),
+        (Align::Beside, _) => (Anchor::TopRight, Gravity::BottomRight),
+    };
+    positioner.set_anchor(anchor);
+    positioner.set_gravity(gravity);
+    if popup.align == Align::Beside {
+        positioner.set_offset(-BESIDE_OVERLAP, -BESIDE_RISE);
+        // No flip: Smithay flips anchor and gravity but not the offset,
+        // which would leave a gap where a press closes both menus.
+        positioner
+            .set_constraint_adjustment(ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY);
+    } else {
+        positioner.set_constraint_adjustment(
+            ConstraintAdjustment::SlideX
+                | ConstraintAdjustment::SlideY
+                | ConstraintAdjustment::FlipY,
+        );
+    }
+    positioner
 }
