@@ -193,6 +193,9 @@ impl State {
         self.unlist_window(window);
         self.space.unmap_elem(window);
         self.off_screen.retain(|w| w != window);
+        // Mapped again it is a window anew, not one of a hidden app or a
+        // minimized one (as Mutter drops those states on unmap).
+        super::forget_off_screen(window);
         window.set_activated(false);
         self.unmapped.push(window.clone());
         if active {

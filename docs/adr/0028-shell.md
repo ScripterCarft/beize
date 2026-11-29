@@ -246,8 +246,8 @@ Einstellung, die dann zur Laufzeit umschaltet.
   **Ausblenden** ist ein eigener Zustand wie bei macOS, nicht Minimieren: Der Compositor nimmt
   alle Fenster der App vom Bildschirm, sofort und ohne Trichter, mit Platz und Reihenfolge;
   minimierte bleiben minimiert (`beize_window_v1.hide_app`, Zustand `hidden`). Wird eines davon
-  aktiviert – Dock, Alt+Tab, Alle einblenden –, kommt die ganze App in ihrer Reihenfolge
-  zurück. Alle einblenden holt nur Ausgeblendetes, nicht Minimiertes.
+  aktiviert – Dock, Alt+Tab, Alle einblenden, auch ein minimiertes Fenster der App –, kommt
+  die ganze App in ihrer Reihenfolge zurück. Alle einblenden holt nur Ausgeblendetes, nicht Minimiertes.
   Fremde Apps haben nur diese und behalten ihre eigenen Menüs im Fenster. Das ist ehrlich
   gesagt der eine Punkt, an dem Beize nicht wie macOS sein kann. Ist ein Menü offen, führt
   Bewegung auf einen Nachbarn und die Pfeiltasten dorthin (macOS). Kürzel zeigt das Menü nur,
@@ -285,9 +285,10 @@ Punkt darunter, rechts der Papierkorb (kommt mit dem Dateimanager).
 - **Vorgaben wie macOS:** keine Vergrößerung beim Überfahren, nicht automatisch
   ausblenden. Beides wird später in den Einstellungen abschaltbar.
 - **Ein Klick** startet die App bzw. holt ihre Fenster nach vorn, das zuletzt benutzte
-  obenauf, auch wenn es minimiert ist (GNOME Shell, `shell_app_activate_window`): Das Fenster,
-  in dem man war, kommt zurück; macOS' Dock holt ein minimiertes nur, wenn sonst keins auf dem
-  Bildschirm ist. Eine ausgeblendete App kommt ganz zurück.
+  obenauf; sind alle minimiert, kommt das zuletzt minimierte zurück – wie macOS' Dock und GNOME
+  Shell (`shell_app_compare_windows` sortiert gezeigte Fenster zuerst, Mutter zählt ein
+  minimiertes als nicht gezeigt, `window.c` `meta_window_showing_on_its_workspace`). Eine
+  ausgeblendete App kommt ganz zurück.
   Gestartet wird als `app-<App-ID>@<Zufall>.service` über den Manager (`beize-systemd`,
   `apps`), von der Shell selbst, wie Strg+Alt+T vom Compositor. Fremde Apps ohne eigene
   Unit-Vorlage (nur `Exec=`) kommen mit ihnen.

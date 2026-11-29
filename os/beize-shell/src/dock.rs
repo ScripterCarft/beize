@@ -4,12 +4,12 @@
 //! magnification, not hidden.
 //!
 //! A click starts an app that does not run (`beize_systemd::apps`), and
-//! otherwise brings its windows to the front, the one used last on top,
-//! minimized or not – GNOME Shell's rule (`shell_app_activate_window`): the
-//! window the user was in comes back, where macOS' Dock brings a minimized
-//! one only when no other is on the screen. A hidden app comes back whole
-//! (the compositor). Like a button, an app acts when the press is released
-//! over it.
+//! otherwise brings its windows to the front, the one used last on top; a
+//! minimized one comes back only when none is left on the screen, the one
+//! minimized last – as macOS' Dock and GNOME Shell (`shell_app_compare_windows`
+//! sorts windows showing before others, Mutter counts a minimized one as not
+//! showing). A hidden app comes back whole (the compositor). Like a button,
+//! an app acts when the press is released over it.
 //!
 //! Its measures are macOS 26's, measured in Apple's press image of it (a
 //! 14-inch MacBook Pro, 1512 pt across; as its commit says), in Beize's measures
@@ -329,12 +329,13 @@ impl Dock {
             return Some(Action::Start(item.app_id.clone()));
         }
         // The windows not minimized (on the screen, or hidden) in the order
-        // they were used, and the one used last on top, minimized or not.
-        let mut windows = self.by_use(item, |w| !w.minimized);
+        // they were used; with all minimized, the one used last.
+        let windows = self.by_use(item, |w| !w.minimized);
+        if !windows.is_empty() {
+            return Some(Action::Activate(windows));
+        }
         let last = item.windows.iter().max_by_key(|w| self.used(w))?;
-        windows.retain(|id| *id != last.id);
-        windows.push(last.id);
-        Some(Action::Activate(windows))
+        Some(Action::Activate(vec![last.id]))
     }
 
     /// When `window` was last used: active, else minimized (one never
@@ -537,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn the_window_used_last_comes_back_minimized_as_gnome() {
+    fn a_minimized_window_stays_while_another_is_shown() {
         let mut dock = Dock::new(&mut names);
         let t = "beize-terminal";
         // 1 then 0 active; 0 minimized, another app's window active.
@@ -559,10 +560,7 @@ mod tests {
         );
         assert_eq!(
             click(&mut dock, 0),
-            Some(Action::Activate(vec![
-                DesktopWindowId(1),
-                DesktopWindowId(0)
-            ]))
+            Some(Action::Activate(vec![DesktopWindowId(1)]))
         );
     }
 

@@ -90,7 +90,9 @@ Terminal über den Dialog, genau wie unter GNOME und KDE.
     systemds Satz nennt nur ihren Namen („start transient unit 'run-p812-i813.service'“,
     `method_start_transient_unit`, die Details sagen nicht mehr). Die Shell sagt, was der
     Mensch wollte: „Terminal wants to run a command as administrator.“ (wie macOS' „wants to
-    make changes“ und Windows' Benutzerkontensteuerung).
+    make changes“ und Windows' Benutzerkontensteuerung). Beide Regeln lesen polkits englische
+    Meldungen; Beize ist englisch (ADR 0017). Übersetzt polkit später in eine andere Sprache,
+    braucht der Satz die Aktion (`action_id`, Details) statt der Meldung.
   - **Was zu tun ist:** „Enter your password to allow this.“ (macOS), 8 px unter dem Absatz
     davor.
   - **Feld:** Platzhalter „Password“, Punkte statt Zeichen, Beizes blauer Umriss, solange es

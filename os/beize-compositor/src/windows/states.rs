@@ -97,20 +97,21 @@ impl State {
     }
 
     /// Raises `window` and makes it the active one; back on the screen, in
-    /// its place, if it was minimized. If its app was hidden, all its
-    /// hidden windows come back in their order, `window` on top: macOS
-    /// shows a hidden app again whichever way it is activated.
+    /// its place, if it was minimized. If its app is hidden, all its hidden
+    /// windows come back in their order, `window` on top – also when
+    /// `window` itself was minimized, not hidden: macOS shows a hidden app
+    /// again whichever way it is activated (`-[NSApplication unhide:]`).
     pub fn bring_back(&mut self, window: Window) {
-        if hidden(&window) {
-            let others: Vec<Window> = self
-                .off_screen
-                .iter()
-                .filter(|w| **w != window && same_app(w, &window) && hidden(w))
-                .cloned()
-                .collect();
-            for other in &others {
-                self.put_back(other);
-            }
+        let others: Vec<Window> = self
+            .off_screen
+            .iter()
+            .filter(|w| **w != window && same_app(w, &window) && hidden(w))
+            .cloned()
+            .collect();
+        for other in &others {
+            self.put_back(other);
+        }
+        if hidden(&window) || !others.is_empty() {
             info!("unhid {}", app_id(&window));
         }
         self.put_back(&window);

@@ -113,6 +113,14 @@ pub fn hidden(window: &Window) -> bool {
     with_place(window, |place| place.hidden)
 }
 
+/// `window` no longer off the screen: neither hidden nor where it was.
+fn forget_off_screen(window: &Window) {
+    with_place(window, |place| {
+        place.hidden = false;
+        place.off_screen_at = None;
+    });
+}
+
 /// Whether two windows are of one app: the same app id, or the same window
 /// where its app named none – as the shell counts them (ADR 0028 §3).
 fn same_app(a: &Window, b: &Window) -> bool {

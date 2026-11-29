@@ -416,6 +416,36 @@ pub(super) fn system_menus(
         "hiding went the minimizing way: {genies} genies, {back} brought back"
     );
     say!("  ok: Hide took the terminal off the screen without the genie; the dock showed it again");
+
+    // A second terminal, minimized; then Hide. Alt+Tab onto the minimized
+    // one (the second tile: the hidden one comes first) shows the hidden
+    // one too – any activation shows a hidden app (macOS).
+    let count = terminals(shell)?.len();
+    keys(qmp, &["ctrl+alt+t"])?;
+    wait_for_terminals(shell, count + 1)?;
+    thread::sleep(Duration::from_millis(500));
+    open_window()?;
+    let minimized = compositor_count(shell, "minimized beize-terminal")?;
+    click(qmp, screen, (window.0, top + 15), 1)?;
+    wait_for_compositor_count(shell, "minimized beize-terminal", minimized + 1)?;
+    park(qmp, screen)?;
+    open(name, "AppName open")?;
+    let hid = compositor_count(shell, "hid beize-terminal")?;
+    click(qmp, screen, (name.0 + 30, top + 30 + 14 + 15), 1)?;
+    wait_for_compositor_count(shell, "hid beize-terminal", hid + 1)?;
+    let unhid = compositor_count(shell, "unhid beize-terminal")?;
+    let chose = compositor_count(shell, "switcher chose beize-terminal")?;
+    hold(qmp, "alt", true)?;
+    keys(qmp, &["tab", "tab"])?;
+    hold(qmp, "alt", false)?;
+    wait_for_compositor_count(shell, "switcher chose beize-terminal", chose + 1)?;
+    wait_for_compositor_count(shell, "unhid beize-terminal", unhid + 1)?;
+    park(qmp, screen)?;
+    dark(right_half, "app-shown-by-minimized", true)?;
+    // The second terminal, active again, goes.
+    keys(qmp, &["alt+f4"])?;
+    wait_for_terminals(shell, count)?;
+    say!("  ok: Alt+Tab onto a minimized window of a hidden app showed the app too");
     Ok(())
 }
 

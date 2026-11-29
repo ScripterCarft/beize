@@ -91,6 +91,9 @@ pub(crate) struct Shell {
     // Resize), its popup and whether it waits to be drawn.
     open: Option<(Open, WindowId)>,
     redraw_open: bool,
+    /// The open menu moved along the bar (`open_next`): drawn only once
+    /// the compositor configures its new size, not in the old one.
+    open_moved: bool,
     beize_menu: Menu,
     control_center: ControlCenter,
     dock_menu: Option<(Menu, Vec<Option<dock::Command>>)>,
@@ -172,6 +175,7 @@ impl Shell {
             dock,
             open: None,
             redraw_open: false,
+            open_moved: false,
             beize_menu: Menu::new(beize_menu_entries()),
             control_center: ControlCenter::new(),
             dock_menu: None,
@@ -287,6 +291,7 @@ impl Shell {
         }
         info!("{which:?} closed");
         self.app.close(id);
+        self.open_moved = false;
         self.on_menu = None;
         self.beize_menu = Menu::new(beize_menu_entries());
         self.dock_menu = None;
@@ -445,6 +450,7 @@ impl Shell {
             return Ok(None);
         };
         self.redraw_open |= events.configured;
+        self.open_moved &= !events.configured;
         let mut close = events.closed;
         let mut chosen = None;
         let mut tile_command = None;
@@ -806,6 +812,7 @@ impl Shell {
                 self.on_menu = None;
                 // Drawn once the compositor configures its new size.
                 self.redraw_open = false;
+                self.open_moved = true;
                 self.redraw_bar = true;
                 return;
             }
@@ -920,6 +927,7 @@ impl Shell {
         }
         if let Some((which, id)) = self.open
             && self.redraw_open
+            && !self.open_moved
             && self.app.ready(id)
         {
             self.redraw_open = false;
