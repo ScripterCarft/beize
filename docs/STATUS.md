@@ -25,7 +25,8 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
      Lösen des Adressbereichs) wirkt: Freigaben ≥ 1 ms 326 → 3, die längste 18,65 → 1,73 ms;
      `vm_bind failed` 0, nouveau-Fehler 0. Kein Pool nötig. Der Besitzer sendet den Patch
      (`docs/upstream.md`).
-  2. **Hell/Dunkel: nicht gelöst.** 8 Wechsel, 16 späte Bilder: genau zwei je Wechsel, beide
+  2. **Hell/Dunkel: in 0.5.134 nicht gelöst, seitdem behoben (0737df3, auf Hardware
+     offen).** 8 Wechsel, 16 späte Bilder: genau zwei je Wechsel, beide
      mit `scene` 6–8 ms (0.5.133: eines mit ~21 ms).
      - Bild 1: `Backdrop::new` legt bei jedem Wechsel ein neues Bild in Bildschirmgröße an
        (2560×1440, ~15 MB) und zeichnet den Hintergrund neu.
@@ -56,11 +57,13 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 ## Als Nächstes: der Gesamtplan (28.11., Facelift 29.11.)
 
 **Wo wir stehen (29.11.):** Phase A fertig, B1 fertig, B2 entfallen, B3.1 auf Hardware
-abgenommen. Messbau 0.5.134 ist ausgewertet (oben). Offen ist nur noch das Urteil des Besitzers
-über Einrasten und Maximieren.
+abgenommen. Messbau 0.5.134 ist ausgewertet (oben). Einrasten auf Hardware abgenommen
+(Besitzer 29.11.: „die Titelleiste beim Einrasten ist jetzt besser. Gut.“).
 
 **Nächster Schritt:**
-1. Hell/Dunkel ohne spätes Bild (Lösung oben unter 2.).
+1. Hell/Dunkel: **gebaut** (0737df3): beide Hintergründe je Größe vorab, der Wechsel wählt nur
+   aus, Tönung per Tabelle. Auf Hardware im nächsten Messbau: 0 späte Bilder nach einem Wechsel,
+   keine springende Tinte.
 2. Ursache 3 belegen: im nächsten Messbau die GPU-Zeiten der Shell und des Terminals neben
    denen des Compositors.
 3. Die Fundament-Stufen von B (unten).
@@ -76,21 +79,16 @@ Grund auf gestaltet.
   - B4, soweit es Verhalten ist (Ausblenden als Zustand, Dock-Klick, polkit-Text).
   - Phase C ohne eigene Oberfläche: C0 Skalierung je Bildschirm (Voraussetzung, um im Facelift
     HD, 1440p und 4K zu prüfen), Ton, Apps installieren, Updates.
-- **Dann das Facelift (Phase D):** ein Agent auf hoher Stufe übernimmt Beize wie ein liegen
-  gebliebenes Projekt, das er zu einem verkaufsfertigen Betriebssystem macht.
-  - Er hat Freiheit über alles: jedes UI-Element, jeden Wert, Farben, Abläufe, Kürzel. Er sieht
-    jedes Element und jeden Zustand an, in HD, 1440p und 4K gleich groß, bis alles harmoniert
-    und nichts zu groß oder zu klein ist.
-  - Die Bilder in `D:\beize-ref\` sind Anregung, keine Vorlage.
-  - Fest zu lösen: Vollbild. Beim Zoomen sieht man oben und unten den Hintergrund.
-  - Maßstab: „Minimal ist nicht möglichst wenig, sondern möglichst viel Intuition“, wie macOS
-    oder visionOS: die wichtigen Infos überall, alles reagiert sofort.
-  - Was dem Besitzer schon gefällt, erkennt er selbst. Es wird ihm nicht vorgegeben (Beispiele
-    stehen in der Erinnerung des Besitzers, nicht hier).
-- **Direkt danach, im neuen Design:** Sperrbildschirm, Mitteilungen (C1) und alles weitere mit
-  eigener Oberfläche.
+- **Dann das Facelift (Phase D):** Der Auftrag steht fertig in `docs/facelift.md`. Der
+  Besitzer startet einen neuen Chat auf hoher Stufe mit einem Satz.
+  - Der Agent hat Freiheit über alles, prüft in HD, 1440p und 4K und löst das Vollbild.
+  - Er entscheidet selbst, ob Sperrbildschirm, Mitteilungen (C1) und alles andere mit eigener
+    Oberfläche gleich mitkommen.
+  - Abgenommene Entscheidungen schützt die Reihenfolge Bestandsaufnahme → Entwurf → Gegenprobe.
+  - Ein Commit je Bereich: So lässt sich ein einzelner Bereich zurückholen.
+  - Das Urteil des Besitzers gilt je Element und dämpft nie den Ehrgeiz.
 
-**Einrasten neu (3c61fa9, e14c249, dd6ec7c; auf Hardware zum ersten Mal in 0.5.134):**
+**Einrasten neu (3c61fa9, e14c249, dd6ec7c; auf Hardware abgenommen in 0.5.134):**
 - Der Besitzer sah auf 0.5.133, wie die Titelleiste beim Einrasten wuchs und überblendete:
   altes und neues Bild wurden auf den animierten Rahmen gestreckt.
 - Jetzt federt nur der Rahmen und wirft seinen eigenen Schatten. Das Fenster steht ab dem Commit
