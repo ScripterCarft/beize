@@ -6,9 +6,9 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 ## Stand (29.11.2026)
 
 - **M3 Compositor:** Desktop mit Shell (ADR 0028 (a)–(f)) läuft auf dem PC des Besitzers
-  (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6 (5f34ec2). **Messbau 0.5.135**
-  (Branch/Tag `measure/desktop-0.5.135`) ist gebaut und liegt auf dem Stick: der **letzte
-  Messbau vor Phase D** (Besitzer, 29.11.). 0.5.134 ist ausgewertet (unten).
+  (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6. **Messbau 0.5.135**
+  (Branch/Tag `measure/desktop-0.5.135`) ist am 29.11. getestet und ausgewertet (unten): der
+  **letzte Messbau vor Phase D** (Besitzer, 29.11.).
 - **Animationen (ADR 0032) fertig, auf Hardware abgenommen** (0.5.131: „viel besser“, 0.5.132:
   „sah schon gut aus“). Schließen animiert seit 0.5.132 auf Hardware (Beize-UI-Apps rissen beim
   Beenden die Verbindung ab, a716d2d). Alt+Tab-Ring 0,1 s (Besitzer, 28.11.).
@@ -18,39 +18,21 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
   26.3.1, LLVM 23.1.6, Vulkan 1.4.369, linux-firmware 20261124, neun Basis-Pakete, Rust-Locks.
   xkeyboard-config bleibt 2.48 (#20). Dependabot #45 (parley 0.13, skrifa 0.49, resvg 0.50,
   xkbcommon 0.9) rot: parleys API (`Layout::align`) – gehört zur Schrift im UI-Overhaul.
-- **Späte Bilder, 0.5.134 ausgewertet (29.11.,** `~/hw-logs/results-20261129-105800`**):**
-  116 späte Bilder in der Sitzung (0.5.133: 117), 64 während Animationen. Die Zahlen je Animation
-  sind nicht direkt vergleichbar: Diesmal 31-mal gezogen statt 10-mal.
-  1. **Freigaben: gelöst.** Der Mesa-Patch (37bb708, `recipes/patches/mesa/0001`, asynchrones
-     Lösen des Adressbereichs) wirkt: Freigaben ≥ 1 ms 326 → 3, die längste 18,65 → 1,73 ms;
-     `vm_bind failed` 0, nouveau-Fehler 0. Kein Pool nötig. Der Besitzer sendet den Patch
-     (`docs/upstream.md`).
-  2. **Hell/Dunkel: in 0.5.134 nicht gelöst, seitdem behoben (0737df3), 0.5.135 prüft es**
-     (späte Bilder nach einem Wechsel, Tintensprünge = zwei Töne an die Shell je Wechsel). 8 Wechsel, 16 späte Bilder: genau zwei je Wechsel, beide
-     mit `scene` 6–8 ms (0.5.133: eines mit ~21 ms).
-     - Bild 1: `Backdrop::new` legt bei jedem Wechsel ein neues Bild in Bildschirmgröße an
-       (2560×1440, ~15 MB) und zeichnet den Hintergrund neu.
-     - Bild 2: `Backdrop::measure` → `tone()` rechnet für 2560×32 Pixel je drei `powf`. Das
-       kostet 1,9 ms auf diesem PC (`rustc -O`, gleiche Rechnung). Der Rest der ~7 ms ist nicht
-       belegt.
-     - Dazu ein sichtbarer Fehler: Bis zur Messung gilt `appearance.tone()`. Beim Wechsel auf
-       Hell bekommt die Shell erst „Light“ und 14 ms später „Dark“ (gemessen 0,367: weiße
-       Tinte). Die Tinte der Menüleiste springt also einmal hin und her.
-     - **Lösung:** Hintergründe beider Erscheinungen einmal je Bildschirmgröße anlegen (beim
-       Start hinter dem Schwarz), Tönung je Hintergrund einmal messen (Tabelle statt `powf` je
-       Pixel). Der Wechsel wählt dann nur noch aus: keine neuen Bilder, keine Messung, kein
-       Tintensprung. 15 MB VRAM mehr.
-  3. **„late (GPU)“: GPU-Takt nach Leerlauf widerlegt.** 1397 Bilder mit GPU > 1,5 ms
-     (Mittel 1,89, Blur nur 0,25), davon **0 nach einer Pause**, alle mitten im Bildfluss.
-     - Von 84 „late (GPU)“ warteten 36 über 1 ms, bevor die GPU überhaupt anfing (`stalled`,
-       Mittel 1,36 ms). Die GPU war also mit anderer Arbeit beschäftigt.
-     - Wahrscheinlich die Shell oder das Terminal, die zugleich zeichnen (NVK ohne
-       GPU-Priorität). Das ist erschlossen, nicht belegt. **0.5.135 misst es:** Beize UI
-       (Shell, Terminal) schreibt Zeitstempel um jedes Bild, kalibriert auf CLOCK_MONOTONIC wie
-       der Compositor; `hw-test.sh` sagt je spätem oder langsamem Compositor-Bild, wer auf der
-       GPU war, während es wartete und während es lief.
-  - Daneben: Einrasten beginnt mit einem Bild `scene` 6,3 ms (198,98 s). Noch nicht
-    untersucht.
+- **0.5.135 ausgewertet (29.11.,** `~/hw-logs/results-20261129-121345`**):**
+  1. **Hell/Dunkel: gelöst.** 6 Wechsel, 0 Tintensprünge (genau ein Ton an die Shell je
+     Wechsel), 2 späte Bilder in 50 ms nach allen 6 zusammen (0.5.134: 16 bei 8, zwei je
+     Wechsel).
+  2. **„late (GPU)“: Shell und Terminal widerlegt.** Sie brauchen auf der GPU im Mittel 0,12 ms
+     je Bild (Shell 731 Bilder, längstes 0,17 ms; Terminal 1172, längstes 0,80 ms). Von 31
+     Compositor-Bildern, die > 1 ms warteten, bevor die GPU begann, war bei **30 kein Client**
+     auf der GPU (bei einem das Terminal). Mittel gewartet 2,23 ms (max 4,55) vor 1,10 ms
+     Arbeit: die Zeit von `queue_submit` bis zum Beginn auf der GPU, bei leerer GPU – also
+     NVK/nouveau (Einreichen, GSP), nicht die Clients. Nicht weiter untersucht; ein
+     Werkzeug dafür wäre die Zeit von Submit bis zum ersten Zeitstempel je Bild in Mesa.
+  3. **Menüs:** 43-mal geschlossen, 49 späte Bilder dabei. Der Besitzer sah beim Wechsel mit
+     den Pfeiltasten: „sieht aus wie 10 fps, hängt bisschen“. Das ist Verhalten/Leistung, nicht
+     Aussehen: vor oder in D mit dem Mechanismus belegen (Schließ-Animation und neues Menü je
+     Pfeiltaste), nicht nur neu gestalten.
 - **Upstream:** `docs/upstream.md` (27.11. geprüft): nouveau GSP-IRQDEST in Mainline (7.4, Cc
   stable); systemd #44842 „needs-rework“, v2 und die run0-Fassung für main liegen in `~/upstream`.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
@@ -63,10 +45,7 @@ abgenommen, **B3.2/B3.3 technisch erledigt** (8bead68: Menüs, Dialog, Feld, Alt
 Titelleiste, Menüleiste aus `tokens`; `beize-ui::theme` entfernt). Messbau 0.5.135 gebaut.
 
 **Nächster Schritt:**
-1. Besitzer: 0.5.135 liegt auf dem Stick (D:eize-0.5.135, D:eize-test); Test auf
-   Hardware, Ergebnisse nach `~/hw-logs`. Er misst Hell/Dunkel und die GPU-Zeiten von Shell und Terminal (oben 2 und 3);
-   ansehen: Menüs, Dialog, Alt+Tab, Fenster auf `tokens` (Hinweise unten).
-2. Danach ohne Messbau bis D: B3.4 parley 0.13, B4 (Verhalten), Phase C ohne eigene
+1. Ohne Messbau bis D: B3.4 parley 0.13, B4 (Verhalten), Phase C ohne eigene
    Oberfläche. Die Skalierung je Bildschirm (C0) prüft der Besitzer vor D noch einmal genau
    auf Hardware (29.11.).
 
