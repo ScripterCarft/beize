@@ -38,28 +38,41 @@ wählt je Bildschirm eine Vorgabe („sieht aus wie …“) und lässt sie in de
 
 2. **Gleiche Größe auf jedem Bildschirm – der Faktor folgt der Physik, nicht Stufen.**
    Bezug ist, was der Besitzer abgenommen hat: Beize auf seinem 27"-1440p, **109 ppi = 1**.
-   - `ppi` aus Auflösung und der mm-Breite des EDID. Faktor = ppi / 109, damit ein Menü, ein
-     Text, ein Knopf überall gleich groß aussieht (gleicher Winkel im Auge bei gleichem
-     Abstand) – macOS' Weg: Es wählt je Bildschirm die Vorgabe „sieht aus wie …“ nach seiner
-     Pixeldichte, ohne Prozent.
-   - **Eingerastet** auf den nächsten Faktor, bei dem der Bildschirm eine ganze Zahl logischer
-     Punkte breit und hoch ist (Mutters `get_closest_scale_factor_for_resolution`, 1/120 wie
-     das Protokoll): keine halben Punkte am Rand, Kanten bleiben auf Pixeln.
+   - `ppi` aus der Diagonale in Pixeln und in mm des EDID (Mutters `calculate_scale`).
+     Idealer Faktor = ppi / 109, damit ein Menü, ein Text, ein Knopf überall gleich groß
+     aussieht (gleicher Winkel im Auge bei gleichem Abstand) – macOS' Weg: Es wählt je
+     Bildschirm die Vorgabe „sieht aus wie …“ nach seiner Pixeldichte, ohne Prozent.
+   - **Vorgabe:** der nächste der Faktoren, die Mutter anbietet
+     (`meta_monitor_calculate_supported_scales`): 1 bis 4 in Schritten bis zu Vierteln, bei
+     denen der Bildschirm eine ganze Zahl Punkte breit und hoch und mindestens 600 × 600
+     Punkte groß ist; bei gleichem Abstand der kleinere. So rückt eine kleine Ungenauigkeit
+     im EDID den Schirm des Besitzers nie von 1 weg (590 × 330 mm wären 110 ppi, ideal
+     1,013 – bei beliebigem Einrasten 1,0127 statt bitgleich).
+   - **Gewählte Faktoren** (`BEIZE_SCALE`, später die Einstellungen) rasten auf den nächsten
+     Faktor ein, bei dem der Bildschirm eine ganze Zahl Punkte breit und hoch ist (Mutters
+     `get_closest_scale_factor_for_resolution`, 1/120 wie das Protokoll): keine halben
+     Punkte am Rand, Kanten bleiben auf Pixeln.
    - **Nie unter 1:** Unter einem Pixel je Punkt wird alles unscharf. Ein grober Schirm (24"-HD,
      92 ppi) bekommt 1 und zeigt Beize so groß, wie seine Pixel es erlauben.
-   - Beispiele: 24"-HD → 1; 27"-1440p → 1 (wie heute, bitgleich); 27"-4K (163 ppi) → 1,5,
-     sieht aus wie 1440p; 32"-4K (138) → ~1,25; 24"-4K (184) → ~1,7; 13"-Laptop siehe unten.
-   - Ein eingebauter Laptop-Schirm (eDP) liegt näher am Auge: eigener Bezug, die Zahl aus
-     Mutters Rechnung (`meta_monitor_calculate_mode_scale`, Laptop- gegen Desktop-Ziel) beim
-     Bau belegt, nicht geschätzt.
-   - Kein EDID oder unplausible mm (0, Beamer, manche VMs; Mutter verwirft solche Angaben
-     ebenso): Faktor nach der Auflösung wie bei Mutter (4K → 2-fach), sonst 1.
+   - Beispiele (Unit-Tests in `scale.rs`): 24"-HD → 1; 27"-1440p → 1 (wie heute, bitgleich);
+     27"-4K (163 ppi) → 1,5, sieht aus wie 1440p; 32"-4K (138) → 1,25; 24"-4K (185) → 5/3.
+   - **Kleine Schirme** liegen näher am Auge: unter 20" Diagonale (Mutters
+     `UI_SCALE_LARGE_MIN_SIZE_INCHES`: „die größten Laptops ~17", HiDPI-Monitore ab ~23"“)
+     gilt 109 × 135/110 ≈ 134 ppi = 1 – Mutters Verhältnis von Mobil- zu Desktop-Ziel
+     (135 zu 110 dpi) auf Beizes Bezug. Mutter entscheidet nach der Größe, nicht nach dem
+     Anschluss (eDP); Beize folgt ihm. 13,3"-Laptop mit 2560 × 1600 (227 ppi) → 5/3,
+     14" mit 1920 × 1200 (161 ppi) → 1,25.
+   - Kein EDID oder unplausible mm (0 – Beamer, manche VMs – oder das Seitenverhältnis statt
+     der Größe, 160 × 90 usw., Mutters `meta_monitor_has_aspect_as_size`): 1. Weder Mutter
+     noch KWin raten dann aus der Auflösung. QEMU meldet immer 100 ppi, die VM bekommt also
+     bei jeder Auflösung 1; andere Faktoren dort mit `--scale`.
 
 3. **Wählbar ohne Prozent:** In den Einstellungen je Bildschirm drei bis fünf benannte Größen
    wie macOS – „Größer“ … „Standard“ … „Mehr Platz“ –, als Bild gezeigt, nie als Zahl. Jede
    ist der physische Faktor × einem festen Schritt, eingerastet wie oben; gespeichert unter
    dem EDID des Monitors. Bis zu den Einstellungen `BEIZE_SCALE` in `~/.config/environment.d`
-   (wie `BEIZE_MENU_BAR`), für den Smoke `bz debug --scale`.
+   (wie `BEIZE_MENU_BAR`), für den Smoke `bz debug --scale`; es geht der Vorgabe vor wie
+   Mutters globaler Faktor, ein unlesbarer Wert lässt die Vorgabe gelten.
 
 4. **Der Compositor** rechnet in logischen Koordinaten (Fensterplätze, Zeiger, Snap-Zonen,
    Panels) und zeichnet in physischen Pixeln: `Scale::from(1.0)` weicht dem Faktor des

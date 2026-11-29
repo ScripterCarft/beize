@@ -289,7 +289,10 @@ impl State {
             size: (i32::from(w), i32::from(h)).into(),
             refresh: i32::try_from(gpu::millihertz(&info.mode)).unwrap_or(i32::MAX),
         };
-        let scale = OutputScale::Fractional(crate::scale::chosen((i32::from(w), i32::from(h))));
+        let scale = OutputScale::Fractional(crate::scale::chosen(
+            (i32::from(w), i32::from(h)),
+            info.size_mm,
+        ));
         if let Some(output) = &self.output
             && output.name() == info.name
         {

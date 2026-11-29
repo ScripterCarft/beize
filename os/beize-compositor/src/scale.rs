@@ -5,13 +5,14 @@
 //! (`State::scale`). The tokens (ADR 0033) are logical: on the owner's
 //! 27" 1440p the factor is 1 and every pixel stays as it was.
 //!
-//! Until the settings choose it, `BEIZE_SCALE` in the desktop's
-//! environment sets it (`bz debug --scale`); a default from the screen's
-//! EDID follows (ADR 0034, step 4). Never below 1 – under a pixel per
-//! point everything blurs –, and snapped, as Mutter's
-//! `get_closest_scale_factor_for_resolution`, to the nearest factor at
-//! which the screen is a whole number of points wide and high: no half
-//! points at its edges.
+//! By default the factor follows the screen's size in the EDID, so that
+//! Beize looks as big on every screen as on the owner's ([`default`],
+//! ADR 0034 §2). Until the settings choose it, `BEIZE_SCALE` in the
+//! desktop's environment overrides it (`bz debug --scale`), as Mutter's
+//! global scaling factor does its own. Never below 1 – under a pixel per
+//! point everything blurs –, and snapped to a factor at which the screen
+//! is a whole number of points wide and high: no half points at its
+//! edges.
 
 use beize_draw::tokens::Elevation;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -45,26 +46,99 @@ fn tell(surface: &WlSurface, states: &SurfaceData, scale: f64) {
     send_surface_state(surface, states, scale.ceil() as i32, Transform::Normal);
 }
 
-/// The factor `BEIZE_SCALE` asks for on a screen of `size` pixels,
-/// snapped; 1 without it.
-pub fn chosen(size: (i32, i32)) -> f64 {
-    let Ok(asked) = std::env::var("BEIZE_SCALE") else {
-        return 1.0;
-    };
-    match asked.trim().parse::<f64>() {
-        Ok(factor) if factor.is_finite() && factor > 0.0 => {
-            let snapped = snapped(factor, size);
-            info!(
-                "scale {snapped} on {}x{} (BEIZE_SCALE {factor})",
-                size.0, size.1
-            );
-            snapped
-        }
-        _ => {
-            warn!("BEIZE_SCALE \"{asked}\" is no factor; scale 1");
-            1.0
+/// The factor for a screen of `size` pixels and `mm` millimetres: the
+/// one `BEIZE_SCALE` asks for, snapped; without it the [`default`].
+pub fn chosen(size: (i32, i32), mm: (i32, i32)) -> f64 {
+    if let Ok(asked) = std::env::var("BEIZE_SCALE") {
+        match asked.trim().parse::<f64>() {
+            Ok(factor) if factor.is_finite() && factor > 0.0 => {
+                let snapped = snapped(factor, size);
+                info!(
+                    "scale {snapped} on {}x{} (BEIZE_SCALE {factor})",
+                    size.0, size.1
+                );
+                return snapped;
+            }
+            _ => warn!("BEIZE_SCALE \"{asked}\" is no factor; the default"),
         }
     }
+    let factor = default(size, mm);
+    info!(
+        "scale {factor} on {}x{}, {}x{} mm (default)",
+        size.0, size.1, mm.0, mm.1
+    );
+    factor
+}
+
+/// Pixels per inch at which Beize is drawn at 1 (ADR 0034 §2): the
+/// owner's 27" 1440p, on which the looks were approved. Mutter's
+/// counterpart is `UI_SCALE_LARGE_TARGET_DPI`, 110.
+const PPI: f64 = 109.0;
+
+/// The same for a screen under [`SMALL_INCHES`], seen from closer (a
+/// laptop's): Mutter's ratio of `UI_SCALE_MOBILE_TARGET_DPI` (135) to its
+/// large target (110), on Beize's reference – about 134.
+const SMALL_PPI: f64 = PPI * 135.0 / 110.0;
+
+/// Mutter's `UI_SCALE_LARGE_MIN_SIZE_INCHES`: "the largest mainstream
+/// laptops have screens ~17in, and HiDPI external monitors start at
+/// ~23in".
+const SMALL_INCHES: f64 = 20.0;
+
+/// The factor at which a screen of `size` pixels and `mm` millimetres
+/// shows Beize as big as the owner's does: its pixel density over
+/// [`PPI`] (or [`SMALL_PPI`]), the nearest of the [`supported`] factors –
+/// Mutter's `calculate_scale`. 1 where the screen says no size or a
+/// size that is none: 0 mm (projectors, many VMs) or its aspect ratio
+/// in place of the size, as Mutter's `meta_monitor_has_aspect_as_size`;
+/// neither Mutter nor KWin guess from the resolution then.
+pub fn default((w, h): (i32, i32), (w_mm, h_mm): (i32, i32)) -> f64 {
+    let aspect = matches!(
+        (w_mm, h_mm),
+        (1600, 900) | (1600, 1000) | (160, 90) | (160, 100) | (16, 9) | (16, 10)
+    );
+    if w <= 0 || h <= 0 || w_mm <= 0 || h_mm <= 0 || aspect {
+        return 1.0;
+    }
+    let inches = f64::from(w_mm).hypot(f64::from(h_mm)) / 25.4;
+    let ppi = f64::from(w).hypot(f64::from(h)) / inches;
+    let perfect = ppi
+        / if inches < SMALL_INCHES {
+            SMALL_PPI
+        } else {
+            PPI
+        };
+    // Ascending, so an equal distance keeps the smaller, as Mutter.
+    supported((w, h))
+        .into_iter()
+        .min_by(|a, b| (a - perfect).abs().total_cmp(&(b - perfect).abs()))
+        .unwrap_or(1.0)
+}
+
+/// Mutter's `meta_monitor_calculate_supported_scales`: the factors from 1
+/// to 4 in steps of up to quarters (`MAX_DENOMINATOR`) at which a screen
+/// of `size` pixels is a whole number of points wide and high and at
+/// least 600 x 600 points (`MINIMUM_LOGICAL_AREA`), ascending; 1 where
+/// none is. A tiny difference in what the EDID says thus never moves
+/// the owner's screen off 1 (1.0127 would be whole too, but no quarter).
+fn supported((w, h): (i32, i32)) -> Vec<f64> {
+    let (w, h) = (i64::from(w), i64::from(h));
+    let mut scales: Vec<f64> = (1..=4_i64)
+        .flat_map(|d| (d..=4 * d).map(move |n| (n, d)))
+        .filter(|&(n, d)| (w * d) % n == 0 && (h * d) % n == 0)
+        .filter(|&(n, d)| gcd(n, d) == 1)
+        .filter(|&(n, d)| (w * d / n) * (h * d / n) >= 600 * 600)
+        .map(|(n, d)| n as f64 / d as f64)
+        .collect();
+    scales.sort_by(f64::total_cmp);
+    if scales.is_empty() {
+        scales.push(1.0);
+    }
+    scales
+}
+
+fn gcd(a: i64, b: i64) -> i64 {
+    if b == 0 { a } else { gcd(b, a % b) }
 }
 
 /// The factor nearest `factor`, at least 1, at which a screen of `size`
@@ -159,6 +233,56 @@ mod tests {
     fn never_below_one() {
         assert_eq!(snapped(0.8, (1920, 1080)), 1.0);
         assert_eq!(snapped(1.0, (2560, 1440)), 1.0);
+    }
+
+    /// ADR 0034 §2, with the millimetres such screens' EDIDs say.
+    #[test]
+    fn default_follows_the_screens_size() {
+        // 24" HD, 92 ppi: coarser than the owner's, never below 1.
+        assert_eq!(default((1920, 1080), (531, 299)), 1.0);
+        // The owner's 27" 1440p: 1, also where its EDID rounds otherwise
+        // (590 x 330 mm is 110 ppi, 1.0127 would be whole points).
+        assert_eq!(default((2560, 1440), (597, 336)), 1.0);
+        assert_eq!(default((2560, 1440), (590, 330)), 1.0);
+        // 27" 4K, 163 ppi: looks like 1440p.
+        assert_eq!(default((3840, 2160), (597, 336)), 1.5);
+        // 32" 4K, 138 ppi.
+        assert_eq!(default((3840, 2160), (708, 399)), 1.25);
+        // 24" 4K, 185 ppi: 1.70, the nearest supported is 5/3.
+        assert!((default((3840, 2160), (527, 296)) - 5.0 / 3.0).abs() < 1e-9);
+    }
+
+    /// Under 20" the screen is seen from closer (Mutter's mobile target):
+    /// at the desktop's 109 ppi these two would be 2 and 1.5.
+    #[test]
+    fn small_screens_are_seen_from_closer() {
+        // 13.3" 2560 x 1600, 227 ppi.
+        assert!((default((2560, 1600), (286, 179)) - 5.0 / 3.0).abs() < 1e-9);
+        // 14" 1920 x 1200, 161 ppi.
+        assert_eq!(default((1920, 1200), (302, 189)), 1.25);
+    }
+
+    /// No size, or the aspect ratio in its place: 1, as Mutter.
+    #[test]
+    fn no_size_is_one() {
+        assert_eq!(default((3840, 2160), (0, 0)), 1.0);
+        assert_eq!(default((3840, 2160), (597, 0)), 1.0);
+        assert_eq!(default((3840, 2160), (160, 90)), 1.0);
+        assert_eq!(default((3840, 2160), (16, 10)), 1.0);
+    }
+
+    #[test]
+    fn supported_are_whole_and_large_enough() {
+        // 1440p: 1, 5/4 (2048 x 1152), 4/3 (1920 x 1080), 2, 8/3, 4 ...
+        let s = supported((2560, 1440));
+        assert_eq!(&s[..3], &[1.0, 1.25, 4.0 / 3.0]);
+        for f in &s {
+            let (w, h) = (2560.0 / f, 1440.0 / f);
+            assert_eq!((w.fract(), h.fract()), (0.0, 0.0), "{f}");
+            assert!(w * h >= 600.0 * 600.0, "{f}");
+        }
+        // 4 would leave 480 x 270 points of 1920 x 1080: too small.
+        assert!(!supported((1920, 1080)).contains(&4.0));
     }
 
     #[test]
