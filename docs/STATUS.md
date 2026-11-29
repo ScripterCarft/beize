@@ -49,7 +49,7 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 
 **Nächster Schritt:**
 1. Phase C ohne eigene Oberfläche: **C0 Skalierung nach ADR 0034** (angenommen 29.11.: gleiche
-   physische Größe überall, keine Prozent-Stufen), dann Ton, dann Updates. Apps installieren:
+   physische Größe überall, keine Prozent-Stufen; Schritt 1 erledigt, weiter mit 2), dann Ton, dann Updates. Apps installieren:
    der Besitzer möchte ein eigenes Format, aber jede App wie bei macOS installierbar (z. B.
    JetBrains Toolbox) – vor dem Bau gemeinsam besprechen. Mitteilungen bekommt das Facelift.
    Was der Besitzer will (29.11.): kein Store mit Such-UI nötig, sondern ein verlässliches
@@ -65,16 +65,21 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 2. Ein Messbau vor D: die Skalierung je Bildschirm (C0), die der Besitzer genau prüft, und
    der Menüwechsel (Besitzer, 29.11.).
 
-**C0 in Arbeit (Schritt 1 von ADR 0034: Compositor rechnet mit dem Faktor des Ausgangs).**
-Bestandsaufnahme 29.11.: 24× `to_physical(1)`/`to_logical(1)` und 10× `Scale::from(1.0)` in
-`scene.rs`, `backdrop.rs`, `corners.rs`, `genie.rs`, `animation/{mod,picture,dialog}.rs`,
-`state/{frame,pictures}.rs`, `windows/{states,lifecycle}.rs`; eigene Render-Elemente Glass,
-Rounded, Shadow, PictureElement, MeshElement, Posed (bauen physisch – bleibt so, gebaut mit
-dem Faktor). Dazu Gestaltungslängen, die heute als Pixel an Shader gehen (Ecken 16, Schatten,
-Blur, Haarlinie, Snap-Abstand 10, `Pose::shift`), die Titelleisten fremder Apps
-(`decorations`, Textur in Pixeln) und der Zeiger. Weg: `State::scale()` aus dem `Output`,
-jede Szene mit `scale` gebaut, jede Länge dort mal Faktor, wo sie Pixel wird; Faktor 1
-bitgleich (Galerie, Vergleichsbilder); Probe mit `BEIZE_SCALE` in der VM.
+**C0 Schritt 1 erledigt (5207246, 29.11.):** Der Compositor zeichnet mit dem Faktor des
+Ausgangs (`scale.rs`, `State::scale()`, `BEIZE_SCALE` eingerastet wie Mutter, nie unter 1;
+`bz debug --scale F`). Belegt: bei Faktor 1 alle 28 Galeriebilder pixelgleich bis auf die
+Uhrzeit (Vergleich mit Gegenprobe); 3840×2160 mit 1,5 legt wie 1440p an, Ecken, Glas,
+Schatten, Einrasten und Zeiger (36 px aus 48) stimmen (Probe `~/scratch/scale-probe.sh`).
+Was die Probe fand: Der Damage-Tracker der Ausgabe rechnete fest mit 1,0 (Flächen in 1×);
+das Theme behält nur 24/48 px (jetzt nächstgrößere Größe flächengetreu verkleinert).
+
+**Als Nächstes C0 Schritt 2** (`wp_fractional_scale_v1` im Compositor, Beize UI rastert mit dem
+gemeldeten Faktor): Heute sind Inhalt von Shell und Terminal und die Titelleisten fremder Apps
+gestreckt (unscharf), denn `beize-draw` kennt keinen Faktor (`Scene::quads`, Glyphen,
+Titelleiste in `decorations.rs` als Textur in Punkten). Clients hören heute weder
+`wl_output.scale` noch `preferred_buffer_scale`. Offen dazu: Zeigerbilder von Clients
+(`cursor.rs` `surface_image`) zeigen ihre Pixel 1:1, ohne ihren `buffer_scale` – mit Schritt 2
+lösen (Mutter skaliert sie).
 
 **Was sich mit B3.2/B3.3 sichtbar änderte** (Regeln aus ADR 0033, keine neuen Werte):
 Dialog-Radius 26 → 28; Feld und Menü-Hervorhebung Radius 10 → 12, die Hervorhebung 4 statt 6

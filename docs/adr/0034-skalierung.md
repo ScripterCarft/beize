@@ -65,8 +65,13 @@ wählt je Bildschirm eine Vorgabe („sieht aus wie …“) und lässt sie in de
    Panels) und zeichnet in physischen Pixeln: `Scale::from(1.0)` weicht dem Faktor des
    Ausgangs, Ränder rasten auf physische Pixel ein (Smithays `to_physical_precise_round`).
    Eigene Bilder (Glas, Schatten, Ecken, Trichter, Bilder der Animationen) werden in
-   physischen Pixeln gerechnet, nicht hochskaliert. Der Zeiger kommt aus dem Theme in der
-   Größe × Faktor.
+   physischen Pixeln gerechnet, nicht hochskaliert. Gestaltungslängen (Radien, Fall, Einzug
+   und Unschärfe der Schatten, Wackeln, Rand und Schrittweite der Glas-Unschärfe) wachsen mit
+   dem Faktor; Haarlinie und Lichtkante des Glases bleiben ein Gerätepixel wie macOS'
+   Hairline. Der Rahmen eines Fensters in Pixeln geht von der Lage seines Inhalts aus, die
+   Titelleiste ganze Pixel darüber: Maske, Leiste und Inhalt teilen ihre Kanten bei jedem
+   Faktor. Der Zeiger: 24 Punkte, aus der nächstgrößeren Größe des Themes flächengetreu
+   verkleinert (wie Mutter; das Theme behält 24 und 48 px).
 
 5. **Beize UI** (Shell, Terminal, Testclient) beschreibt Szenen weiter in logischen Punkten
    und rastert sie beim Zeichnen mit dem Faktor, den `wp_fractional_scale_v1` je Fläche
