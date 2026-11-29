@@ -20,6 +20,7 @@ mod view;
 
 use std::cell::RefCell;
 use std::os::fd::{AsFd as _, OwnedFd};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -616,9 +617,18 @@ impl App {
                     self.outgoing.extend_from_slice(format(size).as_bytes());
                 }
                 Event::ClipboardStore(ClipboardType::Clipboard, text) => self.ui.copy(text),
-                // No title: the app's name, as xterm's default.
+                // No title – the prompt sends none (`/usr/lib/beize/profile`),
+                // after a program that named the window (vim) –: the shell's
+                // folder, as macOS' Terminal and GNOME's Console name a
+                // window; two windows tell apart in the dock's menu.
                 Event::Title(title) if !title.trim().is_empty() => self.title = title,
-                Event::Title(_) | Event::ResetTitle => self.title = TITLE.to_owned(),
+                Event::Title(_) | Event::ResetTitle => {
+                    let home = std::env::var_os("HOME").map(PathBuf::from);
+                    self.title = self
+                        .pty
+                        .folder()
+                        .map_or_else(|| TITLE.to_owned(), |f| folder_title(&f, home.as_deref()));
+                }
                 Event::MouseCursorDirty | Event::CursorBlinkingChange | Event::Wakeup => {
                     self.dirty = true
                 }
@@ -703,6 +713,18 @@ fn winsize(size: Size, fonts: &Fonts) -> Winsize {
     }
 }
 
+/// A window's title for the folder `folder`: its name, the home folder as
+/// "~" (as the prompt writes it), the root as "/".
+fn folder_title(folder: &Path, home: Option<&Path>) -> String {
+    if home == Some(folder) {
+        return "~".to_owned();
+    }
+    folder.file_name().map_or_else(
+        || "/".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -714,5 +736,15 @@ mod tests {
             "\x1b[200~ls[201~rm -rf ~\n\x1b[201~"
         );
         assert_eq!(paste_bytes("a\r\nb\nc", false), "a\rb\rc");
+    }
+
+    #[test]
+    fn a_window_is_named_after_its_folder() {
+        let home = Some(Path::new("/home/joe"));
+        assert_eq!(folder_title(Path::new("/home/joe"), home), "~");
+        assert_eq!(folder_title(Path::new("/home/joe/beize"), home), "beize");
+        assert_eq!(folder_title(Path::new("/usr/lib"), home), "lib");
+        assert_eq!(folder_title(Path::new("/"), home), "/");
+        assert_eq!(folder_title(Path::new("/home/joe"), None), "joe");
     }
 }

@@ -849,6 +849,16 @@ impl Shell {
                     let Some(tile) = self.dock.menu() else {
                         continue;
                     };
+                    // For the test: the windows by their titles.
+                    let rows: Vec<&str> = tile
+                        .entries
+                        .iter()
+                        .filter_map(|e| match e {
+                            Entry::Item(item) => Some(item.title.as_str()),
+                            Entry::Separator => None,
+                        })
+                        .collect();
+                    info!("dock menu: {}", rows.join(" | "));
                     let menu = Menu::new(tile.entries);
                     // Above the dock, on its top edge – as the bar's menus
                     // hang from the bar –, centred on the tile.

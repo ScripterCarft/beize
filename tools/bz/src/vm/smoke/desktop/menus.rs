@@ -503,14 +503,26 @@ pub(super) fn context_menus(
          moved the window"
     );
 
-    // The dock's tile: New Window, then Alt+F4 closes that window.
+    // The dock's tile: New Window, then Alt+F4 closes that window. Its menu
+    // names the terminal after the shell's folder, from the next prompt on.
     let count = terminals(shell)?.len();
     let apps = last_dock(shell)?;
     let tile = dock_tile(screen, apps.len(), 0)?;
+    keys(qmp, &german_presses("cd /usr")?)?;
+    thread::sleep(Duration::from_millis(500));
     right_click(qmp, screen, tile)?;
     wait_for_shell_count(shell, "DockMenu open", 1)?;
+    let rows = wait_for_shell_line(shell, |l| l.starts_with("dock menu: "))?;
+    ensure!(
+        rows.trim_start_matches("dock menu: ")
+            .split(" | ")
+            .any(|row| row == "usr"),
+        "the terminal in /usr is not named after it in the dock's menu: {rows:?}"
+    );
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "DockMenu closed", 1)?;
+    // Home again, where the next tests' scripts lie.
+    keys(qmp, &german_presses("cd")?)?;
     right_click(qmp, screen, tile)?;
     wait_for_shell_count(shell, "DockMenu open", 2)?;
     thread::sleep(Duration::from_millis(300));

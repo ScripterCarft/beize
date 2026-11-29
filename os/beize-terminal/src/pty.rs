@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::process::CommandExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use rustix::fs::{Mode, OFlags};
@@ -102,6 +102,17 @@ impl Pty {
     /// Readable when the shell has ended.
     pub fn ended(&self) -> BorrowedFd<'_> {
         self.pidfd.as_fd()
+    }
+
+    /// The shell's working directory, as the kernel knows it: Alacritty
+    /// (`foreground_process_path`) and tmux (`pane_current_path`) read it
+    /// so, for any shell, without its help. None once it is gone or its
+    /// directory was removed.
+    pub fn folder(&self) -> Option<PathBuf> {
+        let path = std::fs::read_link(format!("/proc/{}/cwd", self.child.id())).ok()?;
+        // The kernel names a removed directory so.
+        let removed = path.to_str().is_some_and(|p| p.ends_with(" (deleted)"));
+        (!removed).then_some(path)
     }
 
     /// What the shell wrote so far, appended to `buffer`, at most `limit`
