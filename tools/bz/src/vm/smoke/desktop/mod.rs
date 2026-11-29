@@ -991,14 +991,14 @@ mod tests {
     #[test]
     fn counts_the_dock_by_its_width_and_wants_round_corners() {
         for apps in 1..=4 {
-            assert_eq!(dock(&with_dock(apps, true)).unwrap(), apps);
+            assert_eq!(dock(&with_dock(apps, true), 1.0).unwrap(), apps);
         }
-        assert!(dock(&with_dock(2, false)).is_err());
+        assert!(dock(&with_dock(2, false), 1.0).is_err());
         let none = Image {
             pixels: BACKGROUND.repeat(400 * 200),
             ..with_dock(1, true)
         };
-        assert!(dock(&none).is_err());
+        assert!(dock(&none, 1.0).is_err());
     }
 
     #[test]
@@ -1006,7 +1006,7 @@ mod tests {
         // Room for the app's name and the date.
         let w = 700;
         let screen = desktop(w);
-        menu_bar(&screen).unwrap();
+        menu_bar(&screen, 1.0).unwrap();
         // A window below it, cut out of the screen.
         let window = desktop(200)
             .crop((150, MENU_BAR), (50, 40 - MENU_BAR))
@@ -1018,12 +1018,12 @@ mod tests {
         // A stray pixel on the bar, no time, a background of its own.
         let mut stray = desktop(w);
         stray.pixels[(5 * w + 380) * 3] = 0;
-        assert!(menu_bar(&stray).is_err());
+        assert!(menu_bar(&stray, 1.0).is_err());
         let none = Image {
             pixels: BACKGROUND.repeat(w * 40),
             ..desktop(w)
         };
-        assert!(menu_bar(&none).is_err());
+        assert!(menu_bar(&none, 1.0).is_err());
         let mut with_background = desktop(w);
         for x in 0..w - CLOCK_WIDTH {
             for y in 0..MENU_BAR {
@@ -1031,7 +1031,7 @@ mod tests {
                 with_background.pixels[at..at + 3].copy_from_slice(&glass(x));
             }
         }
-        assert!(menu_bar(&with_background).is_err());
+        assert!(menu_bar(&with_background, 1.0).is_err());
     }
 
     #[test]

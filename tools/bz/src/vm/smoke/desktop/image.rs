@@ -167,7 +167,7 @@ pub(super) fn wait_for_image(
 /// screen is in the logs.
 pub(super) fn wait_for_panels(machine: &Machine) -> Result<()> {
     wait_until_screen(machine, "panels", |screen| {
-        menu_bar(screen).and_then(|()| dock(screen).map(|_| ()))
+        menu_bar(screen, machine.scale).and_then(|()| dock(screen, machine.scale).map(|_| ()))
     })
 }
 
@@ -212,6 +212,12 @@ pub(super) fn marks(screen: &Image, window: (usize, usize)) -> Result<()> {
     Ok(())
 }
 
+/// A length of `points` in whole pixels at `scale`, as the compositor
+/// rounds it (`scale::pixels`).
+pub(super) fn pixels(points: usize, scale: f64) -> usize {
+    (points as f64 * scale).round() as usize
+}
+
 /// Whether two pixels are the same but rounding.
 pub(super) fn same(a: [u8; 3], b: [u8; 3]) -> bool {
     a.iter()
@@ -245,18 +251,23 @@ pub(super) fn row_mean(screen: &Image, y: usize, xs: std::ops::Range<usize>) -> 
 /// Which time it shows depends on the minute, which name the shell's
 /// journal says; Beize UI's text itself is checked exactly with the
 /// windows.
-pub(super) fn menu_bar(screen: &Image) -> Result<()> {
+pub(super) fn menu_bar(screen: &Image, scale: f64) -> Result<()> {
+    let (bar, name, clock_width) = (
+        pixels(MENU_BAR, scale),
+        pixels(APP_NAME_WIDTH, scale),
+        pixels(CLOCK_WIDTH, scale),
+    );
     ensure!(
-        screen.width > CLOCK_WIDTH + APP_NAME_WIDTH && screen.height > MENU_BAR,
+        screen.width > clock_width + name && screen.height > bar,
         "a screen of {}x{} has no room for the menu bar",
         screen.width,
         screen.height
     );
-    let clock = screen.width - CLOCK_WIDTH;
+    let clock = screen.width - clock_width;
     let mut other = 0;
     let mut ink = 0;
-    for y in 0..MENU_BAR {
-        for x in APP_NAME_WIDTH..screen.width {
+    for y in 0..bar {
+        for x in name..screen.width {
             let shown = screen.pixel(x, y);
             if x >= clock {
                 let beside = screen.pixel(clock - 1, y);
@@ -280,8 +291,8 @@ pub(super) fn menu_bar(screen: &Image) -> Result<()> {
         "the menu bar shows no time: {ink} pixels of ink at its right end"
     );
     // No background: what lies behind runs on across its lower edge.
-    let row = |y| row_mean(screen, y, APP_NAME_WIDTH..clock);
-    let edge = (row(MENU_BAR - 1) - row(MENU_BAR)).abs();
+    let row = |y| row_mean(screen, y, name..clock);
+    let edge = (row(bar - 1) - row(bar)).abs();
     ensure!(
         edge < BAR_EDGE,
         "the menu bar has a background: the screen steps by {edge:.1} at its lower edge"
@@ -295,14 +306,14 @@ pub(super) fn menu_bar(screen: &Image) -> Result<()> {
 /// outside and inside them – the glass's dark edge, as Apple's; at its
 /// round corner the background shows. Its width says how many apps it has;
 /// that number.
-pub(super) fn dock(screen: &Image) -> Result<usize> {
+pub(super) fn dock(screen: &Image, scale: f64) -> Result<usize> {
     ensure!(
-        screen.height > DOCK_ZONE + MENU_BAR,
+        screen.height > pixels(DOCK_ZONE + MENU_BAR, scale),
         "a screen {} high has no room for the dock",
         screen.height
     );
-    let top = screen.height - DOCK_ZONE;
-    let row = top + DOCK_HEIGHT / 2;
+    let top = screen.height - pixels(DOCK_ZONE, scale);
+    let row = top + pixels(DOCK_HEIGHT, scale) / 2;
     let centre = screen.width / 2;
     let mean = |x: usize| {
         f64::from(
@@ -330,13 +341,15 @@ pub(super) fn dock(screen: &Image) -> Result<usize> {
         .ok_or_else(|| anyhow::anyhow!("no dock along the bottom of the screen"))?
         + RIM_IN;
     let width = 2 * (centre - left);
+    // In points; each edge on a pixel, so up to a pixel off either way.
+    let points = width as f64 / scale;
     let step = (DOCK_TILE + DOCK_GAP) as f64;
-    let tiles = (((width + DOCK_GAP) as f64 - (2 * DOCK_PADDING) as f64) / step).round();
+    let tiles = ((points + DOCK_GAP as f64 - (2 * DOCK_PADDING) as f64) / step).round();
     let tiles = tiles.max(0.0) as usize;
     let expected = 2 * DOCK_PADDING + tiles * DOCK_TILE + tiles.saturating_sub(1) * DOCK_GAP;
     ensure!(
-        tiles >= 1 && width.abs_diff(expected) <= 1,
-        "the dock is {width} wide, which is no number of apps"
+        tiles >= 1 && width.abs_diff(pixels(expected, scale)) <= scale.ceil() as usize,
+        "the dock is {width} pixels wide, which is no number of apps"
     );
     // A round corner shows what is below, as the pixel beside the dock.
     ensure!(

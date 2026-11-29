@@ -324,7 +324,9 @@ pub(super) fn shell_restarts(
     let file = machine.logs.join("kept-screen.ppm");
     screendump(qmp, &file)?;
     let kept = Image::read_ppm(&fs::read(&file)?)?;
-    if let Err(e) = menu_bar(&kept).and_then(|()| dock(&kept).map(|_| ())) {
+    if let Err(e) =
+        menu_bar(&kept, machine.scale).and_then(|()| dock(&kept, machine.scale).map(|_| ()))
+    {
         let shown = machine.logs.join("kept-screen.png");
         kept.write_png(&shown)?;
         return Err(e.context(format!(

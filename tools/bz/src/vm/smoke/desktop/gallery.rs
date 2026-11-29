@@ -1,8 +1,9 @@
 //! The gallery (`bz smoke --only gallery`, never in the gate): every state
-//! of the desktop as a picture, light and dark, into `build/gallery/` – the
-//! evidence the design auditor judges each design step by, the same states
-//! each time instead of screenshots taken by hand. It checks nothing beyond
-//! what it needs to get there; the scenarios test.
+//! of the desktop as a picture, light and dark, on three screens, into
+//! `build/gallery/<screen>/` – the evidence the design auditor judges each
+//! design step by, the same states each time instead of screenshots taken
+//! by hand. It checks nothing beyond what it needs to get there; the
+//! scenarios test.
 
 use super::*;
 
@@ -12,11 +13,54 @@ use super::*;
 /// caught a frame early shows it, nothing fails.
 const SETTLE: Duration = Duration::from_millis(1500);
 
+/// The screens of ADR 0034 (step 5), each at the factor a real one gets by
+/// default: a 24" HD and the owner's 27" 1440p 1, a 27" 4K 1.5 – Beize as
+/// big on each, a 4K as sharp as its pixels allow. Set, not left to the
+/// default: QEMU's EDID says 100 ppi at any size (a 4K of 44"), which
+/// would draw the 4K at 1.
+const SCREENS: [(&str, (u32, u32), &str); 3] = [
+    ("hd", (1920, 1080), "1"),
+    ("1440p", (2560, 1440), "1"),
+    ("4k", (3840, 2160), "1.5"),
+];
+
 pub(in crate::vm::smoke) fn gallery(paths: &Paths, installed: &Installed) -> Result<()> {
-    let mut machine = installed.machine.copy_as(paths, "smoke-gallery")?;
+    let root = paths.root.join("build/gallery");
+    if root.exists() {
+        fs::remove_dir_all(&root)?;
+    }
+    for (name, size, scale) in SCREENS {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir)?;
+        let taken = pictures(paths, installed, name, size, scale, &dir)?;
+        say!(
+            "  ok: {taken} pictures at {}x{}, scale {scale}, in {}",
+            size.0,
+            size.1,
+            dir.display()
+        );
+    }
+    Ok(())
+}
+
+/// Every state on a screen of `size` pixels at `scale`, into `dir`; how
+/// many pictures.
+fn pictures(
+    paths: &Paths,
+    installed: &Installed,
+    name: &str,
+    size: (u32, u32),
+    scale: &str,
+    dir: &Path,
+) -> Result<usize> {
+    let mut machine = installed
+        .machine
+        .copy_as(paths, &format!("smoke-gallery-{name}"))?;
     machine.test_medium = test_medium(paths)?;
     machine.tablet = true;
     machine.memory_mib = DESKTOP_MEMORY_MIB;
+    machine.screen = Some(size);
+    machine.scale = scale.parse()?;
     // run0 asks for the owner's password: to unplug the screen before the
     // login and plug it in after, and to mount the test medium.
     let shell = Shell::boot(
@@ -26,13 +70,38 @@ pub(in crate::vm::smoke) fn gallery(paths: &Paths, installed: &Installed) -> Res
         false,
     )?;
     let qmp = machine.qmp();
+    // The factor as a user sets it until the settings choose it (ADR 0034
+    // §3); the owner's service manager runs since the serial login and
+    // reads environment.d anew on a reload.
+    let (status, lines) = shell.capture(&format!(
+        "mkdir -p ~/.config/environment.d && \
+         echo BEIZE_SCALE={scale} > ~/.config/environment.d/60-beize-scale.conf && \
+         systemctl --user daemon-reload"
+    ))?;
+    ensure!(
+        status == 0,
+        "could not set the scale {scale} (exit status {status}): {lines:?}"
+    );
     sign_in(&shell, &machine, &qmp)?;
-    let screen = screen_size(&machine)?;
-    let dir = paths.root.join("build/gallery");
-    if dir.exists() {
-        fs::remove_dir_all(&dir)?;
-    }
-    fs::create_dir_all(&dir)?;
+    wait_for_compositor_line(
+        &shell,
+        &format!(
+            "scale {scale} on {}x{} (BEIZE_SCALE {scale})",
+            size.0, size.1
+        ),
+    )?;
+    let pixels = screen_size(&machine)?;
+    ensure!(
+        pixels == (size.0 as usize, size.1 as usize),
+        "the screen is {pixels:?}, not {size:?}"
+    );
+    // Clicks in points: the shell and the compositor say where things are
+    // in points, and the tablet places the pointer as a share of the
+    // screen – of its points, the same share as of its pixels.
+    let screen = (
+        (pixels.0 as f64 / machine.scale).round() as usize,
+        (pixels.1 as f64 / machine.scale).round() as usize,
+    );
     let mut taken = 0;
     let mut shot = |name: &str| -> Result<()> {
         thread::sleep(SETTLE);
@@ -168,8 +237,7 @@ pub(in crate::vm::smoke) fn gallery(paths: &Paths, installed: &Installed) -> Res
     shell.stop()?;
     remove_screens(&machine.logs)?;
     machine.remove()?;
-    say!("  ok: {taken} pictures in {}", dir.display());
-    Ok(())
+    Ok(taken)
 }
 
 /// Clicks `at` and waits until the shell says `opened` once more.

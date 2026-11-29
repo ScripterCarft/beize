@@ -61,6 +61,9 @@ pub(super) struct Machine {
     /// The screen's size, width and height, as its EDID names it; `None`:
     /// QEMU's 1280x800, which the smoke test's references have.
     pub(super) screen: Option<(u32, u32)>,
+    /// The factor the desktop draws at (ADR 0034), as the test sets it in
+    /// `BEIZE_SCALE`: checks of the screen measure in points times this.
+    pub(super) scale: f64,
     /// The guest's memory in MiB (`MEMORY_MIB`, more for the desktop).
     pub(super) memory_mib: u32,
 }
@@ -89,6 +92,7 @@ impl Machine {
             test_medium: None,
             tablet: false,
             screen: None,
+            scale: 1.0,
             memory_mib: MEMORY_MIB,
         }
     }
