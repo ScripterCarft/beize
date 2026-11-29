@@ -54,16 +54,32 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      wireless-regdb, `hw-check` mit USB (und wieder lauffähig). `/usr` +36 MB (Intel-Firmware).
      Offen aus Stufe 1: Die Gegenprobe für `runtime` ist nur ein Unit-Test; ob
      `intel/ibt-0040-0041` auf dem PC lädt, zeigt erst der Messbau.
-   - **Stufe 2 als Nächstes:** Rezepte Ton: alsa-lib, alsa-ucm-conf (v1.2.16.1, enthält
-     `0b05:1a52`), lua 5.4, libsndfile, pulseaudio (nur libpulse, `-Ddaemon=false`), rtkit,
-     pipewire 1.6.12 (`-Drlimits-install=false`), wireplumber 0.5.19 (`-Dsystem-lua=true`),
-     User-Units in `user.preset`, Smoke `sound` (QEMU `intel-hda` + `hda-duplex`,
-     `-audiodev none`). Jede Quelle braucht Schlüssel in `keys/` (eigener Commit je Schlüssel).
-   - Stufe 3: sbc, fdk-aac-free (Fedora, wtaymans), liblc3, bluez 5.88, iwd 3.12 (+ ell),
-     Smoke mit `hci_vhci`/`mac80211_hwsim`. Stufe 4: Shell (libpulse-FFI, sd-bus zu BlueZ/iwd,
-     MPRIS, Helligkeit logind/DDC-CI, Geräte-Kette). Stufe 5: ein Messbau.
+   - **Stufe 2 erledigt** (89209a6, Buildroot 365924f, Schlüssel d1dc832…3c1e8d2): alsa-lib,
+     alsa-ucm-conf, lua 5.5 (statisch, nur für WirePlumber), libsndfile (CMake), pulseaudio
+     (nur libpulse), rtkit 0.14, pipewire 1.6.12, wireplumber 0.5.19; Sockets per
+     `user.preset`, rtkit per D-Bus. Smoke `sound` (intel-hda, mit `beize-session` auf tty1):
+     Karte gebunden, libpulse → pipewire-pulse → Karte läuft, Daten-Thread `SCHED_RR` über
+     rtkit, keine Warnung. Belegt dabei: polkit entscheidet für PipeWire (außerhalb jeder
+     Sitzung) nach der Display-Sitzung des Nutzers; PipeWire 1.6.12 schickt den rtkit-Aufruf
+     ohne Antwort und sieht ein „Access denied“ nie (master behandelt die Antwort).
+     Offen aus Stufe 2:
+     - **Entscheidung des Besitzers:** libsndfile 1.2.2 (2023, signiert) hat zwei offene
+       NVD-Lücken in gebautem Code (CVE-2025-52194 IRCAM, CVE-2026-37555 IMA-ADPCM in WAV);
+       erreichbar nur über pacat/pactl (Test-Medium), libpulse ruft libsndfile nie auf
+       (`src/pulse`). Empfehlung: mit dieser Begründung in `[sbom.cve-ignore]`. Bis dahin ist
+       `bz cve` rot (wöchentlicher CI-Lauf).
+     - Exposition wie die Units kommen (rtkit 7,0, pipewire 7,4, pipewire-pulse 6,7,
+       wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
+     - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
+       Image.
+   - **Stufe 3 als Nächstes:** sbc, fdk-aac-free (Fedora, wtaymans), liblc3, bluez 5.88,
+     iwd 3.12 (+ ell), PipeWire `-Dbluez5=enabled` mit den Codecs, im WirePlumber-Drop-in
+     (`recipes/wireplumber.toml`) `hardware.bluetooth` wieder an; Smoke mit
+     `hci_vhci`/`mac80211_hwsim`, im Szenario `sound` oder daneben. Stufe 4: Shell
+     (libpulse-FFI – `libpulse-dev` liegt schon im Buildroot –, sd-bus zu BlueZ/iwd, MPRIS,
+     Helligkeit logind/DDC-CI, Geräte-Kette). Stufe 5: ein Messbau.
    - Quellen zum Lesen in WSL `~/scratch/src` (pipewire, wireplumber, bluez, iwd,
-     pulseaudio, alsa-ucm-conf).
+     pulseaudio, alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR.
 3. **Apps installieren** (C3): der Besitzer möchte ein eigenes Format, aber jede App wie bei
    macOS installierbar (z. B. JetBrains Toolbox) – vor dem Bau gemeinsam besprechen.
