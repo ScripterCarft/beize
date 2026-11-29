@@ -12,11 +12,11 @@
 use super::*;
 
 /// What the shell says when the dialog opens for the terminal's run0: the
-/// app, and systemd's sentence for the job with run0's unit
-/// (`polkit_message_for_job`), which differs every time.
+/// app, and in people's words what systemd calls starting a transient unit
+/// (VISION 4; no unit name).
 const ASKS: (&str, &str) = (
-    "authentication: Terminal | Terminal wants to start transient unit 'run-",
-    ".service'. | Enter your password to allow this.",
+    "authentication: Terminal | Terminal wants to run a command as administrator.",
+    " | Enter your password to allow this.",
 );
 
 /// How often the shell said it asks for the terminal's run0.

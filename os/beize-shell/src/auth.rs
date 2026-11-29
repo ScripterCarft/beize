@@ -571,11 +571,22 @@ fn app_id(unit: &str) -> Option<String> {
 /// What the app wants, from the action's message: "Authentication is
 /// required to …" and "… required for an application to …" become "<App>
 /// wants to …" (133 of Beize's 134 actions); another stays as it is, and
-/// so does every one without an app.
+/// so does every one without an app (VISION 4: people's words).
+///
+/// One message names what only systemd knows: run0 (and systemd-run)
+/// start a transient unit, "start transient unit 'run-p1234-i5678.service'"
+/// (systemd's `method_start_transient_unit`; its details hold nothing
+/// more). What the user asked for is a command run as administrator – as
+/// macOS' "Terminal wants to make changes" and Windows' UAC name it, in the
+/// user's terms, not the service manager's.
 fn wants(app: Option<&str>, message: &str) -> String {
+    const TRANSIENT: &str = "Authentication is required to start transient unit ";
     let Some(app) = app else {
         return message.to_owned();
     };
+    if message.starts_with(TRANSIENT) {
+        return format!("{app} wants to run a command as administrator.");
+    }
     let rest = message
         .strip_prefix("Authentication is required to ")
         .or_else(|| {
@@ -609,6 +620,13 @@ mod tests {
                 "Authentication is required for an application to mount a file system image."
             ),
             "Sift wants to mount a file system image."
+        );
+        assert_eq!(
+            wants(
+                Some("Terminal"),
+                "Authentication is required to start transient unit 'run-p812-i813.service'."
+            ),
+            "Terminal wants to run a command as administrator."
         );
         let other = "Explicit request is required to run programs as a non-logged-in user.";
         assert_eq!(wants(Some("Terminal"), other), other);

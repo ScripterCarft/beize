@@ -85,7 +85,12 @@ Terminal über den Dialog, genau wie unter GNOME und KDE.
     „*App* wants to …“. Das gilt für 133 der 134 Aktionen in Beize. Eine andere Meldung
     steht unverändert da. Englisch wie bisher (ADR 0017). Wie genau der Satz ist, legt der
     Dienst fest: systemd setzt die Unit ein („Terminal wants to restart 'sshd.service'.“, aus
-    `polkit_message_for_job`), eine eigene Aktion von Sift könnte den Ordner nennen.
+    `polkit_message_for_job`), eine eigene Aktion von Sift könnte den Ordner nennen. Eine
+    Ausnahme in Menschensprache (VISION 4): run0 und systemd-run starten eine transiente Unit,
+    systemds Satz nennt nur ihren Namen („start transient unit 'run-p812-i813.service'“,
+    `method_start_transient_unit`, die Details sagen nicht mehr). Die Shell sagt, was der
+    Mensch wollte: „Terminal wants to run a command as administrator.“ (wie macOS' „wants to
+    make changes“ und Windows' Benutzerkontensteuerung).
   - **Was zu tun ist:** „Enter your password to allow this.“ (macOS), 8 px unter dem Absatz
     davor.
   - **Feld:** Platzhalter „Password“, Punkte statt Zeichen, Beizes blauer Umriss, solange es
@@ -126,8 +131,8 @@ Terminal über den Dialog, genau wie unter GNOME und KDE.
   offen, und die Fehlerzeile steht da. Danach muss allein das richtige Passwort reichen, das
   Feld war also leer. Escape lässt run0 ablehnen.
 - Der Text: Die Shell meldet Titel, Sätze und Abzeichen ins Journal (ohne Passwort). Für run0
-  lauten sie „Terminal“ und systemds Satz für den Job, „Terminal wants to start transient
-  unit 'run-….service'.“; das Abzeichen ist das eigene Symbol des Terminals.
+  lauten sie „Terminal“ und „Terminal wants to run a command as administrator.“; das
+  Abzeichen ist das eigene Symbol des Terminals.
 - Ein neues Fenster während des Dialogs öffnet sich dahinter, ohne Tastatur (ADR 0030).
 - Keines der beiden Passwörter steht in einem Journal des Starts, auch nicht im System-Journal
   mit dem Helfer.
