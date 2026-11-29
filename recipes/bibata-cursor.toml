@@ -4,8 +4,11 @@
 # (2026-10-24) over Adwaita, Breeze, Capitaine and Phinger. The release's
 # Xcursor files (the SVG sources build only with clickgen and a headless
 # browser, cbmp), with the sizes Beize shows: 24 px, GNOME's and KDE's
-# default, and 48 px for scale 2. The release has 14 sizes from 16 to 96 px,
-# 27 MB, of which these are 2 MB. The compositor reads them
+# default, 48 px for scale 2, and 32 and 40 px between (ADR 0034 §4): the
+# compositor makes the next larger one smaller to 24 points times the
+# screen's scale, from 32 at 1.25 (30 px), from 40 at 1.5 (36 px) and 5/3
+# (40 px) – a step of at most a tenth, where 48 to 36 softened the rim. The
+# release has 14 sizes from 16 to 96 px, 27 MB. The compositor reads them
 # (os/beize-compositor, `cursor`); "default" names the theme for apps that
 # load pointers themselves (libXcursor, wayland-cursor).
 name = "bibata-cursor"
@@ -24,12 +27,12 @@ script = '''
 theme="$PKG/usr/share/icons/Bibata-Modern-Classic"
 install -d "$theme"
 cp -a "$SRC/cursors" "$theme/"
-# Each file's table of contents keeps only the images of the two sizes, as
+# Each file's table of contents keeps only the images of these sizes, as
 # the Xcursor format lays them out (libXcursor's file.c): header, table,
 # chunks; comments go too.
 python3 - "$theme/cursors" <<'PY'
 import os, struct, sys
-KEEP = {24, 48}
+KEEP = {24, 32, 40, 48}
 IMAGE = 0xFFFD0002
 for entry in os.scandir(sys.argv[1]):
     if entry.is_symlink():
