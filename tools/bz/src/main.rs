@@ -103,6 +103,11 @@ enum Command {
         /// The screen's size, e.g. `2560x1440` (QEMU's 1280x800 without)
         #[arg(long, value_parser = parse_screen)]
         screen: Option<(u32, u32)>,
+        /// The screen's scale (ADR 0034), e.g. `1.5`: `BEIZE_SCALE` for
+        /// every session started after the first command (the desktop of a
+        /// login that follows)
+        #[arg(long, value_parser = parse_scale)]
+        scale: Option<f64>,
         /// Commands for the root shell; `@wait N` pauses N seconds,
         /// `@screendump FILE` saves the screen as PNG, `@keys K…` presses
         /// keys (QEMU names, `ctrl+alt+f2` together), `@mouse DX DY [click]`
@@ -223,15 +228,31 @@ fn main() -> Result<()> {
             recovery_key,
             tpm,
             screen,
+            scale,
             commands,
-        } => vm::debug(
-            &paths,
-            &machine,
-            recovery_key.as_deref(),
-            tpm.as_deref(),
-            screen,
-            &commands,
-        ),
+        } => {
+            // Ahead of the others, in the environment of every user's
+            // service manager (environment.d), as a user sets it in
+            // ~/.config/environment.d until the settings choose it.
+            let commands: Vec<String> = scale
+                .map(|scale| {
+                    format!(
+                        "mkdir -p /etc/environment.d && \
+                         echo BEIZE_SCALE={scale} > /etc/environment.d/60-beize-scale.conf"
+                    )
+                })
+                .into_iter()
+                .chain(commands)
+                .collect();
+            vm::debug(
+                &paths,
+                &machine,
+                recovery_key.as_deref(),
+                tpm.as_deref(),
+                screen,
+                &commands,
+            )
+        }
         Command::Check => check::check(),
         Command::Gate => check::gate(&paths),
         // Never the image of an earlier state or another branch; nothing
@@ -293,6 +314,14 @@ fn main() -> Result<()> {
             );
             Ok(())
         }
+    }
+}
+
+/// A screen's scale as `bz debug --scale` takes it: at least 1 (ADR 0034).
+fn parse_scale(scale: &str) -> std::result::Result<f64, String> {
+    match scale.parse::<f64>() {
+        Ok(factor) if factor.is_finite() && factor >= 1.0 => Ok(factor),
+        _ => Err(format!("\"{scale}\" is no scale of at least 1, e.g. 1.5")),
     }
 }
 

@@ -40,7 +40,8 @@ use xcursor::CursorTheme;
 const MOST_SIZE: u32 = 512;
 
 const THEME: &str = "default";
-/// The pointer's size in pixels at scale 1: GNOME's and KDE's default.
+/// The pointer's size in points: GNOME's and KDE's default. Read from the
+/// theme at this times the screen's scale (ADR 0034 §4).
 const SIZE: u32 = 24;
 
 /// A cursor image: premultiplied ARGB8888, rows without padding. `id`
@@ -95,6 +96,8 @@ pub struct Cursor {
     next_id: u64,
     /// The image drawn into the frame (`drawn`), by its id.
     drawn: Option<(u64, MemoryRenderBuffer)>,
+    /// The screen's scale the named images are read for.
+    scale: f64,
 }
 
 impl Cursor {
@@ -107,6 +110,7 @@ impl Cursor {
             surface: None,
             next_id: 1,
             drawn: None,
+            scale: 1.0,
         };
         cursor.set(CursorImageStatus::default_named(), Duration::ZERO);
         cursor
@@ -173,8 +177,27 @@ impl Cursor {
         }
     }
 
-    /// The theme's frames for `icon` at `SIZE`, by its name or an older
-    /// one (X11's cursor font, which themes link).
+    /// For a screen of `scale`: the named images are read again at their
+    /// size there, the one showing at once.
+    pub fn set_scale(&mut self, scale: f64) {
+        if scale == self.scale {
+            return;
+        }
+        self.scale = scale;
+        self.named.clear();
+        self.drawn = None;
+        if let CursorImageStatus::Named(icon) = &self.status {
+            for icon in [*icon, CursorIcon::Default] {
+                if !self.named.contains_key(&icon) {
+                    let frames = self.load(icon);
+                    self.named.insert(icon, frames);
+                }
+            }
+        }
+    }
+
+    /// The theme's frames for `icon` at `SIZE` times the scale, by its name
+    /// or an older one (X11's cursor font, which themes link).
     fn load(&mut self, icon: CursorIcon) -> Frames {
         let names = std::iter::once(icon.name()).chain(icon.alt_names().iter().copied());
         let Some(file) = names.clone().find_map(|name| self.theme.load_icon(name)) else {
@@ -186,12 +209,18 @@ impl Cursor {
             .ok()
             .and_then(|data| xcursor::parser::parse_xcursor(&data))
             .unwrap_or_default();
-        // The size nearest `SIZE`; its frames in the file's order.
-        let Some(size) = images
+        // `SIZE` in pixels: the smallest size the file has at least as
+        // large, else its largest; its frames in the file's order, made
+        // smaller to the size wanted (Mutter scales the theme's image for
+        // a fractional scale too: Beize's theme keeps 24 and 48 px).
+        let want = (f64::from(SIZE) * self.scale).round() as u32;
+        let size = images
             .iter()
             .map(|i| i.size)
-            .min_by_key(|size| size.abs_diff(SIZE))
-        else {
+            .filter(|&size| size >= want)
+            .min()
+            .or_else(|| images.iter().map(|i| i.size).max());
+        let Some(size) = size else {
             warn!("the cursor {} cannot be read", file.display());
             return Frames::default();
         };
@@ -202,22 +231,33 @@ impl Cursor {
             let (Ok(x), Ok(y)) = (i32::try_from(image.xhot), i32::try_from(image.yhot)) else {
                 continue;
             };
-            frames.push((
-                Image {
-                    id,
-                    width: image.width,
-                    height: image.height,
-                    hotspot: (x, y),
-                    // The file's bytes: premultiplied ARGB, little-endian.
-                    pixels: image.pixels_rgba,
-                },
-                Duration::from_millis(image.delay.into()),
-            ));
+            let read = Image {
+                id,
+                width: image.width,
+                height: image.height,
+                hotspot: (x, y),
+                // The file's bytes: premultiplied ARGB, little-endian.
+                pixels: image.pixels_rgba,
+            };
+            let shown = if size > want {
+                resized(&read, f64::from(want) / f64::from(size))
+            } else {
+                read
+            };
+            frames.push((shown, Duration::from_millis(image.delay.into())));
         }
         // Once each, for the smoke test (tools/bz, `desktop`).
         let n = frames.len();
         let s = if n == 1 { "" } else { "s" };
-        info!("cursor {}: {n} frame{s} at {size} px", icon.name());
+        let shown = want.min(size);
+        if shown == size {
+            info!("cursor {}: {n} frame{s} at {size} px", icon.name());
+        } else {
+            info!(
+                "cursor {}: {n} frame{s} at {shown} px (of {size})",
+                icon.name()
+            );
+        }
         Frames(frames)
     }
 
@@ -259,6 +299,55 @@ impl Cursor {
         self.drawn
             .as_ref()
             .map(|(_, buffer)| (buffer.clone(), hotspot))
+    }
+}
+
+/// `image` made smaller by `factor` (below 1): each new pixel the mean of
+/// the pixels it covers, weighted by how much – premultiplied, so that is
+/// right for colour and alpha alike. The hotspot goes with it.
+fn resized(image: &Image, factor: f64) -> Image {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let new = |n: usize| ((n as f64 * factor).round() as usize).max(1);
+    let (nw, nh) = (new(w), new(h));
+    // How much of each old pixel along an axis falls in each new one.
+    let weights = |old: usize, new: usize| -> Vec<Vec<(usize, f64)>> {
+        let step = old as f64 / new as f64;
+        (0..new)
+            .map(|i| {
+                let (from, to) = (i as f64 * step, (i + 1) as f64 * step);
+                (from.floor() as usize..(to.ceil() as usize).min(old))
+                    .map(|j| {
+                        let part = (to.min(j as f64 + 1.0) - from.max(j as f64)) / step;
+                        (j, part)
+                    })
+                    .filter(|&(_, part)| part > 0.0)
+                    .collect()
+            })
+            .collect()
+    };
+    let (across, down) = (weights(w, nw), weights(h, nh));
+    let mut pixels = Vec::with_capacity(nw * nh * 4);
+    for rows in &down {
+        for columns in &across {
+            let mut sum = [0.0f64; 4];
+            for &(y, wy) in rows {
+                for &(x, wx) in columns {
+                    let at = (y * w + x) * 4;
+                    for (c, s) in sum.iter_mut().enumerate() {
+                        *s += f64::from(image.pixels.get(at + c).copied().unwrap_or(0)) * wx * wy;
+                    }
+                }
+            }
+            pixels.extend(sum.map(|s| s.round().clamp(0.0, 255.0) as u8));
+        }
+    }
+    let at = |v: i32| (f64::from(v) * factor).round() as i32;
+    Image {
+        id: image.id,
+        width: nw as u32,
+        height: nh as u32,
+        hotspot: (at(image.hotspot.0), at(image.hotspot.1)),
+        pixels,
     }
 }
 
@@ -328,6 +417,31 @@ fn surface_image(surface: &WlSurface, id: u64) -> Option<Image> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn made_smaller_each_pixel_is_the_mean_it_covers() {
+        // 4 x 4 of two columns, white and clear, down to 3 x 3 (48 to 36
+        // px, scale 1.5): the middle pixel covers both halves.
+        let mut pixels = Vec::new();
+        for _ in 0..4 {
+            for x in 0..4 {
+                let v = if x < 2 { 255 } else { 0 };
+                pixels.extend([v, v, v, v]);
+            }
+        }
+        let image = Image {
+            id: 1,
+            width: 4,
+            height: 4,
+            hotspot: (4, 2),
+            pixels,
+        };
+        let small = resized(&image, 0.75);
+        assert_eq!((small.width, small.height), (3, 3));
+        assert_eq!(small.hotspot, (3, 2));
+        let row: Vec<u8> = small.pixels[..12].iter().step_by(4).copied().collect();
+        assert_eq!(row, vec![255, 128, 0]);
+    }
 
     fn image(id: u64) -> Image {
         Image {

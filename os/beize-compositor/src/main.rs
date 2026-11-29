@@ -43,6 +43,7 @@ mod opening;
 mod output;
 mod pacing;
 mod render;
+mod scale;
 mod scene;
 mod schedule;
 mod screenshot;

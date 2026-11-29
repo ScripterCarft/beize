@@ -82,13 +82,14 @@ const MAX_POPUP_GLASS: usize = 8;
 /// shows as its picture, one coming out of its symbol as its picture bent,
 /// and the pictures of those closed or going into their symbols lie where
 /// they were (`animations`), as at `at`; the states of what pictures drew
-/// join `offscreen`.
+/// join `offscreen`. In pixels of a screen of `scale`.
 #[allow(clippy::too_many_arguments)]
 pub fn windows(
     renderer: &mut VkRenderer,
     space: &Space<Window>,
     decorations: &mut Decorations,
     area: Rectangle<i32, Logical>,
+    scale: Scale<f64>,
     mut preview: Option<Element>,
     mut backdrop: Option<&mut Backdrop>,
     animations: &mut Animations,
@@ -102,7 +103,7 @@ pub fn windows(
         .filter_map(|w| Some((w.clone(), space.element_geometry(w)?)))
         .filter(|(_, geometry)| geometry.overlaps(area))
         .collect();
-    let mut bars = decorations.elements(renderer, &windows);
+    let mut bars = decorations.elements(renderer, &windows, scale);
     let mut popup_glass = 0;
     for (window, geometry) in &windows {
         let Some(toplevel) = window.toplevel() else {
@@ -123,6 +124,7 @@ pub fn windows(
                     .as_deref_mut()
                     .filter(|_| popup_glass <= MAX_POPUP_GLASS),
                 Pose::still(),
+                scale,
                 elements,
             );
         }
@@ -130,8 +132,8 @@ pub fn windows(
             .iter()
             .position(|(w, _)| w == window)
             .map(|i| bars.swap_remove(i).1);
-        let (own, shadow) = own(renderer, window, *geometry, bar);
-        let frame = crate::decorations::frame(window, *geometry).to_physical(1);
+        let (own, shadow) = own(renderer, window, *geometry, bar, scale);
+        let frame = crate::decorations::frame_on(window, *geometry, scale);
         elements.extend(animations.shown(renderer, window, own, shadow, frame, at, offscreen));
         elements.extend(preview.take());
     }
@@ -142,39 +144,48 @@ pub fn windows(
 /// A window's own elements at `geometry`, front to back – its content and
 /// its title bar (`bar`), not its popups –, and its shadow: what its
 /// picture holds while it opens or closes, the genie's without the shadow
-/// (`animation`).
+/// (`animation`). In pixels of a screen of `scale`.
 pub fn own(
     renderer: &mut VkRenderer,
     window: &Window,
     geometry: Rectangle<i32, Logical>,
     bar: Option<TextureRenderElement<VkTexture>>,
+    scale: Scale<f64>,
 ) -> (Vec<Element>, Option<Shadow>) {
     let Some(toplevel) = window.toplevel() else {
         return (Vec::new(), None);
     };
     let frame = crate::decorations::frame(window, geometry);
-    let rounded = crate::corners::rounded(window, frame).then_some(frame);
-    let origin = geometry.loc - window.geometry().loc;
+    let rounded = crate::corners::rounded(window, frame)
+        .then(|| crate::decorations::frame_on(window, geometry, scale));
+    // The content's corner on a whole pixel, as `frame_on` has it.
+    let origin = crate::scale::point(geometry.loc, scale)
+        - crate::scale::point(window.geometry().loc, scale);
     let surfaces: Vec<WaylandSurfaceRenderElement<_>> = render_elements_from_surface_tree(
         renderer,
         toplevel.wl_surface(),
-        origin.to_physical(1),
-        Scale::from(1.0),
+        origin,
+        scale,
         1.0,
         Kind::Unspecified,
     );
     let mut own: Vec<Element> = surfaces
         .into_iter()
-        .map(|s| Element::Window(Rounded::new(s, rounded)))
+        .map(|s| Element::Window(Rounded::new(s, rounded, scale)))
         .collect();
-    own.extend(bar.map(|bar| Element::Bar(Rounded::new(bar, rounded))));
-    (own, rounded.map(|frame| Shadow::new(window, frame)))
+    own.extend(bar.map(|bar| Element::Bar(Rounded::new(bar, rounded, scale))));
+    let shadow = rounded.map(|frame| Shadow::new(window, frame, scale));
+    (own, shadow)
 }
 
-/// The centre of a window's frame at `geometry`: it grows from it and
-/// shrinks to it.
-pub fn anchor(window: &Window, geometry: Rectangle<i32, Logical>) -> Point<f64, Physical> {
-    let frame = crate::decorations::frame(window, geometry).to_physical(1);
+/// The centre of a window's frame at `geometry`, in pixels of a screen of
+/// `scale`: it grows from it and shrinks to it.
+pub fn anchor(
+    window: &Window,
+    geometry: Rectangle<i32, Logical>,
+    scale: Scale<f64>,
+) -> Point<f64, Physical> {
+    let frame = crate::decorations::frame_on(window, geometry, scale);
     Point::from((
         f64::from(frame.loc.x) + f64::from(frame.size.w) / 2.0,
         f64::from(frame.loc.y) + f64::from(frame.size.h) / 2.0,
@@ -184,12 +195,12 @@ pub fn anchor(window: &Window, geometry: Rectangle<i32, Logical>) -> Point<f64, 
 /// Live glass shows what lies behind it, blurred by the frame where it
 /// lies; readied back to front, so glass in front sees that the glass
 /// behind it is blurred again. Each panel's keeps its blur (`live`), for a
-/// screen of `screen_size`.
+/// screen of `screen_size` pixels at `scale`.
 pub fn live_glass(
     renderer: &mut VkRenderer,
     live: &mut Vec<LiveGlass>,
     elements: &mut [Element],
-    screen_size: Size<i32, Physical>,
+    screen: (Size<i32, Physical>, Scale<f64>),
     appearance: Appearance,
 ) {
     for i in (0..elements.len()).rev() {
@@ -209,7 +220,7 @@ pub fn live_glass(
                 &mut live[last]
             }
         };
-        if let Err(e) = glass_of.update(renderer, behind, glass, screen_size, appearance) {
+        if let Err(e) = glass_of.update(renderer, behind, glass, screen, appearance) {
             warn!("live glass: {e}");
         }
         if glass.blurring() {
@@ -224,17 +235,12 @@ pub fn live_glass(
     }
 }
 
-/// The black over all of `area` the desktop fades in from (`opening`), of
-/// opacity `alpha`.
-pub fn veil_over(
-    id: &Id,
-    commit: CommitCounter,
-    area: Rectangle<i32, Logical>,
-    alpha: f32,
-) -> Element {
+/// The black over all of a screen of `size` pixels the desktop fades in
+/// from (`opening`), of opacity `alpha`.
+pub fn veil_over(id: &Id, commit: CommitCounter, size: Size<i32, Physical>, alpha: f32) -> Element {
     Element::Veil(SolidColorRenderElement::new(
         id.clone(),
-        Rectangle::from_size(area.size.to_physical(1)),
+        Rectangle::from_size(size),
         commit,
         [0.0, 0.0, 0.0, alpha],
         Kind::Unspecified,
@@ -262,11 +268,13 @@ const THUMBNAIL_RADIUS: f32 = beize_draw::tokens::RADIUS_DETAIL;
 /// damage tracker takes several instances of one, and they count as shown,
 /// which keeps a buffer read here held (`hold_read`) and its app's frames
 /// going while it shows.
+#[allow(clippy::too_many_arguments)]
 fn thumbnail(
     renderer: &mut VkRenderer,
     decorations: &mut Decorations,
     window: &Window,
     place: Rectangle<i32, Logical>,
+    scale: Scale<f64>,
     elements: &mut Vec<Element>,
 ) {
     let Some(toplevel) = window.toplevel() else {
@@ -278,12 +286,12 @@ fn thumbnail(
     if w <= 0 || h <= 0 {
         return;
     }
-    let scale = (f64::from(place.size.w) / f64::from(w))
+    let shrink = (f64::from(place.size.w) / f64::from(w))
         .min(f64::from(place.size.h) / f64::from(h))
         .min(1.0);
     let shown = Size::<i32, Logical>::from((
-        (f64::from(w) * scale).round() as i32,
-        (f64::from(h) * scale).round() as i32,
+        (f64::from(w) * shrink).round() as i32,
+        (f64::from(h) * shrink).round() as i32,
     ));
     let frame = Rectangle::new(
         Point::from((
@@ -293,31 +301,34 @@ fn thumbnail(
         shown,
     );
     // Where its content's corner goes: everything scales about it.
-    let content_at = frame.loc + Point::from((0, (f64::from(bar) * scale).round() as i32));
-    let origin = content_at.to_physical(1);
+    let content_at = frame.loc + Point::from((0, (f64::from(bar) * shrink).round() as i32));
+    let origin = crate::scale::point(content_at, scale);
+    let rounded = Some(crate::scale::rect(frame, scale));
     let surfaces: Vec<WaylandSurfaceRenderElement<VkRenderer>> = render_elements_from_surface_tree(
         renderer,
         toplevel.wl_surface(),
-        (content_at - geometry.loc).to_physical(1),
-        Scale::from(1.0),
+        origin - crate::scale::point(geometry.loc, scale),
+        scale,
         1.0,
         Kind::Unspecified,
     );
     elements.extend(surfaces.into_iter().map(|surface| {
         Element::Thumbnail(
             Rounded::new(
-                RescaleRenderElement::from_element(surface, origin, scale),
-                Some(frame),
+                RescaleRenderElement::from_element(surface, origin, shrink),
+                rounded,
+                scale,
             )
             .with_radius(THUMBNAIL_RADIUS),
         )
     }));
     let at = Rectangle::new(content_at, geometry.size);
-    for (_, title) in decorations.elements(renderer, &[(window.clone(), at)]) {
+    for (_, title) in decorations.elements(renderer, &[(window.clone(), at)], scale) {
         elements.push(Element::ThumbnailBar(
             Rounded::new(
-                RescaleRenderElement::from_element(title, origin, scale),
-                Some(frame),
+                RescaleRenderElement::from_element(title, origin, shrink),
+                rounded,
+                scale,
             )
             .with_radius(THUMBNAIL_RADIUS),
         ));
@@ -327,11 +338,13 @@ fn thumbnail(
 /// The panels, front to back, each with the glass it asked for below it
 /// (with a `backdrop`; the menu bar's gives way to the `plate`), and on an
 /// overlay the windows' pictures it asked for (of `numbered`). Dialogs as
-/// they move at `at`, and in front of all those closed (`animations`).
+/// they move at `at`, and in front of all those closed (`animations`). In
+/// pixels of a screen of `scale`.
 #[allow(clippy::too_many_arguments)]
 pub fn panels(
     renderer: &mut VkRenderer,
     output: &WlOutput,
+    scale: Scale<f64>,
     mut backdrop: Option<&mut Backdrop>,
     plate: Option<Rectangle<i32, Logical>>,
     numbered: &[(u64, Window)],
@@ -373,6 +386,7 @@ pub fn panels(
                 popup_at,
                 backdrop.as_deref_mut(),
                 pose,
+                scale,
                 &mut elements,
             );
         }
@@ -380,7 +394,7 @@ pub fn panels(
             for (number, at) in crate::switcher::current(panel.wl_surface()) {
                 if let Some((_, window)) = numbered.iter().find(|(n, _)| *n == number) {
                     let place = Rectangle::new(place.loc + at.loc, at.size);
-                    thumbnail(renderer, decorations, window, place, &mut elements);
+                    thumbnail(renderer, decorations, window, place, scale, &mut elements);
                 }
             }
         }
@@ -396,6 +410,7 @@ pub fn panels(
             place.loc,
             own,
             pose,
+            scale,
             &mut elements,
         );
         drawn.push(PanelFrame {
@@ -408,18 +423,19 @@ pub fn panels(
     drawn
 }
 
-/// The surface tree of `surface` at `at`: a dialog's content for its
-/// picture as it closes (`animation`).
+/// The surface tree of `surface` at `at`, in pixels of a screen of
+/// `scale`: a dialog's content for its picture as it closes (`animation`).
 pub fn surface(
     renderer: &mut VkRenderer,
     surface: &WlSurface,
     at: Point<i32, Logical>,
+    scale: Scale<f64>,
 ) -> Vec<Element> {
     let surfaces: Vec<WaylandSurfaceRenderElement<VkRenderer>> = render_elements_from_surface_tree(
         renderer,
         surface,
-        at.to_physical(1),
-        Scale::from(1.0),
+        crate::scale::point(at, scale),
+        scale,
         1.0,
         Kind::Unspecified,
     );
@@ -428,22 +444,24 @@ pub fn surface(
 
 /// The surface tree of `surface` at `at`, then the glass's shadows and the
 /// glass it asked for below it (with a `backdrop`), added to `elements`; all
-/// as `pose` shows them (a dialog moving).
+/// as `pose` shows them (a dialog moving), in pixels of a screen of `scale`.
+#[allow(clippy::too_many_arguments)]
 fn surface_with_glass(
     renderer: &mut VkRenderer,
     surface: &WlSurface,
     at: Point<i32, Logical>,
     backdrop: Option<&mut Backdrop>,
     pose: Pose,
+    scale: Scale<f64>,
     elements: &mut Vec<Element>,
 ) {
-    let mut place = at.to_physical(1);
+    let mut place = crate::scale::point(at, scale);
     place.x += pose.shift;
     let surfaces: Vec<WaylandSurfaceRenderElement<VkRenderer>> = render_elements_from_surface_tree(
         renderer,
         surface,
         place,
-        Scale::from(1.0),
+        scale,
         pose.opacity,
         Kind::Unspecified,
     );

@@ -138,6 +138,9 @@ const UNSEEN: f64 = 0.5 / 255.0;
 pub struct Animations {
     /// Every spring this many times longer (the smoke test's).
     slower: f64,
+    /// The screen's scale for the frame under way (`start`): where a
+    /// length in points becomes pixels (ADR 0034).
+    scale: Scale<f64>,
     opening: Vec<Opening>,
     closing: Vec<Closing>,
     dialogs: Vec<Dialog>,
@@ -298,6 +301,7 @@ impl Animations {
     fn slower(slower: f64) -> Animations {
         Animations {
             slower,
+            scale: Scale::from(1.0),
             opening: Vec::new(),
             closing: Vec::new(),
             dialogs: Vec::new(),
@@ -312,9 +316,11 @@ impl Animations {
         Spring::new(spring.duration * self.slower, spring.bounce)
     }
 
-    /// Before a frame shown at `at`: those new start a refresh before it,
-    /// so its first frame shows them under way (`refresh`).
-    pub fn start(&mut self, at: Duration, refresh: Duration) {
+    /// Before a frame shown at `at` on a screen of `scale`: those new start
+    /// a refresh before it, so its first frame shows them under way
+    /// (`refresh`).
+    pub fn start(&mut self, at: Duration, refresh: Duration, scale: Scale<f64>) {
+        self.scale = scale;
         let from = at.saturating_sub(refresh);
         let (open, close) = (self.spring(OPEN), self.spring(CLOSE));
         for opening in self.opening.iter_mut().filter(|o| !o.started) {
@@ -403,22 +409,25 @@ impl Animations {
             // where it has none (maximized), it keeps those it had while it
             // flies and loses them over its last pixels, as far as its
             // corners reach: square and without shadow as it rests, no jump.
+            let scale = self.scale;
+            let full = crate::corners::radius(scale);
+            let corner = crate::corners::curve(full);
             let (shadow, radius) = match shadow {
-                Some(shadow) => (Some(shadow), Some(crate::corners::RADIUS as f32)),
+                Some(shadow) => (Some(shadow), Some(full)),
                 None if reshape.rounded => {
                     let left = edges_of(shown)
                         .iter()
                         .zip(edges_of(frame))
                         .map(|(s, f)| (s - f).abs())
                         .fold(0.0, f64::max);
-                    let kept = (left / f64::from(crate::corners::corner())).min(1.0) as f32;
-                    let shadow = Shadow::new(window, frame.to_logical(1)).faded(kept);
-                    let radius = (kept > 0.0).then_some(crate::corners::RADIUS as f32 * kept);
+                    let kept = (left / f64::from(corner)).min(1.0) as f32;
+                    let shadow = Shadow::new(window, frame, scale).faded(kept);
+                    let radius = (kept > 0.0).then_some(full * kept);
                     ((kept > 0.0).then_some(shadow), radius)
                 }
                 None => (None, None),
             };
-            return match reshape.live.draw(renderer, own, anchor) {
+            return match reshape.live.draw(renderer, own, anchor, scale) {
                 Ok(drawn) => {
                     for (id, state) in drawn.states {
                         states.states.entry(id).or_insert(state);
@@ -427,7 +436,7 @@ impl Animations {
                     // frame as shown, its edges drawn on under it, then the
                     // shadow the frame casts as it is.
                     let live = &reshape.live;
-                    let inset = crate::corners::corner();
+                    let inset = corner;
                     live.element_cropped(frame, shown, radius, 1.0)
                         .into_iter()
                         .chain(
@@ -457,7 +466,7 @@ impl Animations {
         {
             let genie = &mut self.genies[i];
             let p = genie.p.at(at);
-            return match genie.picture.draw(renderer, own, anchor) {
+            return match genie.picture.draw(renderer, own, anchor, self.scale) {
                 Ok(drawn) => {
                     for (id, state) in drawn.states {
                         states.states.entry(id).or_insert(state);
@@ -487,7 +496,7 @@ impl Animations {
         if !opening.shown.moving() {
             return own;
         }
-        match opening.picture.draw(renderer, own, anchor) {
+        match opening.picture.draw(renderer, own, anchor, self.scale) {
             Ok(drawn) => {
                 for (id, state) in drawn.states {
                     states.states.entry(id).or_insert(state);
@@ -696,6 +705,8 @@ pub struct Picture {
     /// it drew everything (audit of 0.5.130: 2.7-3.2 ms on the GPU a frame
     /// while a window snapped).
     damage: Option<OutputDamageTracker>,
+    /// The screen's scale it was drawn at.
+    scale: Scale<f64>,
     id: Id,
     commit: CommitCounter,
     place: Rectangle<i32, Physical>,
@@ -815,7 +826,7 @@ mod tests {
 
     /// When a closing started at 0 ends, a frame each millisecond.
     fn ends(animations: &mut Animations) -> u64 {
-        animations.start(ms(1), ms(1));
+        animations.start(ms(1), ms(1), Scale::from(1.0));
         (1..10_000)
             .find(|&n| {
                 animations.closing_before(None, ms(n));
@@ -846,7 +857,7 @@ mod tests {
     fn nothing_shown_ends_all_at_once() {
         let mut animations = Animations::slower(1.0);
         closing(&mut animations);
-        animations.start(ms(1), ms(1));
+        animations.start(ms(1), ms(1), Scale::from(1.0));
         animations.finish();
         assert!(!animations.moving());
     }
@@ -855,10 +866,10 @@ mod tests {
     fn a_closing_is_placed_once_a_frame() {
         let mut animations = Animations::slower(1.0);
         closing(&mut animations);
-        animations.start(ms(16), ms(16));
+        animations.start(ms(16), ms(16), Scale::from(1.0));
         animations.closing_before(None, ms(16));
         assert!(animations.closing.iter().all(|c| c.placed));
-        animations.start(ms(32), ms(16));
+        animations.start(ms(32), ms(16), Scale::from(1.0));
         assert!(animations.closing.iter().all(|c| !c.placed));
     }
     #[test]

@@ -42,7 +42,9 @@ use smithay::desktop::{
 use smithay::input::keyboard::{KeyboardHandle, Keycode, LedState, XkbConfig};
 use smithay::input::pointer::{CursorIcon, CursorImageStatus};
 use smithay::input::{Seat, SeatHandler, SeatState};
-use smithay::output::{Mode as OutputMode, Output as WlOutput, PhysicalProperties, Subpixel};
+use smithay::output::{
+    Mode as OutputMode, Output as WlOutput, PhysicalProperties, Scale as OutputScale, Subpixel,
+};
 use smithay::reexports::calloop::channel::{self, Sender};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, LoopSignal, RegistrationToken};
@@ -57,8 +59,8 @@ use smithay::reexports::wayland_server::protocol::wl_callback::WlCallback;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
 use smithay::utils::{
-    Clock, ClockSource, Logical, Monotonic, Physical, Point, Rectangle, SERIAL_COUNTER, Serial,
-    Size, Transform,
+    Clock, ClockSource, Logical, Monotonic, Physical, Point, Rectangle, SERIAL_COUNTER, Scale,
+    Serial, Size, Transform,
 };
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::commit_timing::CommitTimingManagerState;
@@ -208,7 +210,7 @@ pub struct State {
     /// The other appearance's, drawn and measured ahead for the same size:
     /// switching chooses it instead of drawing (late frames on 0.5.134).
     backdrop_spare: Option<Backdrop>,
-    backdrop_for: Option<(Size<i32, Physical>, Appearance)>,
+    backdrop_for: Option<(Size<i32, Physical>, Scale<f64>, Appearance)>,
     backdrop_retry: Option<Duration>,
     backdrops: u64,
     /// What lies behind live glass, per panel that has it.
@@ -503,6 +505,16 @@ impl State {
 
     pub fn now(&self) -> Duration {
         self.clock.now().into()
+    }
+
+    /// The screen's scale (ADR 0034): pixels per logical point, from its
+    /// output; 1 without one.
+    pub fn scale(&self) -> Scale<f64> {
+        let factor = self
+            .output
+            .as_ref()
+            .map_or(1.0, |o| o.current_scale().fractional_scale());
+        Scale::from(factor)
     }
 
     /// Whether a screen shows what is drawn.

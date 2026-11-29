@@ -579,6 +579,9 @@ pub struct Output<A: Allocator, F: ExportFramebuffer<A::Buffer>> {
     swapchain: Swapchain<A>,
     exporter: F,
     damage: OutputDamageTracker,
+    /// The screen's scale the damage tracker asks the elements' sizes at
+    /// (ADR 0034): a surface's element is as large as its points times it.
+    scale: f64,
     cursor: Option<CursorPlane>,
     /// The renderer draws straight into the screen's buffers (always on the
     /// GPU; lavapipe where dumb buffers are fast to read).
@@ -644,6 +647,7 @@ where
         Output {
             swapchain: Swapchain::new(allocator, w.into(), h.into(), Fourcc::Xrgb8888, modifiers),
             damage: OutputDamageTracker::new((i32::from(w), i32::from(h)), 1.0, Transform::Normal),
+            scale: 1.0,
             surface,
             fd,
             connector,
@@ -1095,9 +1099,7 @@ where
             plane.shown = None;
             plane.pending = None;
         }
-        let (w, h) = self.surface.pending_mode().size();
-        self.damage =
-            OutputDamageTracker::new((i32::from(w), i32::from(h)), 1.0, Transform::Normal);
+        self.damage = self.tracker();
         Ok(true)
     }
 
@@ -1129,10 +1131,23 @@ where
             plane.pending = None;
         }
         // Whatever the other session left is drawn over in full.
-        let (w, h) = self.surface.pending_mode().size();
-        self.damage =
-            OutputDamageTracker::new((i32::from(w), i32::from(h)), 1.0, Transform::Normal);
+        self.damage = self.tracker();
         Ok(())
+    }
+
+    /// For a screen of `scale`: a new factor is drawn in full.
+    pub fn set_scale(&mut self, scale: f64) {
+        if scale != self.scale {
+            self.scale = scale;
+            self.damage = self.tracker();
+        }
+    }
+
+    /// A damage tracker for the whole screen at its scale: everything is
+    /// drawn with the next frame.
+    fn tracker(&self) -> OutputDamageTracker {
+        let (w, h) = self.surface.pending_mode().size();
+        OutputDamageTracker::new((i32::from(w), i32::from(h)), self.scale, Transform::Normal)
     }
 }
 

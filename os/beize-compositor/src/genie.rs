@@ -67,6 +67,7 @@ impl State {
     /// Where the symbol of `app` lies on the screen, if a panel of the
     /// shell's shows one.
     pub fn dock_icon(&self, app: &str) -> Option<Rectangle<i32, Physical>> {
+        let scale = self.scale();
         let map = layer_map_for_output(self.output.as_ref()?);
         map.layers().find_map(|panel| {
             let place = map.layer_geometry(panel)?;
@@ -76,7 +77,9 @@ impl State {
             icons
                 .into_iter()
                 .find(|(id, rect)| id == app && !rect.is_empty())
-                .map(|(_, rect)| Rectangle::new(place.loc + rect.loc, rect.size).to_physical(1))
+                .map(|(_, rect)| {
+                    crate::scale::rect(Rectangle::new(place.loc + rect.loc, rect.size), scale)
+                })
         })
     }
 }

@@ -116,8 +116,11 @@ impl State {
                 .map_err(|e| error(format!("waiting for the shell: {}", e.error)))?;
             self.wait_timer = Some(token);
         }
-        let black = scene::veil_over(&self.veil_id, self.veil_commit, self.screen_area(), 1.0);
+        let screen = crate::scale::size(self.screen_area().size, self.scale());
+        let black = scene::veil_over(&self.veil_id, self.veil_commit, screen, 1.0);
+        let scale = self.scale();
         if let Some(gpu) = &mut self.gpu {
+            gpu.set_scale(scale.x);
             gpu.render(&[black], None, now, now, Parts::default())?;
         }
         self.watch_flip();
@@ -286,11 +289,12 @@ impl State {
             size: (i32::from(w), i32::from(h)).into(),
             refresh: i32::try_from(gpu::millihertz(&info.mode)).unwrap_or(i32::MAX),
         };
+        let scale = OutputScale::Fractional(crate::scale::chosen((i32::from(w), i32::from(h))));
         if let Some(output) = &self.output
             && output.name() == info.name
         {
             let before = output.current_mode();
-            output.change_current_state(Some(mode), None, None, None);
+            output.change_current_state(Some(mode), None, Some(scale), None);
             output.set_preferred(mode);
             if let Some(before) = before.filter(|b| *b != mode) {
                 output.delete_mode(before);
@@ -312,7 +316,7 @@ impl State {
         output.change_current_state(
             Some(mode),
             Some(Transform::Normal),
-            None,
+            Some(scale),
             Some((0, 0).into()),
         );
         output.set_preferred(mode);

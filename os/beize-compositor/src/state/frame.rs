@@ -132,6 +132,7 @@ impl State {
             Vec::new()
         };
         let refresh = self.refresh();
+        let scale = self.scale();
         let (Some(gpu), Some(output)) = (&mut self.gpu, &self.output) else {
             return;
         };
@@ -145,10 +146,14 @@ impl State {
         // with this frame, ahead of it. The other appearance's is drawn and
         // measured the frame after, still under the black the desktop fades
         // in from, so that switching only chooses.
-        let want = (area.size.to_physical(1), self.appearance);
+        // The screen in pixels: the mode's size, the area in points.
+        let screen = crate::scale::size(area.size, scale);
+        let want = (screen, scale, self.appearance);
         let retry_due = self.backdrop_retry.is_none_or(|retry| began >= retry);
         if self.backdrop_for != Some(want)
-            && let Some(spare) = self.backdrop_spare.take_if(|s| s.is_for(want.0, want.1))
+            && let Some(spare) = self
+                .backdrop_spare
+                .take_if(|s| s.is_for(want.0, want.1, want.2))
         {
             spare.chosen();
             self.backdrop_spare = self.backdrop.replace(spare);
@@ -158,11 +163,12 @@ impl State {
             && !self
                 .backdrop_spare
                 .as_ref()
-                .is_some_and(|s| s.is_for(want.0, want.1.other()))
+                .is_some_and(|s| s.is_for(want.0, want.1, want.2.other()))
         {
             self.backdrops += 1;
+            let other = want.2.other();
             self.backdrop_spare =
-                match Backdrop::new(gpu.renderer(), want.0, want.1.other(), self.backdrops) {
+                match Backdrop::new(gpu.renderer(), want.0, want.1, other, self.backdrops) {
                     Ok(spare) => Some(spare),
                     Err(e) => {
                         warn!("drawing the other appearance's background ahead: {e}");
@@ -173,23 +179,25 @@ impl State {
         }
         if self.backdrop_for != Some(want) && retry_due {
             self.backdrops += 1;
-            self.backdrop = match Backdrop::new(gpu.renderer(), want.0, want.1, self.backdrops) {
-                Ok(backdrop) => {
-                    self.backdrop_for = Some(want);
-                    self.backdrop_retry = None;
-                    Some(backdrop)
-                }
-                // With it would go the glass and the snap preview, until the
-                // size or appearance changed. Not each frame: a second later.
-                Err(e) => {
-                    warn!("drawing the background: {e}; a plain colour until it works");
-                    self.backdrop_for = None;
-                    self.backdrop_retry = Some(began + Duration::from_secs(1));
-                    None
-                }
-            };
+            self.backdrop =
+                match Backdrop::new(gpu.renderer(), want.0, want.1, want.2, self.backdrops) {
+                    Ok(backdrop) => {
+                        self.backdrop_for = Some(want);
+                        self.backdrop_retry = None;
+                        Some(backdrop)
+                    }
+                    // With it would go the glass and the snap preview, until the
+                    // size or appearance changed. Not each frame: a second later.
+                    Err(e) => {
+                        warn!("drawing the background: {e}; a plain colour until it works");
+                        self.backdrop_for = None;
+                        self.backdrop_retry = Some(began + Duration::from_secs(1));
+                        None
+                    }
+                };
         }
-        let at = self.pointer.to_physical(1.0).to_i32_round();
+        let at = self.pointer.to_physical(scale).to_i32_round();
+        self.cursor.set_scale(scale.x);
         let on_plane = self.cursor.image(began).is_some_and(|i| gpu.cursor_fits(i));
         // In front of all, the black the desktop fades in from, or the
         // black it fades to before the screen goes off (`idle`), the
@@ -199,7 +207,7 @@ impl State {
         // comes late shows them where they are then, not behind. Before
         // 17.11. they were taken at when drawing began, a little early.
         let shown_at = gpu.aim().unwrap_or(began);
-        self.animations.start(shown_at, refresh);
+        self.animations.start(shown_at, refresh, scale);
         // What the windows' pictures drew: shown with them (`animation`).
         let mut offscreen = RenderElementStates::default();
         let veil = self.opening.veil(shown_at);
@@ -220,19 +228,26 @@ impl State {
             elements.push(scene::veil_over(
                 &self.veil_id,
                 self.veil_commit,
-                area,
+                screen,
                 alpha,
             ));
         }
         if !on_plane && let Some((buffer, hotspot)) = self.cursor.drawn(began) {
             let location = (at - Point::from(hotspot)).to_f64();
+            // Pixel for pixel, as the cursor plane shows it: the image is
+            // read at the screen's scale already (`Cursor::set_scale`).
+            let size = self.cursor.image(began).map(|image| {
+                Size::<f64, Physical>::from((f64::from(image.width), f64::from(image.height)))
+                    .to_logical(scale)
+                    .to_i32_round()
+            });
             match MemoryRenderBufferRenderElement::from_buffer(
                 gpu.renderer(),
                 location,
                 &buffer,
                 None,
                 None,
-                None,
+                size,
                 Kind::Cursor,
             ) {
                 Ok(element) => elements.push(Element::Cursor(element)),
@@ -245,6 +260,7 @@ impl State {
             self.panels_last = scene::panels(
                 gpu.renderer(),
                 output,
+                scale,
                 self.backdrop.as_mut(),
                 plate,
                 &thumbnailed,
@@ -290,6 +306,7 @@ impl State {
             &self.space,
             &mut self.decorations,
             area,
+            scale,
             preview,
             self.backdrop.as_mut(),
             &mut self.animations,
@@ -316,7 +333,7 @@ impl State {
             gpu.renderer(),
             &mut self.live_glass,
             &mut elements,
-            area.size.to_physical(1),
+            (screen, scale),
             self.appearance,
         );
         // The pointer shows with the desktop.
@@ -337,6 +354,7 @@ impl State {
             glass: now.saturating_sub(scene_done),
             ..Parts::default()
         };
+        gpu.set_scale(scale.x);
         let frame = gpu.render(drawn, cursor, requested, began, parts);
         scene::take_back(source, &mut elements, lower);
         scene::take_back(source, &mut elements, upper);

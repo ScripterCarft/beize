@@ -26,9 +26,19 @@ use std::cell::RefCell;
 /// on a screenshot (2 px per pt).
 pub const RADIUS: i32 = tokens::RADIUS_ELEMENT as i32;
 
-/// The squares the corners' curves lie in, along each edge.
+/// The squares the corners' curves lie in, along each edge, in points.
 pub fn corner() -> i32 {
-    (RADIUS as f32 * CORNER_EXTENT).ceil() as i32
+    curve(RADIUS as f32)
+}
+
+/// The square the curve of a corner of `radius` lies in (either space).
+pub fn curve(radius: f32) -> i32 {
+    (radius * CORNER_EXTENT).ceil() as i32
+}
+
+/// A window's corners' radius in pixels at `scale`.
+pub fn radius(scale: Scale<f64>) -> f32 {
+    crate::scale::length(RADIUS as f32, scale)
 }
 
 /// The shadow of the active window and of the others, and of everything
@@ -156,21 +166,24 @@ pub fn rounded(window: &Window, frame: Rectangle<i32, Logical>) -> bool {
 }
 
 /// An element of a window, drawn inside its rounded frame (`frame`,
-/// physical) if it has one.
+/// physical) if it has one, for a screen of `scale`.
 pub struct Rounded<E> {
     inner: E,
     frame: Option<Rectangle<i32, Physical>>,
     radius: f32,
+    scale: Scale<f64>,
     /// Hides nothing behind it in this frame (`hides_nothing`).
     see_through: bool,
 }
 
 impl<E> Rounded<E> {
-    pub fn new(inner: E, frame: Option<Rectangle<i32, Logical>>) -> Rounded<E> {
+    /// `frame` in pixels (`decorations::frame_on`), on a screen of `scale`.
+    pub fn new(inner: E, frame: Option<Rectangle<i32, Physical>>, scale: Scale<f64>) -> Rounded<E> {
         Rounded {
             inner,
-            frame: frame.map(|f| f.to_physical(1)),
-            radius: RADIUS as f32,
+            frame,
+            radius: radius(scale),
+            scale,
             see_through: false,
         }
     }
@@ -182,9 +195,10 @@ impl<E> Rounded<E> {
         self.see_through = true;
     }
 
-    /// With corners of `radius`, not a window's (a window's picture).
+    /// With corners of `radius` points, not a window's (a window's
+    /// picture).
     pub fn with_radius(mut self, radius: f32) -> Rounded<E> {
-        self.radius = radius;
+        self.radius = crate::scale::length(radius, self.scale);
         self
     }
 }
@@ -232,7 +246,7 @@ impl<E: Element> Element for Rounded<E> {
             return opaque;
         };
         let origin = self.inner.geometry(scale).loc;
-        let r = corner();
+        let r = curve(self.radius);
         let corners = [
             (f.loc.x, f.loc.y),
             (f.loc.x + f.size.w - r, f.loc.y),
@@ -266,7 +280,7 @@ impl<R: Effects, E: RenderElement<R>> RenderElement<R> for Rounded<E> {
             return self.inner.draw(frame, src, dst, damage, opaque_regions);
         };
         // Where it is drawn: elsewhere when relocated (behind live glass).
-        rect.loc += dst.loc - self.inner.geometry(Scale::from(1.0)).loc;
+        rect.loc += dst.loc - self.inner.geometry(self.scale).loc;
         R::set_rounding(frame, Some((rect, self.radius)));
         let drawn = self.inner.draw(frame, src, dst, damage, opaque_regions);
         R::set_rounding(frame, None);
@@ -298,12 +312,13 @@ pub struct Shadow {
 struct Drawn {
     id: Option<Id>,
     commit: CommitCounter,
-    last: Option<(Rectangle<i32, Logical>, bool)>,
+    last: Option<(Rectangle<i32, Physical>, bool)>,
 }
 
 impl Shadow {
-    /// The shadow of `window` with its frame `frame`.
-    pub fn new(window: &Window, frame: Rectangle<i32, Logical>) -> Shadow {
+    /// The shadow of `window` with its frame `frame` (in pixels), on a
+    /// screen of `scale`.
+    pub fn new(window: &Window, frame: Rectangle<i32, Physical>, scale: Scale<f64>) -> Shadow {
         let active = window
             .toplevel()
             .is_some_and(|t| t.current_state().states.contains(XdgState::Activated));
@@ -324,32 +339,34 @@ impl Shadow {
         Shadow {
             id,
             commit,
-            caster: frame.to_physical(1),
-            radius: RADIUS,
-            look: if active { ACTIVE } else { INACTIVE },
+            caster: frame,
+            radius: crate::scale::pixels(RADIUS, scale),
+            look: crate::scale::elevation(if active { ACTIVE } else { INACTIVE }, scale),
             opacity: 1.0,
         }
     }
 
-    /// The shadow below a glass's piece `rect` with corners of `radius`, by
-    /// the glass's `height`. The glass's `id` and `commit` tell when it
-    /// changes.
+    /// The shadow below a glass's piece `rect` with corners of `radius`
+    /// (both in pixels), by the glass's `height`, on a screen of `scale`.
+    /// The glass's `id` and `commit` tell when it changes.
     pub fn below_glass(
         id: Id,
         commit: CommitCounter,
         rect: Rectangle<i32, Physical>,
         radius: f32,
         height: crate::glass::Height,
+        scale: Scale<f64>,
     ) -> Shadow {
+        let look = match height {
+            crate::glass::Height::Resting => RESTING,
+            _ => FLOATING,
+        };
         Shadow {
             id,
             commit,
             caster: rect,
             radius: radius.round() as i32,
-            look: match height {
-                crate::glass::Height::Resting => RESTING,
-                _ => FLOATING,
-            },
+            look: crate::scale::elevation(look, scale),
             opacity: 1.0,
         }
     }

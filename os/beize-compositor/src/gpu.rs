@@ -527,6 +527,13 @@ impl Gpu {
         self.on().map(|screen| each!(screen, o => o.refresh()))
     }
 
+    /// The screen's scale (ADR 0034), which its frames are drawn at.
+    pub fn set_scale(&mut self, scale: f64) {
+        if let Some(screen) = &mut self.screen {
+            each!(screen, o => o.set_scale(scale));
+        }
+    }
+
     pub fn cursor_fits(&self, image: &cursor::Image) -> bool {
         self.screen
             .as_ref()

@@ -27,7 +27,7 @@ use smithay::desktop::space::SpaceElement;
 use smithay::input::pointer::GrabStartData;
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as XdgState;
-use smithay::utils::{Logical, Point, Rectangle, Serial, Transform};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Serial, Transform};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
@@ -94,6 +94,23 @@ pub fn frame(window: &Window, geometry: Rectangle<i32, Logical>) -> Rectangle<i3
     Rectangle::new(
         (geometry.loc.x, geometry.loc.y - bar).into(),
         (geometry.size.w, geometry.size.h + bar).into(),
+    )
+}
+
+/// The frame in pixels on a screen of `scale`: from the content's place
+/// as its surface lies (`content_on`), the bar above it a whole number of
+/// pixels high – so the corners' mask, the bar and the content share their
+/// edges at any factor.
+pub fn frame_on(
+    window: &Window,
+    geometry: Rectangle<i32, Logical>,
+    scale: Scale<f64>,
+) -> Rectangle<i32, Physical> {
+    let content = crate::scale::rect(geometry, scale);
+    let bar = crate::scale::pixels(bar_height(window), scale);
+    Rectangle::new(
+        (content.loc.x, content.loc.y - bar).into(),
+        (content.size.w, content.size.h + bar).into(),
     )
 }
 
@@ -245,12 +262,17 @@ impl State {
 impl Decorations {
     /// The bars of the windows in `windows` (with their content's
     /// geometry, front to back), drawn where they changed, as elements
-    /// for the frame. The atlas starting over invalidates the bars drawn
-    /// before in this round: they are drawn again in the next.
+    /// for a frame of `scale`. The atlas starting over invalidates the bars
+    /// drawn before in this round: they are drawn again in the next.
+    ///
+    /// Drawn in points and stretched by the factor until Beize UI's
+    /// drawing takes it (ADR 0034, step 2); a whole number of pixels high,
+    /// right on the content (`frame_on`).
     pub fn elements(
         &mut self,
         renderer: &mut VkRenderer,
         windows: &[(Window, Rectangle<i32, Logical>)],
+        scale: Scale<f64>,
     ) -> Vec<(Window, TextureRenderElement<VkTexture>)> {
         let mut elements = Vec::new();
         let mut drawn = Vec::new();
@@ -261,15 +283,18 @@ impl Decorations {
             let generation = self.glyphs.generation();
             match self.picture(renderer, window, geometry.size.w) {
                 Ok(Some(picture)) => {
-                    let at = (geometry.loc.x, geometry.loc.y - HEIGHT);
+                    // On a whole pixel, so its size in pixels is that of
+                    // `frame_on`'s bar.
+                    let frame = frame_on(window, *geometry, scale);
+                    let size = (geometry.size.w, HEIGHT).into();
                     elements.push((
                         window.clone(),
                         TextureRenderElement::from_texture_buffer(
-                            Point::from(at).to_f64().to_physical(1.0),
+                            frame.loc.to_f64(),
                             &picture,
                             None,
                             None,
-                            None,
+                            Some(size),
                             Kind::Unspecified,
                         ),
                     ));

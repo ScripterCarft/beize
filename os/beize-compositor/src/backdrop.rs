@@ -197,7 +197,7 @@ pub enum Tone {
     Dark,
 }
 
-/// The strip measured for the menu bar's tone: the bar.
+/// The strip measured for the menu bar's tone: the bar, in points.
 const BAR_STRIP: i32 = measures::MENU_BAR as i32;
 /// White ink down to a contrast of 2:1: 1.05 / (L + 0.05) >= 2, so a
 /// relative luminance L of at most 0.475 behind it. macOS keeps its bar
@@ -209,12 +209,13 @@ const WHITE_UP_TO: f64 = 1.05 / 2.0 - 0.05;
 /// edge eased out (smoothstep) to nothing at the bar's bottom – no edge
 /// below it. Barely seen (the owner: "du siehst ihn kaum, aber er ist
 /// da"); Apple publishes no values: estimated, judged on screenshots.
+/// In points.
 const SCRIM_HEIGHT: i32 = measures::MENU_BAR as i32;
 const SCRIM_TOP: f32 = 0.15;
 
-/// The scrim's opacity in row `y`.
-fn scrim_alpha(y: i32) -> f32 {
-    let t = ((y as f32 + 0.5) / SCRIM_HEIGHT as f32).min(1.0);
+/// The scrim's opacity in row `y` of a scrim `height` pixels high.
+fn scrim_alpha(y: i32, height: i32) -> f32 {
+    let t = ((y as f32 + 0.5) / height.max(1) as f32).min(1.0);
     SCRIM_TOP * (1.0 - t * t * (3.0 - 2.0 * t))
 }
 
@@ -226,9 +227,12 @@ fn decoded(encoded: f32) -> f32 {
     }
 }
 
-/// The background and its scrim for one screen size and appearance.
+/// The background and its scrim for one screen size, scale and appearance.
 pub struct Backdrop {
     size: Size<i32, Physical>,
+    /// The screen's scale (ADR 0034), and its size in points.
+    scale: Scale<f64>,
+    logical: Size<i32, Logical>,
     appearance: Appearance,
     wallpaper: TextureBuffer<VkTexture>,
     /// The same, as the glass reads it.
@@ -240,6 +244,8 @@ pub struct Backdrop {
     /// it is (`measure`), `tone` is what the appearance suggests.
     measuring: Option<VkMapping>,
     scrim: TextureBuffer<VkTexture>,
+    /// The scrim's height in pixels.
+    scrim_height: i32,
     /// The glass below the menu bar over a fullscreen window (`plate`)
     /// until `LiveGlass` first gives it what lies behind: drawn again when
     /// its place changes.
@@ -249,20 +255,23 @@ pub struct Backdrop {
 }
 
 impl Backdrop {
-    /// Draws the background with the next frame and reads back the strip
-    /// behind the menu bar without waiting for it (`measure`); `generation`
-    /// numbers it.
+    /// Draws the background for a screen of `size` pixels at `scale` with
+    /// the next frame and reads back the strip behind the menu bar without
+    /// waiting for it (`measure`); `generation` numbers it.
     pub fn new(
         renderer: &mut VkRenderer,
         size: Size<i32, Physical>,
+        scale: Scale<f64>,
         appearance: Appearance,
         generation: u64,
     ) -> Result<Backdrop> {
         let buffer: Size<i32, Buffer> = (size.w, size.h).into();
         let wallpaper = renderer.draw_wallpaper(buffer, appearance.index())?;
-        let strip = Rectangle::from_size((buffer.w, BAR_STRIP.min(buffer.h)).into());
+        let scrim_height = crate::scale::pixels(SCRIM_HEIGHT, scale);
+        let strip_height = crate::scale::pixels(BAR_STRIP, scale);
+        let strip = Rectangle::from_size((buffer.w, strip_height.min(buffer.h)).into());
         let measuring = Some(renderer.copy_texture(&wallpaper, strip, Fourcc::Abgr8888)?);
-        let scrim = scrim(renderer)?;
+        let scrim = scrim(renderer, scrim_height)?;
         // Opaque: nothing below it is drawn.
         let opaque = Some(vec![Rectangle::from_size(buffer)]);
         let picture = wallpaper.clone();
@@ -270,6 +279,8 @@ impl Backdrop {
             TextureBuffer::from_texture(renderer, wallpaper, 1, Transform::Normal, opaque);
         Ok(Backdrop {
             size,
+            scale,
+            logical: size.to_f64().to_logical(scale).to_i32_round(),
             appearance,
             wallpaper,
             picture,
@@ -277,6 +288,7 @@ impl Backdrop {
             luminance: None,
             measuring,
             scrim,
+            scrim_height,
             plate: (Id::new(), CommitCounter::default(), None),
             generation,
         })
@@ -291,7 +303,7 @@ impl Backdrop {
             *last = Some(rect);
             commit.increment();
         }
-        let rect = rect.to_physical(1);
+        let rect = crate::scale::rect(rect, self.scale);
         Glass {
             id: id.clone(),
             commit: *commit,
@@ -323,13 +335,13 @@ impl Backdrop {
         commit: CommitCounter,
         place: Rectangle<i32, Logical>,
     ) -> Glass {
-        let rect = place.to_physical(1);
+        let rect = crate::scale::rect(place, self.scale);
         Glass {
             id: id.clone(),
             commit,
             pieces: vec![Piece {
                 rect,
-                radius: crate::corners::RADIUS as f32,
+                radius: crate::corners::radius(self.scale),
                 // The glass's light line (`PREVIEW_WHITE`).
                 rim: self.appearance.rim(),
                 edge: 0.0,
@@ -356,9 +368,15 @@ impl Backdrop {
         }
     }
 
-    /// Whether it is the background for a screen of `size` in `appearance`.
-    pub fn is_for(&self, size: Size<i32, Physical>, appearance: Appearance) -> bool {
-        self.size == size && self.appearance == appearance
+    /// Whether it is the background for a screen of `size` pixels at
+    /// `scale` in `appearance`.
+    pub fn is_for(
+        &self,
+        size: Size<i32, Physical>,
+        scale: Scale<f64>,
+        appearance: Appearance,
+    ) -> bool {
+        self.size == size && self.scale == scale && self.appearance == appearance
     }
 
     /// Chosen again, drawn and measured ahead (`State` keeps both
@@ -378,7 +396,7 @@ impl Backdrop {
         };
         match renderer.map_texture(&mapping) {
             Ok(pixels) => {
-                let luminance = luminance(pixels, self.size.w);
+                let luminance = luminance(pixels, self.size.w, self.scrim_height);
                 self.tone = tone_of(luminance);
                 self.luminance = Some(luminance);
                 say_tone(luminance, self.tone);
@@ -388,14 +406,16 @@ impl Backdrop {
         false
     }
 
-    /// The background, behind everything.
+    /// The background, behind everything: its every pixel on one of the
+    /// screen's, as large as the screen in points.
     pub fn wallpaper(&self) -> TextureRenderElement<VkTexture> {
+        let whole = (f64::from(self.size.w), f64::from(self.size.h));
         TextureRenderElement::from_texture_buffer(
             Point::from((0.0, 0.0)),
             &self.wallpaper,
             None,
-            None,
-            None,
+            Some(Rectangle::from_size(whole.into())),
+            Some(self.logical),
             Kind::Unspecified,
         )
     }
@@ -408,8 +428,10 @@ impl Backdrop {
             None,
             // Its one column, stretched: without a source Smithay would read
             // a texture as wide as the screen.
-            Some(Rectangle::from_size((1.0, f64::from(SCRIM_HEIGHT)).into())),
-            Some((self.size.w, SCRIM_HEIGHT).into()),
+            Some(Rectangle::from_size(
+                (1.0, f64::from(self.scrim_height)).into(),
+            )),
+            Some((self.logical.w, SCRIM_HEIGHT).into()),
             Kind::Unspecified,
         )
     }
@@ -484,22 +506,19 @@ impl Backdrop {
                 Some(own) => shape.rect.intersection(own).map(|rect| (shape, rect)),
                 None => Some((shape, shape.rect)),
             })
-            .map(|(shape, mut rect)| {
-                rect.loc += at;
-                Piece {
-                    rect: pose.rect(rect.to_physical(1)),
-                    radius: shape.radius * pose.scale as f32,
-                    rim: if shape.rim {
-                        self.appearance.rim()
-                    } else {
-                        [0.0; 4]
-                    },
-                    edge: if shape.rim {
-                        self.appearance.edge()
-                    } else {
-                        0.0
-                    },
-                }
+            .map(|(shape, rect)| Piece {
+                rect: pose.rect(self.on_screen(at, rect)),
+                radius: crate::scale::length(shape.radius, self.scale) * pose.scale as f32,
+                rim: if shape.rim {
+                    self.appearance.rim()
+                } else {
+                    [0.0; 4]
+                },
+                edge: if shape.rim {
+                    self.appearance.edge()
+                } else {
+                    0.0
+                },
             })
             .collect();
         let bounds = pieces.iter().map(|p| p.rect).reduce(|a, b| a.merge(b))?;
@@ -513,10 +532,7 @@ impl Backdrop {
                     Some(own) => shape.rect.intersection(own),
                     None => Some(shape.rect),
                 })
-                .map(|mut rect| {
-                    rect.loc += at;
-                    rect.to_physical(1)
-                })
+                .map(|rect| self.on_screen(at, rect))
                 .reduce(|a, b| a.merge(b))
                 .map(|whole| whole.merge(bounds))
         };
@@ -527,7 +543,7 @@ impl Backdrop {
                 .iter()
                 .zip(shadow_ids)
                 .map(|(p, id)| {
-                    Shadow::below_glass(id, commit, p.rect, p.radius, state.shadow)
+                    Shadow::below_glass(id, commit, p.rect, p.radius, state.shadow, self.scale)
                         .faded(pose.opacity)
                 })
                 .collect()
@@ -547,6 +563,18 @@ impl Backdrop {
             opacity: pose.opacity,
         };
         Some((glass, shadows))
+    }
+
+    /// A shape's `rect` on a surface at `at`, in pixels: from the surface's
+    /// corner on a whole pixel, as its content lies (`scene`).
+    fn on_screen(
+        &self,
+        at: Point<i32, Logical>,
+        rect: Rectangle<i32, Logical>,
+    ) -> Rectangle<i32, Physical> {
+        let mut rect = crate::scale::rect(rect, self.scale);
+        rect.loc += crate::scale::point(at, self.scale);
+        rect
     }
 
     /// The glass state of `surface` at `at`, and its ids and commit, which
@@ -605,12 +633,12 @@ pub enum Behind {
 /// Each row's 256 linear values once: a `powf` per value and row, not
 /// three per pixel (1.9 ms for 2560 × 32 on the owner's PC, a late frame
 /// at each switch on 0.5.134).
-fn luminance(pixels: &[u8], width: i32) -> f64 {
+fn luminance(pixels: &[u8], width: i32, scrim_height: i32) -> f64 {
     let width = width.max(1) as usize;
     let mut sum = 0.0;
     let mut n = 0.0;
     for (y, row) in pixels.chunks(width * 4).enumerate() {
-        let keep = 1.0 - scrim_alpha(y as i32);
+        let keep = 1.0 - scrim_alpha(y as i32, scrim_height);
         let linear: [f64; 256] =
             std::array::from_fn(|c| f64::from(decoded(c as f32 / 255.0 * keep)));
         for p in row.as_chunks::<4>().0 {
@@ -636,15 +664,15 @@ fn say_tone(luminance: f64, tone: Tone) {
     tracing::info!("background behind the menu bar: luminance {luminance:.3}, {tone:?}");
 }
 
-/// The scrim: one column, stretched across the screen; black,
-/// premultiplied.
-fn scrim(renderer: &mut VkRenderer) -> Result<TextureBuffer<VkTexture>> {
-    let mut data = Vec::with_capacity(SCRIM_HEIGHT as usize * 4);
-    for y in 0..SCRIM_HEIGHT {
-        data.extend_from_slice(&[0, 0, 0, (scrim_alpha(y) * 255.0).round() as u8]);
+/// The scrim: one column `height` pixels high, stretched across the
+/// screen; black, premultiplied.
+fn scrim(renderer: &mut VkRenderer, height: i32) -> Result<TextureBuffer<VkTexture>> {
+    let height = height.max(1);
+    let mut data = Vec::with_capacity(height as usize * 4);
+    for y in 0..height {
+        data.extend_from_slice(&[0, 0, 0, (scrim_alpha(y, height) * 255.0).round() as u8]);
     }
-    let texture =
-        renderer.import_memory(&data, Fourcc::Abgr8888, (1, SCRIM_HEIGHT).into(), false)?;
+    let texture = renderer.import_memory(&data, Fourcc::Abgr8888, (1, height).into(), false)?;
     Ok(TextureBuffer::from_texture(
         renderer,
         texture,
@@ -769,10 +797,16 @@ impl Glass {
             && let Some(last) = blur.chain.last()
         {
             self.texture = Some(last.clone());
-            self.covers = self.region.unwrap_or(self.bounds);
+            self.covers = self.place();
         }
         self.live = None;
         self.blur = None;
+    }
+
+    /// Where it lies on the screen, in pixels: its region when live, else
+    /// its pieces.
+    fn place(&self) -> Rectangle<i32, Physical> {
+        self.region.unwrap_or(self.bounds)
     }
 }
 
@@ -786,12 +820,13 @@ impl Element for Glass {
     }
 
     fn src(&self) -> Rectangle<f64, Buffer> {
-        let size = self.geometry(Scale::from(1.0)).size;
+        let size = self.place().size;
         Rectangle::from_size((f64::from(size.w), f64::from(size.h)).into())
     }
 
+    /// In pixels already, at any scale (`place`).
     fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
-        self.region.unwrap_or(self.bounds)
+        self.place()
     }
 
     /// Its opacity, so a change of it alone damages it: the last step of a
@@ -835,7 +870,7 @@ impl<R: Effects> RenderElement<R> for Glass {
         damage: &[Rectangle<i32, Physical>],
         _opaque_regions: &[Rectangle<i32, Physical>],
     ) -> std::result::Result<(), <R as RendererSuper>::Error> {
-        let origin = dst.loc - self.geometry(Scale::from(1.0)).loc;
+        let origin = dst.loc - self.place().loc;
         let mut texture = self.texture.clone();
         let mut covers = Rectangle::new(self.covers.loc + origin, self.covers.size);
         if let Some(blur) = &self.blur
@@ -886,8 +921,8 @@ impl<R: Effects> RenderElement<R> for Glass {
     }
 }
 
-/// Around live glass, what lies behind it is read this much further, so
-/// the blur at its edge takes in what is beside it.
+/// Around live glass, what lies behind it is read this much further (in
+/// points), so the blur at its edge takes in what is beside it.
 const LIVE_MARGIN: i32 = 64;
 
 /// What live glass blurs through, kept from one change to the next: its
@@ -925,8 +960,8 @@ pub struct LiveGlass {
     behind: Behind,
     /// Where it reads, on the screen: the glass and `LIVE_MARGIN` around.
     region: Option<Rectangle<i32, Physical>>,
-    /// The appearance and material it was blurred for last.
-    look: Option<(Appearance, glass::Material)>,
+    /// The appearance, material and scale it was blurred for last.
+    look: Option<(Appearance, glass::Material, u64)>,
     /// What lay behind it in the region at the last frame, back to front.
     seen: Vec<Seen>,
     blur: Arc<Mutex<LiveBlur>>,
@@ -977,19 +1012,21 @@ impl LiveGlass {
         }
     }
 
-    /// Readies the panel's glass `glass` on a `screen` for this frame, with
-    /// what lies `behind` it (front to back): blurred again by the frame if
-    /// something there changed since the last, else the last blur.
+    /// Readies the panel's glass `glass` on a `screen` of `scale` for this
+    /// frame, with what lies `behind` it (front to back): blurred again by
+    /// the frame if something there changed since the last, else the last
+    /// blur. The blur reaches as far in points at any scale: its steps
+    /// grow with the factor.
     pub fn update<E: RenderElement<VkRenderer>>(
         &mut self,
         renderer: &mut VkRenderer,
         behind: &[E],
         glass: &mut Glass,
-        screen: Size<i32, Physical>,
+        (screen, scale): (Size<i32, Physical>, Scale<f64>),
         appearance: Appearance,
     ) -> Result<()> {
         let s = glass.reads.unwrap_or(glass.bounds);
-        let margin = LIVE_MARGIN;
+        let margin = crate::scale::pixels(LIVE_MARGIN, scale);
         let around = Rectangle::new(
             (s.loc.x - margin, s.loc.y - margin).into(),
             (s.size.w + 2 * margin, s.size.h + 2 * margin).into(),
@@ -997,7 +1034,6 @@ impl LiveGlass {
         let region = around
             .intersection(Rectangle::from_size(screen))
             .context("live glass off the screen")?;
-        let scale = Scale::from(1.0);
         let seen: Vec<Seen> = behind
             .iter()
             .rev()
@@ -1008,19 +1044,20 @@ impl LiveGlass {
                 geometry: e.geometry(scale),
             })
             .collect();
-        let changed = changed_in(&self.seen, &seen, behind, region);
+        let changed = changed_in(&self.seen, &seen, behind, region, scale);
         self.seen = seen;
         let blur = self.blur.clone();
         let mut blur = blur
             .lock()
             .map_err(|_| error("live glass's blur poisoned"))?;
-        let look = (appearance, glass.shows);
+        let look = (appearance, glass.shows, scale.x.to_bits());
         let again =
             changed || !blur.drawn || self.region != Some(region) || self.look != Some(look);
         self.region = Some(region);
         self.look = Some(look);
         if again {
             blur.how = appearance.material(glass.shows);
+            blur.how.offset = crate::scale::length(blur.how.offset, scale);
             let size = (region.size.w, region.size.h).into();
             let blur = &mut *blur;
             renderer.prepare_glass(size, &blur.how, &mut blur.chain)?;
@@ -1048,6 +1085,7 @@ fn changed_in<E: Element>(
     now: &[Seen],
     behind: &[E],
     region: Rectangle<i32, Physical>,
+    scale: Scale<f64>,
 ) -> bool {
     if before.len() != now.len()
         || before
@@ -1057,7 +1095,6 @@ fn changed_in<E: Element>(
     {
         return true;
     }
-    let scale = Scale::from(1.0);
     before.iter().zip(now).any(|(b, n)| {
         b.commit != n.commit
             && behind.iter().find(|e| *e.id() == n.id).is_none_or(|e| {
@@ -1077,17 +1114,18 @@ mod tests {
     fn the_luminance_table_matches_decoding_each_pixel() {
         let width = 37;
         let rows = BAR_STRIP as usize;
+        let height = SCRIM_HEIGHT;
         let pixels: Vec<u8> = (0..width * rows * 4)
             .map(|i| (i * 131 % 256) as u8)
             .collect();
         let mut sum = 0.0;
         for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
-            let keep = 1.0 - scrim_alpha((i / width) as i32);
+            let keep = 1.0 - scrim_alpha((i / width) as i32, height);
             let linear = |c: u8| f64::from(decoded(f32::from(c) / 255.0 * keep));
             sum += 0.2126 * linear(p[0]) + 0.7152 * linear(p[1]) + 0.0722 * linear(p[2]);
         }
         let expected = sum / (width * rows) as f64;
-        let got = luminance(&pixels, width as i32);
+        let got = luminance(&pixels, width as i32, height);
         assert!((got - expected).abs() < 1e-9, "{got} against {expected}");
     }
 }

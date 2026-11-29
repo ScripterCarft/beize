@@ -159,7 +159,7 @@ impl State {
                     .get::<XdgToplevelSurfaceData>()
                     .and_then(|data| data.lock().ok()?.current_serial)
             });
-            let frame = frame(window, geometry).to_physical(1);
+            let frame = crate::decorations::frame_on(window, geometry, self.scale());
             self.animations.placed(window, frame, acked);
         }
     }

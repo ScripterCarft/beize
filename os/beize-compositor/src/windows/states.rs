@@ -39,7 +39,7 @@ impl State {
         let place = self
             .space
             .element_geometry(window)
-            .map(|g| frame(window, g).to_physical(1));
+            .map(|g| crate::decorations::frame_on(window, g, self.scale()));
         let icon = self.dock_icon(&app);
         match (place, icon) {
             (Some(place), Some(icon))

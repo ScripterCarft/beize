@@ -10,6 +10,7 @@ impl Picture {
         Picture {
             target: None,
             damage: None,
+            scale: Scale::from(1.0),
             id: Id::new(),
             commit: CommitCounter::default(),
             place: Rectangle::default(),
@@ -17,15 +18,15 @@ impl Picture {
         }
     }
 
-    /// Draws `elements` into it, scaled about `anchor` when shown; the
-    /// states of what it drew.
+    /// Draws `elements`, made for a screen of `scale`, into it, scaled
+    /// about `anchor` when shown; the states of what it drew.
     pub fn draw(
         &mut self,
         renderer: &mut VkRenderer,
         elements: Vec<scene::Element>,
         anchor: Point<f64, Physical>,
+        scale: Scale<f64>,
     ) -> Result<RenderElementStates> {
-        let scale = Scale::from(1.0);
         let place = elements
             .iter()
             .map(|e| e.geometry(scale))
@@ -35,6 +36,11 @@ impl Picture {
         let size = (place.size.w, place.size.h).into();
         if self.target.as_ref().is_none_or(|t| t.size() != size) {
             self.target = Some(renderer.picture_target(size)?);
+            self.damage = None;
+        }
+        // Another scale: what it holds is drawn anew.
+        if self.scale != scale {
+            self.scale = scale;
             self.damage = None;
         }
         let target = self.target.as_mut().ok_or_else(|| error("no picture"))?;
@@ -51,7 +57,7 @@ impl Picture {
         // The target keeps what was drawn into it last: age 1 once drawn.
         let age = usize::from(self.damage.is_some());
         let damage = self.damage.get_or_insert_with(|| {
-            OutputDamageTracker::new((place.size.w, place.size.h), 1.0, Transform::Normal)
+            OutputDamageTracker::new((place.size.w, place.size.h), scale, Transform::Normal)
         });
         let mut framebuffer = renderer.bind(target)?;
         let drawn = damage

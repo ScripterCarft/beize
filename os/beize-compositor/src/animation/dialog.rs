@@ -36,9 +36,9 @@ impl Pose {
     }
 }
 
-/// The centre of `place`, on the screen.
-pub fn centre(place: Rectangle<i32, Logical>) -> Point<f64, Physical> {
-    let place = place.to_physical(1);
+/// The centre of `place`, on a screen of `scale`.
+pub fn centre(place: Rectangle<i32, Logical>, scale: Scale<f64>) -> Point<f64, Physical> {
+    let place = crate::scale::rect(place, scale);
     Point::from((
         f64::from(place.loc.x) + f64::from(place.size.w) / 2.0,
         f64::from(place.loc.y) + f64::from(place.size.h) / 2.0,
@@ -152,10 +152,11 @@ impl Animations {
         // Its size may swing past whole (the control center); its
         // opacity stops there.
         let shown = dialog.shown.at(at).max(0.0);
-        let shift = dialog.shake.at(at).round() as i32;
+        // The shake reaches as far in points at any scale.
+        let shift = (dialog.shake.at(at) * self.scale.x).round() as i32;
         Pose {
             scale: dialog.small + (1.0 - dialog.small) * shown,
-            about: dialog.about.unwrap_or_else(|| centre(place)),
+            about: dialog.about.unwrap_or_else(|| centre(place, self.scale)),
             opacity: shown.min(1.0) as f32,
             shift,
         }
@@ -260,7 +261,9 @@ impl Animations {
                 continue;
             }
             let scale = closing.small + (1.0 - closing.small) * shown;
-            let about = closing.about.unwrap_or_else(|| centre(closing.place));
+            let about = closing
+                .about
+                .unwrap_or_else(|| centre(closing.place, self.scale));
             let pose = Pose {
                 scale,
                 about,

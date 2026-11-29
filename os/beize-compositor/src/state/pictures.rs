@@ -62,8 +62,8 @@ impl State {
         let frame = crate::decorations::frame(window, geometry);
         let rounded = crate::corners::rounded(window, frame);
         let app = crate::windows::app_id(window);
-        self.animations
-            .reshape(window, app, frame.to_physical(1), rounded, asked);
+        let frame = crate::decorations::frame_on(window, geometry, self.scale());
+        self.animations.reshape(window, app, frame, rounded, asked);
     }
 
     /// `window` as it shows now, drawn into a picture while its buffers are
@@ -78,6 +78,7 @@ impl State {
         if crate::windows::fullscreen(window) {
             return None;
         }
+        let scale = self.scale();
         let (Some(toplevel), Some(gpu)) = (window.toplevel(), self.gpu.as_mut()) else {
             return None;
         };
@@ -92,15 +93,16 @@ impl State {
         let renderer = gpu.renderer();
         let bar = self
             .decorations
-            .elements(renderer, &[(window.clone(), geometry)])
+            .elements(renderer, &[(window.clone(), geometry)], scale)
             .pop()
             .map(|(_, bar)| bar);
-        let (mut own, mut shadow) = scene::own(renderer, window, geometry, bar);
+        let (mut own, mut shadow) = scene::own(renderer, window, geometry, bar, scale);
         if !apart {
             own.extend(shadow.take().map(Element::Shadow));
         }
         let mut picture = Picture::new();
-        if let Err(e) = picture.draw(renderer, own, scene::anchor(window, geometry)) {
+        let anchor = scene::anchor(window, geometry, scale);
+        if let Err(e) = picture.draw(renderer, own, anchor, scale) {
             warn!("animation: {app} without its picture: {e}");
             return None;
         }
@@ -135,6 +137,7 @@ impl State {
         if !surface.is_alive() || !crate::animation::is_dialog(surface) {
             return;
         }
+        let scale = self.scale();
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
@@ -144,15 +147,15 @@ impl State {
             return;
         }
         let renderer = gpu.renderer();
-        let content = scene::surface(renderer, surface, place.loc);
+        let content = scene::surface(renderer, surface, place.loc, scale);
         let mut picture = Picture::new();
         let anchor = crate::animation::Pose {
-            about: crate::animation::centre(place),
+            about: crate::animation::centre(place, scale),
             ..crate::animation::Pose::still()
         }
         .origin()
         .to_f64();
-        if let Err(e) = picture.draw(renderer, content, anchor) {
+        if let Err(e) = picture.draw(renderer, content, anchor, scale) {
             warn!("animation: a dialog closes without its picture: {e}");
             return;
         }
@@ -194,6 +197,7 @@ impl State {
         let Some(place) = self.popup_place(popup) else {
             return;
         };
+        let scale = self.scale();
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
@@ -203,9 +207,10 @@ impl State {
             return;
         }
         let renderer = gpu.renderer();
-        let content = scene::surface(renderer, surface, place.loc);
+        let content = scene::surface(renderer, surface, place.loc, scale);
         let mut picture = Picture::new();
-        if let Err(e) = picture.draw(renderer, content, crate::animation::centre(place)) {
+        let anchor = crate::animation::centre(place, scale);
+        if let Err(e) = picture.draw(renderer, content, anchor, scale) {
             warn!("animation: a menu closes without its picture: {e}");
             return;
         }
@@ -266,12 +271,13 @@ impl State {
     ) -> Option<(Point<f64, Physical>, f64)> {
         let place = self.popup_place(popup)?;
         let (parent, anchor) = self.popup_parent(popup)?;
-        let button = Rectangle::new(parent + anchor.loc, anchor.size).to_physical(1);
+        let scale = self.scale();
+        let button = crate::scale::rect(Rectangle::new(parent + anchor.loc, anchor.size), scale);
         let about = Point::<f64, Physical>::from((
             f64::from(button.loc.x) + f64::from(button.size.w) / 2.0,
             f64::from(button.loc.y) + f64::from(button.size.h) / 2.0,
         ));
-        let place = place.to_physical(1);
+        let place = crate::scale::rect(place, scale);
         let left = f64::from(place.loc.x);
         let right = left + f64::from(place.size.w);
         let about = Point::from((about.x.clamp(left, right), f64::from(place.loc.y)));
