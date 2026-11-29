@@ -44,10 +44,15 @@ entfallen). B4 gepusht (9cf9036, abbeae6, 296fc5b, a92cd7a). Das Gutachten zum E
 minimiertes Fenster zurück, Unmap vergisst „ausgeblendet“, ein umgesetztes Menü zeichnet erst
 in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 
-**Nächster Schritt (neuer Chat):** Phase C ohne eigene Oberfläche weiter, **C0 ist fertig**.
-1. **Ton** (C2): erst PipeWire (#17, es gibt noch kein Rezept; Vorbild Fedora/GNOME:
-   pipewire + wireplumber als User-Units, `pipewire-pulse` für Apps), dann Systemklänge in
-   der Shell. Plan und ADR vor dem Bau.
+**Nächster Schritt:** Phase C ohne eigene Oberfläche weiter, **C0 ist fertig**.
+1. **Ton, Bluetooth und WLAN zusammen** (C2, #17; Besitzer 29.11.: nativ, schnell,
+   zuverlässig, Beize weiß selbst, ob Treiber/Firmware fehlen; AirPods schnell beim ersten
+   Versuch; LAN bleibt sein Weg, WLAN als Option). **ADR 0035 angenommen** (29.11.;
+   dazu Helligkeit: Backlight über logind, externe Monitore über DDC/CI). Dann in Stufen:
+   Kernel + Firmware-Regeln (`bz`, ändert ADR 0015) + `hw-check` mit USB → Rezepte Ton →
+   Rezepte Bluetooth/WLAN → Shell (Funktion) → ein Messbau (Buchsen, HDMI, AirPods mit
+   `btmon`, Mikro, WLAN). Quellen zum Lesen in WSL `~/scratch/src`.
+   Board des Besitzers: ASUS ROG Strix Z790-F Gaming WiFi (ALC4080 per USB, AX211).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR.
 3. **Apps installieren** (C3): der Besitzer möchte ein eigenes Format, aber jede App wie bei
    macOS installierbar (z. B. JetBrains Toolbox) – vor dem Bau gemeinsam besprechen.
@@ -61,7 +66,7 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
    wie `recipes/*.toml` (gepinnte, signierte Quellen der Hersteller, release-monitoring),
    Sandbox und Identität je App über die App-Unit, SBOM/CVE wie `bz cve`; Docker ist ein
    Systemdienst, kein App-Fall. Vor dem ADR Optionen mit Abwägung vorlegen.
-4. Mitteilungen bekommt das Facelift. Kein Messbau mehr vor Phase D.
+4. Mitteilungen bekommt das Facelift. Vor Phase D noch genau ein Messbau: Ton, Bluetooth, WLAN (Besitzer, 29.11.).
 
 **C0 Skalierung fertig (ADR 0034, 29.11.; 5207246 … 74efde2, Hardware 0.5.136):**
 - Compositor und Beize UI zeichnen mit dem Faktor des Ausgangs (`scale.rs`,

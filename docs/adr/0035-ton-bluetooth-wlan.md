@@ -1,0 +1,208 @@
+# 0035 – Ton, Bluetooth und WLAN
+
+Status: Angenommen · 2026-11-29 (mit dem Besitzer besprochen)
+
+## Kontext
+
+Beize hat heute weder Ton noch Bluetooth noch WLAN (belegt im Code):
+
+- Der Kernel baut keinen Soundtreiber, kein Bluetooth und kein WLAN (`kernel/config/`).
+- Es gibt keine Rezepte für alsa-lib, PipeWire, WirePlumber, BlueZ oder iwd.
+- Das Kontrollzentrum hält die Plätze für Lautstärke, Medien und Bluetooth frei
+  (`control_center.rs`, „come with PipeWire and BlueZ (#17)“); `network.rs` kennt nur Kabel.
+- **Firmware:** `bz` nimmt nur, was ein Modul in `modinfo` nennt (ADR 0015). Das reicht für die
+  Intel-Chips nicht:
+  - `btintel` nennt nur alte Firmware (`ibt-11-5`, `ibt-12-16`). Den Namen für neuere Chips
+    setzt es zur Laufzeit zusammen (`btintel.c` ~2342–2380, `intel/ibt-%04x-%04x.sfi`).
+  - `iwlwifi` nennt je Chipfamilie nur die höchste API (`IWL…_MODULE_FIRMWARE(…_API_MAX)`).
+    Diese Datei gibt es in linux-firmware oft nicht; der Treiber probiert dann abwärts
+    (`iwl-drv.c`). Die `.pnvm`-Datei je Familie nennt er gar nicht (`pnvm.c`).
+
+  Bluetooth und WLAN wären auf dem PC des Besitzers stillschweigend ausgefallen.
+
+Der Besitzer (29.11.): Ton, Bluetooth und WLAN zusammen, nativ, schnell und zuverlässig.
+**Beize soll selbst wissen, ob alles da ist**, etwa ob ein Bluetooth-Treiber fehlt. Ihm sind
+AirPods besonders wichtig: sie sollen schnell und beim ersten Versuch verbinden. Am Fernseher
+dauert es manchmal drei Anläufe, wenn sie noch mit dem Handy verbunden sind. LAN bleibt sein
+Weg, WLAN ist die Option.
+
+Seine Hardware (Journal von 0.5.136, ASUS ROG Strix Z790-F Gaming WiFi):
+
+| Teil | Chip | Treiber |
+| --- | --- | --- |
+| Buchsen hinten/vorn | SupremeFX ALC4080, per USB (`0b05:1a52`) | `snd-usb-audio`, UCM-Profil in alsa-ucm-conf (`USB-Audio.conf`) |
+| HDMI/DP-Ton der RTX 3070 Ti | `10de:228b` | `snd-hda-intel`, HDMI-Codec |
+| Intel-HDA | `8086:7a50` | `snd-hda-intel` |
+| WLAN | Intel AX211, CNVi (`8086:7a70`) | `iwlwifi` (MVM) |
+| Bluetooth | AX211, intern per USB | `btusb` + `btintel` |
+
+Vorbilder: **Fedora, GNOME, KDE und Ubuntu** nutzen PipeWire mit WirePlumber für Ton und
+**BlueZ** für Bluetooth; einen zweiten ernsthaften Weg gibt es unter Linux nicht. Für WLAN
+nutzt Fedora NetworkManager mit wpa_supplicant. Beize hat aber networkd (ADR 0011), und dazu
+passt **iwd**: Intels WLAN-Dienst mit D-Bus-API. Er kann sich auf die Anmeldung beschränken
+und networkd die Adressen überlassen (so dokumentiert von iwd); auf dem Steam Deck läuft er als
+WLAN-Teil unter NetworkManager.
+
+## Entscheidung
+
+### 1. Ton: PipeWire
+
+- **PipeWire 1.6** mit **WirePlumber 0.5** als Sitzungsverwalter, dazu `pipewire-pulse`
+  (das PulseAudio-Protokoll, das fast alle Apps sprechen) und `pipewire-alsa` (für Apps, die
+  nur ALSA können). Alle drei laufen als User-Units, die per Socket starten, wie bei Fedora.
+  JACK kommt erst, wenn eine App es braucht.
+- **libpulse** (nur die Client-Bibliothek aus PulseAudio 17, ohne Daemon): Browser (Brave,
+  Firefox, Thunderbird) und Spiele spielen ihren Ton darüber ab. Die Shell nutzt sie ebenso
+  (§5).
+- **Echtzeit über rtkit**, wie Fedora (`Requires: rtkit`). PipeWire versucht in dieser
+  Reihenfolge Limits, das Realtime-Portal und rtkit (`module-rt.c`). Das Portal leitet später
+  installierte Apps in ihrer Sandbox an rtkit weiter (C3). Pauschale Echtzeit-Limits für alle
+  Prozesse des Nutzers gibt es nicht (`-Drlimits-install=false`): rtkit gibt Echtzeit nur dem
+  Thread, der sie erbittet, begrenzt und überwacht.
+- **alsa-ucm-conf** für die Profile. Damit heißen die Buchsen des ALC4080 richtig
+  („Lautsprecher“, „Kopfhörer vorn“) statt „Pro-Audio-Kanal 3/4“.
+- WirePlumber nutzt das Lua des Systems (5.4, eigenes Rezept, `-Dsystem-lua=true`), kein
+  mitgebündeltes Unterprojekt: jede Quelle bleibt gepinnt und signiert (ADR 0005).
+
+### 2. Bluetooth: BlueZ
+
+- **BlueZ 5.88** (`bluetoothd`) ist ein Systemdienst. Er startet nur, wenn ein Adapter da ist:
+  über `bluetooth.target`, das die udev-Regel von systemd weckt (`99-systemd.rules:55`). Ohne
+  Adapter läuft nichts. Ebenso weckt jede Soundkarte `sound.target` (`:60`).
+- **Codecs:** SBC und mSBC (libsbc); **AAC** über fdk-aac-free (die Fassung, die Fedora
+  ausliefert, Lizenz FDK-AAC), weil AirPods nur SBC und AAC können und AAC hörbar besser
+  klingt; **LC3** (liblc3) für LE Audio und das Breitband-Headset-Profil neuer Kopfhörer.
+  aptX und LDAC kommen nicht mit: AirPods brauchen sie nicht, und es sind Hersteller-Codecs.
+- **Profile:** Musik über A2DP. Das Headset-Profil (HFP, eigenes Backend von PipeWire, kein
+  oFono) schaltet sich nur ein, solange eine App das Mikrofon nutzt (WirePlumbers
+  automatischer Wechsel), danach zurück auf A2DP.
+- **AirPods schnell und beim ersten Mal:** Beize übernimmt keine geratenen Werte. Was beim
+  Verbinden passiert, solange die AirPods noch am Handy hängen, misst der Messbau auf der
+  Hardware: `btmon` zeichnet jeden Versuch mit HCI-Fehlercode und Dauer auf. Danach wird die
+  Ursache behoben. Kandidaten aus BlueZ: `PageTimeout` (Vorgabe 5,12 s; Hörer, die gerade ein
+  Handy bedienen, antworten womöglich später), `FastConnectable`, `ReconnectAttempts`. Jede
+  Änderung mit Beleg in `main.conf`.
+- **Koppeln:** Die Shell meldet sich als Agent bei BlueZ an (`org.bluez.Agent1`), wie heute als
+  Agent bei polkit (ADR 0031). AirPods koppeln ohne PIN; ein Handy fragt nach der Zahl im
+  Dialog.
+
+### 3. WLAN: iwd mit networkd
+
+- **iwd** meldet an (WPA2/WPA3, auch WPA-Enterprise wie eduroam), **networkd** vergibt die
+  Adressen über dieselbe Art Datei wie fürs Kabel (`80-beize-wlan.network`). iwd konfiguriert
+  selbst nichts (`EnableNetworkConfiguration=false`). Damit läuft jede Verbindung über einen
+  Weg, und `network.rs` liest WLAN aus derselben Quelle wie heute das Kabel.
+- **Kabel geht vor:** Ethernet bekommt die Routen-Metrik 100, WLAN 600, wie bei
+  NetworkManager. Steckt das Kabel, läuft alles darüber, auch wenn WLAN verbunden bleibt.
+- Gespeicherte Netze legt iwd systemweit unter `/var/lib/iwd` ab, nur für root lesbar, wie
+  macOS das WLAN im System-Schlüsselbund. Das Passwort fragt die Shell als Agent von iwd ab
+  (`net.connman.iwd.Agent`).
+- `iwd.service` startet nur, wenn es ein WLAN-Gerät gibt. Das macht eine udev-Regel, nach dem
+  Vorbild von systemds Regel für `bluetooth.target`.
+
+### 4. Firmware: was der Treiber wirklich lädt (ändert ADR 0015)
+
+Zu `modinfo` kommen zwei Regeln, beide in `bz` und je mit Test:
+
+1. **Versionierte Firmware fehlt:** Gibt es `<familie>-<N>.ucode` nicht, nimmt `bz` die
+   höchste vorhandene niedrigere Version mit der `.pnvm` der Familie. Das ist genau das
+   Abwärtsprobieren von `iwlwifi` (`iwl-drv.c`), nur zur Bauzeit.
+2. **Namen, die der Treiber zur Laufzeit bildet,** stehen als Muster im Rezept von
+   linux-firmware, jedes mit Grund und der Quellzeile des Treibers, z. B. `intel/ibt-*` für
+   `btintel`. Ein Muster ohne Treffer bricht den Bau, so wie heute ein `omit` ohne Treffer.
+
+Den alten Teil von iwlwifi (DVM: Chips der Serien 1000 bis 6000, aus der Zeit vor 2013) baut
+Beize nicht: Diese Rechner erfüllen x86-64-v3 nicht und starten Beize ohnehin nicht. Das spart
+die Firmware für sie.
+
+### 5. Die Shell: direkt an den Diensten
+
+- **Ton über libpulse:** Lautstärke, Stumm, Ausgabe wählen (Lautsprecher, Kopfhörer, HDMI,
+  AirPods) und Ereignisse, wenn sich etwas ändert. GNOME Shell (libgvc) und KDE (plasma-pa)
+  gehen denselben Weg. Ein eigener Weg über libpipewire müsste nachbauen, wie WirePlumber die
+  Lautstärke auf Gerät und Knoten verteilt; über `pipewire-pulse` ist genau das der
+  meistgetestete Pfad des Linux-Desktops. libpulse hängt am Ereigniskreis der Shell (`turn()`,
+  eine Quelle mehr).
+- **Systemklänge** liegen einmal im Sample-Cache von `pipewire-pulse`
+  (`pa_context_play_sample`, so spielt libcanberra unter GNOME): sofort hörbar, nichts wird je
+  Klang neu gelesen oder dekodiert. Welche Klänge es gibt und wie sie klingen, entscheidet das
+  Facelift.
+- **Bluetooth und WLAN über D-Bus** mit sd-bus aus `beize-systemd`, wie heute logind und
+  polkit: BlueZ `org.bluez` (ObjectManager, Adapter1, Device1, Agent1) und iwd
+  `net.connman.iwd`. Die Shell fragt nie ab, sie hört auf Signale.
+- **Abgewogen** (Stand 29.11.2026):
+
+  | Weg | Für | Gegen |
+  | --- | --- | --- |
+  | **libpulse über `pipewire-pulse`** (gewählt) | GNOME, KDE und COSMIC (Rust, `libpulse-binding` neben `pipewire-rs`) gehen ihn; Lautstärke, Ausgabe und Ereignisse so, wie es jede App sieht; libpulse ist für die Apps ohnehin im Image | eine C-Bibliothek |
+  | `pipewire-rs` allein (freedesktop, 0.10) | direkt am Graphen | Lautstärke auf Gerät/Route und Knoten müsste nachgebaut werden, wie WirePlumbers `mixer-api` sie verteilt: eigener Code ohne Vorbild |
+  | `pulseaudio` (reines Rust, 0.3) | keine C-Bibliothek | das Protokoll neu geschrieben, jung; libpulse braucht das Image trotzdem |
+  | WirePlumber-Bindungen für Rust | — | eine Version 0.0.1 von 2023 |
+
+  Die Shell bindet libpulse wie sd-bus in `beize-systemd` mit wenigen eigenen FFI-Aufrufen an
+  (Kontext, Abonnement, Ausgaben, Lautstärke, Stumm, Vorgabe-Ausgabe, Samples), ohne
+  zusätzliches Crate. Für die Reaktion zählt: Ton fließt nie durch die Shell, nur
+  Steuerbefehle. Beim Ziehen des Reglers geht jeder neue Wert sofort hinaus, und die Anzeige
+  folgt dem Finger, nicht der Antwort.
+- **Helligkeit** (die Zeile über der Lautstärke):
+  - eingebaute Bildschirme über `/sys/class/backlight`, gesetzt durch logind
+    (`SetBrightness`, wie GNOME und KDE);
+  - externe Monitore wie der des Besitzers über **DDC/CI** (VCP-Code 0x10) auf dem I²C-Bus
+    des Anschlusses. Vorbild ist KDE Plasma 6 mit libddcutil. Ob libddcutil oder ein kleiner
+    eigener Weg über `/dev/i2c-*`, wird vor dem Bau verglichen.
+  - Ein Monitor nimmt nur etwa alle 50 ms einen Befehl an. Der Regler schickt deshalb immer
+    den neuesten Wert, sobald der vorige angekommen ist: ein Ereignis, kein Timer.
+- **Tasten:** Die Lautstärke- und Stummtasten (`XF86Audio…`) gibt der Compositor an die Shell,
+  auch über Vollbild. Die Rückmeldung auf dem Bildschirm gestaltet das Facelift.
+- Kacheln im Kontrollzentrum, im Layout des Besitzers (28.10., wie macOS 26):
+  - Netzwerk oben links (2 × 1), mit WLAN;
+  - darunter Bluetooth (2 × 1) mit Geräteliste;
+  - rechts der Medienspieler (2 × 2, über MPRIS);
+  - darunter Hell/Dunkel als Kreis;
+  - dann Helligkeit und Lautstärke als Zeilen über alle vier Spalten, die Lautstärke mit dem
+    Knopf für die Ausgabewahl am Ende.
+
+  Symbole aus Phosphor, so nah an der Bedeutung wie möglich, keine Apple-Symbole (VISION).
+  Hier wird nur die Funktion gebaut; Aussehen und Bedienung macht Phase D.
+
+### 6. Beize weiß, was da ist
+
+Jedes Gerät durchläuft eine Kette: **Hardware da → Treiber gebunden → Firmware geladen →
+Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
+
+1. **Beim Bauen:** `bz hw-check <journal>` prüft neben PCI auch USB-Geräte (das Journal
+   nennt sie mit `idVendor`/`idProduct`) und ob die Firmware der zuständigen Treiber im Image
+   liegt (§4).
+2. **Im Smoke**, mit den Testgeräten des Kernels, so wie sich die Projekte selbst testen:
+   - Ton: eine emulierte HDA-Karte (`intel-hda` + `hda-duplex`, `-audiodev none`), derselbe
+     Treiber wie auf dem PC des Besitzers;
+   - Bluetooth: zwei virtuelle Controller über `hci_vhci` (BlueZ' `btvirt`), die einander
+     finden;
+   - WLAN: zwei Funkgeräte über `mac80211_hwsim` mit einem Zugangspunkt (so testet iwd sich
+     selbst).
+3. **Im laufenden System:** Die Shell schaut in `/sys` nach Ton-, Bluetooth- und WLAN-Geräten.
+   Gibt es die Hardware, erscheint die Kachel. Bricht die Kette ab, sagt die Kachel, woran:
+   „Kein Treiber“, „Firmware fehlt“, „Dienst läuft nicht“. Das Vorbild ist der Geräte-Manager
+   von Windows. Das ändert eine Regel des Kontrollzentrums (ADR 0028 §5): Die Kachel hängt an
+   der Hardware, nicht mehr nur am Dienst. Ohne die Hardware gibt es weiter keine leere Kachel.
+
+## Konsequenzen
+
+- **Neue Rezepte:** alsa-lib, alsa-ucm-conf, lua, libsndfile (libpulse braucht es),
+  pulseaudio (nur libpulse), sbc, fdk-aac-free, liblc3, pipewire, wireplumber, rtkit, bluez,
+  iwd. Neue Dienste in `security.toml`: rtkit-daemon, bluetoothd, iwd (jeweils so gehärtet,
+  wie ihre Units es zulassen). Die User-Units in `user.preset` und `running-units.txt`.
+- **Kernel:** Ton (`snd-hda-intel` mit Realtek-, HDMI- und generischem Codec, `snd-usb-audio`),
+  Bluetooth (`btusb`, `btintel`, `hci_vhci`), WLAN (`iwlwifi` MVM und MLD, `mac80211`,
+  `cfg80211`, `mac80211_hwsim`) und die Kernel-Krypto, die iwd über `AF_ALG` und `keyctl`
+  braucht. Alles als Modul mit Grund, nach Fedora.
+- **Größe:** Die Intel-Firmware wächst `/usr` deutlich (die genaue Zahl kommt mit dem Bau, in
+  den Commit). Der Platz reicht (Slot 4 GiB); die Ratsche geht mit Grund nach oben.
+- Andere Chips (Realtek, MediaTek, Qualcomm) und Laptop-Ton über SOF kommen, wenn es Hardware
+  zum Prüfen gibt (VISION: keine beliebige Hardware); jeder ist ein Kernel-Fragment und ein
+  Firmware-Muster mehr.
+- **Messbau:** ein Bau auf dem PC des Besitzers prüft die Buchsen, HDMI, AirPods (jeden
+  Verbindungsversuch mit `btmon`), Mikrofon, WLAN neben dem Kabel. `btmon` und `wpctl` liegen
+  nur auf dem Messzweig im Image.
+- Phase D bekommt fertige Funktionen und gestaltet sie: Kacheln, Lautstärke-Rückmeldung,
+  Koppel-Dialog, Klänge.
