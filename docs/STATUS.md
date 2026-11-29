@@ -71,6 +71,9 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
+   - **CI-Stand beim Wechsel:** Lauf 46306336153 (82f6f4d) baut mit dem neuen Buildroot neu,
+     dauert lange. Stufe 3 lokal committen und erst pushen, wenn er grün ist – ein Push
+     bricht den laufenden Lauf ab (`cancel-in-progress`).
    - **Stufe 3 als Nächstes:** sbc, fdk-aac-free (Fedora, wtaymans), liblc3, bluez 5.88,
      iwd 3.12 (+ ell), PipeWire `-Dbluez5=enabled` mit den Codecs, im WirePlumber-Drop-in
      (`recipes/wireplumber.toml`) `hardware.bluetooth` wieder an; Smoke mit
