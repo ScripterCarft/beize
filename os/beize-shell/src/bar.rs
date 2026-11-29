@@ -5,14 +5,12 @@
 use super::*;
 
 pub(super) const HEIGHT: u32 = measures::MENU_BAR;
-/// The bar's text on a light background and on a dark one.
-pub(super) const INK_LIGHT: Color = Color::rgb(0x1d1d1d);
-pub(super) const INK_DARK: Color = Color::rgb(0xffffff);
-/// Its size, macOS' 13 a little larger (the owner chose between 15 and
-/// 16.25, macOS' at `SCALE`), and the space at the bar's ends: macOS' 12
+/// Its text (`tokens`; macOS' 13 a little larger, the owner chose between 15
+/// and 16.25, macOS' at `SCALE`), its ink and pills on a light background
+/// and on a dark one `tokens::bar`. The space at the bar's ends: macOS' 12
 /// at `SCALE` was 15, the owner wanted the ends further in (28.10.: 20).
 /// The control center's right edge lies on it too, under the clock's.
-pub(super) const TEXT_SIZE: f32 = 15.0;
+pub(super) const TEXT_SIZE: f32 = tokens::TEXT;
 pub(super) const MARGIN: f32 = 20.0;
 /// The bar's symbols: Beize's mark and Phosphor's, as the mock-ups the
 /// owner approved (28.10.); the space between the mark and the app's name.
@@ -21,12 +19,9 @@ pub(super) const SYMBOL: u32 = 18;
 pub(super) const SYMBOL_GAP: f32 = 22.0;
 pub(super) const GLOBE: u32 = 20;
 /// The pill below an open menu's button, round at the ends, flat, no
-/// glass: white at 12 % below white ink, subtle as macOS' (the owner, 31.10.,
-/// on mock-ups); below the control center's button light grey at 34 % –
+/// glass (its colours `tokens::Bar`); below the control center's button
 /// lighter than the bar, as Apple's (its open control-center button: the
-/// backdrop about 1.45 times as light, measured), greyer and more opaque than
-/// white at 24 % so it shows, the owner's on hardware, 31.10. –; black at 10 %
-/// below dark ink, where the bar is light. 36 pt wide under the Beize menu (measured in
+/// backdrop about 1.45 times as light, measured). 36 pt wide under the Beize menu (measured in
 /// the HIG's menu-bar image); under the control center's the owner's
 /// 54 × 28 px (28.10.; Apple's 46.5 × 24 pt at `SCALE`, 58 × 30, filled
 /// the bar). The control center's button is its pill: the clock and the
@@ -154,27 +149,11 @@ pub(super) fn menu_bar(
         w,
         h,
     });
-    let ink = match backdrop {
-        Appearance::Light => INK_LIGHT,
-        Appearance::Dark => INK_DARK,
-    };
-    let pill_color = match backdrop {
-        Appearance::Light => Color {
-            a: 26,
-            ..Color::rgb(0)
-        },
-        Appearance::Dark => Color {
-            a: 87,
-            ..Color::rgb(0xe1_e1_e1)
-        },
-    };
-    let menu_pill = match backdrop {
-        Appearance::Light => pill_color,
-        Appearance::Dark => Color {
-            a: 31,
-            ..Color::rgb(0xff_ff_ff)
-        },
-    };
+    let tokens::Bar {
+        ink,
+        menu_pill,
+        control_center_pill: pill_color,
+    } = tokens::bar(backdrop);
     let symbol = SYMBOL as f32;
     let symbol_y = ((h - symbol) / 2.0).round();
     // A pill `width` wide centred on a symbol at `x`, for its button.

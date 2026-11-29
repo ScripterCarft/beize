@@ -15,7 +15,6 @@ pub mod log;
 pub mod menu;
 pub mod offscreen;
 mod renderer;
-pub mod theme;
 mod window;
 
 pub use app::{Align, App, Dispatched, Edge, Events, Overlay, Panel, Popup, Watch, WindowId};

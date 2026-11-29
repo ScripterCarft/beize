@@ -18,7 +18,7 @@
 //! Bluetooth, media and volume come with PipeWire and BlueZ (#17),
 //! brightness with them. Rows left empty close up.
 
-use beize_ui::tokens::{self, Palette};
+use beize_ui::tokens::{self, ON_ACCENT};
 use beize_ui::{
     Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Style, Text,
 };
@@ -160,7 +160,7 @@ impl ControlCenter {
     /// The tiles' content for the `network` and `appearance`; the rest is
     /// transparent, the glass below shows.
     pub fn draw(&self, text: &mut Text, network: Status, appearance: Appearance) -> Scene {
-        let p = palette(appearance);
+        let p = tokens::palette(appearance);
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let mut scene = Scene::new();
         scene.clear(Rect {
@@ -176,7 +176,7 @@ impl ControlCenter {
                     let margin = ((r.h - BUTTON) / 2.0).round();
                     let centre = [r.x + margin + BUTTON / 2.0, r.y + r.h / 2.0];
                     let (disc, symbol, color) = if network.connected {
-                        (p.accent, "globe-simple", WHITE)
+                        (p.accent, "globe-simple", ON_ACCENT)
                     } else {
                         (p.fill_chosen, "globe-simple-x", p.ink)
                     };
@@ -211,7 +211,7 @@ impl ControlCenter {
                     // On – the accent – when dark is on, as macOS' switch.
                     let color = if appearance == Appearance::Dark {
                         scene.circle(centre, r.w / 2.0, p.accent);
-                        WHITE
+                        ON_ACCENT
                     } else {
                         p.ink
                     };
@@ -227,16 +227,6 @@ impl ControlCenter {
             }
         }
         scene
-    }
-}
-
-/// White on the accent (`tokens`: 5.6 : 1).
-const WHITE: Color = Color::rgb(0xffffff);
-
-fn palette(appearance: Appearance) -> Palette {
-    match appearance {
-        Appearance::Light => tokens::LIGHT,
-        Appearance::Dark => tokens::DARK,
     }
 }
 

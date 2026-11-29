@@ -373,14 +373,11 @@ impl Dock {
         });
         // The dot below a running app: the ink, solid (the owner, 25.10.:
         // blacker than macOS' 60 %).
-        let running = match appearance {
-            Appearance::Light => tokens::LIGHT.ink,
-            Appearance::Dark => tokens::DARK.ink,
-        };
+        let running = tokens::palette(appearance).ink;
         let style = Style {
             family: Family::Sans,
             size: INITIAL_SIZE,
-            weight: 600.0,
+            weight: tokens::SEMIBOLD,
             color: INITIAL,
         };
         for (i, item) in self.items.iter().enumerate() {

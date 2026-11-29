@@ -7,10 +7,11 @@
 //! Interface Guidelines (images at exactly 2 px per pt), at Beize's scale
 //! (`measures::SCALE`): rows of 24 pt, 5 pt above the first and below the
 //! last, text 13 pt – the menu bar's, 15 px in Beize – set in 16 pt, a
-//! separator of 1 pt across the text's width with 5.5 pt each side, corners
-//! of about 13 pt (16 px, the windows' radius). The highlight is
-//! estimated: the accent colour, inset 5 pt, its corners following the
-//! menu's. A command that opens another menu has a caret at the right
+//! separator of 1 pt across the text's width with 5.5 pt each side. Its
+//! corners, the highlight's and its colours are `tokens`' (ADR 0033): an
+//! element's radius as the windows', the highlight a detail's in the
+//! accent, concentric in the menu; shortcuts in the secondary ink. A
+//! command that opens another menu has a caret at the right
 //! (`Item::submenu`); a group may have its symbols (`Item::symbol`), as
 //! Apple's HIG has them for a whole group or none.
 //!
@@ -21,27 +22,29 @@
 //! that opened it (`armed`).
 
 use beize_draw::measures::SCALE;
+use beize_draw::tokens::{self, ON_ACCENT};
 use beize_draw::{Color, Family, Rect, Scene, Style, Text};
 
 use crate::Appearance;
 use crate::desktop::{Density, Glass, GlassShape, Shadow};
 use crate::input::{Button, Input, Key, KeyState, Keysym, Pointer};
-use crate::theme::{self, ACCENT, ON_ACCENT, TEXT_SIZE};
 
 /// macOS' measures in pt (`SCALE` makes them Beize's).
 const ROW: f32 = 24.0;
 const PADDING: f32 = 5.0;
 const INSET: f32 = 16.0;
 const SEPARATOR: f32 = 11.0;
-const HIGHLIGHT_INSET: f32 = 5.0;
 /// The narrowest menu: Apple's examples, 180 pt.
 const MIN_WIDTH: f32 = 180.0;
 /// The widest, in px: a window's title may be as long as it likes.
 const MAX_WIDTH: f32 = 480.0;
-/// The corners: the windows' radius, as macOS 27's menus match them.
-pub const RADIUS: f32 = 16.0;
-/// The highlight's corners: the menu's, less its inset of 6 px.
-const HIGHLIGHT_RADIUS: f32 = 10.0;
+/// The corners: an element's, the windows' radius, as macOS 27's menus
+/// match them.
+pub const RADIUS: f32 = tokens::RADIUS_ELEMENT;
+/// The highlight: a detail's corners, inset so they are concentric with the
+/// menu's (outer = inner + space, ADR 0033 §3).
+const HIGHLIGHT_RADIUS: f32 = tokens::RADIUS_DETAIL;
+const HIGHLIGHT_INSET: f32 = RADIUS - HIGHLIGHT_RADIUS;
 /// The symbol before a title and the space after it, the caret at the right
 /// and the least space before it, a mark in the inset (Phosphor's; the
 /// owner's, on mock-ups, 31.10.).
@@ -56,26 +59,8 @@ const DIAMOND: u32 = 11;
 /// the titles, in px at `SCALE`, as the owner chose them (31.10.).
 const MARK_CENTRE: f32 = 26.5;
 const MARKED_TITLE: f32 = 45.0;
-/// How much of the ink a disabled command and a shortcut show (estimated,
-/// macOS' tertiary and secondary labels), and the least space between a title
-/// and its shortcut.
-const DISABLED: u8 = 77;
-const SHORTCUT: u8 = 140;
+/// The least space between a title and its shortcut.
 const SHORTCUT_GAP: f32 = 24.0;
-
-/// The separator: black 7.5 % on light (measured), white 10 % on dark.
-const LINE_LIGHT: Color = Color {
-    r: 0,
-    g: 0,
-    b: 0,
-    a: 19,
-};
-const LINE_DARK: Color = Color {
-    r: 0xff,
-    g: 0xff,
-    b: 0xff,
-    a: 26,
-};
 
 /// What stands before a title in the inset, as macOS' lists of windows have
 /// it: the active window, a minimized one.
@@ -268,9 +253,9 @@ impl Menu {
     fn style(appearance: Appearance, color: Option<Color>) -> Style {
         Style {
             family: Family::Sans,
-            size: TEXT_SIZE,
-            weight: 400.0,
-            color: color.unwrap_or(theme::ink(appearance)),
+            size: tokens::TEXT,
+            weight: tokens::REGULAR,
+            color: color.unwrap_or(tokens::palette(appearance).ink),
         }
     }
 
@@ -465,13 +450,11 @@ impl Menu {
         });
         let inset = (INSET * SCALE).round();
         let title_inset = self.title_inset();
+        let palette = tokens::palette(appearance);
         for (i, entry, row) in self.rows(w) {
             match entry {
                 Entry::Separator => {
-                    let line = match appearance {
-                        Appearance::Light => LINE_LIGHT,
-                        Appearance::Dark => LINE_DARK,
-                    };
+                    let line = palette.line;
                     let y = (row.y + row.h / 2.0).floor();
                     scene.fill(
                         Rect {
@@ -486,7 +469,7 @@ impl Menu {
                 Entry::Item(item) => {
                     let lit = self.highlight == Some(i);
                     if lit {
-                        let s = (HIGHLIGHT_INSET * SCALE).round();
+                        let s = HIGHLIGHT_INSET;
                         scene.rounded(
                             Rect {
                                 x: s,
@@ -495,13 +478,15 @@ impl Menu {
                                 h: row.h,
                             },
                             HIGHLIGHT_RADIUS,
-                            ACCENT,
+                            palette.accent,
                         );
                     }
-                    let ink = Self::style(appearance, lit.then_some(ON_ACCENT)).color;
-                    let shown = Color {
-                        a: if item.enabled { ink.a } else { DISABLED },
-                        ..ink
+                    let shown = if !item.enabled {
+                        palette.ink_disabled
+                    } else if lit {
+                        ON_ACCENT
+                    } else {
+                        palette.ink
                     };
                     let style = Self::style(appearance, Some(shown));
                     let keys_width = item.shortcut.as_ref().map_or(0.0, |keys| {
@@ -542,9 +527,11 @@ impl Menu {
                         scene.symbol("caret-right-bold", x, centred(CARET), CARET, shown);
                     }
                     if let Some(keys) = &item.shortcut {
-                        let keys_ink = Color {
-                            a: if item.enabled { SHORTCUT } else { DISABLED },
-                            ..ink
+                        // On the highlight as its title, as macOS'.
+                        let keys_ink = if !item.enabled || lit {
+                            shown
+                        } else {
+                            palette.ink_secondary
                         };
                         let style = Self::style(appearance, Some(keys_ink));
                         let layout = text.layout(keys, &style, None);

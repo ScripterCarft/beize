@@ -252,8 +252,9 @@ pub struct PanelFrame {
     pub elements: Vec<Element>,
 }
 
-/// The corners of a window's picture (`thumbnail`).
-const THUMBNAIL_RADIUS: f32 = 8.0;
+/// The corners of a window's picture (`thumbnail`): a detail's, in Alt+Tab
+/// concentric in its tile (ADR 0033 §3).
+const THUMBNAIL_RADIUS: f32 = beize_draw::tokens::RADIUS_DETAIL;
 
 /// `window`'s live picture, its title bar with it, scaled down to fit `place`
 /// and centred, added to `elements`. By its geometry, so the shadow a GTK

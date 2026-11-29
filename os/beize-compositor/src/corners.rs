@@ -21,10 +21,10 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::Sta
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Transform};
 use std::cell::RefCell;
 
-/// The corners' radius: macOS 27's windows, with the continuous corner of
-/// `beize_vulkan`'s shader; measured 15.7 pt on a screenshot of macOS 27
-/// (2 px per pt).
-pub const RADIUS: i32 = 16;
+/// The corners' radius: an element's (ADR 0033 §3), with the continuous
+/// corner of `beize_vulkan`'s shader – macOS 27's windows, measured 15.7 pt
+/// on a screenshot (2 px per pt).
+pub const RADIUS: i32 = tokens::RADIUS_ELEMENT as i32;
 
 /// The squares the corners' curves lie in, along each edge.
 pub fn corner() -> i32 {

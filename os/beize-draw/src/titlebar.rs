@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use crate::draw::{Cap, Color, Rect, Scene};
 use crate::text::{Family, Style, Text};
+use crate::tokens::{self, Chrome};
 
 /// How the bar looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,9 +52,9 @@ pub const LOOK: Look = Look::Mac;
 /// The bar's height in `LOOK`.
 pub const HEIGHT: u32 = LOOK.height();
 
-/// macOS' 13 with its 12 px circles, grown with Beize's.
-const TITLE_SIZE: f32 = 15.0;
-const TITLE_WEIGHT: f32 = 600.0;
+/// The title: text, its weight a title's (ADR 0033 §4).
+const TITLE_SIZE: f32 = tokens::TEXT;
+const TITLE_WEIGHT: f32 = tokens::SEMIBOLD;
 /// Two presses at most this far apart are a double click (GNOME's
 /// default), and at most this far moved.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -78,47 +79,6 @@ pub enum Appearance {
     #[default]
     Light,
     Dark,
-}
-
-struct Colors {
-    bar: Color,
-    ink: Color,
-    /// Title and marks of a window that is not active.
-    faint: Color,
-    hover: Color,
-    pressed: Color,
-    /// macOS' circle of a window that is not active, and its rim.
-    idle: Color,
-    idle_rim: Color,
-}
-
-impl Appearance {
-    fn colors(self) -> Colors {
-        let veil = |base: u32, a: u8| Color {
-            a,
-            ..Color::rgb(base)
-        };
-        match self {
-            Appearance::Light => Colors {
-                bar: Color::rgb(0xf3f3f3),
-                ink: Color::rgb(0x1a1a1a),
-                faint: Color::rgb(0x9a9a9a),
-                hover: veil(0x000000, 0x10),
-                pressed: veil(0x000000, 0x20),
-                idle: Color::rgb(0xd6d6d6),
-                idle_rim: Color::rgb(0xc4c4c4),
-            },
-            Appearance::Dark => Colors {
-                bar: Color::rgb(0x2b2b2b),
-                ink: Color::rgb(0xffffff),
-                faint: Color::rgb(0x8a8a8a),
-                hover: veil(0xffffff, 0x10),
-                pressed: veil(0xffffff, 0x20),
-                idle: Color::rgb(0x4a4a4a),
-                idle_rim: Color::rgb(0x404040),
-            },
-        }
-    }
 }
 
 /// Windows 11's close button under the pointer, and pressed.
@@ -349,11 +309,11 @@ impl TitleBar {
 
     /// The bar across a window `width` wide.
     pub fn draw(&self, text: &mut Text, width: f32) -> Scene {
-        let colors = self.appearance.colors();
+        let colors = tokens::chrome(self.appearance);
         let ink = if self.active {
-            colors.ink
+            tokens::palette(self.appearance).ink
         } else {
-            colors.faint
+            colors.ink_inactive
         };
         let height = self.height() as f32;
         let mut scene = Scene::new();
@@ -398,7 +358,7 @@ impl TitleBar {
         scene
     }
 
-    fn draw_circles(&self, scene: &mut Scene, colors: &Colors) {
+    fn draw_circles(&self, scene: &mut Scene, colors: &Chrome) {
         let y = ((self.height() - CIRCLE) / 2) as f32;
         for (i, button) in [Button::Close, Button::Minimize, Button::Maximize]
             .into_iter()
@@ -450,7 +410,7 @@ impl TitleBar {
         }
     }
 
-    fn draw_buttons(&self, scene: &mut Scene, colors: &Colors, ink: Color, width: f32) {
+    fn draw_buttons(&self, scene: &mut Scene, colors: &Chrome, ink: Color, width: f32) {
         for (button, rect) in self.buttons(width) {
             let held = self.pressed == Some(button) && self.hover == Some(button);
             let hovered = self.hover == Some(button);

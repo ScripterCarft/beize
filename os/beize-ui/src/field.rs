@@ -10,37 +10,27 @@
 //! or dropped (`zeroize`, RustCrypto's). Input beyond it is refused, as PAM
 //! would cut it.
 
+use beize_draw::tokens;
 use beize_draw::{Color, Family, Rect, Scene, Style, Text};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::Appearance;
 use crate::input::{Key, KeyState, Keysym};
-use crate::theme::{self, ACCENT, TEXT_SIZE};
 
 /// PAM's longest answer, Linux-PAM's `PAM_MAX_RESP_SIZE`.
 pub const MAX_BYTES: usize = 512;
 
 /// The field's measures, from the mock-up the owner approved (15.11.): as
 /// high as a button, its text 12 in, the caret 2 wide and 9 short of its
-/// top and bottom; the Caps Lock symbol 17 px, 10 from its right.
+/// top and bottom; the Caps Lock symbol 17 px, 10 from its right. Its
+/// corners a detail's (ADR 0033 §3), its colours `tokens`'.
 pub const HEIGHT: f32 = 35.0;
-pub const RADIUS: f32 = 10.0;
+pub const RADIUS: f32 = tokens::RADIUS_DETAIL;
 const TEXT_INSET: f32 = 12.0;
 const CARET_WIDTH: f32 = 2.0;
 const CARET_INSET: f32 = 9.0;
 const CAPS_LOCK: u32 = 17;
 const CAPS_LOCK_INSET: f32 = 10.0;
-/// The outline while it has the keyboard, as a picked button's.
-const OUTLINE_SPACE: f32 = 2.0;
-const OUTLINE_WIDTH: f32 = 2.0;
-/// Its fill and rim: white at 78 % and black at 12 % on light glass, white
-/// at 9 % and 16 % on dark (the mock-up's).
-const FILL_LIGHT: Color = theme::faded(Color::rgb(0xffffff), 200);
-const RIM_LIGHT: Color = theme::faded(Color::rgb(0x000000), 30);
-const FILL_DARK: Color = theme::faded(Color::rgb(0xffffff), 22);
-const RIM_DARK: Color = theme::faded(Color::rgb(0xffffff), 40);
-/// The placeholder and the Caps Lock symbol: the ink at 43 %.
-const HINT: u8 = 110;
 /// What stands for each character typed.
 const DOT: char = '•';
 
@@ -183,36 +173,32 @@ impl Field {
         waiting: Option<u8>,
     ) {
         let focused = focused && waiting.is_none();
+        let palette = tokens::palette(appearance);
         let ink = match waiting {
-            Some(by) => theme::faded(theme::ink(appearance), by),
-            None => theme::ink(appearance),
+            Some(by) => Color {
+                a: by,
+                ..palette.ink
+            },
+            None => palette.ink,
         };
-        let hint = theme::faded(ink, HINT);
-        let (fill, rim) = match appearance {
-            Appearance::Light => (FILL_LIGHT, RIM_LIGHT),
-            Appearance::Dark => (FILL_DARK, RIM_DARK),
-        };
+        // The placeholder and the Caps Lock symbol.
+        let hint = palette.ink_secondary;
         if focused {
-            let out = OUTLINE_SPACE + OUTLINE_WIDTH;
+            let out = tokens::FOCUS_SPACE + tokens::FOCUS_WIDTH;
             let around = Rect {
                 x: rect.x - out,
                 y: rect.y - out,
                 w: rect.w + 2.0 * out,
                 h: rect.h + 2.0 * out,
             };
-            scene.ring(
-                around,
-                RADIUS + out,
-                OUTLINE_WIDTH,
-                theme::faded(ACCENT, 230),
-            );
+            scene.ring(around, RADIUS + out, tokens::FOCUS_WIDTH, tokens::FOCUS);
         }
-        scene.rounded(rect, RADIUS, fill);
-        scene.ring(rect, RADIUS, 1.0, rim);
+        scene.rounded(rect, RADIUS, palette.field);
+        scene.ring(rect, RADIUS, 1.0, palette.field_rim);
         let style = |color| Style {
             family: Family::Sans,
-            size: TEXT_SIZE,
-            weight: 400.0,
+            size: tokens::TEXT,
+            weight: tokens::REGULAR,
             color,
         };
         let x = rect.x + TEXT_INSET;
@@ -242,7 +228,7 @@ impl Field {
                     w: CARET_WIDTH,
                     h: rect.h - 2.0 * CARET_INSET,
                 },
-                ACCENT,
+                palette.accent,
             );
         }
         if caps_lock {

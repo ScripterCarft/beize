@@ -17,13 +17,16 @@
 //! The layout is macOS 26's alert, measured in the Human Interface Guidelines'
 //! image of it (alert-macos@2x.png, 350 px across, in Beize's 325): text left
 //! and all on one edge, the same space below the buttons as beside them. The
-//! corners (26 px) and the text's closer lines are the owner's, on mock-ups
-//! (31.10.); the buttons side by side, Cancel on the left, and the password
-//! dialog's measures his too (15.11.). The text is the menus' (`theme`).
+//! text's closer lines are the owner's, on mock-ups (31.10.); the buttons
+//! side by side, Cancel on the left, and the password dialog's measures his
+//! too (15.11.). Its corners, colours and type are `tokens`' (ADR 0033): a
+//! surface's radius, the neutral fill and the accent for the buttons,
+//! danger for an error.
 
 use std::cell::Cell;
 use std::path::PathBuf;
 
+use beize_draw::tokens::{self, ON_ACCENT};
 use beize_draw::{AppIcon, Color, Family, Rect, Scene, Style, Text};
 use zeroize::Zeroizing;
 
@@ -31,7 +34,6 @@ use crate::Appearance;
 use crate::desktop::{Density, Glass, GlassShape, Shadow};
 use crate::field::{self, Edit, Field};
 use crate::input::{Button, Input, Key, KeyState, Keysym, Pointer};
-use crate::theme::{self, ACCENT, ON_ACCENT, SMALL_TEXT_SIZE, TEXT_SIZE};
 
 /// The measures in Apple's image, at Beize's width of the panel.
 const WIDTH: f32 = 325.0;
@@ -44,7 +46,7 @@ const BUTTON_SPACE: f32 = 8.0;
 const TITLE_TOP: f32 = 26.0;
 const TITLE_TO_LINE: f32 = 8.0;
 const TEXT_TO_BUTTONS: f32 = 21.0;
-const RADIUS: f32 = 26.0;
+const RADIUS: f32 = tokens::RADIUS_SURFACE;
 /// The symbol: the image 56 px, the badge 30 on its lower right, 10 beyond
 /// it (about 0.55 of it, as macOS 26's), 12 above the title.
 const IMAGE: u32 = 56;
@@ -55,19 +57,6 @@ const SYMBOL_TO_TITLE: f32 = 12.0;
 const TEXT_TO_FIELD: f32 = 16.0;
 const FIELD_TO_NOTE: f32 = 8.0;
 const NOTE_INSET: f32 = 4.0;
-/// A note that says something went wrong: Apple's system red, light and dark.
-const RED_LIGHT: Color = Color::rgb(0xff3b30);
-const RED_DARK: Color = Color::rgb(0xff453a);
-/// The outline of the button the keys picked, around it: the space between, its
-/// width, in the accent at 90 % (the owner, on mock-ups, 31.10.).
-const OUTLINE_SPACE: f32 = 2.0;
-const OUTLINE_WIDTH: f32 = 2.0;
-const OUTLINE: Color = theme::faded(ACCENT, 230);
-
-/// Cancel's button: black 7.3 % on light (Apple's 215 on 232), white 8.3 % on
-/// dark (45 on 26), both measured.
-const NEUTRAL_LIGHT: Color = theme::faded(Color::rgb(0x000000), 19);
-const NEUTRAL_DARK: Color = theme::faded(Color::rgb(0xffffff), 21);
 /// How much of a held button shows; of one that waits (`set_busy`).
 const HELD: u8 = 200;
 const WAITING: u8 = 128;
@@ -279,13 +268,17 @@ impl Dialog {
             y += IMAGE as f32 + BADGE_BEYOND + SYMBOL_TO_TITLE;
             at
         });
-        let title = text.layout(&self.title, &Self::style(TEXT_SIZE, 700.0, ink), room);
+        let title = text.layout(
+            &self.title,
+            &Self::style(tokens::TEXT, tokens::SEMIBOLD, ink),
+            room,
+        );
         let title_y = y;
         y += title.height();
         let mut lines = Vec::new();
         for line in &self.lines {
             y += TITLE_TO_LINE;
-            let layout = text.layout(line, &Self::style(TEXT_SIZE, 400.0, ink), room);
+            let layout = text.layout(line, &Self::style(tokens::TEXT, tokens::REGULAR, ink), room);
             lines.push((layout, y.round()));
             y += lines.last().map_or(0.0, |(l, _)| l.height());
         }
@@ -307,7 +300,7 @@ impl Dialog {
                 let room = Some(Self::field_width() - 2.0 * NOTE_INSET);
                 let layout = text.layout(
                     &note.text,
-                    &Self::style(SMALL_TEXT_SIZE, 400.0, color),
+                    &Self::style(tokens::TEXT_SMALL, tokens::REGULAR, color),
                     room,
                 );
                 let at = y.round();
@@ -328,7 +321,7 @@ impl Dialog {
     }
 
     pub fn size(&self, text: &mut Text) -> (u32, u32) {
-        let layout = self.layout(text, theme::INK_LIGHT, RED_LIGHT);
+        let layout = self.layout(text, tokens::LIGHT.ink, tokens::LIGHT.danger);
         (WIDTH as u32, layout.height as u32)
     }
 
@@ -536,12 +529,9 @@ impl Dialog {
             w,
             h,
         });
-        let ink = theme::ink(appearance);
-        let (neutral, red) = match appearance {
-            Appearance::Light => (NEUTRAL_LIGHT, RED_LIGHT),
-            Appearance::Dark => (NEUTRAL_DARK, RED_DARK),
-        };
-        let layout = self.layout(text, ink, red);
+        let palette = tokens::palette(appearance);
+        let ink = palette.ink;
+        let layout = self.layout(text, ink, palette.danger);
         if let (Some(symbol), Some(y)) = (&self.symbol, layout.symbol) {
             scene.image(&symbol.image, TEXT_INSET, y, IMAGE);
             let at = IMAGE as f32 + BADGE_BEYOND - BADGE as f32;
@@ -600,7 +590,11 @@ impl Dialog {
         };
         let mut button = |rect: Rect, fill: Color, label: &str, color: Color, text: &mut Text| {
             scene.rounded(rect, rect.h / 2.0, fill);
-            let layout = text.layout(label, &Self::style(TEXT_SIZE, 500.0, color), None);
+            let layout = text.layout(
+                label,
+                &Self::style(tokens::TEXT, tokens::MEDIUM, color),
+                None,
+            );
             scene.text(
                 &layout,
                 (rect.x + (rect.w - layout.width()) / 2.0).round(),
@@ -608,11 +602,17 @@ impl Dialog {
             );
         };
         if let Some(cancel) = cancel {
-            button(cancel, shown(neutral, Choice::Cancel), "Cancel", ink, text);
+            button(
+                cancel,
+                shown(palette.fill, Choice::Cancel),
+                "Cancel",
+                ink,
+                text,
+            );
         }
         button(
             confirm,
-            shown(ACCENT, Choice::Confirm),
+            shown(palette.accent, Choice::Confirm),
             &self.action,
             ON_ACCENT,
             text,
@@ -623,14 +623,19 @@ impl Dialog {
             None => None,
         };
         if let Some(rect) = picked {
-            let out = OUTLINE_SPACE + OUTLINE_WIDTH;
+            let out = tokens::FOCUS_SPACE + tokens::FOCUS_WIDTH;
             let around = Rect {
                 x: rect.x - out,
                 y: rect.y - out,
                 w: rect.w + 2.0 * out,
                 h: rect.h + 2.0 * out,
             };
-            scene.ring(around, rect.h / 2.0 + out, OUTLINE_WIDTH, OUTLINE);
+            scene.ring(
+                around,
+                rect.h / 2.0 + out,
+                tokens::FOCUS_WIDTH,
+                tokens::FOCUS,
+            );
         }
         scene
     }

@@ -9,20 +9,20 @@
 //! glass over white (a light window behind it) –, mixed in linear light as
 //! the compositor mixes.
 
-use crate::Color;
+use crate::{Appearance, Color};
 
 /// One appearance's colours by role (ADR 0033 §5).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     /// Text and symbols.
     pub ink: Color,
-    /// Secondary text, shortcuts, second lines: a colour of its own, not
-    /// the ink faded – faded ink, mixed in linear light, keeps too little
-    /// contrast over the hardest case (the test).
+    /// Secondary text, shortcuts, second lines, a field's placeholder: a
+    /// colour of its own, not the ink faded – faded ink, mixed in linear
+    /// light, keeps too little contrast over the hardest case (the test).
     pub ink_secondary: Color,
     /// Disabled entries; exempt from the contrast test.
     pub ink_disabled: Color,
-    /// A neutral tile, button or field on glass.
+    /// A neutral tile or button on glass.
     pub fill: Color,
     /// The same, chosen: an open button of the bar, a switch that is off.
     pub fill_chosen: Color,
@@ -32,6 +32,39 @@ pub struct Palette {
     pub danger: Color,
     /// A separator in menus and surfaces.
     pub line: Color,
+    /// A text field on glass and its rim (the owner's mock-up, 15.11.; in
+    /// the dark as dense as `fill`, which the test asks).
+    pub field: Color,
+    pub field_rim: Color,
+}
+
+/// A window's title bar (ADR 0028 §2); its title and active marks are the
+/// palette's ink.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chrome {
+    pub bar: Color,
+    /// The title and marks of a window that is not active.
+    pub ink_inactive: Color,
+    /// A button under the pointer, held down.
+    pub hover: Color,
+    pub pressed: Color,
+    /// macOS' circle of a window that is not active, and its rim.
+    pub idle: Color,
+    pub idle_rim: Color,
+}
+
+/// The menu bar without a background lies on the picture, not on glass:
+/// its ink follows the background measured behind it (ADR 0028 §3), one set
+/// for a light background, one for a dark.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bar {
+    pub ink: Color,
+    /// The pill below an open menu's button, flat, no glass (the owner,
+    /// 31.10., on mock-ups: subtle as macOS').
+    pub menu_pill: Color,
+    /// The control center's button (the owner's on hardware, 31.10.:
+    /// lighter than the bar, as Apple's, and opaque enough to show).
+    pub control_center_pill: Color,
 }
 
 /// Beize glass's tint for one appearance (ADR 0033 §6): one neutral colour
@@ -115,6 +148,8 @@ pub const LIGHT: Palette = Palette {
     accent: rgba(0x0064d2, 255),
     danger: rgba(0xc4001a, 255),
     line: rgba(0x000000, 20),
+    field: rgba(0xffffff, 200),
+    field_rim: rgba(0x000000, 30),
 };
 pub const DARK: Palette = Palette {
     ink: rgba(0xf2f2f2, 255),
@@ -125,7 +160,77 @@ pub const DARK: Palette = Palette {
     accent: rgba(0x0064d2, 255),
     danger: rgba(0xffb3ae, 255),
     line: rgba(0xffffff, 26),
+    field: rgba(0xffffff, 20),
+    field_rim: rgba(0xffffff, 40),
 };
+
+/// The palette of `appearance`.
+pub const fn palette(appearance: Appearance) -> Palette {
+    match appearance {
+        Appearance::Light => LIGHT,
+        Appearance::Dark => DARK,
+    }
+}
+
+/// White on the accent: 5.6 : 1 (the test).
+pub const ON_ACCENT: Color = rgba(0xffffff, 255);
+/// The keyboard's focus around a field or a button the keys picked: the
+/// accent at 90 %, 2 px wide, 2 px off its edge (the owner, on mock-ups,
+/// 31.10.).
+pub const FOCUS: Color = Color {
+    a: 230,
+    ..LIGHT.accent
+};
+pub const FOCUS_SPACE: f32 = 2.0;
+pub const FOCUS_WIDTH: f32 = 2.0;
+
+/// Title bars as approved (25.10.), their ink the palette's.
+pub const CHROME_LIGHT: Chrome = Chrome {
+    bar: rgba(0xf3f3f3, 255),
+    ink_inactive: rgba(0x9a9a9a, 255),
+    hover: rgba(0x000000, 0x10),
+    pressed: rgba(0x000000, 0x20),
+    idle: rgba(0xd6d6d6, 255),
+    idle_rim: rgba(0xc4c4c4, 255),
+};
+pub const CHROME_DARK: Chrome = Chrome {
+    bar: rgba(0x2b2b2b, 255),
+    ink_inactive: rgba(0x8a8a8a, 255),
+    hover: rgba(0xffffff, 0x10),
+    pressed: rgba(0xffffff, 0x20),
+    idle: rgba(0x4a4a4a, 255),
+    idle_rim: rgba(0x404040, 255),
+};
+
+/// The title bar of `appearance`.
+pub const fn chrome(appearance: Appearance) -> Chrome {
+    match appearance {
+        Appearance::Light => CHROME_LIGHT,
+        Appearance::Dark => CHROME_DARK,
+    }
+}
+
+/// The menu bar over a light background: black ink, black 10 % below it.
+pub const BAR_ON_LIGHT: Bar = Bar {
+    ink: rgba(0x1d1d1d, 255),
+    menu_pill: rgba(0x000000, 26),
+    control_center_pill: rgba(0x000000, 26),
+};
+/// Over a dark one: white ink, white 12 % below a menu's title, light grey
+/// 34 % below the control center's button.
+pub const BAR_ON_DARK: Bar = Bar {
+    ink: rgba(0xffffff, 255),
+    menu_pill: rgba(0xffffff, 31),
+    control_center_pill: rgba(0xe1e1e1, 87),
+};
+
+/// The menu bar over a background that is light or dark as `appearance`.
+pub const fn bar(background: Appearance) -> Bar {
+    match background {
+        Appearance::Light => BAR_ON_LIGHT,
+        Appearance::Dark => BAR_ON_DARK,
+    }
+}
 
 /// The menu glass the owner loves (#F2F2F2 / #2D2D2D), dense: light 80 %
 /// as approved, dark as dense as the test asks.
@@ -248,10 +353,15 @@ mod tests {
         let fill = over(p.fill, glass);
         let chosen = over(p.fill_chosen, glass);
         let ink = over(p.ink, glass);
+        let field = over(p.field, glass);
         let on_wallpaper = dense(tint, over(wallpaper, [0.0; 3]));
         let pairs = [
             ("ink on glass", contrast(ink, glass), 4.5),
             ("ink on a fill", contrast(over(p.ink, fill), fill), 4.5),
+            // What is typed. A placeholder in the secondary ink holds
+            // only 2 : 1 in the dark's hardest case (STATUS, for the
+            // facelift); over a dark window far more.
+            ("ink in a field", contrast(over(p.ink, field), field), 4.5),
             // A chosen fill carries controls' labels; WCAG's 3:1 for
             // components in the hardest case, far more in any other.
             (

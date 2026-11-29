@@ -81,16 +81,17 @@ nie nach dem Wert.
 | Tinte | #1d1d1d | #f2f2f2 | Text, Symbole |
 | Tinte 2 | #5e5e5e | #a3a3a3 | Nebentext, Kürzel, Unterzeilen |
 | Tinte 3 | Tinte 30 % | Tinte 35 % | gesperrt |
-| Fläche | Schwarz 7 % | Weiß 8 % | neutrale Kachel, Knopf, Feld auf Glas |
+| Fläche | Schwarz 7 % | Weiß 8 % | neutrale Kachel, Knopf auf Glas |
 | Fläche gewählt | Schwarz 12 % | Weiß 16 % | offener Knopf der Leiste, gewählte Kachel |
 | Akzent | #0064d2 | #0064d2 | Auswahl, Hauptaktion; Weiß darauf 5,6 : 1 |
 | Gefahr | #c4001a | #ffb3ae | Fehlertext, zerstörende Aktion; ≥ 4,5 : 1 auf dichtem Glas |
+| Linie | Schwarz 8 % | Weiß 10 % | Trennlinie in Menüs und Flächen |
+| Feld | Weiß 78 %, Rand Schwarz 12 % | Weiß 8 %, Rand Weiß 16 % | Eingabefeld auf Glas (Entwurf des Besitzers 15.11.; dunkel so dicht wie „Fläche“, der Test) |
 
 Tinte 2 ist eine eigene Farbe, keine verblasste Tinte: In linearem Licht gemischt, wie der
 Compositor mischt, hält Tinte zu 65 % über hellem Glas über Schwarz nur 2,5 : 1; ebenso
 setzt der Test (§9) das dunkle Fehlerrot und die dunkle Fläche fest (gerechnet 28.11.:
 #ff6961 hielt 2,8 : 1, Weiß 9 % unter Tinte 4,4 : 1).
-| Linie | Schwarz 8 % | Weiß 10 % | Trennlinie in Menüs und Flächen |
 
 Der Akzent ist Beizes eigener, ein tieferes, ruhigeres Blau als Apples #007aff (Weiß darauf
 4,0 : 1), in beiden Erscheinungsbildern derselbe: ein helleres Blau für Dunkel trüge weiße Schrift
@@ -150,7 +151,10 @@ sich nicht.
 ### 9. Wo die Werte wohnen
 
 **Ein Modul `beize-draw::tokens`** (die unterste Schicht, die Beize UI, die Shell und der
-Compositor teilen) hält Raster, Radien, Schrift, Farben, Höhen und Federn. Kein Zahlwert für eine
+Compositor teilen) hält Raster, Radien, Schrift, Farben, Höhen und Federn, dazu Weiß auf dem
+Akzent, den Fokusring (Akzent 90 %, 2 px breit, 2 px Abstand), die Farben der Titelleiste
+(`Chrome`) und die der Menüleiste ohne Hintergrund (`Bar`: Tinte und Pillen nach dem gemessenen
+Hintergrund, ADR 0028 §3). Kein Zahlwert für eine
 dieser Rollen steht mehr in einer anderen Datei; was in den Bausteinen bleibt, sind Ableitungen
 („Kapsel = Element“, „Text = Rand + Innenabstand“). Das Material zeichnet weiter der Compositor;
 Apps bestellen es über `beize_glass_v1` mit dem Namen der Dichte (`dense`, `medium`, `thin`)

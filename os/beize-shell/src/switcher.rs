@@ -6,9 +6,11 @@
 //! tile chooses it; a pointer moved onto one selects it, a pointer that only
 //! lies there does not, as GNOME's.
 //!
-//! The measures are estimated from Windows 11's and KWin's switchers; the
-//! selected tile is the menus' selected row: the accent, white on it (the
-//! owner's, on mock-ups, 31.10.).
+//! The tiles' widths are estimated from Windows 11's and KWin's switchers;
+//! the selected tile is the menus' selected row: the accent, white on it
+//! (the owner's, on mock-ups, 31.10.). Corners and spaces are `tokens`'
+//! (ADR 0033 §3), concentric: the panel a surface, a tile an element a
+//! surface's inset in, its picture a detail.
 //!
 //! The selection's ring – that accent – springs from tile to tile as the
 //! selection moves (ADR 0032 §5: macOS' ⌘⇥, SwiftUI's `interactiveSpring`),
@@ -21,7 +23,7 @@
 use std::time::Instant;
 
 use beize_ui::menu::fitted;
-use beize_ui::theme::{self, ACCENT, ON_ACCENT, SMALL_TEXT_SIZE};
+use beize_ui::tokens::{self, ON_ACCENT};
 use beize_ui::{
     AppIcon, Appearance, Density, DesktopWindow, DesktopWindowId, Family, Glass, Motion, Rect,
     Scene, Shadow, Spring, Style, Text,
@@ -30,16 +32,18 @@ use tracing::info;
 
 use crate::apps::App;
 
-const PADDING: f32 = 18.0;
-const GAP: f32 = 10.0;
+const PADDING: f32 = tokens::INSET;
+const GAP: f32 = tokens::INSET;
 /// A tile's widths to try, largest first; its picture is 3:4 of that.
 const WIDTHS: [f32; 4] = [240.0, 190.0, 150.0, 110.0];
-const INSET: f32 = 8.0;
+/// The picture in its tile (the compositor rounds it as a detail).
+const INSET: f32 = TILE_RADIUS - tokens::RADIUS_DETAIL;
 const LABEL: f32 = 32.0;
 const ICON: u32 = 20;
-/// The panel's corners follow the tiles': their radius plus the padding.
-const TILE_RADIUS: f32 = 14.0;
-const RADIUS: f32 = TILE_RADIUS + PADDING;
+const TILE_RADIUS: f32 = tokens::RADIUS_ELEMENT;
+const RADIUS: f32 = tokens::RADIUS_SURFACE;
+// Outer = inner + space.
+const _: () = assert!(RADIUS == TILE_RADIUS + PADDING);
 /// The ring from tile to tile: 0.1 s, not past it, as the switcher fades in
 /// (ADR 0032 §5; the owner on 0.5.132: quick, but not out of nowhere; it
 /// swung 0.5 % past until 0.5.131).
@@ -275,7 +279,7 @@ impl Switcher {
             info!("switcher: ring rests");
         }
         if let Some(ring) = ring {
-            scene.rounded(ring, TILE_RADIUS, ACCENT);
+            scene.rounded(ring, TILE_RADIUS, tokens::palette(appearance).accent);
         }
         // White on the tile the ring's middle is over.
         let centre = ring.map(|r| (r.x + r.w / 2.0, r.y + r.h / 2.0));
@@ -286,12 +290,12 @@ impl Switcher {
             });
             let style = Style {
                 family: Family::Sans,
-                size: SMALL_TEXT_SIZE,
-                weight: 500.0,
+                size: tokens::TEXT_SMALL,
+                weight: tokens::MEDIUM,
                 color: if selected {
                     ON_ACCENT
                 } else {
-                    theme::ink(appearance)
+                    tokens::palette(appearance).ink
                 },
             };
             let Some(window) = window(*id) else {
