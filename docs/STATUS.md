@@ -55,6 +55,17 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 2. Ein Messbau vor D: die Skalierung je Bildschirm (C0), die der Besitzer genau prüft, und
    der Menüwechsel (Besitzer, 29.11.).
 
+**C0 in Arbeit (Schritt 1 von ADR 0034: Compositor rechnet mit dem Faktor des Ausgangs).**
+Bestandsaufnahme 29.11.: 24× `to_physical(1)`/`to_logical(1)` und 10× `Scale::from(1.0)` in
+`scene.rs`, `backdrop.rs`, `corners.rs`, `genie.rs`, `animation/{mod,picture,dialog}.rs`,
+`state/{frame,pictures}.rs`, `windows/{states,lifecycle}.rs`; eigene Render-Elemente Glass,
+Rounded, Shadow, PictureElement, MeshElement, Posed (bauen physisch – bleibt so, gebaut mit
+dem Faktor). Dazu Gestaltungslängen, die heute als Pixel an Shader gehen (Ecken 16, Schatten,
+Blur, Haarlinie, Snap-Abstand 10, `Pose::shift`), die Titelleisten fremder Apps
+(`decorations`, Textur in Pixeln) und der Zeiger. Weg: `State::scale()` aus dem `Output`,
+jede Szene mit `scale` gebaut, jede Länge dort mal Faktor, wo sie Pixel wird; Faktor 1
+bitgleich (Galerie, Vergleichsbilder); Probe mit `BEIZE_SCALE` in der VM.
+
 **Was sich mit B3.2/B3.3 sichtbar änderte** (Regeln aus ADR 0033, keine neuen Werte):
 Dialog-Radius 26 → 28; Feld und Menü-Hervorhebung Radius 10 → 12, die Hervorhebung 4 statt 6
 eingerückt (konzentrisch); Alt+Tab konzentrisch (Fläche 28, Kachel 16 im Abstand 12,
