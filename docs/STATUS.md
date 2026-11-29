@@ -49,7 +49,7 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 
 **Nächster Schritt:**
 1. Phase C ohne eigene Oberfläche: **C0 Skalierung nach ADR 0034** (angenommen 29.11.: gleiche
-   physische Größe überall, keine Prozent-Stufen; Schritte 1–4 erledigt, weiter mit 5), dann Ton, dann Updates. Apps installieren:
+   physische Größe überall, keine Prozent-Stufen; Schritte 1–5 erledigt, weiter mit 6, dem Messbau), dann Ton, dann Updates. Apps installieren:
    der Besitzer möchte ein eigenes Format, aber jede App wie bei macOS installierbar (z. B.
    JetBrains Toolbox) – vor dem Bau gemeinsam besprechen. Mitteilungen bekommt das Facelift.
    Was der Besitzer will (29.11.): kein Store mit Such-UI nötig, sondern ein verlässliches
@@ -106,12 +106,23 @@ EDID (`scale::default`), wie Mutters `calculate_scale` (Quelltext main 24.11. ge
 - Belegt: Unit-Tests mit den ADR-Beispielen, drei Gegenproben; 28 Galeriebilder pixelgleich.
   QEMU meldet bei jeder Auflösung 100 ppi → die VM bekommt 1.
 
-**Als Nächstes C0 Schritt 5** (Galerie in drei Größen: HD 1, 1440p 1, 4K 1,5):
-- 4K in der VM nur über `--scale 1.5` (QEMU-EDID 100 ppi), die Galerie muss Bildschirm und
-  Faktor je Durchgang setzen.
-- Die Shell meldet Klickziele in Punkten („menu bar buttons …“), `@click` und der Smoke
-  klicken in Bildschirmpixeln (`console.rs` `click`). Bei Faktor ≠ 1 also mal Faktor
-  rechnen, an einer Stelle im Smoke.
+**C0 Schritt 5 erledigt (d146642, 34244c2, 74efde2, 29.11.):** Die Galerie zeigt jeden
+Zustand auf HD (1), 1440p (1) und 4K (1,5), in `build/gallery/{hd,1440p,4k}/`, ~5 min.
+- Faktor über `~/.config/environment.d` wie ein Nutzer; Klicks in Punkten (dem Tablet die
+  Bildschirmgröße in Punkten); Menüleisten- und Dock-Prüfung in Punkten × `Machine::scale`.
+- Jedes 4K-Bild, auf 1440p verkleinert, gleicht dem 1440p-Bild (im Mittel 0,5 von 255).
+- Fund: Der ins Bild gezeichnete Zeiger (ohne Cursor-Ebene) war bei 1,5 zu groß und
+  abgeschnitten – Smithays `from_buffer` nimmt ohne `src` die Punktgröße als Quelle.
+  Behoben. Bibata behält zusätzlich 32 und 40 px (Theme 2 → 3,6 MB).
+- Kein Gate-Szenario läuft bei Faktor ≠ 1: Den Zeiger und alles bei 1,5 belegt nur die
+  Galerie (Augenschein). Ein Szenario bei 1,5 kostet ~2 min je Gate; erst wenn das
+  Facelift Skalierungsfehler zeigt.
+
+**Als Nächstes C0 Schritt 6, der Messbau** (`ci/measure.sh start 0.5.136`): Der Besitzer
+prüft auf 1440p Faktor 1 (sieht aus wie bisher), als Probe `BEIZE_SCALE=1.25` in
+`~/.config/environment.d/60-beize-scale.conf`, dazu die B4-Abläufe (Menüwechsel mit Pfeilen,
+Ausblenden/Dock, Titel). `hw-test.sh` misst nur den Menüwechsel (späte Bilder); der
+Zeiger zeigt auf Hardware die Cursor-Ebene, den gezeichneten Weg sieht er nicht.
 
 **Was sich mit B3.2/B3.3 sichtbar änderte** (Regeln aus ADR 0033, keine neuen Werte):
 Dialog-Radius 26 → 28; Feld und Menü-Hervorhebung Radius 10 → 12, die Hervorhebung 4 statt 6
@@ -242,7 +253,7 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
 ### Phase C: Systeme, je mit eigenem ADR, auf A und B
 
 0. **Skalierung je Bildschirm** (Besitzer 28.11.: in HD groß, auf 1440p wie heute, auf 4K
-   kleiner): ADR 0034, Schritte 1–4 erledigt (oben).
+   kleiner): ADR 0034, Schritte 1–5 erledigt (oben).
    Vorbild Mutter/KWin/niri: Skalierung je Ausgang nach physischer Größe und Abstand
    (EDID-mm → ppi), gebrochen über `wp_fractional_scale_v1` + `wp_viewporter`; Beize UI zeichnet
    in logischen Punkten. Eigenes ADR, vor den Einstellungen (dort wählbar). Die Tokens sind dafür

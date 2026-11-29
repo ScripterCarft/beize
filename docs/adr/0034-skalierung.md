@@ -84,7 +84,8 @@ wählt je Bildschirm eine Vorgabe („sieht aus wie …“) und lässt sie in de
    Hairline. Der Rahmen eines Fensters in Pixeln geht von der Lage seines Inhalts aus, die
    Titelleiste ganze Pixel darüber: Maske, Leiste und Inhalt teilen ihre Kanten bei jedem
    Faktor. Der Zeiger: 24 Punkte, aus der nächstgrößeren Größe des Themes flächengetreu
-   verkleinert (wie Mutter; das Theme behält 24 und 48 px). Ein Zeigerbild, das ein Client
+   verkleinert (wie Mutter; das Theme behält 24, 32, 40 und 48 px: höchstens ein Zehntel
+   kleiner bei 1,25, 1,5 und 5/3). Ein Zeigerbild, das ein Client
    selbst schickt, ist so groß wie seine Fläche in Punkten, gleich welcher `buffer_scale`:
    aus den Pixeln seines Puffers auf die des Bildschirms umgerechnet (wie Mutter).
 
