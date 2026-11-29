@@ -30,9 +30,10 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
      NVK/nouveau (Einreichen, GSP), nicht die Clients. Nicht weiter untersucht; ein
      Werkzeug dafür wäre die Zeit von Submit bis zum ersten Zeitstempel je Bild in Mesa.
   3. **Menüs:** 43-mal geschlossen, 49 späte Bilder dabei. Der Besitzer sah beim Wechsel mit
-     den Pfeiltasten: „sieht aus wie 10 fps, hängt bisschen“. Verhalten/Leistung, nicht
-     Aussehen: **vor D beheben** (Mechanismus im Code belegen: Schließ-Animation und neues
-     Menü je Pfeiltaste), auf Hardware bestätigt im Messbau zur Skalierung (Besitzer, 29.11.).
+     den Pfeiltasten: „sieht aus wie 10 fps, hängt bisschen“. **Behoben (9cf9036):** Jeder
+     Wechsel schloss das Popup (eigenes Bild, 0,2 s Ausblenden) und öffnete ein neues; jetzt
+     setzt die Shell dasselbe Popup um (`xdg_popup.reposition`), wie macOS sofort. Auf
+     Hardware zu bestätigen im Messbau zur Skalierung (Besitzer, 29.11.).
 - **Upstream:** `docs/upstream.md` (27.11. geprüft): nouveau GSP-IRQDEST in Mainline (7.4, Cc
   stable); systemd #44842 „needs-rework“, v2 und die run0-Fassung für main liegen in `~/upstream`.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
@@ -40,13 +41,17 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 
 ## Als Nächstes: der Gesamtplan (28.11., Facelift 29.11.)
 
-**Wo wir stehen (29.11.):** Phase A fertig, B1 fertig, B2 entfallen, B3.1 auf Hardware
-abgenommen, **B3.2/B3.3 technisch erledigt, B3.4 erledigt** (8bead68: Menüs, Dialog, Feld, Alt+Tab, Fenster,
-Titelleiste, Menüleiste aus `tokens`; `beize-ui::theme` entfernt). Messbau 0.5.135 gebaut.
+**Wo wir stehen (29.11.):** Phase A fertig, **Phase B fertig** (B1, B3.1–B3.4, B4; B2
+entfallen). B4 gepusht (9cf9036, abbeae6, 296fc5b, a92cd7a). Das Gutachten zum Ende von B
+(`beize-reviewer` über B3.2–B4) ist eingearbeitet: eine ausgeblendete App kommt auch über ihr
+minimiertes Fenster zurück, Unmap vergisst „ausgeblendet“, ein umgesetztes Menü zeichnet erst
+in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 
 **Nächster Schritt:**
-1. B4 (Verhalten), darin der Menüwechsel mit den Pfeiltasten (oben 3), dann Phase C ohne
-   eigene Oberfläche.
+1. Phase C ohne eigene Oberfläche: **C0 Skalierung nach ADR 0034** (angenommen 29.11.: gleiche
+   physische Größe überall, keine Prozent-Stufen), dann Ton, dann Updates. Apps installieren:
+   der Besitzer möchte ein eigenes Format, aber jede App wie bei macOS installierbar (z. B.
+   JetBrains Toolbox) – vor dem Bau gemeinsam besprechen. Mitteilungen bekommt das Facelift.
 2. Ein Messbau vor D: die Skalierung je Bildschirm (C0), die der Besitzer genau prüft, und
    der Menüwechsel (Besitzer, 29.11.).
 
@@ -163,13 +168,18 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
   4. **Erledigt:** parley 0.13, skrifa 0.49, resvg 0.50, xkbcommon 0.9 (Dependabot #45);
      `Layout::align` entfällt (parley richtet beim Umbruch aus). Die Gewichte der Menüleiste
      aus `tokens` (App-Name 600 statt 700).
-- **B4 Abläufe:**
-  - „Ausblenden“ als eigener Zustand (heute minimiert es; „Alle einblenden“ holt auch absichtlich
-    Minimiertes);
-  - Dock-Klick holt das zuletzt benutzte Fenster, auch minimiert (GNOME-Regel);
-  - keine Raute, stattdessen „Minimiert“ in der Kürzelspalte;
-  - Terminal-Titel mit Ordner;
-  - polkit-Text in menschlicher Sprache statt `run-p….service` (VISION 4).
+- **B4 Abläufe: erledigt (29.11.),** je mit Smoke und Gegenprobe:
+  - Menüwechsel entlang der Leiste setzt das Popup um statt zu schließen (9cf9036, ADR 0032);
+  - „Ausblenden“ ist ein eigener Zustand des Compositors (`hide_app`, `hidden`), ohne Trichter;
+    die App kommt ganz zurück; „Alle einblenden“ holt nur Ausgeblendetes (abbeae6, ADR 0028);
+  - Dock-Klick wie macOS und GNOME: gezeigte Fenster nach vorn, ein minimiertes nur, wenn
+    keins gezeigt ist. Die geplante „GNOME-Regel“ (minimiert holen) war falsch belegt
+    (Gutachten; `shell_app_compare_windows`, Mutter `window.c:1806`), zurückgenommen;
+  - „Minimized“ in der Kürzelspalte statt der Raute (abbeae6);
+  - Terminal-Titel = Ordner der Shell aus `/proc/<shell>/cwd` (296fc5b);
+  - run0-Dialog: „Terminal wants to run a command as administrator.“ (a92cd7a, ADR 0031).
+  - **Auf Hardware ansehen** (Hinweis an den Besitzer mit dem nächsten Messbau): Menüwechsel
+    mit Pfeilen, Ausblenden/Dock, Titel.
 
 ### Phase C: Systeme, je mit eigenem ADR, auf A und B
 
