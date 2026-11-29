@@ -118,7 +118,7 @@ Zustand auf HD (1), 1440p (1) und 4K (1,5), in `build/gallery/{hd,1440p,4k}/`, ~
   Galerie (Augenschein). Ein Szenario bei 1,5 kostet ~2 min je Gate; erst wenn das
   Facelift Skalierungsfehler zeigt.
 
-**Als Nächstes C0 Schritt 6, der Messbau** (`ci/measure.sh start 0.5.136`): Der Besitzer
+**C0 Schritt 6: Messbau 0.5.136 liegt auf dem Stick** (29.11., Tag lokal, Smoke grün); der Besitzer
 prüft auf 1440p Faktor 1 (sieht aus wie bisher), als Probe `BEIZE_SCALE=1.25` in
 `~/.config/environment.d/60-beize-scale.conf`, dazu die B4-Abläufe (Menüwechsel mit Pfeilen,
 Ausblenden/Dock, Titel). `hw-test.sh` misst nur den Menüwechsel (späte Bilder); der
