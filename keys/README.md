@@ -70,6 +70,7 @@ Prüfen aller Quellen: `./bz verify`
 | `polkit` | polkit signiert weder Tags (leichtgewichtig) noch Commits und veröffentlicht keine eigenen Archive (geprüft 2026-10-11) | Commit des Release-Tags gepinnt |
 | `procps-ng` | Craig Small | `5D2F B320 B825 D939 04D2 0519 3938 F96B DF50 FEA5` | keys.openpgp.org (keyserver.ubuntu.com hat eine Fassung, die 2026-10-17 abläuft; diese gilt bis 2028-09-16); deckungsgleich mit Arch Linux' `validpgpkeys`; signiert mit Unterschlüssel `5D3D F0F5 38B3 27C0 AA7A 77A2 0221 66C0 FF3C 84E3` |
 | `pulseaudio` | Arun Raghavan (asymptotic.io; PulseAudio-Maintainer) | `52DF A7B8 BAC7 4687 C8A8 8EF4 8165 E3D1 987E 2132` | keyserver.ubuntu.com; signiert die Release-Tags (17.0), die Archive nicht |
+| `rtkit` | Arun Raghavan (arunraghavan.net; rtkit liegt seit 0.14 bei PipeWire auf freedesktop.org) | `F18E E40C F34E EB0E 589C F23C 9CF2 A592 D0F9 DDCC` | keyserver.ubuntu.com; signiert die Release-Tags, so prüft auch Arch Linux (`?signed`) |
 | `seatd` | seatd signiert weder Tags noch Archive (geprüft 2026-10-21) | Commit des Release-Tags gepinnt; derselbe Tag, aus dem Arch Linux baut |
 | `sed` | Jim Meyering | `155D 3FC5 00C8 3448 6D1E EA67 7FD9 FCCB 000B EEEE` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
 | `systemd` | Luca Boccassi | `AC24 AAC7 DDC4 20F1 8ECA 6B91 286B F7EF CD77 241E` | keyserver.ubuntu.com, signierter Git-Tag |
