@@ -55,10 +55,13 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
    Was der Besitzer will (29.11.): kein Store mit Such-UI nötig, sondern ein verlässliches
    System in Beize – saubere Deinstallation, Updates überwacht, Sicherheitslücken erkannt,
    schnell; Beize hat die Oberhand und sieht jede App genau. Kein Einpflegen jeder App von
-   Hand: die Pakete, die es im Netz schon gibt, nutzen. Vor dem ADR: Optionen mit Abwägung
-   vorlegen (Flathub/OCI als Quelle unter einer eigenen Beize-Schicht, Hersteller-Archive
-   und AppImage über Adapter, Sandbox und Identität je App über die App-Unit, SBOM/CVE
-   wie `bz cve`).
+   Hand: die Pakete, die es im Netz schon gibt, nutzen. **Nur offizielle Quellen der
+   Hersteller** (Besitzer, 29.11.: kein Flathub mit Fremd-Paketen von Nutzern). Seine Apps:
+   Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password, Docker.
+   Dazu eine sehr gute Oberfläche, die sie perfekt einbindet. Ansatz zum Prüfen: App-Rezepte
+   wie `recipes/*.toml` (gepinnte, signierte Quellen der Hersteller, release-monitoring),
+   Sandbox und Identität je App über die App-Unit, SBOM/CVE wie `bz cve`; Docker ist ein
+   Systemdienst, kein App-Fall. Vor dem ADR Optionen mit Abwägung vorlegen.
 2. Ein Messbau vor D: die Skalierung je Bildschirm (C0), die der Besitzer genau prüft, und
    der Menüwechsel (Besitzer, 29.11.).
 
