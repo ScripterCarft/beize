@@ -75,6 +75,7 @@ Prüfen aller Quellen: `./bz verify`
 | `util-linux` | Karel Zak | `B0C6 4D14 301C C6EF AEDF 60E4 E4B7 1D5E EC39 C284` | keyserver.ubuntu.com |
 | `vulkan` | Khronos signiert weder Tags noch Commits und veröffentlicht keine signierten Archive (Vulkan-Headers, Vulkan-Loader; geprüft 2026-10-17) | Commit des Release-Tags gepinnt; derselbe Tag, aus dem Arch Linux baut |
 | `wayland` | Simon Ser (signiert wayland, wayland-protocols und libdrm); Daniel Stone (wayland-protocols seit 1.50) | `34FF 9526 CFEF 0E97 A340 E2E4 0FDE 7BE0 E88F 5E48`, `A66D 805F 7C93 29B4 C5D8 2767 CCC4 F07F AC64 1EFF` | Simon Ser: keys.openpgp.org (keyserver.ubuntu.com hat eine 2025 abgelaufene Fassung; diese gilt bis 2027-04-12). Daniel Stone: keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys` für wayland-protocols, Autor des GitLab-Releases 1.50 |
+| `wireless-regdb` | Chen-Yu Tsai (signiert das unkomprimierte Archiv mit dem Unterschlüssel `DA73 759B F861 9E48 4E5A 3B47 389A 5421 9C0F 2430`) | `B3F2 469D 78D7 8BD0 9D36 6F37 C940 35C2 1B4F 2AEB` | kernel.org pgpkeys-Repository; deckungsgleich mit keyserver.ubuntu.com |
 | `xkeyboard-config` | Sergey Udaltsov | `FFB4 CCD2 75AA A422 F5F9 808E 0661 D98F C933 A145` | keyserver.ubuntu.com |
 | `xz` | Lasse Collin | `3690 C240 CE51 B467 0D30 AD1C 38EE 757D 6918 4620` | keyserver.ubuntu.com; deckungsgleich mit `tukaani.org/misc/lasse_collin_pubkey.txt` |
 | `zlib` | Mark Adler | `5ED4 6A67 21D3 6558 7791 E2AA 783F CD8E 58BC AFBA` (DSA) | keyserver.ubuntu.com; signiert die Archive auf zlib.net |
