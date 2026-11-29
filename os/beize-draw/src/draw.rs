@@ -11,17 +11,22 @@
 //! strokes keep their exact shape, glyphs are rasterized at their size
 //! times the factor (hinted for that size), symbols and images likewise.
 //! At scale 1 a point is a pixel and nothing is moved.
+//!
+//! Who describes a scene lays it out in whole points – centring rounds to
+//! the point, as GTK 4 allocates widgets in whole logical pixels – and
+//! never thinks of pixels: at scale 1 those points are the pixels, at any
+//! other `quads` puts every edge on one. An image is drawn from the file
+//! for its size in pixels (`IconFiles`).
 
 use beize_vulkan::pipeline::{EXACT, GRADIENT, MASK, Quad, RING, ROUND, SOLID, STROKE, TRIANGLE};
 use parley::{FontData, Layout, PositionedLayoutItem, Run};
 use tracing::debug;
 
 #[cfg(feature = "icons")]
-use std::path::{Path, PathBuf};
-
-#[cfg(feature = "icons")]
 use crate::glyphs::COLOUR_ATLAS_SIZE;
 use crate::glyphs::{ATLAS_SIZE, Face, Full, Glyphs};
+#[cfg(feature = "icons")]
+use crate::icon_files::IconFiles;
 use crate::text::Cells;
 
 /// The face a run of Parley's is set in.
@@ -145,12 +150,12 @@ pub struct Atlases {
     pub colour: Option<u32>,
 }
 
-/// An image file (`Scene::image`) in a square of `size` pixels, its top
-/// left at `x`, `y` (whole pixels).
+/// An icon (`Scene::image`) in a square of `size` points, its top left at
+/// `x`, `y` (whole points); its file chosen for the pixels at rasterizing.
 #[cfg(feature = "icons")]
 struct Image {
     pub quad: usize,
-    pub path: PathBuf,
+    pub files: IconFiles,
     pub size: u32,
     pub x: f32,
     pub y: f32,
@@ -371,14 +376,14 @@ impl Scene {
         }
     }
 
-    /// The image file `path` – an app's icon, PNG or SVG – scaled into a
-    /// square of `size` points with its top left at `x`, `y`, on whole
-    /// pixels, texel for pixel.
+    /// The icon `files` – PNG or SVG, the file for its size in pixels
+    /// (`IconFiles::file`) – scaled into a square of `size` points with
+    /// its top left at `x`, `y`, on whole pixels, texel for pixel.
     #[cfg(feature = "icons")]
-    pub fn image(&mut self, path: &Path, x: f32, y: f32, size: u32) {
+    pub fn image(&mut self, files: &IconFiles, x: f32, y: f32, size: u32) {
         self.images.push(Image {
             quad: self.quads.len(),
-            path: path.to_owned(),
+            files: files.clone(),
             size,
             x: x.round(),
             y: y.round(),
@@ -459,7 +464,7 @@ impl Scene {
         #[cfg(feature = "icons")]
         self.images.extend(other.images.iter().map(|i| Image {
             quad: i.quad + quads,
-            path: i.path.clone(),
+            files: i.files.clone(),
             size: i.size,
             x: i.x,
             y: i.y + dy,
@@ -611,7 +616,10 @@ impl Scene {
                 continue;
             };
             let (size, at) = pixels(image.size, image.x, image.y);
-            let placed = glyphs.image(&image.path, size)?;
+            let Some(path) = image.files.file(size) else {
+                continue;
+            };
+            let placed = glyphs.image(path, size)?;
             let quad = &mut quads[image.quad];
             let (w, h) = (placed.w as f32, placed.h as f32);
             quad.pos = at;

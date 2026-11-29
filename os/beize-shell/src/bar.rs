@@ -6,15 +6,15 @@ use super::*;
 
 pub(super) const HEIGHT: u32 = measures::MENU_BAR;
 /// Its text (`tokens`; macOS' 13 a little larger, the owner chose between 15
-/// and 16.25, macOS' at `SCALE`), its ink and pills on a light background
+/// and 16.25, macOS' at `MACOS_TO_BEIZE`), its ink and pills on a light background
 /// and on a dark one `tokens::bar`. The space at the bar's ends: macOS' 12
-/// at `SCALE` was 15, the owner wanted the ends further in (28.10.: 20).
+/// at `MACOS_TO_BEIZE` was 15, the owner wanted the ends further in (28.10.: 20).
 /// The control center's right edge lies on it too, under the clock's.
 pub(super) const TEXT_SIZE: f32 = tokens::TEXT;
 pub(super) const MARGIN: f32 = 20.0;
 /// The bar's symbols: Beize's mark and Phosphor's, as the mock-ups the
 /// owner approved (28.10.); the space between the mark and the app's name.
-/// The globe larger, its circle about 16 px (the owner's, 28.10.).
+/// The globe larger, its circle about 16 pt (the owner's, 28.10.).
 pub(super) const SYMBOL: u32 = 18;
 pub(super) const SYMBOL_GAP: f32 = 22.0;
 pub(super) const GLOBE: u32 = 20;
@@ -23,17 +23,17 @@ pub(super) const GLOBE: u32 = 20;
 /// lighter than the bar, as Apple's (its open control-center button: the
 /// backdrop about 1.45 times as light, measured). 36 pt wide under the Beize menu (measured in
 /// the HIG's menu-bar image); under the control center's the owner's
-/// 54 × 28 px (28.10.; Apple's 46.5 × 24 pt at `SCALE`, 58 × 30, filled
+/// 54 × 28 pt (28.10.; Apple's 46.5 × 24 pt at `MACOS_TO_BEIZE`, 58 × 30, filled
 /// the bar). The control center's button is its pill: the clock and the
 /// globe keep Apple's space from it, about 6 pt to their ink in Apple's
-/// image of it (2 px per pt), at `SCALE`.
+/// image of it (2 px per pt), at `MACOS_TO_BEIZE`.
 pub(super) const PILL_HEIGHT: f32 = 28.0;
-pub(super) const MENU_PILL: f32 = 36.0 * measures::SCALE;
+pub(super) const MENU_PILL: f32 = 36.0 * measures::MACOS_TO_BEIZE;
 pub(super) const CONTROL_CENTER_PILL: f32 = 54.0;
 pub(super) const BUTTON_SPACE: f32 = 8.0;
 /// The space either side of an app's menu title, which its open pill fills:
 /// 21 to 22 pt between titles on a Mac (measured on the owner's image at 2 px
-/// per pt, 31.10.), at `SCALE`.
+/// per pt, 31.10.), at `MACOS_TO_BEIZE`.
 pub(super) const MENU_PADDING: f32 = 13.0;
 
 /// What lies behind the menu bar (ADR 0028 §3).
@@ -90,7 +90,7 @@ pub(super) struct Buttons {
 }
 
 impl Buttons {
-    /// Each button's centre, in whole pixels.
+    /// Each button's centre, in whole points.
     pub(super) fn centres(&self) -> [Option<(i32, i32)>; 2] {
         let centre = |r: Option<Rect>| {
             r.map(|r| {

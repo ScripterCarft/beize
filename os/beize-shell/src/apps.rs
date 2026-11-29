@@ -10,43 +10,42 @@
 use std::path::{Path, PathBuf};
 
 use beize_systemd::desktop;
+use beize_ui::IconFiles;
 
 /// What the shell knows of an app.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct App {
     pub name: String,
-    /// Its icon's file, PNG or SVG, the best for `size` pixels.
-    pub icon: Option<PathBuf>,
+    /// Its icon's files, PNG or SVG, each size the theme has: which is
+    /// drawn depends on the pixels (`IconFiles::file`), so on the screen.
+    pub icon: Option<IconFiles>,
 }
 
-/// The app `app_id`, as its desktop file has it; its icon chosen for `size`
-/// pixels.
-pub fn app(app_id: &str, size: u32) -> App {
+/// The app `app_id`, as its desktop file has it.
+pub fn app(app_id: &str) -> App {
     let dirs = desktop::data_dirs();
     let entry = desktop::find(app_id)
         .map(|(_, entry)| entry)
         .unwrap_or_default();
     App {
         name: entry.name.unwrap_or_else(|| app_id.to_owned()),
-        icon: entry.icon.and_then(|icon| find_icon(&icon, size, &dirs)),
+        icon: entry.icon.and_then(|icon| find_icon(&icon, &dirs)),
     }
 }
 
 /// An icon by its desktop file's `Icon=`: a file as it is; a name in the
-/// hicolor theme of each data directory, then in `/usr/share/pixmaps`. Of
-/// hicolor's sizes the exact one wins, then a scalable SVG, then the
-/// nearest larger, then the nearest smaller – scaled down rather than up;
-/// on a tie, the earlier data directory.
-fn find_icon(icon: &str, size: u32, dirs: &[PathBuf]) -> Option<PathBuf> {
+/// hicolor theme of each data directory – every size there, the earlier
+/// data directory first, so it wins a tie (`IconFiles::file`) –, else in
+/// `/usr/share/pixmaps`.
+fn find_icon(icon: &str, dirs: &[PathBuf]) -> Option<IconFiles> {
     let path = Path::new(icon);
     if path.is_absolute() {
-        return path.is_file().then(|| path.to_owned());
+        return path.is_file().then(|| IconFiles::one(path.to_owned()));
     }
     if icon.is_empty() || icon.contains('/') {
         return None;
     }
-    // (rank, path): lower is better.
-    let mut best: Option<((u8, u32), PathBuf)> = None;
+    let mut files = Vec::new();
     for dir in dirs {
         let theme = dir.join("icons/hicolor");
         let Ok(sizes) = std::fs::read_dir(&theme) else {
@@ -61,26 +60,18 @@ fn find_icon(icon: &str, size: u32, dirs: &[PathBuf]) -> Option<PathBuf> {
                     .path()
                     .join("apps")
                     .join(format!("{icon}.{extension}"));
-                if !file.is_file() {
-                    continue;
-                }
-                let rank = match pixels {
-                    Some(p) if p == size => (0, 0),
-                    None => (1, 0),
-                    Some(p) if p > size => (2, p - size),
-                    Some(p) => (3, size - p),
-                };
-                if best.as_ref().is_none_or(|(r, _)| rank < *r) {
-                    best = Some((rank, file));
+                if file.is_file() {
+                    files.push((pixels, file));
                 }
             }
         }
     }
-    best.map(|(_, file)| file).or_else(|| {
+    IconFiles::new(files).or_else(|| {
         ["png", "svg"]
             .iter()
             .map(|extension| Path::new("/usr/share/pixmaps").join(format!("{icon}.{extension}")))
             .find(|file| file.is_file())
+            .map(IconFiles::one)
     })
 }
 
@@ -108,8 +99,8 @@ mod tests {
 
     #[test]
     fn without_a_desktop_file_the_id_is_the_name() {
-        assert_eq!(app("beize-no-such-app", 48).name, "beize-no-such-app");
-        assert_eq!(app("../etc/passwd", 48).name, "../etc/passwd");
+        assert_eq!(app("beize-no-such-app").name, "beize-no-such-app");
+        assert_eq!(app("../etc/passwd").name, "../etc/passwd");
     }
 
     #[test]
@@ -134,21 +125,28 @@ mod tests {
             apps.join(file)
         };
         let dirs = [user.clone(), system.clone()];
+        let found = |name: &str, pixels: u32| {
+            find_icon(name, &dirs).and_then(|icon| icon.file(pixels).map(Path::to_owned))
+        };
         let small = put(&system, "32x32", "app.png");
-        assert_eq!(find_icon("app", 48, &dirs), Some(small));
+        assert_eq!(found("app", 48), Some(small));
         let large = put(&system, "64x64", "app.png");
-        assert_eq!(find_icon("app", 48, &dirs), Some(large));
+        assert_eq!(found("app", 48), Some(large.clone()));
         let svg = put(&system, "scalable", "app.svg");
-        assert_eq!(find_icon("app", 48, &dirs), Some(svg));
+        assert_eq!(found("app", 48), Some(svg));
         // A tie: the user's.
         let exact = put(&system, "48x48", "app.png");
-        assert_eq!(find_icon("app", 48, &dirs), Some(exact.clone()));
+        assert_eq!(found("app", 48), Some(exact.clone()));
         let users = put(&user, "24x24@2", "app.png");
-        assert_eq!(find_icon("app", 48, &dirs), Some(users));
+        assert_eq!(found("app", 48), Some(users));
+        // One icon, every size: the dock's 56 points at scale 1.5 are 84
+        // pixels, drawn from the scalable file, not the 48 scaled up.
+        let svg = put(&system, "scalable", "app.svg");
+        assert_eq!(found("app", 84), Some(svg));
         // A file as it is; nothing outside the theme by a name.
-        assert_eq!(find_icon(exact.to_str().unwrap(), 48, &dirs), Some(exact));
-        assert_eq!(find_icon("../app", 48, &dirs), None);
-        assert_eq!(find_icon("none", 48, &dirs), None);
+        assert_eq!(found(exact.to_str().unwrap(), 48), Some(exact));
+        assert_eq!(found("../app", 48), None);
+        assert_eq!(found("none", 48), None);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

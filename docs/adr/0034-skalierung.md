@@ -71,13 +71,22 @@ wählt je Bildschirm eine Vorgabe („sieht aus wie …“) und lässt sie in de
    Hairline. Der Rahmen eines Fensters in Pixeln geht von der Lage seines Inhalts aus, die
    Titelleiste ganze Pixel darüber: Maske, Leiste und Inhalt teilen ihre Kanten bei jedem
    Faktor. Der Zeiger: 24 Punkte, aus der nächstgrößeren Größe des Themes flächengetreu
-   verkleinert (wie Mutter; das Theme behält 24 und 48 px).
+   verkleinert (wie Mutter; das Theme behält 24 und 48 px). Ein Zeigerbild, das ein Client
+   selbst schickt, ist so groß wie seine Fläche in Punkten, gleich welcher `buffer_scale`:
+   aus den Pixeln seines Puffers auf die des Bildschirms umgerechnet (wie Mutter).
 
 5. **Beize UI** (Shell, Terminal, Testclient) beschreibt Szenen weiter in logischen Punkten
    und rastert sie beim Zeichnen mit dem Faktor, den `wp_fractional_scale_v1` je Fläche
    meldet: Puffer in physischer Größe, `wp_viewporter` setzt die logische. Schrift wird in
    Größe × Faktor gesetzt (Parley/Skrifa mit Hinting in Zielgröße), Linien und Kanten rasten
    auf physische Pixel ein. Der Compositor skaliert ihre Bilder nie.
+   - Wer eine Szene beschreibt, legt sie in ganzen Punkten an (Zentrieren rundet auf den
+     Punkt, wie GTK 4 Widgets in ganzen logischen Pixeln anlegt) und denkt nie an Pixel: Das
+     Rastern legt jede Kante auf ein Pixel. Bei Faktor 1 sind die Punkte die Pixel, bitgleich.
+   - App-Symbole tragen alle Größen ihres Themes; welche Datei gezeichnet wird, entscheidet
+     erst das Rastern nach Größe × Faktor (Icon Theme Specification: Suche nach Größe und
+     Faktor). Ein Symbol von 56 Punkten bei 1,5 kommt aus der Datei für 84 Pixel, nicht aus
+     der für 56, hochgezogen.
 
 6. **Fremde Apps:** mit `wp_fractional_scale_v1` (GTK ab 4.14, Qt 6, Chromium/Electron,
    Firefox) wie Beize UI. Ohne: `wl_output.scale` und `buffer_scale` aufgerundet, der

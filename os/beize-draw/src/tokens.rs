@@ -128,7 +128,7 @@ pub const CAPSULE: f32 = 32.0;
 /// line with a button's label.
 pub const CAPSULE_PADDING: f32 = 8.0;
 /// The dock as approved on hardware (the owner, 25.10.): from its icons to
-/// its rim 17 px all round, its corners 24 (macOS 27's proportion).
+/// its rim 17 pt all round, its corners 24 (macOS 27's proportion).
 pub const DOCK_INSET: f32 = 17.0;
 pub const DOCK_RADIUS: f32 = 24.0;
 
@@ -175,7 +175,7 @@ pub const fn palette(appearance: Appearance) -> Palette {
 /// White on the accent: 5.6 : 1 (the test).
 pub const ON_ACCENT: Color = rgba(0xffffff, 255);
 /// The keyboard's focus around a field or a button the keys picked: the
-/// accent at 90 %, 2 px wide, 2 px off its edge (the owner, on mock-ups,
+/// accent at 90 %, 2 pt wide, 2 pt off its edge (the owner, on mock-ups,
 /// 31.10.).
 pub const FOCUS: Color = Color {
     a: 230,

@@ -43,7 +43,8 @@ impl AppIcon {
         }
     }
 
-    /// The symbol in the square `rect`; its motif on whole pixels.
+    /// The symbol in the square `rect`; its motif on whole points (the
+    /// scene puts them on pixels).
     pub fn draw(&self, scene: &mut Scene, rect: Rect) {
         scene.gradient(rect, rect.w * RADIUS, self.top, self.bottom);
         let size = (rect.w * MOTIF).round();

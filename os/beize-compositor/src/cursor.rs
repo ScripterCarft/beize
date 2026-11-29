@@ -4,7 +4,10 @@
 //! ARGB8888, the format of the cursor plane – and of Xcursor files.
 //!
 //! A client sets its own image (a surface with an shm buffer) or names one
-//! (cursor-shape-v1, as GTK 4, Qt 6 and Chromium do); where no client is
+//! (cursor-shape-v1, as GTK 4, Qt 6 and Chromium do). Its own is as large
+//! as its surface in points, whatever its buffer's scale: shown at the
+//! screen's scale, made smaller or larger to it (as Mutter scales a
+//! cursor surface by its buffer scale against the monitor's). Where no client is
 //! under the pointer, the compositor names one: the arrow, or a resize
 //! arrow on a window's edge (`input`). Named images come from the cursor
 //! theme "default" – Bibata Modern Classic (recipes/bibata-cursor.toml,
@@ -186,6 +189,12 @@ impl Cursor {
         self.scale = scale;
         self.named.clear();
         self.drawn = None;
+        // The client's image too, from its buffer still attached.
+        if let CursorImageStatus::Surface(surface) = &self.status {
+            let id = self.next_id;
+            self.next_id += 1;
+            self.surface = surface_image(surface, id, scale);
+        }
         if let CursorImageStatus::Named(icon) = &self.status {
             for icon in [*icon, CursorIcon::Default] {
                 if !self.named.contains_key(&icon) {
@@ -268,7 +277,7 @@ impl Cursor {
         }
         let id = self.next_id;
         self.next_id += 1;
-        self.surface = surface_image(surface, id);
+        self.surface = surface_image(surface, id, self.scale);
         true
     }
 
@@ -302,9 +311,10 @@ impl Cursor {
     }
 }
 
-/// `image` made smaller by `factor` (below 1): each new pixel the mean of
-/// the pixels it covers, weighted by how much – premultiplied, so that is
-/// right for colour and alpha alike. The hotspot goes with it.
+/// `image` resized by `factor`: each new pixel the mean of the old pixels
+/// it covers, weighted by how much – premultiplied, so that is right for
+/// colour and alpha alike; larger, each old pixel spreads over the new ones
+/// it covers. The hotspot goes with it.
 fn resized(image: &Image, factor: f64) -> Image {
     let (w, h) = (image.width as usize, image.height as usize);
     let new = |n: usize| ((n as f64 * factor).round() as usize).max(1);
@@ -351,9 +361,11 @@ fn resized(image: &Image, factor: f64) -> Image {
     }
 }
 
-/// The client's image: its shm buffer, copied (cursors are tiny and change
-/// rarely). Other buffers (dmabuf) are not shown.
-fn surface_image(surface: &WlSurface, id: u64) -> Option<Image> {
+/// The client's image for a screen of `scale`: its shm buffer, copied
+/// (cursors are tiny and change rarely), resized from the buffer's pixels
+/// to the surface's size in points times `scale` (`shown`). Other buffers
+/// (dmabuf) are not shown.
+fn surface_image(surface: &WlSurface, id: u64, scale: f64) -> Option<Image> {
     let hotspot = with_states(surface, |states| {
         states
             .data_map
@@ -361,7 +373,9 @@ fn surface_image(surface: &WlSurface, id: u64) -> Option<Image> {
             .and_then(|a| a.lock().ok().map(|a| a.hotspot))
     })
     .unwrap_or_default();
-    let buffer = with_renderer_surface_state(surface, |s| s.buffer().cloned()).flatten()?;
+    let (buffer, points) =
+        with_renderer_surface_state(surface, |s| s.buffer().cloned().zip(s.surface_size()))
+            .flatten()?;
     let copied = with_buffer_contents(&buffer, |pool, len, data| {
         let opaque = match data.format {
             wl_shm::Format::Argb8888 => false,
@@ -411,7 +425,27 @@ fn surface_image(surface: &WlSurface, id: u64) -> Option<Image> {
             pixels,
         })
     });
-    copied.ok().flatten()
+    let image = copied.ok().flatten()?;
+    Some(shown(image, points.w, scale))
+}
+
+/// A client's cursor `image` – its hotspot still in the surface's points –
+/// for a screen of `scale`, its surface `points` wide: the buffer's pixels
+/// per point are its scale (wl_surface.set_buffer_scale, or a viewport),
+/// the image resized from them to the screen's, the hotspot in its pixels.
+fn shown(image: Image, points: i32, scale: f64) -> Image {
+    let per_point = f64::from(image.width) / f64::from(points.max(1));
+    let at = |v: i32| (f64::from(v) * per_point).round() as i32;
+    let image = Image {
+        hotspot: (at(image.hotspot.0), at(image.hotspot.1)),
+        ..image
+    };
+    let factor = scale / per_point;
+    if (factor - 1.0).abs() < 1e-9 {
+        image
+    } else {
+        resized(&image, factor)
+    }
 }
 
 #[cfg(test)]
@@ -441,6 +475,38 @@ mod tests {
         assert_eq!(small.hotspot, (3, 2));
         let row: Vec<u8> = small.pixels[..12].iter().step_by(4).copied().collect();
         assert_eq!(row, vec![255, 128, 0]);
+    }
+
+    #[test]
+    fn a_client_image_is_as_large_as_its_surface_at_the_screen_scale() {
+        // 48 x 48 pixels at buffer scale 2: a surface of 24 points, its
+        // hotspot at 4, 2 points.
+        let image = |hotspot| Image {
+            id: 1,
+            width: 48,
+            height: 48,
+            hotspot,
+            pixels: vec![255; 48 * 48 * 4],
+        };
+        let at_one = shown(image((4, 2)), 24, 1.0);
+        assert_eq!((at_one.width, at_one.hotspot), (24, (4, 2)));
+        let at_two = shown(image((4, 2)), 24, 2.0);
+        assert_eq!((at_two.width, at_two.hotspot), (48, (8, 4)));
+        let at_one_and_a_half = shown(image((4, 2)), 24, 1.5);
+        assert_eq!(
+            (at_one_and_a_half.width, at_one_and_a_half.hotspot),
+            (36, (6, 3))
+        );
+        // Buffer scale 1 on a screen of 2: twice as large, nothing lost.
+        let small = Image {
+            width: 24,
+            height: 24,
+            pixels: vec![255; 24 * 24 * 4],
+            ..image((4, 2))
+        };
+        let larger = shown(small, 24, 2.0);
+        assert_eq!((larger.width, larger.hotspot), (48, (8, 4)));
+        assert!(larger.pixels.iter().all(|&b| b == 255));
     }
 
     fn image(id: u64) -> Image {

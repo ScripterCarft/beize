@@ -36,7 +36,7 @@ pub enum Look {
 }
 
 impl Look {
-    /// The bar's height: macOS' title bar (28 for its 12 px circles) grown
+    /// The bar's height: macOS' title bar (28 for its 12 pt circles) grown
     /// with Beize's larger circles, the same space above and below them;
     /// Windows 11's caption buttons.
     pub const fn height(self) -> u32 {
@@ -142,9 +142,9 @@ const MAC_ZOOM: [[[f32; 2]; 3]; 2] = [
     [[3.5, 3.5], [7.7, 3.5], [3.5, 7.7]],
     [[8.5, 8.5], [4.3, 8.5], [8.5, 4.3]],
 ];
-/// Windows' marks in their 16 px box, 10 px, one pixel wide on the pixel
-/// grid; the boxes' sides run half a pixel past their corners, so they
-/// meet without a gap.
+/// Windows' marks in their 16-point box, 10 points, one point wide – on the
+/// pixel grid at scale 1 –; the boxes' sides run half a point past their
+/// corners, so they meet without a gap.
 const WIN_CLOSE: [[[f32; 2]; 2]; 2] = [[[3.0, 3.0], [13.0, 13.0]], [[13.0, 3.0], [3.0, 13.0]]];
 const WIN_MINIMIZE: [[f32; 2]; 2] = [[3.0, 8.5], [13.0, 8.5]];
 const WIN_MAXIMIZE: [[f32; 2]; 5] = [

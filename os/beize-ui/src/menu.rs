@@ -5,8 +5,8 @@
 //!
 //! Its measures are macOS 26's, measured in the menus of Apple's Human
 //! Interface Guidelines (images at exactly 2 px per pt), at Beize's scale
-//! (`measures::SCALE`): rows of 24 pt, 5 pt above the first and below the
-//! last, text 13 pt – the menu bar's, 15 px in Beize – set in 16 pt, a
+//! (`measures::MACOS_TO_BEIZE`): rows of 24 pt, 5 pt above the first and below the
+//! last, text 13 pt – the menu bar's, 15 in Beize – set in 16 pt, a
 //! separator of 1 pt across the text's width with 5.5 pt each side. Its
 //! corners, the highlight's and its colours are `tokens`' (ADR 0033): an
 //! element's radius as the windows', the highlight a detail's in the
@@ -21,7 +21,7 @@
 //! opens under a still pointer chooses nothing by the release of the press
 //! that opened it (`armed`).
 
-use beize_draw::measures::SCALE;
+use beize_draw::measures::MACOS_TO_BEIZE;
 use beize_draw::tokens::{self, ON_ACCENT};
 use beize_draw::{Color, Family, Rect, Scene, Style, Text};
 
@@ -29,14 +29,14 @@ use crate::Appearance;
 use crate::desktop::{Density, Glass, GlassShape, Shadow};
 use crate::input::{Button, Input, Key, KeyState, Keysym, Pointer};
 
-/// macOS' measures in pt (`SCALE` makes them Beize's).
+/// macOS' measures in pt (`MACOS_TO_BEIZE` makes them Beize's).
 const ROW: f32 = 24.0;
 const PADDING: f32 = 5.0;
 const INSET: f32 = 16.0;
 const SEPARATOR: f32 = 11.0;
 /// The narrowest menu: Apple's examples, 180 pt.
 const MIN_WIDTH: f32 = 180.0;
-/// The widest, in px: a window's title may be as long as it likes.
+/// The widest, in points: a window's title may be as long as it likes.
 const MAX_WIDTH: f32 = 480.0;
 /// The corners: an element's, the windows' radius, as macOS 27's menus
 /// match them.
@@ -55,7 +55,7 @@ const CARET_GAP: f32 = 14.0;
 const CHECK: u32 = 14;
 /// A menu with a mark gives all its rows the column for it (Apple's image
 /// menus-toggled-item: mark from 17 pt, 8.5 wide, titles at 36): its centre and
-/// the titles, in px at `SCALE`, as the owner chose them (31.10.).
+/// the titles, in Beize's points, as the owner chose them (31.10.).
 const MARK_CENTRE: f32 = 26.5;
 const MARKED_TITLE: f32 = 45.0;
 /// The least space between a title and its shortcut.
@@ -181,7 +181,7 @@ pub enum Outcome {
     Dismissed,
 }
 
-/// `title`, cut with an ellipsis to fit `room` px.
+/// `title`, cut with an ellipsis to fit `room` points.
 pub fn fitted(text: &mut Text, title: &str, style: &Style, room: f32) -> String {
     if text.layout(title, style, None).width() <= room {
         return title.to_owned();
@@ -265,15 +265,15 @@ impl Menu {
         if self.entries.iter().any(marked) {
             MARKED_TITLE
         } else {
-            INSET * SCALE
+            INSET * MACOS_TO_BEIZE
         }
     }
 
     /// The height of an entry.
     fn height(entry: &Entry) -> f32 {
         match entry {
-            Entry::Item(_) => (ROW * SCALE).round(),
-            Entry::Separator => (SEPARATOR * SCALE).round(),
+            Entry::Item(_) => (ROW * MACOS_TO_BEIZE).round(),
+            Entry::Separator => (SEPARATOR * MACOS_TO_BEIZE).round(),
         }
     }
 
@@ -287,7 +287,7 @@ impl Menu {
             .filter_map(|e| match e {
                 Entry::Item(item) => {
                     let keys = item.shortcut.as_ref().map_or(0.0, |keys| {
-                        SHORTCUT_GAP * SCALE + text.layout(keys, &style, None).width()
+                        SHORTCUT_GAP * MACOS_TO_BEIZE + text.layout(keys, &style, None).width()
                     });
                     let symbol = item.symbol.map_or(0.0, |_| SYMBOL as f32 + SYMBOL_GAP);
                     let caret = if item.submenu {
@@ -300,11 +300,11 @@ impl Menu {
                 Entry::Separator => None,
             })
             .fold(0.0, f32::max);
-        let w = (widest + self.title_inset() + INSET * SCALE)
-            .clamp(MIN_WIDTH * SCALE, MAX_WIDTH)
+        let w = (widest + self.title_inset() + INSET * MACOS_TO_BEIZE)
+            .clamp(MIN_WIDTH * MACOS_TO_BEIZE, MAX_WIDTH)
             .ceil();
-        let h =
-            2.0 * (PADDING * SCALE).round() + self.entries.iter().map(Self::height).sum::<f32>();
+        let h = 2.0 * (PADDING * MACOS_TO_BEIZE).round()
+            + self.entries.iter().map(Self::height).sum::<f32>();
         (w as u32, h as u32)
     }
 
@@ -329,7 +329,7 @@ impl Menu {
 
     /// Where each entry lies, top to bottom, in a menu `w` wide.
     fn rows(&self, w: f32) -> impl Iterator<Item = (usize, &Entry, Rect)> {
-        let mut y = (PADDING * SCALE).round();
+        let mut y = (PADDING * MACOS_TO_BEIZE).round();
         self.entries.iter().enumerate().map(move |(i, entry)| {
             let h = Self::height(entry);
             let rect = Rect { x: 0.0, y, w, h };
@@ -448,7 +448,7 @@ impl Menu {
             w,
             h,
         });
-        let inset = (INSET * SCALE).round();
+        let inset = (INSET * MACOS_TO_BEIZE).round();
         let title_inset = self.title_inset();
         let palette = tokens::palette(appearance);
         for (i, entry, row) in self.rows(w) {
@@ -490,7 +490,7 @@ impl Menu {
                     };
                     let style = Self::style(appearance, Some(shown));
                     let keys_width = item.shortcut.as_ref().map_or(0.0, |keys| {
-                        SHORTCUT_GAP * SCALE + text.layout(keys, &style, None).width()
+                        SHORTCUT_GAP * MACOS_TO_BEIZE + text.layout(keys, &style, None).width()
                     });
                     let caret_width = if item.submenu {
                         CARET_GAP + CARET as f32

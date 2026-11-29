@@ -27,7 +27,7 @@ type Opening = Option<(Open, Rect, Align)>;
 fn names(known: &mut HashMap<String, apps::App>, app_id: &str) -> apps::App {
     known
         .entry(app_id.to_owned())
-        .or_insert_with(|| apps::app(app_id, dock::ICON_PIXELS))
+        .or_insert_with(|| apps::app(app_id))
         .clone()
 }
 

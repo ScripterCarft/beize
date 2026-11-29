@@ -19,8 +19,8 @@ mod window;
 
 pub use app::{Align, App, Dispatched, Edge, Events, Overlay, Panel, Popup, Watch, WindowId};
 pub use beize_draw::{
-    AppIcon, Appearance, Cells, Color, Family, Motion, Rect, Scene, Spring, Style, Text, draw,
-    icon, measures, text, tokens,
+    AppIcon, Appearance, Cells, Color, Family, IconFiles, Motion, Rect, Scene, Spring, Style, Text,
+    draw, icon, measures, text, tokens,
 };
 pub use desktop::{
     Density, DesktopPlace, DesktopWindow, DesktopWindowId, Glass, GlassShape, Shadow, SwitcherNews,

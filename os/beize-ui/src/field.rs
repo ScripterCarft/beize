@@ -22,7 +22,7 @@ pub const MAX_BYTES: usize = 512;
 
 /// The field's measures, from the mock-up the owner approved (15.11.): as
 /// high as a button, its text 12 in, the caret 2 wide and 9 short of its
-/// top and bottom; the Caps Lock symbol 17 px, 10 from its right. Its
+/// top and bottom; the Caps Lock symbol 17 pt, 10 from its right. Its
 /// corners a detail's (ADR 0033 §3), its colours `tokens`'.
 pub const HEIGHT: f32 = 35.0;
 pub const RADIUS: f32 = tokens::RADIUS_DETAIL;

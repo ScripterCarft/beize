@@ -120,7 +120,8 @@ pub struct Fonts {
     pub bold: Cells,
 }
 
-/// The whole window: `size` in pixels.
+/// The whole window: `size` in points (Beize UI draws it at the screen's
+/// scale).
 pub fn draw<T: EventListener>(
     term: &Term<T>,
     fonts: &Fonts,
@@ -307,14 +308,14 @@ pub fn size_for(columns: usize, lines: usize, cells: &Cells) -> (u32, u32) {
     (fit(columns, cells.width), fit(lines, cells.height))
 }
 
-/// The grid's size for a window of `size` pixels: at least one cell.
+/// The grid's size for a window of `size` points: at least one cell.
 pub fn grid(size: (u32, u32), cells: &Cells) -> (usize, usize) {
     let fit =
-        |pixels: u32, cell: f32| ((pixels as f32 - 2.0 * PADDING) / cell).floor().max(1.0) as usize;
+        |points: u32, cell: f32| ((points as f32 - 2.0 * PADDING) / cell).floor().max(1.0) as usize;
     (fit(size.0, cells.width), fit(size.1, cells.height))
 }
 
-/// The cell under the window's pixel `x`, `y`, as a point in the grid.
+/// The cell under `x`, `y` in the window (points), as a point in the grid.
 pub fn point(x: f64, y: f64, cells: &Cells, columns: usize, lines: usize, offset: usize) -> Point {
     let column = ((x as f32 - PADDING) / cells.width)
         .floor()

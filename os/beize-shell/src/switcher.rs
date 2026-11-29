@@ -48,10 +48,10 @@ const _: () = assert!(RADIUS == TILE_RADIUS + PADDING);
 /// (ADR 0032 §5; the owner on 0.5.132: quick, but not out of nowhere; it
 /// swung 0.5 % past until 0.5.131).
 const RING: Spring = Spring::new(0.1, 0.0);
-/// An edge moves less than a quarter of a pixel: the ring rests.
+/// An edge moves less than a quarter of a point: the ring rests.
 const RING_UNSEEN: f64 = 0.25;
 
-/// The grid for `count` tiles in at most `(w, h)` px: its tile's width and
+/// The grid for `count` tiles in at most `(w, h)` points: its tile's width and
 /// its columns and rows.
 fn grid(count: usize, (w, h): (u32, u32)) -> (f32, usize, usize) {
     let (w, h) = (w as f32, h as f32);

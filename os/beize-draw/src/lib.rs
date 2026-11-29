@@ -11,6 +11,7 @@ pub mod draw;
 pub mod glyphs;
 #[cfg(feature = "icons")]
 pub mod icon;
+pub mod icon_files;
 pub mod measures;
 pub mod spring;
 pub mod text;
@@ -21,6 +22,7 @@ pub use draw::{Atlases, Cap, Color, Rect, Scene};
 pub use glyphs::Glyphs;
 #[cfg(feature = "icons")]
 pub use icon::AppIcon;
+pub use icon_files::IconFiles;
 pub use spring::{Motion, Spring};
 pub use text::{Cells, Family, Style, Text};
 pub use titlebar::{Appearance, TitleBar};

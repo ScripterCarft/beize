@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use beize_systemd::polkit::{self, Agent, Answer, Event, Helper, Identity, Request, Said};
 use beize_ui::dialog::{self, Badge, Dialog, Note, Symbol};
 use beize_ui::field::Field;
-use beize_ui::{App, AppIcon, Appearance, Events, Overlay, WindowId};
+use beize_ui::{App, AppIcon, Appearance, Events, IconFiles, Overlay, WindowId};
 use tracing::{info, warn};
 use zeroize::Zeroizing;
 
@@ -451,13 +451,13 @@ fn open(
     // For the test: which badge the lock carries.
     match &badge {
         Some(Badge::Own(icon)) => info!("authentication badge: {}", icon.motif),
-        Some(Badge::File(file)) => info!("authentication badge: {}", file.display()),
+        Some(Badge::File(files)) => info!("authentication badge: {files}"),
         None => info!("authentication badge: none"),
     }
     let dialog = Dialog::new(title, what, "Allow")
         .with_line(how)
         .with_symbol(Symbol {
-            image: PathBuf::from(LOCK),
+            image: IconFiles::one(PathBuf::from(LOCK)),
             badge,
         })
         .with_field(Field::password());

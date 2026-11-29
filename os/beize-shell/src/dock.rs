@@ -22,15 +22,14 @@
 //! dock draws only its content.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use crate::apps::App;
 use beize_ui::DesktopPlace;
-use beize_ui::measures::{SCALE, scaled};
+use beize_ui::measures::{MACOS_TO_BEIZE, scaled};
 use beize_ui::menu::{Entry, Mark};
 use beize_ui::{
-    AppIcon, Appearance, Color, Density, DesktopWindow, DesktopWindowId, Family, Glass, Rect,
-    Scene, Shadow, Style, Text, icon, tokens,
+    AppIcon, Appearance, Color, Density, DesktopWindow, DesktopWindowId, Family, Glass, IconFiles,
+    Rect, Scene, Shadow, Style, Text, icon, tokens,
 };
 
 /// Pinned when the desktop starts (ADR 0028 §4); more apps come as Beize
@@ -39,11 +38,11 @@ const PINNED: [&str; 1] = ["beize-terminal"];
 
 /// An app's tile, square, the space between tiles and around them. macOS
 /// 26 measured: 52 pt from tile to tile, the icon 38.6 pt – 48 on Apple's
-/// icon grid –, 9.7 pt to the middle of the dock's rim. At `SCALE` the owner
+/// icon grid –, 9.7 pt to the middle of the dock's rim. At `MACOS_TO_BEIZE` the owner
 /// found the icons small and the spaces large (25.10.): the icons larger
 /// and the tiles side by side – the icon grid's margin alone parts them,
-/// about 14 px. One padding all round, so the icons keep the same space to
-/// the rim above, below and at the sides: 17 px (the owner: a little more
+/// about 14 pt. One padding all round, so the icons keep the same space to
+/// the rim above, below and at the sides: 17 pt (the owner: a little more
 /// than 15; the dock 90 high; `tokens`).
 pub const TILE: u32 = 70;
 pub const GAP: u32 = 0;
@@ -58,20 +57,20 @@ pub const MARGIN: u32 = scaled(5.0);
 /// Its corners: measured 20.4 pt on a dock 76.3 pt high in a screenshot
 /// of macOS 27, in proportion as the dock grows with its tiles (`tokens`).
 const RADIUS: f32 = tokens::DOCK_RADIUS;
-/// The icon on its tile, as Apple's icon grid: 824 of 1024, on whole
-/// pixels (as AppKit aligns to the backing store): its soft edge lies
-/// within the quad, none of it cut off. Beize's app symbols with their
+/// The icon on its tile, as Apple's icon grid: 824 of 1024, in whole
+/// points, which the scene puts on whole pixels (as AppKit aligns to the
+/// backing store): its soft edge lies within the quad, none of it cut off. Beize's app symbols with their
 /// corners, other apps' icons filling the square.
 pub const ICON_PIXELS: u32 = (TILE as f32 * 824.0 / 1024.0 + 0.5) as u32;
 const ICON: f32 = ICON_PIXELS as f32;
 const ICON_RADIUS: f32 = ICON * icon::RADIUS;
-// Centred on whole pixels in the tile.
+// Centred on whole points in the tile.
 const _: () = assert!((TILE - ICON_PIXELS).is_multiple_of(2));
 /// The dot below a running app: measured 4.0 pt; its middle 3.7 pt above
 /// the dock's bottom on macOS, higher in Beize, a small space below it (the
 /// owner, 25.10.): halfway between the icon and the dock's rim, whatever
 /// the padding.
-const DOT: f32 = 4.0 * SCALE;
+const DOT: f32 = 4.0 * MACOS_TO_BEIZE;
 const DOT_ABOVE: f32 = (PADDING as f32 + (TILE as f32 - ICON) / 2.0) / 2.0;
 /// An app's initial on its tile, when it has no icon: 22 on a tile of 48.
 const INITIAL_SIZE: f32 = 22.0 * TILE as f32 / 48.0;
@@ -126,7 +125,7 @@ pub struct TileMenu {
 struct Item {
     app_id: String,
     name: String,
-    icon: Option<PathBuf>,
+    icon: Option<IconFiles>,
     /// Its windows, in the order they opened.
     windows: Vec<DesktopWindow>,
 }
@@ -419,7 +418,7 @@ impl Dock {
                 scene.rounded(icon, ICON_RADIUS, PRESSED);
             }
             if !item.windows.is_empty() {
-                // On whole pixels, as the icon.
+                // On whole points, as the icon.
                 let dot = Rect {
                     x: (tile.x + (tile.w - DOT) / 2.0).round(),
                     y: (h - DOT_ABOVE - DOT / 2.0).round(),

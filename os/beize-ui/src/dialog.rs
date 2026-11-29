@@ -24,10 +24,9 @@
 //! danger for an error.
 
 use std::cell::Cell;
-use std::path::PathBuf;
 
 use beize_draw::tokens::{self, ON_ACCENT};
-use beize_draw::{AppIcon, Color, Family, Rect, Scene, Style, Text};
+use beize_draw::{AppIcon, Color, Family, IconFiles, Rect, Scene, Style, Text};
 use zeroize::Zeroizing;
 
 use crate::Appearance;
@@ -47,7 +46,7 @@ const TITLE_TOP: f32 = 26.0;
 const TITLE_TO_LINE: f32 = 8.0;
 const TEXT_TO_BUTTONS: f32 = 21.0;
 const RADIUS: f32 = tokens::RADIUS_SURFACE;
-/// The symbol: the image 56 px, the badge 30 on its lower right, 10 beyond
+/// The symbol: the image 56 pt, the badge 30 on its lower right, 10 beyond
 /// it (about 0.55 of it, as macOS 26's), 12 above the title.
 const IMAGE: u32 = 56;
 const BADGE: u32 = 30;
@@ -84,7 +83,7 @@ enum Choice {
 /// right – the app's icon – if there is one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Symbol {
-    pub image: PathBuf,
+    pub image: IconFiles,
     pub badge: Option<Badge>,
 }
 
@@ -93,7 +92,7 @@ pub struct Symbol {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Badge {
     Own(&'static AppIcon),
-    File(PathBuf),
+    File(IconFiles),
 }
 
 /// A line below the field.
@@ -345,7 +344,7 @@ impl Dialog {
 
     /// Where the buttons lie in a dialog of `(w, h)`, along its bottom: Cancel,
     /// if it has one, on the left, the action on the right, each half the
-    /// width on whole pixels; an alert's one button across it.
+    /// width in whole points; an alert's one button across it.
     fn buttons(&self, (w, h): (f32, f32)) -> (Option<Rect>, Rect) {
         let y = h - BUTTON_INSET - BUTTON_HEIGHT;
         let across = w - 2.0 * BUTTON_INSET;
@@ -717,7 +716,7 @@ mod tests {
         let cancel = cancel.unwrap();
         assert_eq!(cancel.y, confirm.y);
         assert_eq!(cancel.x + cancel.w + BUTTON_SPACE, confirm.x);
-        // Half each, on whole pixels; the same space below them as beside them.
+        // Half each, in whole points; the same space below them as beside them.
         assert!((cancel.w - confirm.w).abs() <= 1.0);
         assert_eq!(cancel.w.fract(), 0.0);
         assert_eq!(size().1 - (cancel.y + cancel.h), cancel.x);

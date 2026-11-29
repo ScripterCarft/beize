@@ -43,8 +43,8 @@ use crate::prompt::Prompt;
 use crate::pty::Pty;
 use crate::view::Fonts;
 
-/// JetBrains Mono at 14 px (Beize UI's sample, sharp at the owner's
-/// 27"/1440p); regular and bold.
+/// JetBrains Mono at 14 pt (Beize UI's sample, sharp at the owner's
+/// 27"/1440p, set in pixels at the screen's scale); regular and bold.
 const FONT_SIZE: f32 = 14.0;
 const SCROLLBACK: usize = 10_000;
 /// The grid a new window opens with: 80×24, as Terminal.app and every
