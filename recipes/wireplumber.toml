@@ -1,7 +1,7 @@
 # WirePlumber 0.5 (ADR 0035): PipeWire's session manager – it finds the
 # sound cards, applies their UCM profiles, picks the default output, keeps
 # volumes and follows the policy (headset profile only while the microphone
-# is in use). With the Lua of its own recipe, linked statically
+# is in use), and connects Bluetooth audio devices. With the Lua of its own recipe, linked statically
 # (-Dsystem-lua=true): every source pinned (ADR 0005). Started per user with
 # PipeWire, as on Fedora. wpctl comes into the image only on the measure
 # branch (ADR 0035).
@@ -28,15 +28,14 @@ meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
   -Dsystemd-user-unit-dir=/usr/lib/systemd/user -Dtests=false -Ddbus-tests=false
 MAKEFLAGS="$JOBSERVER" meson compile
 DESTDIR="$PKG" meson install --no-rebuild --quiet
-# The hardware Beize has no PipeWire plugins for yet, switched off the way
+# Cameras, which Beize has no PipeWire plugins for yet, switched off the way
 # WirePlumber's documentation shows (a profile drop-in): without it, every
-# start warns that the BlueZ, V4L2 and libcamera plugins are missing.
-# Bluetooth comes with BlueZ (ADR 0035, step 3), cameras with the portal.
+# start warns that the V4L2 and libcamera plugins are missing. Cameras come
+# with the portal; Bluetooth is on (PipeWire's BlueZ plugin, ADR 0035).
 install -d "$PKG/usr/share/wireplumber/wireplumber.conf.d"
 cat > "$PKG/usr/share/wireplumber/wireplumber.conf.d/50-beize.conf" <<EOF
 wireplumber.profiles = {
   main = {
-    hardware.bluetooth = disabled
     hardware.video-capture = disabled
   }
 }

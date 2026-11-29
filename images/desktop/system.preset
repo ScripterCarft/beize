@@ -2,3 +2,9 @@
 
 # Part of what makes a start good: the desktop could draw.
 enable beize-compositor-check.service
+
+# Bluetooth (ADR 0035), as Fedora: bluetoothd is wanted by bluetooth.target,
+# which systemd's udev rule wakes with the first adapter; without one,
+# nothing runs. iwd needs no line: its own udev rule starts it with the
+# first Wi-Fi radio (recipes/iwd.toml).
+enable bluetooth.service

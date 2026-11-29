@@ -74,8 +74,8 @@ WLAN-Teil unter NetworkManager.
   ausliefert, Lizenz FDK-AAC), weil AirPods nur SBC und AAC können und AAC hörbar besser
   klingt; **LC3** (liblc3) für LE Audio und das Breitband-Headset-Profil neuer Kopfhörer.
   aptX und LDAC kommen nicht mit: AirPods brauchen sie nicht, und es sind Hersteller-Codecs.
-- **Profile:** Musik über A2DP. Das Headset-Profil (HFP, eigenes Backend von PipeWire, kein
-  oFono) schaltet sich nur ein, solange eine App das Mikrofon nutzt (WirePlumbers
+- **Profile:** Musik über A2DP. Das Headset-Profil (HFP, für alte Headsets HSP; eigenes
+  Backend von PipeWire wie in dessen Vorgabe, kein oFono) schaltet sich nur ein, solange eine App das Mikrofon nutzt (WirePlumbers
   automatischer Wechsel), danach zurück auf A2DP.
 - **AirPods schnell und beim ersten Mal:** Beize übernimmt keine geratenen Werte. Was beim
   Verbinden passiert, solange die AirPods noch am Handy hängen, misst der Messbau auf der
@@ -179,10 +179,13 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
 2. **Im Smoke**, mit den Testgeräten des Kernels, so wie sich die Projekte selbst testen:
    - Ton: eine emulierte HDA-Karte (`intel-hda` + `hda-duplex`, `-audiodev none`), derselbe
      Treiber wie auf dem PC des Besitzers;
-   - Bluetooth: zwei virtuelle Controller über `hci_vhci` (BlueZ' `btvirt`), die einander
-     finden;
-   - WLAN: zwei Funkgeräte über `mac80211_hwsim` mit einem Zugangspunkt (so testet iwd sich
-     selbst).
+   - Bluetooth: zwei virtuelle Controller über `hci_vhci` (BlueZ' `btvirt`); bluetoothd
+     schaltet sie ein, PipeWire meldet A2DP und das Headset-Profil mit SBC, AAC und LC3 an.
+     Dass sie einander finden und koppeln, prüft der Test der Shell (Stufe 4): Suchen und
+     Koppeln braucht einen Agenten, der mit BlueZ verbunden bleibt;
+   - WLAN: zwei Funkgeräte über `mac80211_hwsim`, eins als Zugangspunkt von iwd (so testet iwd
+     sich selbst). Das andere meldet sich mit einem gespeicherten Netz an, networkd gibt ihm
+     die Adresse hinter dem Kabel (Metrik 600 gegen 100).
 3. **Im laufenden System:** Die Shell schaut in `/sys` nach Ton-, Bluetooth- und WLAN-Geräten.
    Gibt es die Hardware, erscheint die Kachel. Bricht die Kette ab, sagt die Kachel, woran:
    „Kein Treiber“, „Firmware fehlt“, „Dienst läuft nicht“. Das Vorbild ist der Geräte-Manager
@@ -193,7 +196,7 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
 
 - **Neue Rezepte:** alsa-lib, alsa-ucm-conf, lua, libsndfile (libpulse braucht es),
   pulseaudio (nur libpulse), sbc, fdk-aac-free, liblc3, pipewire, wireplumber, rtkit, bluez,
-  iwd. Neue Dienste in `security.toml`: rtkit-daemon, bluetoothd, iwd (jeweils so gehärtet,
+  ell (iwds Bibliothek, eigenes Rezept wie bei Fedora und Arch), iwd. Neue Dienste in `security.toml`: rtkit-daemon, bluetoothd, iwd (jeweils so gehärtet,
   wie ihre Units es zulassen); PipeWire, pipewire-pulse und WirePlumber unter
   `[user-exposure]`. Die User-Units in `user.preset`. `running-units.txt` ändert sich nicht:
   Ohne App läuft nichts davon (Sockets, D-Bus-Aktivierung von rtkit).

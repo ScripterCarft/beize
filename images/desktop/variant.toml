@@ -16,10 +16,12 @@ extends = "base"
 # the pointers (Bibata) and the Compose tables for typing (ADR 0027 §9).
 # Sound (ADR 0035): PipeWire with pipewire-pulse and pipewire-alsa,
 # WirePlumber, libpulse for the apps, the UCM profiles that name the jacks,
-# and rtkit for real time.
+# and rtkit for real time. Bluetooth (BlueZ) and Wi-Fi (iwd), each started
+# only when its hardware exists.
 packages = [
   "mesa", "vulkan-loader", "beize-compositor", "beize-session", "beize-ui",
   "inter", "jetbrains-mono", "phosphor-icons", "fluent-emoji", "bibata-cursor",
   "libx11-compose",
   "pipewire", "wireplumber", "pulseaudio", "alsa-ucm-conf", "rtkit",
+  "bluez", "iwd",
 ]

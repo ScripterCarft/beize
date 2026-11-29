@@ -12,13 +12,17 @@
 //! gives the sound devices to the active session at the seat (uaccess), and
 //! polkit grants rtkit's real time by the user's display session – not to
 //! the serial console's login; both share the owner's service manager.
+//!
+//! Bluetooth and Wi-Fi in the same machine (`radio`): PipeWire's Bluetooth
+//! plugin needs the session that plays sound, and one boot fewer keeps the
+//! gate short.
 
 use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 
-use super::Installed;
+use super::{Installed, radio};
 use crate::paths::Paths;
 use crate::say;
 use crate::vm::console::{
@@ -39,9 +43,10 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
     machine.memory_mib = DESKTOP_MEMORY_MIB;
     ensure!(
         machine.test_medium.is_some(),
-        "no test medium: pactl and pacat are missing"
+        "no test medium: pactl, pacat and btvirt are missing"
     );
-    // run0 asks for the owner's password once: to mount the test medium.
+    // run0 asks for the owner's password once: to mount the test medium and
+    // bring up Bluetooth and Wi-Fi test devices.
     let shell = Shell::boot(
         &machine,
         &Answers::passwords(&[SMOKE_PASSWORD]),
@@ -61,6 +66,10 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
              pkcheck --action-id org.freedesktop.RealtimeKit1.acquire-real-time --process $p; \
              echo pkcheck=$?",
         )?;
+        for line in lines {
+            say!("  | {line}");
+        }
+        let (_, lines) = shell.capture(radio::DIAGNOSIS)?;
         for line in lines {
             say!("  | {line}");
         }
@@ -98,14 +107,19 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
          pipewire-pulse.socket, pipewire, pipewire-pulse, wireplumber, rtkit): {lines:?}"
     );
     say!("  ok: the sound card is bound; until an app asks, only PipeWire's sockets listen");
+    radio::nothing_without_hardware(shell)?;
+    say!("  ok: without Bluetooth and Wi-Fi hardware, neither bluetoothd nor iwd runs");
 
     sign_in_on_tty1(shell, qmp)?;
-    let (status, lines) = shell.capture(
-        "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t'",
-    )?;
+    let (status, lines) = shell.capture(&format!(
+        "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
+         && {}'",
+        radio::ROOT_SETUP
+    ))?;
     ensure!(
         status == 0,
-        "could not mount the test medium (exit status {status}): {lines:?}"
+        "could not mount the test medium or bring up the Bluetooth and Wi-Fi test devices \
+         (exit status {status}): {lines:?}"
     );
 
     // An app asks through libpulse: pipewire-pulse answers, and WirePlumber
@@ -158,21 +172,28 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
          time, granted by rtkit"
     );
 
+    radio::bluetooth(shell)?;
+    radio::wifi(shell)?;
+
     // All of it without a warning: no plugin missing, no request refused.
-    let (_, lines) = shell.capture(
+    let (_, lines) = shell.capture(&format!(
         "journalctl -b -p warning -o cat --no-hostname _SYSTEMD_USER_UNIT=pipewire.service \
          + _SYSTEMD_USER_UNIT=pipewire-pulse.service + _SYSTEMD_USER_UNIT=wireplumber.service \
-         | sed 's/^/BEIZE-WARNING /'",
-    )?;
+         {} | sed 's/^/BEIZE-WARNING /'",
+        radio::UNITS
+            .iter()
+            .map(|unit| format!("+ _SYSTEMD_UNIT={unit} "))
+            .collect::<String>()
+    ))?;
     let warnings: Vec<&String> = lines
         .iter()
         .filter(|l| l.starts_with("BEIZE-WARNING "))
         .collect();
     ensure!(
         warnings.is_empty(),
-        "PipeWire, pipewire-pulse or WirePlumber warned: {warnings:?}"
+        "PipeWire, pipewire-pulse, WirePlumber, bluetoothd or iwd warned: {warnings:?}"
     );
-    say!("  ok: PipeWire, pipewire-pulse and WirePlumber ran without a warning");
+    say!("  ok: PipeWire, pipewire-pulse, WirePlumber, bluetoothd and iwd ran without a warning");
     Ok(())
 }
 

@@ -1,0 +1,35 @@
+# LC3 (ADR 0035): the codec of Bluetooth LE Audio and of the headset
+# profile's super-wideband voice in newer headphones. Google's liblc3, as
+# Fedora and Arch. PipeWire's Bluetooth plugin links it. Without the tools
+# (elc3, dlc3) and the Python bindings.
+name = "liblc3"
+version = "1.1.3"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 378954 }
+git = "https://github.com/google/liblc3.git"
+tag = "v{version}"
+commit = "96a3af0beb5487aca3b98a4b992a539a1f6d80d1"
+unsigned = "liblc3 signs neither its release tags (lightweight) nor commits and publishes no archives of its own (checked 2026-11-29); pinned to the commit of the release tag, the tag Arch Linux builds from"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release \
+  -Dtools=false -Dpython=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "Apache-2.0"
+# No CPE: the NVD lists no product for it (checked 2026-11-29).
+cpe = []
+
+[files]
+image = [
+  "usr/lib/liblc3.so.*",
+]

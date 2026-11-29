@@ -1,0 +1,38 @@
+# The Embedded Linux Library (ADR 0035): iwd's base – main loop, D-Bus,
+# netlink, and the TLS and key handling of WPA, all on the kernel's crypto
+# (AF_ALG, keyctl) instead of a crypto library. From iwd's maintainers;
+# iwd links it as a library of its own, as on Fedora and Arch
+# (--enable-external-ell). Without the GLib main loop, tests, tools and
+# examples.
+name = "ell"
+version = "0.83"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 17781 }
+url = "https://cdn.kernel.org/pub/linux/libs/ell/ell-{version}.tar.xz"
+sha256 = "39a562f5ab2768e69da1ffbb1f98a8eb3483baffc7d2ef6adc3705e4fd4e53fb"
+signature = "https://cdn.kernel.org/pub/linux/libs/ell/ell-{version}.tar.sign"
+signed = "uncompressed"
+keyring = "bluez"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib \
+  --disable-static --disable-glib --disable-tests --disable-tools --disable-examples
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "LGPL-2.1-or-later"
+# No CPE: the NVD lists no product for it (checked 2026-11-29).
+cpe = []
+
+[files]
+image = [
+  "usr/lib/libell.so.*",
+]

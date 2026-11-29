@@ -3,8 +3,11 @@
 [exposure]
 "beize-compositor-check.service" = 0.8
 # Daemons from upstream, as their units come: rtkit answers every session
-# on the system bus (ADR 0035).
+# on the system bus; bluetoothd and iwd talk to radios, devices and access
+# points nearby (ADR 0035).
 "rtkit-daemon.service" = 7.0
+"bluetooth.service" = 6.0
+"iwd.service" = 6.0
 
 [user-exposure]
 # The compositor, in every user's service manager: what each app talks to

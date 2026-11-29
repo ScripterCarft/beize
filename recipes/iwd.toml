@@ -1,0 +1,90 @@
+# iwd (ADR 0035): Intel's Wi-Fi daemon – it scans, signs in (WPA2, WPA3,
+# WPA-Enterprise such as eduroam) and roams, with a D-Bus API the shell
+# talks to as an agent. It configures no addresses itself (its default,
+# EnableNetworkConfiguration=false): networkd does that, from a .network
+# file like the cable's, so every connection takes one path (ADR 0011).
+# Started when the first Wi-Fi device appears (the udev rule below), not at
+# every boot; its modules-load.d entry stays out (the key parser is built
+# into the kernel). Without iwctl (it needs readline; the shell is the client),
+# the monitor, the tools and the wired 802.1X daemon.
+name = "iwd"
+version = "3.12"
+stage = "target"
+deps = ["gcc", "glibc", "ell", "dbus", "systemd"]
+
+[source]
+latest = { release-monitoring = 18380 }
+url = "https://cdn.kernel.org/pub/linux/network/wireless/iwd-{version}.tar.xz"
+sha256 = "d89a5e45c7180170e19be828f9e944a768c593758094fc57a358d0e7c4cb1a49"
+signature = "https://cdn.kernel.org/pub/linux/network/wireless/iwd-{version}.tar.sign"
+signed = "uncompressed"
+keyring = "bluez"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --libexecdir=/usr/lib/iwd \
+  --sysconfdir=/etc --localstatedir=/var \
+  --enable-external-ell --enable-daemon --disable-client --disable-monitor \
+  --disable-manual-pages --disable-wired --disable-ofono --disable-tools \
+  --disable-hwsim --enable-systemd-service --enable-dbus-policy \
+  --with-dbus-datadir=/usr/share --with-dbus-busdir=/usr/share/dbus-1/system-services \
+  --with-systemd-unitdir=/usr/lib/systemd/system \
+  --with-systemd-networkdir=/usr/lib/systemd/network \
+  --with-systemd-modloaddir=/usr/lib/modules-load.d
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+# iwd starts with the first Wi-Fi radio, as systemd's own rule wakes
+# bluetooth.target with the first Bluetooth adapter (99-systemd.rules). On
+# the radio (ieee80211), not its interface: iwd replaces the interface the
+# kernel creates with its own.
+install -d "$PKG/usr/lib/udev/rules.d"
+cat > "$PKG/usr/lib/udev/rules.d/80-beize-iwd.rules" <<EOF
+# Wi-Fi (ADR 0035): iwd starts when a Wi-Fi radio appears.
+ACTION=="add", SUBSYSTEM=="ieee80211", TAG+="systemd", ENV{SYSTEMD_WANTS}+="iwd.service"
+EOF
+# networkd gives the Wi-Fi link its addresses once iwd has signed in, the
+# way it does for the cable (80-beize-ethernet.network); systemd's own
+# example matches the same way (80-wifi-station.network.example). The cable
+# comes first: route metric 600 here, 100 there, as NetworkManager's
+# defaults for Wi-Fi and Ethernet.
+cat > "$PKG/usr/lib/systemd/network/80-beize-wlan.network" <<EOF
+# Wi-Fi (ADR 0035): iwd signs in, networkd configures the link like the
+# cable - DHCPv4 and IPv6 router advertisements, DNS and NTP from the
+# network - behind the cable (route metric 600 against 100).
+[Match]
+Type=wlan
+WLANInterfaceType=station
+
+[Network]
+DHCP=yes
+
+[DHCPv4]
+RouteMetric=600
+
+[IPv6AcceptRA]
+# A stable address per network that does not reveal the MAC address, as
+# for the cable.
+Token=prefixstable
+RouteMetric=600
+EOF
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "LGPL-2.1-or-later"
+cpe = ["cpe:2.3:a:intel:inet_wireless_daemon"]
+
+[files]
+image = [
+  "usr/lib/iwd/iwd",
+  "usr/lib/systemd/system/iwd.service",
+  "usr/lib/systemd/network/80-iwd.link",
+  "usr/lib/systemd/network/80-beize-wlan.network",
+  "usr/lib/udev/rules.d/80-beize-iwd.rules",
+  "usr/share/dbus-1/system.d/iwd-dbus.conf",
+  "usr/share/dbus-1/system-services/net.connman.iwd.service",
+]
+build = [
+  { path = "usr/lib/modules-load.d/pkcs8.conf", why = "loads the PKCS#8 key parser at every boot, for kernels that build it as a module; Beize's has it built in (80-wireless.config)" },
+]

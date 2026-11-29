@@ -9,8 +9,15 @@ Type=ether
 [Network]
 DHCP=yes
 
+# The cable comes before Wi-Fi (ADR 0035): route metric 100 here, 600 for
+# Wi-Fi (80-beize-wlan.network), as NetworkManager's defaults. With both
+# connected, everything goes over the cable.
+[DHCPv4]
+RouteMetric=100
+
 [IPv6AcceptRA]
 # Stable address per network that does not reveal the MAC address (RFC 7217)
 # instead of EUI-64; temporary addresses for outgoing connections come from
 # networkd.conf.d/beize.conf.
 Token=prefixstable
+RouteMetric=100

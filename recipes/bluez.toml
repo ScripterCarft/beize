@@ -1,0 +1,70 @@
+# BlueZ (ADR 0035): Linux's Bluetooth stack in user space – bluetoothd
+# pairs and connects devices and hands their audio to PipeWire (its
+# Bluetooth plugin registers SBC, AAC and LC3 with it), input to the kernel
+# (HID over classic and LE). A system service that starts only when an
+# adapter exists: bluetooth.service is wanted by bluetooth.target, which
+# systemd's udev rule wakes with the first adapter (99-systemd.rules).
+# libbluetooth is installed because PipeWire builds against it, as Fedora's
+# bluez-libs. Without bluetoothctl (it needs readline; the shell is the
+# client, ADR 0035 §5), OBEX (file transfer, needs libical), the deprecated
+# hci* tools, the network profile (Bluetooth tethering wants a connection
+# manager), CUPS printing and mesh. btmon, the HCI monitor, is built for
+# the measure branch (ADR 0035); btvirt, BlueZ' virtual controllers, goes
+# onto bz's test medium for the smoke test.
+name = "bluez"
+version = "5.88"
+stage = "target"
+deps = ["gcc", "glibc", "glib", "dbus", "systemd"]
+
+[source]
+latest = { release-monitoring = 10029 }
+url = "https://cdn.kernel.org/pub/linux/bluetooth/bluez-{version}.tar.xz"
+sha256 = "6952c39eb5f8b0ee712cc50ab3bcff03be17c410dd97ca640f4849d9a1653ba3"
+signature = "https://cdn.kernel.org/pub/linux/bluetooth/bluez-{version}.tar.sign"
+signed = "uncompressed"
+keyring = "bluez"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --libexecdir=/usr/lib \
+  --sysconfdir=/etc --localstatedir=/var \
+  --disable-static --enable-library --enable-systemd --enable-udev \
+  --enable-monitor --enable-testing --disable-client --disable-obex \
+  --disable-tools --disable-cups --disable-mesh --disable-midi \
+  --disable-network --disable-manpages --disable-hid2hci --disable-sixaxis \
+  --disable-deprecated --disable-experimental \
+  --with-dbusconfdir=/usr/share \
+  --with-dbussystembusdir=/usr/share/dbus-1/system-services \
+  --with-systemdsystemunitdir=/usr/lib/systemd/system \
+  --with-systemduserunitdir=/usr/lib/systemd/user \
+  --with-udevdir=/usr/lib/udev
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+# main.conf, input.conf and network.conf only state the defaults, all
+# commented out; bluetoothd runs without them. Beize ships only /usr
+# (ADR 0007); a setting that the measure build proves goes into a drop-in
+# with its reason (ADR 0035 §2).
+rm -r "$PKG/etc"
+rm -rf "$PKG/var"
+install -D emulator/btvirt "$PKG/usr/lib/beize/test/btvirt"
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "GPL-2.0-or-later AND LGPL-2.1-or-later"
+cpe = ["cpe:2.3:a:bluez:bluez"]
+
+[files]
+image = [
+  "usr/lib/bluetooth/bluetoothd",
+  "usr/lib/libbluetooth.so.*",
+  "usr/lib/systemd/system/bluetooth.service",
+  "usr/share/dbus-1/system.d/bluetooth.conf",
+  "usr/share/dbus-1/system-services/org.bluez.service",
+]
+build = [
+  { path = "usr/bin/btmon", why = "records every HCI command and event: for the measure branch, where it goes into the image (ADR 0035)" },
+  { path = "usr/share/zsh/**", why = "completion for bluetoothctl, which is not built" },
+  { path = "usr/lib/beize/test/btvirt", why = "virtual Bluetooth controllers over hci_vhci that find each other, on bz's test medium; not for computers" },
+]

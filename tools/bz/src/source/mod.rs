@@ -54,6 +54,11 @@ pub enum Latest {
     /// there only and that release-monitoring.org does not list (Anitya
     /// has a GitHub backend too): `{ github = "ful1e5/Bibata_Cursor" }`.
     Github(String),
+    /// A package Fedora itself maintains as the upstream – its version in
+    /// rawhide, from Fedora's package metadata service (mdapi) – for
+    /// sources only Fedora releases, such as fdk-aac-free:
+    /// `{ fedora = "fdk-aac-free" }`.
+    Fedora(String),
     /// A URL that always serves upstream's current file; newer when its
     /// SHA-256 differs from the pin: `{ file = "https://…" }`.
     File(String),

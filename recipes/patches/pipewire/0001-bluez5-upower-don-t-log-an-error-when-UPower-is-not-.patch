@@ -1,0 +1,46 @@
+From 20bde2937373e92d0e08cb93cd6f7af305028f3c Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Sun, 29 Nov 2026 21:52:27 +0100
+Subject: [PATCH] bluez5: upower: don't log an error when UPower is not running
+
+The native backend asks UPower for the battery level as soon as it
+starts. On a system without UPower (a desktop computer, a minimal
+installation) the bus answers NameHasNoOwner, or ServiceUnknown when
+nothing can be activated, and the reply handler logs that as an error
+on every start of the session manager.
+
+UPower is optional here: the module already subscribes to
+NameOwnerChanged for org.freedesktop.UPower and reads the level once it
+appears. Log the two "not there" answers at debug level and keep the
+error for real failures.
+---
+ spa/plugins/bluez5/upower.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/spa/plugins/bluez5/upower.c b/spa/plugins/bluez5/upower.c
+index 17c324c..ef0ebe5 100644
+--- a/spa/plugins/bluez5/upower.c
++++ b/spa/plugins/bluez5/upower.c
+@@ -51,8 +51,17 @@ static void upower_get_percentage_properties_reply(DBusPendingCall *pending, voi
+ 		return;
+ 
+ 	if (dbus_message_get_type(r) == DBUS_MESSAGE_TYPE_ERROR) {
+-		spa_log_error(backend->log, "Failed to get percentage from UPower: %s",
+-				dbus_message_get_error_name(r));
++		const char *error = dbus_message_get_error_name(r);
++
++		/* UPower is optional: without it there is no battery level to
++		 * report, and NameOwnerChanged tells when it appears. */
++		if (spa_streq(error, DBUS_ERROR_NAME_HAS_NO_OWNER) ||
++		    spa_streq(error, DBUS_ERROR_SERVICE_UNKNOWN)) {
++			spa_log_debug(backend->log, "UPower is not running: %s", error);
++			return;
++		}
++
++		spa_log_error(backend->log, "Failed to get percentage from UPower: %s", error);
+ 		return;
+ 	}
+ 
+-- 
+2.53.0
+

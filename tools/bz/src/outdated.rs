@@ -114,6 +114,15 @@ fn check(source: &Source, version: &str) -> Result<Option<String>> {
             let newest = tag.strip_prefix('v').unwrap_or(tag);
             (compare_versions(newest, version) == Ordering::Greater).then(|| newest.to_owned())
         }
+        Latest::Fedora(package) => {
+            let json = fetch_json(&format!(
+                "https://mdapi.fedoraproject.org/rawhide/srcpkg/{package}"
+            ))?;
+            let newest = json["version"]
+                .as_str()
+                .with_context(|| format!("Fedora's rawhide names no version of {package}"))?;
+            (compare_versions(newest, version) == Ordering::Greater).then(|| newest.to_owned())
+        }
         Latest::File(url) => {
             let file = std::env::temp_dir().join(format!("bz-latest-{}", std::process::id()));
             util::run(

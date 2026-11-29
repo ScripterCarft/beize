@@ -15,6 +15,7 @@ Prüfen aller Quellen: `./bz verify`
 | `alsa` | ALSA Release Team (Package Signing Key v1; signiert alsa-lib und alsa-ucm-conf) | `F04D F507 37AC 1A88 4C4B 3D71 8380 596D A6E5 9C91` | keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys` |
 | `bash` | Chet Ramey | `7C01 35FB 088A AF6C 66C6 50B9 BB58 69F0 64EA 74AB` | GNU-Keyring |
 | `binutils` | Nick Clifton | `3A24 BC1E 8FB4 09FA 9F14 3718 13FC EF89 DD9E 3C4F` | GNU-Keyring |
+| `bluez` | Marcel Holtmann (BlueZ-Maintainer; signiert das unkomprimierte Archiv von sbc, BlueZ, ell und iwd auf kernel.org) | `E932 D120 BC2A EC44 4E55 8F01 06CA 9F5D 1DCF 2659` | keyserver.ubuntu.com; deckungsgleich mit dem kernel.org-pgpkeys-Repository (`keys/06CA9F5D1DCF2659.asc`) |
 | `ca-certificates` | Weder Mozillas `certdata.txt` noch curls PEM-Auszug daraus sind signiert (geprüft 2026-10-09) | Datei per SHA-256 gepinnt, über HTTPS von curl.se, Prüfsumme deckungsgleich mit der veröffentlichten `.sha256` |
 | `coreutils` | Pádraig Brady | `6C37 DC12 121A 5006 BC1D B804 DF6F D971 3060 37D9` | GNU-Keyring |
 | `cryptsetup` | Milan Broz | `2A29 1824 3FDE 4664 8D06 86F9 D9B0 577B D93E 98FC` | kernel.org pgpkeys-Repository |
@@ -26,6 +27,7 @@ Prüfen aller Quellen: `./bz verify`
 | `e2fsprogs` | Theodore Ts'o | `2B69 B954 DBFE 0879 2881 37C9 F2F9 5956 950D 81A3` | keys.openpgp.org |
 | `elfutils` | Aaron Merey (Red Hat) | `6C2B 6315 63B8 D330 578D 3CB4 74FD 3FA2 779E 7073` | keyserver.ubuntu.com; deckungsgleich mit keys.openpgp.org und Arch Linux' `validpgpkeys` |
 | `expat` | Sebastian Pipping | `CB8D E70A 90CF BF6C 3BF5 CC56 9626 2ACF FBD3 AEC6` | keyserver.ubuntu.com |
+| `fdk-aac-free` | Der Maintainer (Wim Taymans) veröffentlicht die Fassung für Fedora unsigniert (geprüft 2026-11-29) | Archiv per SHA-256 gepinnt; dasselbe, aus dem Fedora baut (`sources` nennt es per SHA-512) |
 | `file` | Christos Zoulas. Der Schlüssel lief am 2026-08-15 ab, die Signatur von 5.48 ist vom 2026-06-07 (gültig). Beim nächsten Release den verlängerten Schlüssel holen | `BE04 995B A8F9 0ED0 C0C1 76C4 7111 2AB1 6CB3 3B3A` | keyserver.ubuntu.com; deckungsgleich mit keys.openpgp.org und Arch Linux' `validpgpkeys` |
 | `findutils` | James Youngman | `0CF4 E8D8 7159 3224 8428 32B8 88DD 9E08 C5DD ACB9` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
 | `gawk` | Arnold Robbins | `D196 7C63 7887 1317 7D86 1ED7 DF59 7815 937E C0D2` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
@@ -48,6 +50,7 @@ Prüfen aller Quellen: `./bz verify`
 | `libcap` | Andrew G. Morgan | `38A6 4469 8C69 7873 44E9 54CE 29EE 848A E2CC F3F4` | WKD kernel.org |
 | `libffi` | libffi signiert weder Archive noch Tags (geprüft 2026-10-11) | Archiv per SHA-256 gepinnt; dasselbe, aus dem Arch Linux baut |
 | `libinput` | Peter Hutterer (Red Hat; signiert libinput und libevdev). Alter DSA-1024-Schlüssel von 2003 – schwächer als heute üblich, aber der einzige, mit dem Upstream signiert; Arch Linux prüft gegen denselben | `3C2C 43D9 447D 5938 EF45 51EB E23B 7E70 B467 F0BF` (DSA) | keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys`; signiert die Archive von libevdev und die Tags von libinput |
+| `liblc3` | liblc3 signiert weder Tags (leichtgewichtig) noch Commits und veröffentlicht keine eigenen Archive (geprüft 2026-11-29) | Commit des Release-Tags gepinnt; derselbe Tag, aus dem Arch Linux baut |
 | `libseccomp` | Tom Hromatka (Oracle) | `47A6 8FCE 37C7 D702 4FD6 5E11 356C E62C 2B52 4099` | keyserver.ubuntu.com; Maintainer laut `SECURITY.md` des Projekts |
 | `libsndfile` | David Seifert (Gentoo), signiert mit dem Unterschlüssel `B8D5 315D A000 72C0 A860 889F CE36 E117 202E 3842` | `31D9 5CAB 6D80 D262 244A 1750 A476 20E8 01E4 7E95` | keys.gentoo.org (keyserver.ubuntu.com hat eine 2022 abgelaufene Fassung; diese gilt bis 2029-01-01); deckungsgleich mit Arch Linux' `validpgpkeys` |
 | `libxcrypt` | Björn Esser | `678C E3FE E430 3115 96DB 8C16 F52E 9800 7594 C21D` | keyserver.ubuntu.com; deckungsgleich mit `libxcrypt-gpgkey.asc` im Release |

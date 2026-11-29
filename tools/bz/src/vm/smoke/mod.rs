@@ -44,6 +44,7 @@ use crate::{layout, secureboot, tree, util};
 mod access;
 mod desktop;
 mod integrity;
+mod radio;
 mod sound;
 mod trust;
 mod updates;
@@ -159,7 +160,7 @@ impl Scenario {
                 "The shell's menus and dialogs open, act and close as on macOS, polkit's too"
             }
             Sound => {
-                "An app's sound through libpulse reaches the card; rtkit gives PipeWire real time"
+                "Sound reaches the card, rtkit gives real time; Bluetooth and Wi-Fi come with their hardware"
             }
             Gallery => "The gallery: every state of the desktop, light and dark, as pictures",
             Animations => {

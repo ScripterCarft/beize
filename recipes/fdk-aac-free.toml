@@ -1,0 +1,39 @@
+# AAC for Bluetooth (ADR 0035): AirPods speak only SBC and AAC, and AAC
+# sounds audibly better. fdk-aac-free is Fraunhofer's FDK AAC with the
+# patent-encumbered parts (HE-AAC, SBR, PS) removed, maintained by Wim
+# Taymans (PipeWire) for Fedora, which ships it; plain AAC-LC is what A2DP
+# uses. PipeWire's Bluetooth plugin links it. Built with autotools, as
+# Fedora: the CMake list still names the sources the stripped version
+# removed.
+name = "fdk-aac-free"
+version = "2.0.3"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+# Only Fedora releases it: newer when Fedora's rawhide has a newer one.
+latest = { fedora = "fdk-aac-free" }
+url = "https://wtaymans.fedorapeople.org/fdk-aac-free-{version}.tar.gz"
+sha256 = "2dc6952b70283888994ae6e551a79039781f0a64c67fb637bffd5a8f483c34c5"
+unsigned = "fdk-aac-free is published unsigned by its maintainer for Fedora (checked 2026-11-29); archive pinned by SHA-256, the one Fedora builds (its lookaside `sources` names the same archive by SHA-512 d5dcb11d…)"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --disable-static
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "FDK-AAC"
+# No CPE: the NVD lists no product for the library (checked 2026-11-29;
+# fdkaac_project:fdkaac is a command-line encoder built on it, and the
+# library's Android entries are filed under Android).
+cpe = []
+
+[files]
+image = [
+  "usr/lib/libfdk-aac.so.*",
+]

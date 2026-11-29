@@ -1,0 +1,37 @@
+# The SBC codec (ADR 0035): the codec every Bluetooth headphone speaks
+# (A2DP's mandatory one) and mSBC, the wideband voice of the headset
+# profile. From BlueZ's maintainers, as Fedora's sbc. PipeWire's Bluetooth
+# plugin links it. Without the tools (sbcenc, sbcdec, sbcinfo) and the
+# tester, which are for developers.
+name = "sbc"
+version = "2.2"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 16338 }
+url = "https://cdn.kernel.org/pub/linux/bluetooth/sbc-{version}.tar.xz"
+sha256 = "a1ada76ef35e5af9c2fbd063754dc9e37a8d989417c6eb1ecebb089b1383ae9e"
+signature = "https://cdn.kernel.org/pub/linux/bluetooth/sbc-{version}.tar.sign"
+signed = "uncompressed"
+keyring = "bluez"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib \
+  --disable-static --disable-tools --disable-tester
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-11-29).
+license = "GPL-2.0-or-later AND LGPL-2.1-or-later"
+# No CPE: the NVD lists no product for it (checked 2026-11-29).
+cpe = []
+
+[files]
+image = [
+  "usr/lib/libsbc.so.*",
+]
