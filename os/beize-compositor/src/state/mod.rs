@@ -205,6 +205,9 @@ pub struct State {
     /// The background and the glass, drawn for the screen's size and the
     /// appearance (`backdrop_for`, numbered by `backdrops`).
     backdrop: Option<Backdrop>,
+    /// The other appearance's, drawn and measured ahead for the same size:
+    /// switching chooses it instead of drawing (late frames on 0.5.134).
+    backdrop_spare: Option<Backdrop>,
     backdrop_for: Option<(Size<i32, Physical>, Appearance)>,
     backdrop_retry: Option<Duration>,
     backdrops: u64,
@@ -404,6 +407,7 @@ impl State {
             decorations: Decorations::default(),
             appearance: Appearance::chosen(),
             backdrop: None,
+            backdrop_spare: None,
             backdrop_for: None,
             backdrop_retry: None,
             backdrops: 0,

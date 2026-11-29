@@ -142,10 +142,36 @@ impl State {
             return;
         };
         // The background and the glass, once per size and appearance: drawn
-        // with this frame, ahead of it.
+        // with this frame, ahead of it. The other appearance's is drawn and
+        // measured the frame after, still under the black the desktop fades
+        // in from, so that switching only chooses.
         let want = (area.size.to_physical(1), self.appearance);
-        if self.backdrop_for != Some(want) && self.backdrop_retry.is_none_or(|retry| began >= retry)
+        let retry_due = self.backdrop_retry.is_none_or(|retry| began >= retry);
+        if self.backdrop_for != Some(want)
+            && let Some(spare) = self.backdrop_spare.take_if(|s| s.is_for(want.0, want.1))
         {
+            spare.chosen();
+            self.backdrop_spare = self.backdrop.replace(spare);
+            self.backdrop_for = Some(want);
+        } else if self.backdrop_for == Some(want)
+            && retry_due
+            && !self
+                .backdrop_spare
+                .as_ref()
+                .is_some_and(|s| s.is_for(want.0, want.1.other()))
+        {
+            self.backdrops += 1;
+            self.backdrop_spare =
+                match Backdrop::new(gpu.renderer(), want.0, want.1.other(), self.backdrops) {
+                    Ok(spare) => Some(spare),
+                    Err(e) => {
+                        warn!("drawing the other appearance's background ahead: {e}");
+                        self.backdrop_retry = Some(began + Duration::from_secs(1));
+                        None
+                    }
+                };
+        }
+        if self.backdrop_for != Some(want) && retry_due {
             self.backdrops += 1;
             self.backdrop = match Backdrop::new(gpu.renderer(), want.0, want.1, self.backdrops) {
                 Ok(backdrop) => {
@@ -240,8 +266,11 @@ impl State {
         let upper = scene::lend(source, true, shown, &mut elements);
         let mut plated = false;
         let mut measuring = false;
+        if let Some(spare) = &mut self.backdrop_spare {
+            measuring = spare.measure(gpu.renderer());
+        }
         if let Some(backdrop) = &mut self.backdrop {
-            measuring = backdrop.measure(gpu.renderer());
+            measuring |= backdrop.measure(gpu.renderer());
             let glass = plate.map(|band| backdrop.plate(band));
             plated = glass.is_some();
             self.shell_windows.set_tone(backdrop.bar_tone(plated));

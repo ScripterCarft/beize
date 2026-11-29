@@ -48,6 +48,14 @@ pub enum Appearance {
 }
 
 impl Appearance {
+    /// The one it is not: the background drawn ahead for it.
+    pub fn other(self) -> Appearance {
+        match self {
+            Appearance::Light => Appearance::Dark,
+            Appearance::Dark => Appearance::Light,
+        }
+    }
+
     /// As the user chose it last (`keep`), else light, as macOS starts.
     /// `BEIZE_APPEARANCE=dark` or `light` in the desktop's environment wins
     /// (tests and screenshots).
@@ -226,6 +234,8 @@ pub struct Backdrop {
     /// The same, as the glass reads it.
     picture: VkTexture,
     tone: Tone,
+    /// The strip's luminance once measured (`measure`), for `chosen`.
+    luminance: Option<f64>,
     /// The strip behind the menu bar on its way back from the GPU; until
     /// it is (`measure`), `tone` is what the appearance suggests.
     measuring: Option<VkMapping>,
@@ -264,6 +274,7 @@ impl Backdrop {
             wallpaper,
             picture,
             tone: appearance.tone(),
+            luminance: None,
             measuring,
             scrim,
             plate: (Id::new(), CommitCounter::default(), None),
@@ -345,6 +356,19 @@ impl Backdrop {
         }
     }
 
+    /// Whether it is the background for a screen of `size` in `appearance`.
+    pub fn is_for(&self, size: Size<i32, Physical>, appearance: Appearance) -> bool {
+        self.size == size && self.appearance == appearance
+    }
+
+    /// Chosen again, drawn and measured ahead (`State` keeps both
+    /// appearances' per size): says its tone as `measure` did.
+    pub fn chosen(&self) {
+        if let Some(luminance) = self.luminance {
+            say_tone(luminance, self.tone);
+        }
+    }
+
     /// Takes the tone from the strip read back once the GPU is done with
     /// it: a frame or two after the background is drawn, never waiting.
     /// Whether it is still on its way.
@@ -353,7 +377,12 @@ impl Backdrop {
             return self.measuring.is_some();
         };
         match renderer.map_texture(&mapping) {
-            Ok(pixels) => self.tone = tone(pixels, self.size.w),
+            Ok(pixels) => {
+                let luminance = luminance(pixels, self.size.w);
+                self.tone = tone_of(luminance);
+                self.luminance = Some(luminance);
+                say_tone(luminance, self.tone);
+            }
             Err(e) => tracing::warn!("measuring the background: {e}; ink as the appearance has it"),
         }
         false
@@ -572,24 +601,39 @@ pub enum Behind {
 /// a frame blends it (on the colours as encoded): the mean relative
 /// luminance of its strip `pixels`, `width` wide, against white ink's
 /// least contrast.
-fn tone(pixels: &[u8], width: i32) -> Tone {
+///
+/// Each row's 256 linear values once: a `powf` per value and row, not
+/// three per pixel (1.9 ms for 2560 × 32 on the owner's PC, a late frame
+/// at each switch on 0.5.134).
+fn luminance(pixels: &[u8], width: i32) -> f64 {
     let width = width.max(1) as usize;
     let mut sum = 0.0;
     let mut n = 0.0;
-    for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
-        let keep = 1.0 - scrim_alpha((i / width) as i32);
-        let linear = |c: u8| f64::from(decoded(f32::from(c) / 255.0 * keep));
-        sum += 0.2126 * linear(p[0]) + 0.7152 * linear(p[1]) + 0.0722 * linear(p[2]);
-        n += 1.0;
+    for (y, row) in pixels.chunks(width * 4).enumerate() {
+        let keep = 1.0 - scrim_alpha(y as i32);
+        let linear: [f64; 256] =
+            std::array::from_fn(|c| f64::from(decoded(c as f32 / 255.0 * keep)));
+        for p in row.as_chunks::<4>().0 {
+            sum += 0.2126 * linear[usize::from(p[0])]
+                + 0.7152 * linear[usize::from(p[1])]
+                + 0.0722 * linear[usize::from(p[2])];
+            n += 1.0;
+        }
     }
-    let luminance = sum / f64::max(n, 1.0);
-    let tone = if luminance > WHITE_UP_TO {
+    sum / f64::max(n, 1.0)
+}
+
+fn tone_of(luminance: f64) -> Tone {
+    if luminance > WHITE_UP_TO {
         Tone::Light
     } else {
         Tone::Dark
-    };
+    }
+}
+
+/// The line the smoke waits for (`DARK_MEASURED`).
+fn say_tone(luminance: f64, tone: Tone) {
     tracing::info!("background behind the menu bar: luminance {luminance:.3}, {tone:?}");
-    tone
 }
 
 /// The scrim: one column, stretched across the screen; black,
@@ -1022,4 +1066,28 @@ fn changed_in<E: Element>(
                     .any(|d| Rectangle::new(d.loc + n.geometry.loc, d.size).overlaps(region))
             })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table gives what decoding each pixel's colours gave, scrim and all.
+    #[test]
+    fn the_luminance_table_matches_decoding_each_pixel() {
+        let width = 37;
+        let rows = BAR_STRIP as usize;
+        let pixels: Vec<u8> = (0..width * rows * 4)
+            .map(|i| (i * 131 % 256) as u8)
+            .collect();
+        let mut sum = 0.0;
+        for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            let keep = 1.0 - scrim_alpha((i / width) as i32);
+            let linear = |c: u8| f64::from(decoded(f32::from(c) / 255.0 * keep));
+            sum += 0.2126 * linear(p[0]) + 0.7152 * linear(p[1]) + 0.0722 * linear(p[2]);
+        }
+        let expected = sum / (width * rows) as f64;
+        let got = luminance(&pixels, width as i32);
+        assert!((got - expected).abs() < 1e-9, "{got} against {expected}");
+    }
 }
