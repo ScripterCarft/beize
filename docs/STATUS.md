@@ -6,8 +6,8 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
 ## Stand (29.11.2026)
 
 - **M3 Compositor:** Desktop mit Shell (ADR 0028 (a)–(f)) läuft auf dem PC des Besitzers
-  (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6. **Messbau 0.5.135**
-  (Branch/Tag `measure/desktop-0.5.135`) ist am 29.11. getestet und ausgewertet (unten): der
+  (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6. **Messbau 0.5.136**
+  (Tag `measure/desktop-0.5.136`, lokal) ist am 29.11. getestet und ausgewertet (unten): der
   **letzte Messbau vor Phase D** (Besitzer, 29.11.).
 - **Animationen (ADR 0032) fertig, auf Hardware abgenommen** (0.5.131: „viel besser“, 0.5.132:
   „sah schon gut aus“). Schließen animiert seit 0.5.132 auf Hardware (Beize-UI-Apps rissen beim
@@ -18,22 +18,19 @@ Messwerte der Hardware-Tests in `~/hw-logs/results-*`. Hier wird ersetzt, nicht 
   26.3.1, LLVM 23.1.6, Vulkan 1.4.369, linux-firmware 20261124, neun Basis-Pakete, Rust-Locks.
   xkeyboard-config bleibt 2.48 (#20). Dependabot #45 (parley 0.13, skrifa 0.49, resvg 0.50,
   xkbcommon 0.9) rot: parleys API (`Layout::align`) – gehört zur Schrift im UI-Overhaul.
-- **0.5.135 ausgewertet (29.11.,** `~/hw-logs/results-20261129-121345`**):**
-  1. **Hell/Dunkel: gelöst.** 6 Wechsel, 0 Tintensprünge (genau ein Ton an die Shell je
-     Wechsel), 2 späte Bilder in 50 ms nach allen 6 zusammen (0.5.134: 16 bei 8, zwei je
-     Wechsel).
-  2. **„late (GPU)“: Shell und Terminal widerlegt.** Sie brauchen auf der GPU im Mittel 0,12 ms
-     je Bild (Shell 731 Bilder, längstes 0,17 ms; Terminal 1172, längstes 0,80 ms). Von 31
-     Compositor-Bildern, die > 1 ms warteten, bevor die GPU begann, war bei **30 kein Client**
-     auf der GPU (bei einem das Terminal). Mittel gewartet 2,23 ms (max 4,55) vor 1,10 ms
-     Arbeit: die Zeit von `queue_submit` bis zum Beginn auf der GPU, bei leerer GPU – also
-     NVK/nouveau (Einreichen, GSP), nicht die Clients. Nicht weiter untersucht; ein
-     Werkzeug dafür wäre die Zeit von Submit bis zum ersten Zeitstempel je Bild in Mesa.
-  3. **Menüs:** 43-mal geschlossen, 49 späte Bilder dabei. Der Besitzer sah beim Wechsel mit
-     den Pfeiltasten: „sieht aus wie 10 fps, hängt bisschen“. **Behoben (9cf9036):** Jeder
-     Wechsel schloss das Popup (eigenes Bild, 0,2 s Ausblenden) und öffnete ein neues; jetzt
-     setzt die Shell dasselbe Popup um (`xdg_popup.reposition`), wie macOS sofort. Auf
-     Hardware zu bestätigen im Messbau zur Skalierung (Besitzer, 29.11.).
+- **0.5.136 ausgewertet (29.11.,** `~/hw-logs/results-20261129-181215`**):**
+  1. **Menüwechsel: gelöst.** 47 Wechsel entlang der Leiste, 3 späte Bilder in 250 ms danach
+     (0.5.135: 49 späte bei 43 Schließen, „sieht aus wie 10 fps“). Das Umsetzen des Popups
+     (9cf9036) trägt.
+  2. **Skalierung auf Hardware:** EDID 600 × 340 mm → 108 ppi → Vorgabe 1, Zeiger 24 px.
+     `BEIZE_SCALE=1.25` vom Besitzer angesehen: „alles richtig“, auf 1440p erwartungsgemäß
+     groß (wie 125 % unter Windows dort zu groß) – die Vorgabe 1 stimmt.
+  3. 11 späte Bilder in der Sitzung, keine Warnung: 2 beim Start des Compositors (Moduswechsel
+     60 → 240 Hz im ersten Commit 76 ms, erste Szene 19 ms), 9 „GPU“ – die bekannte Zeit von
+     `queue_submit` bis zum Beginn auf der leeren GPU (NVK/nouveau, 0.5.135 belegt: kein
+     Client auf der GPU). Nicht weiter untersucht; Werkzeug wäre die Zeit von Submit bis zum
+     ersten Zeitstempel je Bild in Mesa.
+  4. B4-Abläufe (Ausblenden/Dock, Titel): vom Besitzer ohne Befund getestet.
 - **Upstream:** `docs/upstream.md` (27.11. geprüft): nouveau GSP-IRQDEST in Mainline (7.4, Cc
   stable); systemd #44842 „needs-rework“, v2 und die run0-Fassung für main liegen in `~/upstream`.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
@@ -47,11 +44,13 @@ entfallen). B4 gepusht (9cf9036, abbeae6, 296fc5b, a92cd7a). Das Gutachten zum E
 minimiertes Fenster zurück, Unmap vergisst „ausgeblendet“, ein umgesetztes Menü zeichnet erst
 in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 
-**Nächster Schritt:**
-1. Phase C ohne eigene Oberfläche: **C0 Skalierung nach ADR 0034** (angenommen 29.11.: gleiche
-   physische Größe überall, keine Prozent-Stufen; Schritte 1–5 erledigt, weiter mit 6, dem Messbau), dann Ton, dann Updates. Apps installieren:
-   der Besitzer möchte ein eigenes Format, aber jede App wie bei macOS installierbar (z. B.
-   JetBrains Toolbox) – vor dem Bau gemeinsam besprechen. Mitteilungen bekommt das Facelift.
+**Nächster Schritt (neuer Chat):** Phase C ohne eigene Oberfläche weiter, **C0 ist fertig**.
+1. **Ton** (C2): erst PipeWire (#17, es gibt noch kein Rezept; Vorbild Fedora/GNOME:
+   pipewire + wireplumber als User-Units, `pipewire-pulse` für Apps), dann Systemklänge in
+   der Shell. Plan und ADR vor dem Bau.
+2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR.
+3. **Apps installieren** (C3): der Besitzer möchte ein eigenes Format, aber jede App wie bei
+   macOS installierbar (z. B. JetBrains Toolbox) – vor dem Bau gemeinsam besprechen.
    Was der Besitzer will (29.11.): kein Store mit Such-UI nötig, sondern ein verlässliches
    System in Beize – saubere Deinstallation, Updates überwacht, Sicherheitslücken erkannt,
    schnell; Beize hat die Oberhand und sieht jede App genau. Kein Einpflegen jeder App von
@@ -62,67 +61,21 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
    wie `recipes/*.toml` (gepinnte, signierte Quellen der Hersteller, release-monitoring),
    Sandbox und Identität je App über die App-Unit, SBOM/CVE wie `bz cve`; Docker ist ein
    Systemdienst, kein App-Fall. Vor dem ADR Optionen mit Abwägung vorlegen.
-2. Ein Messbau vor D: die Skalierung je Bildschirm (C0), die der Besitzer genau prüft, und
-   der Menüwechsel (Besitzer, 29.11.).
+4. Mitteilungen bekommt das Facelift. Kein Messbau mehr vor Phase D.
 
-**C0 Schritt 1 erledigt (5207246, 29.11.):** Der Compositor zeichnet mit dem Faktor des
-Ausgangs (`scale.rs`, `State::scale()`, `BEIZE_SCALE` eingerastet wie Mutter, nie unter 1;
-`bz debug --scale F`). Belegt: bei Faktor 1 alle 28 Galeriebilder pixelgleich bis auf die
-Uhrzeit (Vergleich mit Gegenprobe); 3840×2160 mit 1,5 legt wie 1440p an, Ecken, Glas,
-Schatten, Einrasten und Zeiger (36 px aus 48) stimmen (Probe `~/scratch/scale-probe.sh`).
-Was die Probe fand: Der Damage-Tracker der Ausgabe rechnete fest mit 1,0 (Flächen in 1×);
-das Theme behält nur 24/48 px (jetzt nächstgrößere Größe flächengetreu verkleinert).
-
-**C0 Schritt 2 erledigt (4354fa9, 29.11.):** Apps zeichnen mit dem Faktor. Szenen bleiben
-in Punkten; `Scene::quads(…, scale)` rastert: Rechteckkanten auf Pixeln, Kreise, Striche und
-Dreiecke exakt, Glyphen in Größe × Faktor, Symbole und Bilder ebenso. Beize UI je Fläche
-`wp_fractional_scale_v1` + `wp_viewport`, Swapchain in Pixeln, ein neuer Faktor zeichnet wie
-ein Configure. Compositor: Global, jede Fläche hört den Faktor (Anlage, jeder Commit,
-Änderung am Ausgang), aufgerundet als `preferred_buffer_scale` für Apps ohne Protokoll;
-Titelleisten fremder Apps mit dem Faktor gerastert. Belegt: Faktor 1 pixelgleich bis auf die
-Uhr; 4K mit 1,5 Text, Menüs und Terminal scharf in 1440p-Größe.
-
-**C0 Schritt 3 erledigt (dfe9f3e, 29.11.):** Die Shell liegt in Punkten.
-- App-Symbole tragen alle Größen ihres Themes (`beize_draw::IconFiles`); die Datei wählt erst
-  `Scene::quads` nach Größe × Faktor (Icon Theme Specification). Vorher galt die Datei für
-  56 px überall: Alt+Tab und das Abzeichen des Dialogs bekamen sie verkleinert, bei 1,5 das
-  Dock hochgezogen.
-- Zeigerbilder von Clients sind so groß wie ihre Fläche in Punkten, aus dem Puffer auf den
-  Faktor umgerechnet, beim Wechsel des Faktors neu (wie Mutter). Vorher Pixel für Pixel, der
-  Hotspot (Punkte) als Pixel genommen.
-- `measures::SCALE` heißt `MACOS_TO_BEIZE`; Kommentare sagen Punkte, wo sie Punkte meinen.
-- Rundungen in Punkten bleiben (wie GTK 4: ganze logische Einheiten, der Renderer rastet auf
-  Pixel); Regel an der Szene und in ADR 0034 §5. Belegt: alle 28 Galeriebilder pixelgleich
-  (auch die Uhr); Tests mit Gegenprobe.
-
-**C0 Schritt 4 erledigt (71aaee4, 29.11.):** Ohne `BEIZE_SCALE` kommt der Faktor aus dem
-EDID (`scale::default`), wie Mutters `calculate_scale` (Quelltext main 24.11. gelesen):
-- ppi über die Diagonale ÷ 109, der nächste von Mutters angebotenen Faktoren (1–4 in
-  Schritten bis Vierteln, ganze Punkte, ≥ 600 × 600 Punkte). Hält den Schirm des Besitzers
-  auch bei gerundetem EDID auf 1.
-- Unter 20" Bezug ≈ 134 ppi (Mutters 135/110), nach Größe statt Anschluss wie Mutter.
-- 0 mm oder Seitenverhältnis als Größe → 1. Die „4K → 2“-Regel im ADR war falsch belegt
-  (weder Mutter noch KWin), ADR berichtigt.
-- Belegt: Unit-Tests mit den ADR-Beispielen, drei Gegenproben; 28 Galeriebilder pixelgleich.
-  QEMU meldet bei jeder Auflösung 100 ppi → die VM bekommt 1.
-
-**C0 Schritt 5 erledigt (d146642, 34244c2, 74efde2, 29.11.):** Die Galerie zeigt jeden
-Zustand auf HD (1), 1440p (1) und 4K (1,5), in `build/gallery/{hd,1440p,4k}/`, ~5 min.
-- Faktor über `~/.config/environment.d` wie ein Nutzer; Klicks in Punkten (dem Tablet die
-  Bildschirmgröße in Punkten); Menüleisten- und Dock-Prüfung in Punkten × `Machine::scale`.
-- Jedes 4K-Bild, auf 1440p verkleinert, gleicht dem 1440p-Bild (im Mittel 0,5 von 255).
-- Fund: Der ins Bild gezeichnete Zeiger (ohne Cursor-Ebene) war bei 1,5 zu groß und
-  abgeschnitten – Smithays `from_buffer` nimmt ohne `src` die Punktgröße als Quelle.
-  Behoben. Bibata behält zusätzlich 32 und 40 px (Theme 2 → 3,6 MB).
-- Kein Gate-Szenario läuft bei Faktor ≠ 1: Den Zeiger und alles bei 1,5 belegt nur die
-  Galerie (Augenschein). Ein Szenario bei 1,5 kostet ~2 min je Gate; erst wenn das
-  Facelift Skalierungsfehler zeigt.
-
-**C0 Schritt 6: Messbau 0.5.136 liegt auf dem Stick** (29.11., Tag lokal, Smoke grün); der Besitzer
-prüft auf 1440p Faktor 1 (sieht aus wie bisher), als Probe `BEIZE_SCALE=1.25` in
-`~/.config/environment.d/60-beize-scale.conf`, dazu die B4-Abläufe (Menüwechsel mit Pfeilen,
-Ausblenden/Dock, Titel). `hw-test.sh` misst nur den Menüwechsel (späte Bilder); der
-Zeiger zeigt auf Hardware die Cursor-Ebene, den gezeichneten Weg sieht er nicht.
+**C0 Skalierung fertig (ADR 0034, 29.11.; 5207246 … 74efde2, Hardware 0.5.136):**
+- Compositor und Beize UI zeichnen mit dem Faktor des Ausgangs (`scale.rs`,
+  `wp_fractional_scale_v1` + `wp_viewporter`), Szenen in Punkten, Kanten auf Pixeln; Faktor 1
+  pixelgleich zu vorher (Galerie).
+- Vorgabe aus dem EDID wie Mutters `calculate_scale` (ppi/109, Mutters Faktorenmenge, unter
+  20" ≈ 134 ppi, ohne Größe 1); `BEIZE_SCALE` in `~/.config/environment.d` geht vor
+  (`bz debug --scale`). Die Einstellungen (benannte Größen, ADR §3) kommen mit dem Facelift.
+- Galerie in drei Größen: `build/gallery/{hd,1440p,4k}/` (4K mit 1,5). QEMU meldet immer
+  100 ppi, die VM bekommt also 1 ohne `--scale`.
+- Zeiger: Bibata 24/32/40/48 px, die nächstgrößere flächengetreu verkleinert; der ins Bild
+  gezeichnete Zeiger liest sein ganzes Bild (Smithays `from_buffer` ohne `src`, 34244c2).
+- Offen: Kein Gate-Szenario läuft bei Faktor ≠ 1; 1,5 belegt nur die Galerie (Augenschein).
+  Ein Szenario kostet ~2 min je Gate – erst, wenn das Facelift Skalierungsfehler zeigt.
 
 **Was sich mit B3.2/B3.3 sichtbar änderte** (Regeln aus ADR 0033, keine neuen Werte):
 Dialog-Radius 26 → 28; Feld und Menü-Hervorhebung Radius 10 → 12, die Hervorhebung 4 statt 6
@@ -253,7 +206,7 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
 ### Phase C: Systeme, je mit eigenem ADR, auf A und B
 
 0. **Skalierung je Bildschirm** (Besitzer 28.11.: in HD groß, auf 1440p wie heute, auf 4K
-   kleiner): ADR 0034, Schritte 1–5 erledigt (oben).
+   kleiner): ADR 0034, **fertig** (oben).
    Vorbild Mutter/KWin/niri: Skalierung je Ausgang nach physischer Größe und Abstand
    (EDID-mm → ppi), gebrochen über `wp_fractional_scale_v1` + `wp_viewporter`; Beize UI zeichnet
    in logischen Punkten. Eigenes ADR, vor den Einstellungen (dort wählbar). Die Tokens sind dafür
