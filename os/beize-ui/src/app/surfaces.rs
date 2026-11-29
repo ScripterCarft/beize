@@ -234,7 +234,15 @@ impl App {
         window.destroy(gpu);
         self.renderer.forget(id);
         if let Some(j) = self.state.surfaces.iter().position(|s| s.id == id) {
-            self.state.surfaces.swap_remove(j).wl.destroy();
+            let surface = self.state.surfaces.swap_remove(j);
+            // Before their surface, as the protocols want.
+            if let Some(fractional) = &surface._fractional {
+                fractional.destroy();
+            }
+            if let Some(viewport) = &surface.viewport {
+                viewport.destroy();
+            }
+            surface.wl.destroy();
         }
         if self.state.keyboard_on == Some(id) {
             self.state.keyboard_on = None;
@@ -256,6 +264,15 @@ impl App {
         self.next_id += 1;
         let qh = self.queue.handle();
         let wl = self.state.compositor.create_surface(&qh, ());
+        // Before the first commit: the scale comes ahead of the first
+        // configure, and the first frame is drawn at it.
+        let (fractional, viewport) = match &self.state.scaling {
+            Some((fractional, viewporter)) => (
+                Some(fractional.get_fractional_scale(&wl, &qh, id)),
+                Some(viewporter.get_viewport(&wl, &qh, ())),
+            ),
+            None => (None, None),
+        };
         let role = role(&self.globals, &qh, &wl, id)?;
         wl.commit();
         let info = vk::WaylandSurfaceCreateInfoKHR::default()
@@ -276,6 +293,10 @@ impl App {
         self.state.surfaces.push(Surface {
             id,
             wl,
+            scale: SCALE_ONE,
+            next_scale: None,
+            _fractional: fractional,
+            viewport,
             asked: (0, 0),
             activated: false,
             maximized: false,

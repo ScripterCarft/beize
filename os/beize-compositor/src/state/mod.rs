@@ -74,6 +74,7 @@ use smithay::wayland::dmabuf::{
 };
 use smithay::wayland::drm_syncobj::{DrmSyncobjHandler, DrmSyncobjState, supports_syncobj_eventfd};
 use smithay::wayland::fifo::{FifoBarrierCachedState, FifoManagerState};
+use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::idle_inhibit::{IdleInhibitHandler, IdleInhibitManagerState};
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::presentation::{PresentationState, Refresh};
@@ -91,9 +92,9 @@ use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::xdg_activation::XdgActivationState;
 use smithay::{
     delegate_commit_timing, delegate_compositor, delegate_cursor_shape, delegate_data_device,
-    delegate_dmabuf, delegate_drm_syncobj, delegate_fifo, delegate_idle_inhibit, delegate_output,
-    delegate_presentation, delegate_seat, delegate_shm, delegate_viewporter,
-    delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_dmabuf, delegate_drm_syncobj, delegate_fifo, delegate_fractional_scale,
+    delegate_idle_inhibit, delegate_output, delegate_presentation, delegate_seat, delegate_shm,
+    delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
 };
 use tracing::{error, info, warn};
 
@@ -159,6 +160,7 @@ pub struct State {
     _fifo: FifoManagerState,
     _commit_timing: CommitTimingManagerState,
     _viewporter: ViewporterState,
+    _fractional_scale: FractionalScaleManagerState,
     pub activation: XdgActivationState,
     _idle_inhibit: IdleInhibitManagerState,
 
@@ -382,6 +384,9 @@ impl State {
             // Video players and browsers crop and scale their buffers;
             // Smithay applies it to what a surface shows (its view).
             _viewporter: ViewporterState::new::<State>(&display),
+            // Apps draw at the screen's scale (ADR 0034 §5): told it per
+            // surface (`tell_scale`).
+            _fractional_scale: FractionalScaleManagerState::new::<State>(&display),
             activation: XdgActivationState::new::<State>(&display),
             // Video players and presentations keep the screen on (`idle`).
             _idle_inhibit: IdleInhibitManagerState::new::<State>(&display),

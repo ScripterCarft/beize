@@ -31,6 +31,13 @@ use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::
     Shape as CursorShape, WpCursorShapeDeviceV1,
 };
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
+use wayland_protocols::wp::fractional_scale::v1::client::{
+    wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+    wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+};
+use wayland_protocols::wp::viewporter::client::{
+    wp_viewport::WpViewport, wp_viewporter::WpViewporter,
+};
 use wayland_protocols::xdg::activation::v1::client::{
     xdg_activation_token_v1::{self, XdgActivationTokenV1},
     xdg_activation_v1::XdgActivationV1,
@@ -208,10 +215,23 @@ pub enum Align {
     Beside,
 }
 
+/// A whole scale, in the 120ths wp_fractional_scale_v1 counts in.
+pub(crate) const SCALE_ONE: u32 = 120;
+
 /// What the compositor tells of one window.
 pub(crate) struct Surface {
     pub(crate) id: WindowId,
     pub(crate) wl: WlSurface,
+    /// The screen's scale for it (ADR 0034 §5), in 120ths: its buffer is
+    /// its size in points times it, the viewport says the size in points.
+    /// 1 where the compositor offers no wp_fractional_scale_v1 or
+    /// wp_viewporter.
+    pub(crate) scale: u32,
+    /// The scale the compositor asked for last, taken with the next frame
+    /// as a configure is (`apply_configures`).
+    next_scale: Option<u32>,
+    _fractional: Option<WpFractionalScaleV1>,
+    pub(crate) viewport: Option<WpViewport>,
     /// From the last configure; 0 means "choose".
     pub(crate) asked: (i32, i32),
     /// The window is the active one, maximized, fullscreen (the last
@@ -288,6 +308,8 @@ pub(crate) struct State {
     cursor_shown: Option<CursorShape>,
     /// xdg-activation; none where the compositor lacks it.
     activation: Option<XdgActivationV1>,
+    /// Drawing at the screen's scale (ADR 0034 §5): both, or none.
+    scaling: Option<(WpFractionalScaleManagerV1, WpViewporter)>,
     /// Tokens made for apps to start (`App::ask_activation_token`), by app
     /// id, not yet taken.
     tokens: Vec<(String, String)>,
@@ -309,11 +331,18 @@ impl State {
     /// Hands each window that takes a frame (`App::ready`) the compositor's
     /// latest configure, as GTK's frame clock takes a new size with the
     /// next frame: only the configure the frame is drawn for is
-    /// acknowledged, sizes in between are passed over.
+    /// acknowledged, sizes in between are passed over. A new scale is
+    /// drawn as a configure.
     fn apply_configures(&mut self) {
         for surface in &mut self.surfaces {
             if !surface.ready() {
                 continue;
+            }
+            if let Some(scale) = surface.next_scale.take()
+                && scale != surface.scale
+            {
+                surface.scale = scale;
+                surface.events.configured = true;
             }
             let Some(ack) = surface.next.ack.take() else {
                 continue;
@@ -412,6 +441,10 @@ impl App {
                 cursor_shown: None,
                 activation: globals.bind(&qh, 1..=1, ()).ok(),
                 tokens: Vec::new(),
+                scaling: globals
+                    .bind(&qh, 1..=1, ())
+                    .ok()
+                    .zip(globals.bind(&qh, 1..=1, ()).ok()),
             },
             globals,
             seat,

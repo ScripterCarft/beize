@@ -299,8 +299,9 @@ impl State {
             if let Some(before) = before.filter(|b| *b != mode) {
                 output.delete_mode(before);
             }
-            // The panels hear the new size.
+            // The panels hear the new size, every surface the scale.
             layer_map_for_output(output).arrange();
+            self.tell_scales();
             return;
         }
         let output = WlOutput::new(
@@ -336,6 +337,7 @@ impl State {
             }
         }
         layer_map_for_output(&output).arrange();
+        self.tell_scales();
         self.space.unmap_output(&before);
         self.display.disable_global::<State>(before_global.clone());
         let removed =

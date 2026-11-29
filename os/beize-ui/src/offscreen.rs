@@ -76,6 +76,7 @@ impl Offscreen {
             view: self.view,
             format: FORMAT,
             size: self.size,
+            scale: 1.0,
             after: After::Read(self.readback.buffer),
             via: None,
         };

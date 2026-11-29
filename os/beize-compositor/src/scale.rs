@@ -14,8 +14,36 @@
 //! points at its edges.
 
 use beize_draw::tokens::Elevation;
-use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform};
+use smithay::wayland::compositor::{SurfaceData, send_surface_state, with_states};
+use smithay::wayland::fractional_scale::with_fractional_scale;
 use tracing::{info, warn};
+
+use crate::state::State;
+
+impl State {
+    /// Tells `surface` the screen's scale (ADR 0034 §5, §6): exact over
+    /// wp_fractional_scale_v1, which Beize UI, GTK 4, Qt 6 and Chromium
+    /// draw at; rounded up as wl_surface's preferred buffer scale for apps
+    /// without it, whose buffers the compositor makes smaller, as Mutter
+    /// and KWin do. Each told once per change (Smithay keeps what was said).
+    pub fn tell_scale(&self, surface: &WlSurface) {
+        let scale = self.scale().x;
+        with_states(surface, |states| tell(surface, states, scale));
+    }
+
+    /// Tells every surface the screen's scale, after it changed.
+    pub fn tell_scales(&self) {
+        let scale = self.scale().x;
+        self.each_surface(|surface, states| tell(surface, states, scale));
+    }
+}
+
+fn tell(surface: &WlSurface, states: &SurfaceData, scale: f64) {
+    with_fractional_scale(states, |fractional| fractional.set_preferred_scale(scale));
+    send_surface_state(surface, states, scale.ceil() as i32, Transform::Normal);
+}
 
 /// The factor `BEIZE_SCALE` asks for on a screen of `size` pixels,
 /// snapped; 1 without it.

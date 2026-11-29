@@ -306,3 +306,26 @@ delegate_noop!(State: ignore XdgPositioner);
 delegate_noop!(State: WpCursorShapeManagerV1);
 delegate_noop!(State: WpCursorShapeDeviceV1);
 delegate_noop!(State: XdgActivationV1);
+delegate_noop!(State: WpFractionalScaleManagerV1);
+delegate_noop!(State: WpViewporter);
+delegate_noop!(State: WpViewport);
+
+/// The screen's scale for a window (ADR 0034 §5): its next frame is drawn
+/// at it (`State::apply_configures`).
+impl Dispatch<WpFractionalScaleV1, WindowId> for State {
+    fn event(
+        state: &mut State,
+        _: &WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        id: &WindowId,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        let wp_fractional_scale_v1::Event::PreferredScale { scale } = event else {
+            return;
+        };
+        if let Some(surface) = state.surface_mut(*id) {
+            surface.next_scale = Some(scale.max(1));
+        }
+    }
+}

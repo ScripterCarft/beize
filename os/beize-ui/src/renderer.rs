@@ -47,6 +47,8 @@ pub(crate) struct Target<'a> {
     pub view: vk::ImageView,
     pub format: vk::Format,
     pub size: (u32, u32),
+    /// Pixels per point: the scene is in points (ADR 0034 §5).
+    pub scale: f32,
     pub after: After,
     /// A translucent window's: the scene is drawn into this image in linear
     /// light first, then written into the target as Wayland's buffers hold
@@ -227,7 +229,7 @@ impl Renderer {
             },
         };
         let mut quads = scene
-            .quads(&mut self.glyphs, atlases)
+            .quads(&mut self.glyphs, atlases, target.scale)
             .context("the scene's glyphs and images do not fit into the atlases")?;
         let drawn = quads.len();
         if let Some(via) = target.via {

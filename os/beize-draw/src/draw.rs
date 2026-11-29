@@ -5,6 +5,12 @@
 //!
 //! A scene is data only: text adds its glyph runs, and `quads` turns each
 //! glyph into a quad when it is drawn (`glyphs`, the atlas).
+//!
+//! A scene is described in points (ADR 0034 §5); `quads` draws it at the
+//! screen's scale: edges of rectangles land on whole pixels, circles and
+//! strokes keep their exact shape, glyphs are rasterized at their size
+//! times the factor (hinted for that size), symbols and images likewise.
+//! At scale 1 a point is a pixel and nothing is moved.
 
 use beize_vulkan::pipeline::{EXACT, GRADIENT, MASK, Quad, RING, ROUND, SOLID, STROKE, TRIANGLE};
 use parley::{FontData, Layout, PositionedLayoutItem, Run};
@@ -86,7 +92,7 @@ pub enum Cap {
     Round,
 }
 
-/// A rectangle in the window's pixels.
+/// A rectangle in the window's points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -95,12 +101,28 @@ pub struct Rect {
     pub h: f32,
 }
 
+/// What a quad of a scene is, for drawing it at a scale (`Scene::quads`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// A rectangle, filled, rounded, a ring or a gradient: its edges on
+    /// whole pixels.
+    Rect,
+    /// A disc (`circle`): exact, its quad on whole pixels around it.
+    Circle,
+    /// A stroke or a triangle: exact, likewise.
+    Shape,
+    /// A glyph, symbol or image, placed from the atlas (`place`).
+    Placed,
+}
+
 /// The quads of one frame, back to front.
 #[derive(Default)]
 pub struct Scene {
     quads: Vec<Quad>,
     /// Per quad: drawn with blending.
     blend: Vec<bool>,
+    /// Per quad: what it is.
+    kinds: Vec<Kind>,
     /// The fonts of the glyph runs.
     runs: Vec<(FontData, Face)>,
     /// Glyphs whose quads `quads` fills in.
@@ -170,6 +192,7 @@ impl Scene {
             ..Quad::default()
         });
         self.blend.push(color.a < 0xff);
+        self.kinds.push(Kind::Rect);
     }
 
     /// `rect` transparent, whatever was there: where a translucent panel
@@ -183,6 +206,7 @@ impl Scene {
             ..Quad::default()
         });
         self.blend.push(false);
+        self.kinds.push(Kind::Rect);
     }
 
     /// `rect` with corners of `radius` in `color`, its edge antialiased –
@@ -198,6 +222,7 @@ impl Scene {
             ..Quad::default()
         });
         self.blend.push(true);
+        self.kinds.push(Kind::Rect);
     }
 
     /// Only a line `width` wide along the inside of what `rounded` would fill.
@@ -213,6 +238,7 @@ impl Scene {
             ..Quad::default()
         });
         self.blend.push(true);
+        self.kinds.push(Kind::Rect);
     }
 
     /// `rect` with corners of `radius`, from `top` at its top to `bottom`
@@ -229,6 +255,7 @@ impl Scene {
             ..Quad::default()
         });
         self.blend.push(true);
+        self.kinds.push(Kind::Rect);
     }
 
     /// The text of `layout` with its top left at `x`, `y`.
@@ -249,7 +276,7 @@ impl Scene {
     }
 
     /// The symbol `name` (Phosphor's, ADR 0028 §8) in `color`, a square of
-    /// `size` pixels with its top left at `x`, `y`, on whole pixels.
+    /// `size` points with its top left at `x`, `y`, on whole pixels.
     #[cfg(feature = "icons")]
     pub fn symbol(&mut self, name: &str, x: f32, y: f32, size: u32, color: Color) {
         self.symbols.push(Symbol {
@@ -265,6 +292,7 @@ impl Scene {
             ..Quad::default()
         });
         self.blend.push(true);
+        self.kinds.push(Kind::Placed);
     }
 
     /// A stroke from `a` to `b`, `width` wide, its ends `cap`, in `color`:
@@ -285,6 +313,7 @@ impl Scene {
         quad.sigma = past;
         self.quads.push(quad);
         self.blend.push(true);
+        self.kinds.push(Kind::Shape);
     }
 
     /// A disc of `radius` around `centre`, in `color`: a rounded rectangle
@@ -302,6 +331,7 @@ impl Scene {
         quad.radius = radius;
         self.quads.push(quad);
         self.blend.push(true);
+        self.kinds.push(Kind::Circle);
     }
 
     /// The triangle with `corners`, in `color`, as `stroke` draws.
@@ -314,6 +344,7 @@ impl Scene {
         quad.texel = [c[0] - x, c[1] - y];
         self.quads.push(quad);
         self.blend.push(true);
+        self.kinds.push(Kind::Shape);
     }
 
     /// The quad around `points`, `reach` beyond them and a pixel more for
@@ -341,7 +372,7 @@ impl Scene {
     }
 
     /// The image file `path` – an app's icon, PNG or SVG – scaled into a
-    /// square of `size` pixels with its top left at `x`, `y`, on whole
+    /// square of `size` points with its top left at `x`, `y`, on whole
     /// pixels, texel for pixel.
     #[cfg(feature = "icons")]
     pub fn image(&mut self, path: &Path, x: f32, y: f32, size: u32) {
@@ -358,6 +389,7 @@ impl Scene {
             ..Quad::default()
         });
         self.blend.push(true);
+        self.kinds.push(Kind::Placed);
     }
 
     /// The glyph `id` of a grid's font (a terminal's cell) with its pen at
@@ -393,10 +425,11 @@ impl Scene {
             ..Quad::default()
         });
         self.blend.push(true);
+        self.kinds.push(Kind::Placed);
     }
 
     /// `other`'s quads after (above) this scene's, moved down by `dy`, a
-    /// whole number of pixels: baselines stay on whole pixels.
+    /// whole number of points: baselines stay on whole points.
     pub fn append(&mut self, other: &Scene, dy: f32) {
         let (quads, runs) = (self.quads.len(), self.runs.len());
         // A rounded quad's rectangle moves with it.
@@ -406,6 +439,7 @@ impl Scene {
             ..*q
         }));
         self.blend.extend_from_slice(&other.blend);
+        self.kinds.extend_from_slice(&other.kinds);
         self.runs.extend(other.runs.iter().cloned());
         self.glyphs.extend(other.glyphs.iter().map(|g| Glyph {
             quad: g.quad + quads,
@@ -456,12 +490,19 @@ impl Scene {
         !self.images.is_empty()
     }
 
-    /// The scene's quads with its glyphs, symbols and images placed in
-    /// `glyphs`' atlases – rasterized where new – which lie at `atlases` in
-    /// the texture array. A full atlas starts over once; None if the
+    /// The scene's quads in pixels at `scale` (pixels per point), with
+    /// its glyphs, symbols and images placed in `glyphs`' atlases –
+    /// rasterized where new, at their size there – which lie at `atlases`
+    /// in the texture array. A full atlas starts over once; None if the
     /// scene's do not fit even then.
-    pub fn quads(&self, glyphs: &mut Glyphs, atlases: Atlases) -> Option<Vec<Quad>> {
+    pub fn quads(&self, glyphs: &mut Glyphs, atlases: Atlases, scale: f32) -> Option<Vec<Quad>> {
         let mut quads = self.quads.clone();
+        // At 1 the quads are pixels as they are: nothing is snapped anew.
+        if scale != 1.0 {
+            for (quad, kind) in quads.iter_mut().zip(&self.kinds) {
+                *quad = scaled(*quad, *kind, scale);
+            }
+        }
         #[cfg(feature = "icons")]
         let pictures = self.has_images();
         #[cfg(not(feature = "icons"))]
@@ -470,7 +511,7 @@ impl Scene {
             return Some(quads);
         }
         for attempt in 0..2 {
-            match self.place(glyphs, &mut quads, atlases) {
+            match self.place(glyphs, &mut quads, atlases, scale) {
                 Ok(()) => return Some(quads),
                 Err(Full) if attempt == 0 => {
                     debug!("the glyph atlas is full: starting over");
@@ -482,14 +523,39 @@ impl Scene {
         None
     }
 
-    fn place(&self, glyphs: &mut Glyphs, quads: &mut [Quad], atlases: Atlases) -> Result<(), Full> {
+    fn place(
+        &self,
+        glyphs: &mut Glyphs,
+        quads: &mut [Quad],
+        atlases: Atlases,
+        scale: f32,
+    ) -> Result<(), Full> {
         let texel = 1.0 / ATLAS_SIZE as f32;
+        // Each face at its size in pixels.
+        let faces: Vec<Face> = self
+            .runs
+            .iter()
+            .map(|(_, face)| match scale {
+                1.0 => face.clone(),
+                _ => Face {
+                    size: (f32::from_bits(face.size) * scale).to_bits(),
+                    ..face.clone()
+                },
+            })
+            .collect();
         for glyph in &self.glyphs {
-            let (font, face) = &self.runs[glyph.run];
-            let (placed, whole) = glyphs.get(font, face, glyph.id, glyph.x)?;
+            let font = &self.runs[glyph.run].0;
+            let face = &faces[glyph.run];
+            let (placed, whole) = glyphs.get(font, face, glyph.id, glyph.x * scale)?;
             let quad = &mut quads[glyph.quad];
             let (w, h) = (placed.w as f32, placed.h as f32);
-            quad.pos = [(whole + placed.left) as f32, glyph.y + placed.top as f32];
+            // The baseline on a whole pixel, where hinting put the stems.
+            let baseline = if scale == 1.0 {
+                glyph.y
+            } else {
+                (glyph.y * scale).round()
+            };
+            quad.pos = [(whole + placed.left) as f32, baseline + placed.top as f32];
             // Without ink: nothing covered.
             quad.size = [w, h];
             quad.uv = [placed.x as f32, placed.y as f32];
@@ -499,7 +565,7 @@ impl Scene {
             quad.texture = atlases.coverage;
         }
         #[cfg(feature = "icons")]
-        self.place_icons(glyphs, quads, atlases)?;
+        self.place_icons(glyphs, quads, atlases, scale)?;
         Ok(())
     }
 
@@ -510,14 +576,27 @@ impl Scene {
         glyphs: &mut Glyphs,
         quads: &mut [Quad],
         atlases: Atlases,
+        scale: f32,
     ) -> Result<(), Full> {
         let slot = atlases.coverage;
         let texel = 1.0 / ATLAS_SIZE as f32;
+        // A square of `size` points at `x`, `y` in whole pixels.
+        let pixels = |size: u32, x: f32, y: f32| -> (u32, [f32; 2]) {
+            if scale == 1.0 {
+                (size, [x, y])
+            } else {
+                (
+                    (size as f32 * scale).round() as u32,
+                    [(x * scale).round(), (y * scale).round()],
+                )
+            }
+        };
         for symbol in &self.symbols {
-            let placed = glyphs.symbol(&symbol.name, symbol.size)?;
+            let (size, at) = pixels(symbol.size, symbol.x, symbol.y);
+            let placed = glyphs.symbol(&symbol.name, size)?;
             let quad = &mut quads[symbol.quad];
             let (w, h) = (placed.w as f32, placed.h as f32);
-            quad.pos = [symbol.x, symbol.y];
+            quad.pos = at;
             quad.size = [w, h];
             quad.uv = [placed.x as f32, placed.y as f32];
             quad.uv_x = [w, 0.0];
@@ -531,10 +610,11 @@ impl Scene {
             let Some(slot) = atlases.colour else {
                 continue;
             };
-            let placed = glyphs.image(&image.path, image.size)?;
+            let (size, at) = pixels(image.size, image.x, image.y);
+            let placed = glyphs.image(&image.path, size)?;
             let quad = &mut quads[image.quad];
             let (w, h) = (placed.w as f32, placed.h as f32);
-            quad.pos = [image.x, image.y];
+            quad.pos = at;
             quad.size = [w, h];
             quad.uv = [placed.x as f32, placed.y as f32];
             quad.uv_x = [w, 0.0];
@@ -547,6 +627,100 @@ impl Scene {
 
     pub fn is_empty(&self) -> bool {
         self.quads.is_empty()
+    }
+}
+
+/// `quad`, a `kind` of the scene's in points, in pixels at `scale`.
+fn scaled(quad: Quad, kind: Kind, scale: f32) -> Quad {
+    // From `from` to `from + length`, each end on a whole pixel.
+    let snap = |from: f32, length: f32| {
+        let start = (from * scale).round();
+        (start, (((from + length) * scale).round() - start))
+    };
+    match kind {
+        Kind::Rect => {
+            let (x, w) = snap(quad.pos[0], quad.size[0]);
+            let (y, h) = snap(quad.pos[1], quad.size[1]);
+            let (cx, cw) = snap(quad.clip[0], quad.clip[2]);
+            let (cy, ch) = snap(quad.clip[1], quad.clip[3]);
+            let mut bottom = quad.bottom;
+            if quad.flags & RING != 0 {
+                bottom[0] *= scale;
+            }
+            Quad {
+                pos: [x, y],
+                size: [w, h],
+                clip: [cx, cy, cw, ch],
+                radius: quad.radius * scale,
+                bottom,
+                ..quad
+            }
+        }
+        Kind::Circle => {
+            let clip = quad.clip.map(|v| v * scale);
+            let at = |low: f32, length: f32| {
+                let start = (low - 1.0).floor();
+                (start, (low + length + 1.0).ceil() - start)
+            };
+            let (x, w) = at(clip[0], clip[2]);
+            let (y, h) = at(clip[1], clip[3]);
+            Quad {
+                pos: [x, y],
+                size: [w, h],
+                uv_x: [w, 0.0],
+                uv_y: [0.0, h],
+                clip,
+                radius: quad.radius * scale,
+                ..quad
+            }
+        }
+        Kind::Shape => {
+            // Its points on the screen, scaled; the quad around them anew,
+            // as `shape_quad` makes it.
+            let [px, py] = quad.pos;
+            let triangle = quad.flags & TRIANGLE != 0;
+            let mut points = vec![
+                [quad.bottom[0] + px, quad.bottom[1] + py],
+                [quad.bottom[2] + px, quad.bottom[3] + py],
+            ];
+            if triangle {
+                points.push([quad.texel[0] + px, quad.texel[1] + py]);
+            }
+            for p in &mut points {
+                *p = [p[0] * scale, p[1] * scale];
+            }
+            let reach = if triangle {
+                0.0
+            } else {
+                (quad.radius + quad.sigma) * scale
+            };
+            let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+            for p in &points {
+                for i in 0..2 {
+                    low[i] = low[i].min(p[i]);
+                    high[i] = high[i].max(p[i]);
+                }
+            }
+            let x = (low[0] - reach - 1.0).floor();
+            let y = (low[1] - reach - 1.0).floor();
+            let w = (high[0] + reach + 1.0).ceil() - x;
+            let h = (high[1] + reach + 1.0).ceil() - y;
+            let rel = |p: [f32; 2]| [p[0] - x, p[1] - y];
+            let (a, b) = (rel(points[0]), rel(points[1]));
+            Quad {
+                pos: [x, y],
+                size: [w, h],
+                uv_x: [w, 0.0],
+                uv_y: [0.0, h],
+                bottom: [a[0], a[1], b[0], b[1]],
+                texel: if triangle { rel(points[2]) } else { quad.texel },
+                radius: quad.radius * scale,
+                sigma: quad.sigma * scale,
+                ..quad
+            }
+        }
+        // Placed in pixels by `place`.
+        Kind::Placed => quad,
     }
 }
 
@@ -636,6 +810,57 @@ mod tests {
         assert_eq!((quad.pos, quad.size), ([8.0, 8.0], [16.0, 16.0]));
         assert_eq!(quad.clip, [9.75, 9.75, 12.5, 12.5]);
         assert_eq!((quad.flags, quad.radius), (SOLID, 6.25));
+    }
+
+    #[test]
+    fn at_a_scale_edges_land_on_pixels_and_shapes_stay_exact() {
+        let mut scene = Scene::new();
+        let rect = Rect {
+            x: 1.0,
+            y: 3.0,
+            w: 3.0,
+            h: 5.0,
+        };
+        scene.rounded(rect, 8.0, Color::rgb(0));
+        scene.ring(rect, 8.0, 1.0, Color::rgb(0));
+        scene.circle([16.0, 16.0], 6.0, Color::rgb(0));
+        scene.stroke([10.0, 20.0], [16.0, 20.0], 1.0, Cap::Butt, Color::rgb(0));
+        let quads = scene
+            .quads(&mut Glyphs::new(), Atlases::default(), 1.5)
+            .unwrap();
+        // 1.5..6 and 4.5..12 rounded at each edge: 2..6, 5..12.
+        assert_eq!((quads[0].pos, quads[0].size), ([2.0, 5.0], [4.0, 7.0]));
+        assert_eq!(quads[0].clip, [2.0, 5.0, 4.0, 7.0]);
+        assert_eq!(quads[0].radius, 12.0);
+        assert_eq!(quads[1].bottom[0], 1.5);
+        // The disc exact, around 24, 24 with 9; its quad a pixel beyond.
+        assert_eq!(quads[2].clip, [15.0, 15.0, 18.0, 18.0]);
+        assert_eq!((quads[2].pos, quads[2].size), ([14.0, 14.0], [20.0, 20.0]));
+        // The stroke from 15, 30 to 24, 30, 0.75 to each side, and a
+        // pixel beyond for its edge: 13.25 to 25.75 across.
+        let s = quads[3];
+        assert_eq!((s.pos, s.size), ([13.0, 28.0], [13.0, 4.0]));
+        assert_eq!(s.bottom, [2.0, 2.0, 11.0, 2.0]);
+        assert_eq!((s.radius, s.uv_x, s.uv_y), (0.75, [13.0, 0.0], [0.0, 4.0]));
+    }
+
+    #[test]
+    fn at_one_nothing_moves() {
+        let mut scene = Scene::new();
+        scene.fill(
+            Rect {
+                x: 0.5,
+                y: 0.25,
+                w: 3.0,
+                h: 2.0,
+            },
+            Color::rgb(0),
+        );
+        scene.circle([3.3, 4.4], 2.2, Color::rgb(0));
+        let quads = scene
+            .quads(&mut Glyphs::new(), Atlases::default(), 1.0)
+            .unwrap();
+        assert_eq!(quads, scene.quads);
     }
 
     #[test]

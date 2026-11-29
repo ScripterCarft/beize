@@ -27,7 +27,9 @@ use smithay::desktop::space::SpaceElement;
 use smithay::input::pointer::GrabStartData;
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as XdgState;
-use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Serial, Transform};
+use smithay::utils::{
+    Buffer, Logical, Physical, Point, Rectangle, Scale, Serial, Size, Transform,
+};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
@@ -52,13 +54,17 @@ pub struct Decorations {
     atlas: Option<VkTexture>,
 }
 
+/// A bar's picture and its size in pixels.
+type BarPicture = (TextureBuffer<VkTexture>, Size<i32, Buffer>);
+
 /// A window's bar, in its user data.
 #[derive(Default)]
 struct Bar {
     bar: TitleBar,
-    /// The width it was drawn for, and its picture, which the next drawing
-    /// reuses.
+    /// The width it was drawn for, its size in pixels at the scale, and its
+    /// picture, which the next drawing reuses.
     width: i32,
+    pixels: Size<i32, Buffer>,
     picture: Option<TextureBuffer<VkTexture>>,
     texture: Option<VkTexture>,
     /// The pointer changed it: drawn again.
@@ -265,9 +271,8 @@ impl Decorations {
     /// for a frame of `scale`. The atlas starting over invalidates the bars
     /// drawn before in this round: they are drawn again in the next.
     ///
-    /// Drawn in points and stretched by the factor until Beize UI's
-    /// drawing takes it (ADR 0034, step 2); a whole number of pixels high,
-    /// right on the content (`frame_on`).
+    /// Drawn at the factor as Beize UI draws its own (ADR 0034 §5), as
+    /// many pixels as `frame_on`'s bar: right on the content.
     pub fn elements(
         &mut self,
         renderer: &mut VkRenderer,
@@ -281,19 +286,20 @@ impl Decorations {
                 continue;
             }
             let generation = self.glyphs.generation();
-            match self.picture(renderer, window, geometry.size.w) {
-                Ok(Some(picture)) => {
-                    // On a whole pixel, so its size in pixels is that of
-                    // `frame_on`'s bar.
+            match self.picture(renderer, window, geometry.size.w, scale) {
+                Ok(Some((picture, pixels))) => {
+                    // On a whole pixel, its pixels the screen's, as large
+                    // as the bar in points.
                     let frame = frame_on(window, *geometry, scale);
                     let size = (geometry.size.w, HEIGHT).into();
+                    let whole = (f64::from(pixels.w), f64::from(pixels.h));
                     elements.push((
                         window.clone(),
                         TextureRenderElement::from_texture_buffer(
                             frame.loc.to_f64(),
                             &picture,
                             None,
-                            None,
+                            Some(Rectangle::from_size(whole.into())),
                             Some(size),
                             Kind::Unspecified,
                         ),
@@ -318,7 +324,14 @@ impl Decorations {
         renderer: &mut VkRenderer,
         window: &Window,
         width: i32,
-    ) -> crate::error::Result<Option<TextureBuffer<VkTexture>>> {
+        scale: Scale<f64>,
+    ) -> crate::error::Result<Option<BarPicture>> {
+        // Its size in pixels: as wide as the content, `frame_on`'s height.
+        let pixels: Size<i32, Buffer> = (
+            crate::scale::pixels(width, scale),
+            crate::scale::pixels(HEIGHT, scale),
+        )
+            .into();
         let Some(toplevel) = window.toplevel() else {
             return Ok(None);
         };
@@ -335,6 +348,7 @@ impl Decorations {
             let changed = bar.stale
                 || bar.picture.is_none()
                 || bar.width != width
+                || bar.pixels != pixels
                 || bar.bar.title != title
                 || bar.bar.active != active
                 || bar.bar.maximized != maximized;
@@ -344,7 +358,7 @@ impl Decorations {
             changed
         });
         if !changed {
-            return Ok(with_bar(window, |bar| bar.picture.clone()));
+            return Ok(with_bar(window, |bar| bar.picture.clone()).map(|p| (p, pixels)));
         }
         if width <= 0 {
             return Ok(None);
@@ -368,6 +382,7 @@ impl Decorations {
                     coverage: atlas.slot(),
                     colour: None,
                 },
+                scale.x as f32,
             )
             .ok_or_else(|| crate::error::error("the bar's glyphs do not fit"))?;
         for (placed, coverage) in self.glyphs.take_uploads() {
@@ -377,7 +392,7 @@ impl Decorations {
             );
             renderer.write_coverage(&atlas, rect, &coverage)?;
         }
-        let size = (width, HEIGHT).into();
+        let size = pixels;
         let old = with_bar(window, |bar| bar.texture.clone());
         let texture = renderer.draw_picture(size, quads, scene.blend().to_vec(), old)?;
         // Opaque: the bar fills its rectangle (round corners come with b4).
@@ -390,11 +405,12 @@ impl Decorations {
         );
         with_bar(window, |bar| {
             bar.width = width;
+            bar.pixels = pixels;
             bar.stale = false;
             bar.picture = Some(picture.clone());
             bar.texture = Some(texture);
         });
-        Ok(Some(picture))
+        Ok(Some((picture, pixels)))
     }
 
     fn text(&mut self) -> Option<&mut Text> {

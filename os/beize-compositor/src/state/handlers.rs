@@ -56,6 +56,8 @@ impl CompositorHandler for State {
             self.holds.add(submission, replaced);
         }
         on_commit_buffer_handler::<State>(surface);
+        // Each surface hears the screen's scale, a subsurface too.
+        self.tell_scale(surface);
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {
@@ -198,3 +200,11 @@ delegate_fifo!(State);
 delegate_idle_inhibit!(State);
 delegate_commit_timing!(State);
 delegate_viewporter!(State);
+delegate_fractional_scale!(State);
+
+impl smithay::wayland::fractional_scale::FractionalScaleHandler for State {
+    /// Before its first commit: its first frame can be drawn at the scale.
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        self.tell_scale(&surface);
+    }
+}

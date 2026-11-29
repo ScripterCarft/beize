@@ -38,7 +38,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::ZwlrLayerShellV1, zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
 };
 
-use crate::app::{Events, State, Surface, WindowId};
+use crate::app::{Events, SCALE_ONE, State, Surface, WindowId};
 use crate::gpu::Gpu;
 use crate::input::{Button, Input, Pointer};
 use crate::renderer::{After, Renderer, Target, VIA_FORMAT};
@@ -123,6 +123,15 @@ pub(crate) struct Window {
     /// The content's size where the compositor leaves the choice to the
     /// app.
     pub(crate) preferred: (u32, u32),
+    /// The surface's size in points its swapchain was made for.
+    points: (u32, u32),
+}
+
+/// A surface of `size` points in pixels at `scale` (120ths), as
+/// wp_fractional_scale_v1 asks: rounded, at least one.
+fn pixels((w, h): (u32, u32), scale: u32) -> (u32, u32) {
+    let at = |v: u32| ((u64::from(v) * u64::from(scale) + 60) / 120).max(1) as u32;
+    (at(w), at(h))
 }
 
 impl Window {
@@ -148,6 +157,7 @@ impl Window {
             stale: false,
             translucent,
             preferred: DEFAULT_SIZE,
+            points: (0, 0),
         }
     }
 
@@ -400,7 +410,8 @@ impl Window {
         self.show(&frame, renderer, surface, compositor, qh)
     }
 
-    /// Shows `scene` on the whole surface.
+    /// Shows `scene` on the whole surface: in points, drawn in pixels at
+    /// the surface's scale, the viewport saying its size in points.
     fn show(
         &mut self,
         scene: &Scene,
@@ -410,9 +421,22 @@ impl Window {
         qh: &QueueHandle<State>,
     ) -> Result<()> {
         let size = self.surface_size(surface);
+        let pixels = pixels(size, surface.scale);
         for _ in 0..2 {
-            if self.stale || self.swapchain.as_ref().is_none_or(|s| s.size != size) {
-                self.recreate(size, &renderer.gpu)?;
+            if self.stale
+                || self.points != size
+                || self.swapchain.as_ref().is_none_or(|s| s.size != pixels)
+            {
+                self.recreate(pixels, &renderer.gpu)?;
+                self.points = size;
+                // With the present's commit, as the buffer.
+                if let Some(viewport) = &surface.viewport {
+                    let (w, h) = size;
+                    viewport.set_destination(
+                        i32::try_from(w).unwrap_or(i32::MAX),
+                        i32::try_from(h).unwrap_or(i32::MAX),
+                    );
+                }
                 self.set_opaque(surface, compositor, qh);
             }
             if self.draw_once(scene, renderer, surface, qh)? {
@@ -455,6 +479,7 @@ impl Window {
             view: swapchain.views[index],
             format: self.format(),
             size: swapchain.size,
+            scale: surface.scale as f32 / SCALE_ONE as f32,
             after: After::Present,
             via: swapchain.via.as_ref(),
         };
@@ -634,15 +659,13 @@ impl Window {
     }
 
     /// The window is opaque: the compositor need not draw what is under it.
-    /// A translucent panel says nothing (all of it may show through).
+    /// A translucent panel says nothing (all of it may show through). In
+    /// points, as every region of the surface.
     fn set_opaque(&self, surface: &Surface, compositor: &WlCompositor, qh: &QueueHandle<State>) {
-        let Some(swapchain) = &self.swapchain else {
-            return;
-        };
-        if self.translucent {
+        if self.swapchain.is_none() || self.translucent {
             return;
         }
-        let (w, h) = swapchain.size;
+        let (w, h) = self.points;
         let region: WlRegion = compositor.create_region(qh, ());
         region.add(0, 0, w as i32, h as i32);
         surface.wl.set_opaque_region(Some(&region));
