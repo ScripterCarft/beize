@@ -49,7 +49,7 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 
 **Nächster Schritt:**
 1. Phase C ohne eigene Oberfläche: **C0 Skalierung nach ADR 0034** (angenommen 29.11.: gleiche
-   physische Größe überall, keine Prozent-Stufen; Schritte 1–3 erledigt, weiter mit 4), dann Ton, dann Updates. Apps installieren:
+   physische Größe überall, keine Prozent-Stufen; Schritte 1–4 erledigt, weiter mit 5), dann Ton, dann Updates. Apps installieren:
    der Besitzer möchte ein eigenes Format, aber jede App wie bei macOS installierbar (z. B.
    JetBrains Toolbox) – vor dem Bau gemeinsam besprechen. Mitteilungen bekommt das Facelift.
    Was der Besitzer will (29.11.): kein Store mit Such-UI nötig, sondern ein verlässliches
@@ -95,16 +95,23 @@ Uhr; 4K mit 1,5 Text, Menüs und Terminal scharf in 1440p-Größe.
   Pixel); Regel an der Szene und in ADR 0034 §5. Belegt: alle 28 Galeriebilder pixelgleich
   (auch die Uhr); Tests mit Gegenprobe.
 
-**Als Nächstes C0 Schritt 4** (Vorgabefaktor aus dem EDID):
-- `scale.rs` `chosen(size)` liest heute nur `BEIZE_SCALE`; `output.rs` hat `size_mm` aus dem
-  EDID. Dazu: ppi aus Breite in Pixeln und mm, Faktor = ppi / 109, `snapped`, nie unter 1.
-- Unplausible mm (0, Beamer, VMs) verwerfen wie Mutter (`meta_monitor_calculate_mode_scale`:
-  Grenzen im Quelltext belegen), dann nach Auflösung (4K → 2), sonst 1.
-- eDP (Laptop) mit eigenem Bezug: die Zahl aus Mutters Rechnung belegen, nicht schätzen.
-- Vorrang: `BEIZE_SCALE` vor dem Vorgabefaktor. Unit-Tests mit den Beispielen aus ADR §2.
-- **Für Schritt 5 (Galerie in drei Größen):** Die Shell meldet Klickziele in Punkten
-  („menu bar buttons …“), `@click` und der Smoke klicken in Bildschirmpixeln
-  (`console.rs` `click`). Bei Faktor ≠ 1 also mal Faktor rechnen, an einer Stelle im Smoke.
+**C0 Schritt 4 erledigt (71aaee4, 29.11.):** Ohne `BEIZE_SCALE` kommt der Faktor aus dem
+EDID (`scale::default`), wie Mutters `calculate_scale` (Quelltext main 24.11. gelesen):
+- ppi über die Diagonale ÷ 109, der nächste von Mutters angebotenen Faktoren (1–4 in
+  Schritten bis Vierteln, ganze Punkte, ≥ 600 × 600 Punkte). Hält den Schirm des Besitzers
+  auch bei gerundetem EDID auf 1.
+- Unter 20" Bezug ≈ 134 ppi (Mutters 135/110), nach Größe statt Anschluss wie Mutter.
+- 0 mm oder Seitenverhältnis als Größe → 1. Die „4K → 2“-Regel im ADR war falsch belegt
+  (weder Mutter noch KWin), ADR berichtigt.
+- Belegt: Unit-Tests mit den ADR-Beispielen, drei Gegenproben; 28 Galeriebilder pixelgleich.
+  QEMU meldet bei jeder Auflösung 100 ppi → die VM bekommt 1.
+
+**Als Nächstes C0 Schritt 5** (Galerie in drei Größen: HD 1, 1440p 1, 4K 1,5):
+- 4K in der VM nur über `--scale 1.5` (QEMU-EDID 100 ppi), die Galerie muss Bildschirm und
+  Faktor je Durchgang setzen.
+- Die Shell meldet Klickziele in Punkten („menu bar buttons …“), `@click` und der Smoke
+  klicken in Bildschirmpixeln (`console.rs` `click`). Bei Faktor ≠ 1 also mal Faktor
+  rechnen, an einer Stelle im Smoke.
 
 **Was sich mit B3.2/B3.3 sichtbar änderte** (Regeln aus ADR 0033, keine neuen Werte):
 Dialog-Radius 26 → 28; Feld und Menü-Hervorhebung Radius 10 → 12, die Hervorhebung 4 statt 6
@@ -235,7 +242,7 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
 ### Phase C: Systeme, je mit eigenem ADR, auf A und B
 
 0. **Skalierung je Bildschirm** (Besitzer 28.11.: in HD groß, auf 1440p wie heute, auf 4K
-   kleiner): ADR 0034, Schritte 1–3 erledigt (oben).
+   kleiner): ADR 0034, Schritte 1–4 erledigt (oben).
    Vorbild Mutter/KWin/niri: Skalierung je Ausgang nach physischer Größe und Abstand
    (EDID-mm → ppi), gebrochen über `wp_fractional_scale_v1` + `wp_viewporter`; Beize UI zeichnet
    in logischen Punkten. Eigenes ADR, vor den Einstellungen (dort wählbar). Die Tokens sind dafür
