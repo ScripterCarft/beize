@@ -49,7 +49,7 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 
 **Nächster Schritt:**
 1. Phase C ohne eigene Oberfläche: **C0 Skalierung nach ADR 0034** (angenommen 29.11.: gleiche
-   physische Größe überall, keine Prozent-Stufen; Schritt 1 erledigt, weiter mit 2), dann Ton, dann Updates. Apps installieren:
+   physische Größe überall, keine Prozent-Stufen; Schritte 1–2 erledigt, weiter mit 3), dann Ton, dann Updates. Apps installieren:
    der Besitzer möchte ein eigenes Format, aber jede App wie bei macOS installierbar (z. B.
    JetBrains Toolbox) – vor dem Bau gemeinsam besprechen. Mitteilungen bekommt das Facelift.
    Was der Besitzer will (29.11.): kein Store mit Such-UI nötig, sondern ein verlässliches
@@ -73,13 +73,28 @@ Schatten, Einrasten und Zeiger (36 px aus 48) stimmen (Probe `~/scratch/scale-pr
 Was die Probe fand: Der Damage-Tracker der Ausgabe rechnete fest mit 1,0 (Flächen in 1×);
 das Theme behält nur 24/48 px (jetzt nächstgrößere Größe flächengetreu verkleinert).
 
-**Als Nächstes C0 Schritt 2** (`wp_fractional_scale_v1` im Compositor, Beize UI rastert mit dem
-gemeldeten Faktor): Heute sind Inhalt von Shell und Terminal und die Titelleisten fremder Apps
-gestreckt (unscharf), denn `beize-draw` kennt keinen Faktor (`Scene::quads`, Glyphen,
-Titelleiste in `decorations.rs` als Textur in Punkten). Clients hören heute weder
-`wl_output.scale` noch `preferred_buffer_scale`. Offen dazu: Zeigerbilder von Clients
-(`cursor.rs` `surface_image`) zeigen ihre Pixel 1:1, ohne ihren `buffer_scale` – mit Schritt 2
-lösen (Mutter skaliert sie).
+**C0 Schritt 2 erledigt (4354fa9, 29.11.):** Apps zeichnen mit dem Faktor. Szenen bleiben
+in Punkten; `Scene::quads(…, scale)` rastert: Rechteckkanten auf Pixeln, Kreise, Striche und
+Dreiecke exakt, Glyphen in Größe × Faktor, Symbole und Bilder ebenso. Beize UI je Fläche
+`wp_fractional_scale_v1` + `wp_viewport`, Swapchain in Pixeln, ein neuer Faktor zeichnet wie
+ein Configure. Compositor: Global, jede Fläche hört den Faktor (Anlage, jeder Commit,
+Änderung am Ausgang), aufgerundet als `preferred_buffer_scale` für Apps ohne Protokoll;
+Titelleisten fremder Apps mit dem Faktor gerastert. Belegt: Faktor 1 pixelgleich bis auf die
+Uhr; 4K mit 1,5 Text, Menüs und Terminal scharf in 1440p-Größe.
+
+**Als Nächstes C0 Schritt 3** (Shell in logischen Punkten; Bestandsaufnahme 29.11.):
+- App-Symbole: `beize-shell/src/apps.rs` wählt die Datei für `size` Pixel – bei 1,5 ein zu
+  kleines Bitmap, hochgezogen; die Wahl muss Größe × Faktor kennen (das Atlas rastert schon
+  in Pixeln, `glyphs.image(path, size)`), also den Faktor an die Szene oder die Wahl beim
+  Zeichnen.
+- „Auf ganzen Pixeln“ gerundet in Punkten (`dock.rs` 62–68, 422; `bar.rs` 93; `menu.rs`
+  `(ROW * SCALE).round()`): bei gebrochenem Faktor halbe Pixel; `quads` rastet Rechtecke
+  ohnehin ein – prüfen, was Punkt-Rundung noch braucht, und Kommentare „px“ → Punkte
+  (`measures::SCALE` → `MACOS_TO_BEIZE`, ADR 0034 §8).
+- `beize-terminal/src/view.rs` (123, 310) nennt Fenstergrößen Pixel.
+- Offen dazu: Zeigerbilder von Clients (`cursor.rs` `surface_image`) zeigen ihre Pixel 1:1
+  ohne ihren `buffer_scale` – bei Faktor > 1 falsch groß (Mutter skaliert sie); Beize hat
+  noch keine App, die eigene Zeigerbilder schickt.
 
 **Was sich mit B3.2/B3.3 sichtbar änderte** (Regeln aus ADR 0033, keine neuen Werte):
 Dialog-Radius 26 → 28; Feld und Menü-Hervorhebung Radius 10 → 12, die Hervorhebung 4 statt 6
