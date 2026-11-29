@@ -52,6 +52,13 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
    physische Größe überall, keine Prozent-Stufen), dann Ton, dann Updates. Apps installieren:
    der Besitzer möchte ein eigenes Format, aber jede App wie bei macOS installierbar (z. B.
    JetBrains Toolbox) – vor dem Bau gemeinsam besprechen. Mitteilungen bekommt das Facelift.
+   Was der Besitzer will (29.11.): kein Store mit Such-UI nötig, sondern ein verlässliches
+   System in Beize – saubere Deinstallation, Updates überwacht, Sicherheitslücken erkannt,
+   schnell; Beize hat die Oberhand und sieht jede App genau. Kein Einpflegen jeder App von
+   Hand: die Pakete, die es im Netz schon gibt, nutzen. Vor dem ADR: Optionen mit Abwägung
+   vorlegen (Flathub/OCI als Quelle unter einer eigenen Beize-Schicht, Hersteller-Archive
+   und AppImage über Adapter, Sandbox und Identität je App über die App-Unit, SBOM/CVE
+   wie `bz cve`).
 2. Ein Messbau vor D: die Skalierung je Bildschirm (C0), die der Besitzer genau prüft, und
    der Menüwechsel (Besitzer, 29.11.).
 
