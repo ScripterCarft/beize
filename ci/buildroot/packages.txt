@@ -40,6 +40,8 @@ libgio-2.0-dev
 libgio-2.0-dev-bin
 # systemd-boot and the UKI stub
 python3-pyelftools
+# rtkit turns its D-Bus introspection into a C header with xxd
+xxd
 
 # Mesa (ADR 0027). mesa-clc, which compiles NVK's OpenCL C kernels while
 # building, runs on the build host and links its LLVM, clang and the
@@ -96,6 +98,9 @@ libcurl4-openssl-dev
 libseat-dev
 libinput-dev
 libxkbcommon-dev
+# libpulse to link beize-shell on the build host (cargo test): the shell
+# sets volume and output through it (ADR 0035 §5)
+libpulse-dev
 dosfstools
 erofs-utils
 fdisk

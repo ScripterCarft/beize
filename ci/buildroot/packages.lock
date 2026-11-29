@@ -71,11 +71,13 @@ kmod 34.2-2ubuntu2 amd64 pool/main/k/kmod/kmod_34.2-2ubuntu2_amd64.deb 5595fb6bb
 krb5-multidev 1.22.1-2ubuntu4.1 amd64 pool/main/k/krb5/krb5-multidev_1.22.1-2ubuntu4.1_amd64.deb 80fbbc0c5b8621ec5d418017551e722b95c6deeb9d20cc9a3b86f13256101c99
 libacl1 2.3.2-2 amd64 pool/main/a/acl/libacl1_2.3.2-2_amd64.deb 77f8d49c031182bbd6c4fe4ec9ad49edb5d4607f2dac795fc6932dce0e8f541e
 libaio1t64 0.3.113-8build1 amd64 pool/main/liba/libaio/libaio1t64_0.3.113-8build1_amd64.deb b8e32a2b871e65a85b3dd882b096a0a3020006bea74233479b0b08543b6808df
+libapparmor1 5.0.2-0ubuntu1~26.04.1 amd64 pool/main/a/apparmor/libapparmor1_5.0.2-0ubuntu1~26.04.1_amd64.deb 50570ebe581bbfeead4403571b75ee275955c6bcbd1b4bf342228772549162b9
 libapt-pkg7.0 3.2.0 amd64 pool/main/a/apt/libapt-pkg7.0_3.2.0_amd64.deb b9bfedd23dd14572934122d88266ae0ee398f952d1a0268c47e9ba2b4d54d3e0
 libarchive13t64 3.8.5-1ubuntu2.3 amd64 pool/main/liba/libarchive/libarchive13t64_3.8.5-1ubuntu2.3_amd64.deb 0e4e57918da8bf8ba56460d00d82a5cf27c303f000f10ab4c40c51aa181cc58a
 libasan8 16-20260322-1ubuntu1 amd64 pool/main/g/gcc-16/libasan8_16-20260322-1ubuntu1_amd64.deb d59b3a851c0b58759e9f940fa407f68a6ef46401381e5389c74e5ded5419262d
 libasound2-data 1.2.15.3-1ubuntu1.1 all pool/main/a/alsa-lib/libasound2-data_1.2.15.3-1ubuntu1.1_all.deb aad0eb27b9fab12c9fa9ed0b223c7ce871003fd3a564ad8eca4ecdea978ac347
 libasound2t64 1.2.15.3-1ubuntu1.1 amd64 pool/main/a/alsa-lib/libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb 96e20cf5c9095ef54ba46fccffea5c01cf2de17a1012c5683a67e43504a6d726
+libasyncns0 0.8-7 amd64 pool/main/liba/libasyncns/libasyncns0_0.8-7_amd64.deb 952ea8a8d01a4fe98ff8379553a7a3764492897464c2684105f76ebb6b19939a
 libatomic1 16-20260322-1ubuntu1 amd64 pool/main/g/gcc-16/libatomic1_16-20260322-1ubuntu1_amd64.deb 82fa61135e7154d7958feaa91ec1808a688eb1e0e06822ab35e99e2480feb148
 libattr1 1:2.5.2-4ubuntu0.1 amd64 pool/main/a/attr/libattr1_2.5.2-4ubuntu0.1_amd64.deb c10b6191e2c58c110af0d648cbbde2e55c5cfa30326c5c6051bdcf0a12ec2d21
 libaudit-common 1:4.1.2-1ubuntu0.1 all pool/main/a/audit/libaudit-common_4.1.2-1ubuntu0.1_all.deb 2dc79ab6b5bca3602f93cf1beb0b53e5db7481058b086e6398f47f1b238259cc
@@ -118,6 +120,7 @@ libcurl4-openssl-dev 8.18.0-1ubuntu2.7 amd64 pool/main/c/curl/libcurl4-openssl-d
 libcurl4t64 8.18.0-1ubuntu2.7 amd64 pool/main/c/curl/libcurl4t64_8.18.0-1ubuntu2.7_amd64.deb 8595e4e19aa5ddafb5f42e2d157bc9dc554e87040299c04391322bb0e53a19a0
 libdaxctl1 81-1ubuntu1 amd64 pool/main/n/ndctl/libdaxctl1_81-1ubuntu1_amd64.deb 10b4620f07da833cf9ec0b0f762e53b7fdbe7432b27387cabd1d34d468066315
 libdb5.3t64 5.3.28+dfsg2-10ubuntu1 amd64 pool/main/d/db5.3/libdb5.3t64_5.3.28+dfsg2-10ubuntu1_amd64.deb 823df284bbc343ae6e22d69dc14a39c31b6c81fc2bccdd9ed720b88af92fcfa4
+libdbus-1-3 1.16.2-2ubuntu4 amd64 pool/main/d/dbus/libdbus-1-3_1.16.2-2ubuntu4_amd64.deb af7be2be588d15a16c696ab43ba3e92bd5f9a6850e8780234059b02a67716e58
 libdebconfclient0 0.280ubuntu1 amd64 pool/main/c/cdebconf/libdebconfclient0_0.280ubuntu1_amd64.deb 21f699abaaa7624b0206573f69bf4f7a902d92863f2c9dfba497662c5713456b
 libdeflate0 1.23-2ubuntu1 amd64 pool/main/libd/libdeflate/libdeflate0_1.23-2ubuntu1_amd64.deb 40ee517cffd3730405be6ae30826533bec0ddf8773bb7ac2cccd22a57acafc25
 libdevmapper-dev 2:1.02.205-2ubuntu3 amd64 pool/main/l/lvm2/libdevmapper-dev_1.02.205-2ubuntu3_amd64.deb 43b303d9b7569ea7b245052b9299603125c8e37abc866180ad4926dd96720653
@@ -138,6 +141,7 @@ libfdt1 1.7.2-2ubuntu1 amd64 pool/main/d/device-tree-compiler/libfdt1_1.7.2-2ubu
 libffi-dev 3.5.2-4 amd64 pool/main/libf/libffi/libffi-dev_3.5.2-4_amd64.deb 6f594146dc6f5d77694811c38c6743a99424e5bdd2e955afa82fcd19883f42cc
 libffi8 3.5.2-4 amd64 pool/main/libf/libffi/libffi8_3.5.2-4_amd64.deb 4a7423124bbd459c0aa38b7389ec7802fa6899654767a95fc27de70967fedd48
 libfido2-1 1.16.0-2build1 amd64 pool/main/libf/libfido2/libfido2-1_1.16.0-2build1_amd64.deb e74f757c08a3c9827453de9986101b43ca1069de6be9b8a7eeb438943f73f11f
+libflac14 1.5.0+ds-5 amd64 pool/main/f/flac/libflac14_1.5.0+ds-5_amd64.deb ea6cbd9399a646b073d36d8d33444f39f9f1dd63f5fa8cd18906573f51cc305b
 libfuse3-4 3.18.2-1 amd64 pool/main/f/fuse3/libfuse3-4_3.18.2-1_amd64.deb 59ae972173e389eb981aaeae874b3d6aafe7eceff284f94e5c21ee1d049548c6
 libgc1 1:8.2.12-1 amd64 pool/main/libg/libgc/libgc1_8.2.12-1_amd64.deb b00fdd469849892f74374018652599c55f6936dde28c6156505257d2a4ccca43
 libgcc-15-dev 15.2.0-16ubuntu1 amd64 pool/main/g/gcc-15/libgcc-15-dev_15.2.0-16ubuntu1_amd64.deb 32fa5bde1891f46fd4f422e466c863fb78e834b634e1aa08211c8eea68870af5
@@ -209,10 +213,12 @@ liblzma5 5.8.3-1 amd64 pool/main/x/xz-utils/liblzma5_5.8.3-1_amd64.deb 38ad85008
 libmd0 1.1.0-2build4 amd64 pool/main/libm/libmd/libmd0_1.1.0-2build4_amd64.deb da684bb562e167721ae38366586aaee0b4cc580b9ee6d0220128b15ef9c5be75
 libmount-dev 2.41.3-3ubuntu2.2 amd64 pool/main/u/util-linux/libmount-dev_2.41.3-3ubuntu2.2_amd64.deb 4501dd47c9597c33afd37fc3d9eb5f3b9acdc336bab090b2fc8bb63feec96f12
 libmount1 2.41.3-3ubuntu2.2 amd64 pool/main/u/util-linux/libmount1_2.41.3-3ubuntu2.2_amd64.deb 7b8f05d4346049c50d846e1947ec12aff36f3dd44cbd5ee4e8505245cd86b461
+libmp3lame0 3.101~svn6525+dfsg-2ubuntu0.1 amd64 pool/main/l/lame/libmp3lame0_3.101~svn6525+dfsg-2ubuntu0.1_amd64.deb bc765461943344b160f208572c296360011a9aa14ca886fac5865dac4ba8730c
 libmpathcmd0 0.14.3-2ubuntu1 amd64 pool/main/m/multipath-tools/libmpathcmd0_0.14.3-2ubuntu1_amd64.deb 9496fa468ad9fecc9cd14f8bfa5a2ba3923e2302e8c48f7713d552bf8494877e
 libmpathpersist0 0.14.3-2ubuntu1 amd64 pool/main/m/multipath-tools/libmpathpersist0_0.14.3-2ubuntu1_amd64.deb d2028797a57a2b7355e9890931a7baefc649422c8f7767bdb2c21ac6c8a5a3c2
 libmpc3 1.3.1-3 amd64 pool/main/m/mpclib3/libmpc3_1.3.1-3_amd64.deb a95c75b486f26fe8b140a632fd9e2883b7e2efc21f7586e155d27d2d2ff0ddc0
 libmpfr6 4.2.2-3 amd64 pool/main/m/mpfr4/libmpfr6_4.2.2-3_amd64.deb 74defa71b7f81d66b103afccfce750ad356976696b40c96c846ddc956fcfe937
+libmpg123-0t64 1.33.3-2 amd64 pool/main/m/mpg123/libmpg123-0t64_1.33.3-2_amd64.deb 5bb06d8890eecd357da520a21e592a93267bb4b48a4f8946d6d67c366f511bbd
 libmtdev-dev 1.1.7-1build1 amd64 pool/main/m/mtdev/libmtdev-dev_1.1.7-1build1_amd64.deb 72e7ebb2e178b18f14de7dae2733f6b9617ca0e9196a8cb5384af68328934b82
 libmtdev1t64 1.1.7-1build1 amd64 pool/main/m/mtdev/libmtdev1t64_1.1.7-1build1_amd64.deb d5e3b70bec533015ac924b69b13e21c7ad0eef8e84183d1eaff9529e603f4c39
 libmultipath0 0.14.3-2ubuntu1 amd64 pool/main/m/multipath-tools/libmultipath0_0.14.3-2ubuntu1_amd64.deb ee956e9782407ef8fa7c42c424f89b77c754816ae1898409bdae9628de772909
@@ -230,6 +236,8 @@ libnss3 2:3.120-1ubuntu2.1 amd64 pool/main/n/nss/libnss3_3.120-1ubuntu2.1_amd64.
 libnuma1 2.0.19-1build1 amd64 pool/main/n/numactl/libnuma1_2.0.19-1build1_amd64.deb af7bc28b60948609a36719c249a89aef834812833909774538c19f9d984bef31
 libobjc-15-dev 15.2.0-16ubuntu1 amd64 pool/universe/g/gcc-15/libobjc-15-dev_15.2.0-16ubuntu1_amd64.deb 2251b00349af01ecffeb934df74af5e656482939d572acf1180b0fac571f27e8
 libobjc4 16-20260322-1ubuntu1 amd64 pool/universe/g/gcc-16/libobjc4_16-20260322-1ubuntu1_amd64.deb c0f6da8c4694a3157eb4c76dd2c0ddd2ffe25a69e1f8f7548c4590521049a57e
+libogg0 1.3.6-2 amd64 pool/main/libo/libogg/libogg0_1.3.6-2_amd64.deb 9d62d5e64a55ecfc17a7aeb00a5ca5fdf095bd68c1c397146c81867bec35c31f
+libopus0 1.6.1-1 amd64 pool/main/o/opus/libopus0_1.6.1-1_amd64.deb 395f9e1bf29b804e42471e225976d69355c220bbfe469cb4ed387d36184b9bcc
 libp11-kit-dev 0.26.2-2 amd64 pool/main/p/p11-kit/libp11-kit-dev_0.26.2-2_amd64.deb 079f2a9cb6215753bcc13bfea01a136fd07376fb9f8c3233efc712df40e584bd
 libp11-kit0 0.26.2-2 amd64 pool/main/p/p11-kit/libp11-kit0_0.26.2-2_amd64.deb e70d3422e24b267293215134458f340944bf10e92b27147594c69a7dd2823089
 libpam-modules 1.7.0-5ubuntu3.2 amd64 pool/main/p/pam/libpam-modules_1.7.0-5ubuntu3.2_amd64.deb 6342cf00e4a6360920f15bd833656f999f44b3ec2356a631e9095ed39ad4fc99
@@ -252,6 +260,9 @@ libpopt0 1.19+dfsg-2build1 amd64 pool/main/p/popt/libpopt0_1.19+dfsg-2build1_amd
 libproc2-0 2:4.0.4-9ubuntu1 amd64 pool/main/p/procps/libproc2-0_4.0.4-9ubuntu1_amd64.deb 47d00e206617cc92aa319b6b0430f77460826bd7f15c1b3d5171e1646545f9f2
 libpsl-dev 0.21.2-1.1build2 amd64 pool/main/libp/libpsl/libpsl-dev_0.21.2-1.1build2_amd64.deb 62524c67075889b68fa441851604ee7f801f89d0b9a20bc9db55f52561a7cb3b
 libpsl5t64 0.21.2-1.1build2 amd64 pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1build2_amd64.deb 1ae62705714f660ecdfd70273fce5b226b6cb7b9fe53776531799093edc99774
+libpulse-dev 1:17.0+dfsg1-2ubuntu4 amd64 pool/main/p/pulseaudio/libpulse-dev_17.0+dfsg1-2ubuntu4_amd64.deb c9a433d52a8d50a29e665a7ab2e3cba34038647cadea7399247856efe7f00815
+libpulse-mainloop-glib0 1:17.0+dfsg1-2ubuntu4 amd64 pool/main/p/pulseaudio/libpulse-mainloop-glib0_17.0+dfsg1-2ubuntu4_amd64.deb 0c67401bf812a8584fef22ee87a1906f219c3a05d18d48300e39e528eaad9075
+libpulse0 1:17.0+dfsg1-2ubuntu4 amd64 pool/main/p/pulseaudio/libpulse0_17.0+dfsg1-2ubuntu4_amd64.deb d2998fcca587cb21447302a551bfaa6caa7052e7f00a1b041adf4237dd65e4a3
 libpython3-stdlib 3.14.3-0ubuntu2 amd64 pool/main/p/python3-defaults/libpython3-stdlib_3.14.3-0ubuntu2_amd64.deb 75d0c4c28732f8e08d5da25a47676dbe923e4b15a8f7a77110ab370325889df5
 libpython3.14-minimal 3.14.4-1ubuntu0.2 amd64 pool/main/p/python3.14/libpython3.14-minimal_3.14.4-1ubuntu0.2_amd64.deb fac6f0728cf9490a7a698e6b343e4140283e92355b060193c04f5770a666df8a
 libpython3.14-stdlib 3.14.4-1ubuntu0.2 amd64 pool/main/p/python3.14/libpython3.14-stdlib_3.14.4-1ubuntu0.2_amd64.deb 3c267ef0f902f763c3615cbf28dd6fe91d2e4f603075d7f03db99f8d4eb66f46
@@ -275,6 +286,7 @@ libsepol2 3.9-2 amd64 pool/main/libs/libsepol/libsepol2_3.9-2_amd64.deb fbad1d0e
 libsframe3 2.46-3ubuntu2 amd64 pool/main/b/binutils/libsframe3_2.46-3ubuntu2_amd64.deb 05541ea1edb19e54bea297a21a9c33d0b99ca2cfe2e86d4a67335e6640667cfc
 libslirp0 4.9.1-1ubuntu1.1 amd64 pool/main/libs/libslirp/libslirp0_4.9.1-1ubuntu1.1_amd64.deb bfc8e5afed3287ecd28675fd683913e6b3c9d73bd16a63bc8f45cc3b7e6f83fb
 libsmartcols1 2.41.3-3ubuntu2.2 amd64 pool/main/u/util-linux/libsmartcols1_2.41.3-3ubuntu2.2_amd64.deb aa2239ba7efd848bbdd5dcb11da9d4a91c81638414fe380f491d030d78f09ffb
+libsndfile1 1.2.2-4 amd64 pool/main/libs/libsndfile/libsndfile1_1.2.2-4_amd64.deb 678c7e95dea924d1ebe6c59879009dc3e7b61491bc32bd63bea200487d60a454
 libsqlite3-0 3.46.1-9ubuntu0.3 amd64 pool/main/s/sqlite3/libsqlite3-0_3.46.1-9ubuntu0.3_amd64.deb ff4b5a1e7c028a4bcc30076e4d8197aad1a910df44f4dc8dcf253e9ee9a3a367
 libssh2-1-dev 1.11.1-1ubuntu0.26.04.4 amd64 pool/main/libs/libssh2/libssh2-1-dev_1.11.1-1ubuntu0.26.04.4_amd64.deb d74d8f595c5ce48650ea14bbb290b9a952fd9b3dc1254e04bc7cd84b0b071a75
 libssh2-1t64 1.11.1-1ubuntu0.26.04.4 amd64 pool/main/libs/libssh2/libssh2-1t64_1.11.1-1ubuntu0.26.04.4_amd64.deb bb3e334dc885d124d38cd4350f1cb4606c03ce58e9f53dc51a84c2c8d11c84e1
@@ -305,9 +317,17 @@ libusb-1.0-0 2:1.0.29-2build1 amd64 pool/main/libu/libusb-1.0/libusb-1.0-0_1.0.2
 libusbredirparser1t64 0.15.0-1build1 amd64 pool/main/u/usbredir/libusbredirparser1t64_0.15.0-1build1_amd64.deb 3049b91a94ec938db9da3166ed56fecc9de00587becf53c3af4828f89c9f3b0c
 libuuid1 2.41.3-3ubuntu2.2 amd64 pool/main/u/util-linux/libuuid1_2.41.3-3ubuntu2.2_amd64.deb 77e7078fbdb994e3c9c84ce6fc464f0451580d7f0b46c8770d0189b46959ad43
 libuv1t64 1.51.0-2ubuntu1 amd64 pool/main/libu/libuv1/libuv1t64_1.51.0-2ubuntu1_amd64.deb 5c9b857d7d6a0c22b30dae45d518b375452cf7c663fc9381e3f0760ba3fb8cce
+libvorbis0a 1.3.7-3build2 amd64 pool/main/libv/libvorbis/libvorbis0a_1.3.7-3build2_amd64.deb e8577fd985c3a2bc61212be338207cc2a95e7d6892acaeccb3d455da13e4a480
+libvorbisenc2 1.3.7-3build2 amd64 pool/main/libv/libvorbis/libvorbisenc2_1.3.7-3build2_amd64.deb b4230d0064eee971727b204e3d0644a4deb4a3d882eaac2304d379e7a5439f2a
 libwacom-common 2.18.0-1 all pool/main/libw/libwacom/libwacom-common_2.18.0-1_all.deb 40498c518af6224bd21a931c8d393a93c318d52c2ee475432d6fa529c70c30ad
 libwacom-dev 2.18.0-1 amd64 pool/main/libw/libwacom/libwacom-dev_2.18.0-1_amd64.deb beb67edcac5d0f81329c17a1add8e74e99b27b7b5dd57896babfd4f3f64bc9a2
 libwacom9 2.18.0-1 amd64 pool/main/libw/libwacom/libwacom9_2.18.0-1_amd64.deb a2555343e9c9a533e2ca5185895a043d8068912c5d95095d7e3a9f8a078dd919
+libx11-6 2:1.8.13-1ubuntu0.1 amd64 pool/main/libx/libx11/libx11-6_1.8.13-1ubuntu0.1_amd64.deb 495363a728a03c9a9eee73439ec15a6ea78d6ec544a696c2e97dc5f3559547ae
+libx11-data 2:1.8.13-1ubuntu0.1 all pool/main/libx/libx11/libx11-data_1.8.13-1ubuntu0.1_all.deb 1bfa63f90ab6bd57ad2f1f87d820ddf70b1ff4eeae65b8e04346889693de2b5c
+libx11-xcb1 2:1.8.13-1ubuntu0.1 amd64 pool/main/libx/libx11/libx11-xcb1_1.8.13-1ubuntu0.1_amd64.deb 23d0a8c5d8be6dc1ca39d5ea66c139ee56ab20116f11bae586e0dc1685682578
+libxau6 1:1.0.11-1build2 amd64 pool/main/libx/libxau/libxau6_1.0.11-1build2_amd64.deb 6c0b2dd4654db30449754e6e1adf84a34d8a8d7dddeb75f8c9c463ad86645274
+libxcb1 1.17.0-2ubuntu1 amd64 pool/main/libx/libxcb/libxcb1_1.17.0-2ubuntu1_amd64.deb 069e64705e4a5721a223b4d22643bbaeaa63a6efbb56ebd3d7c4a31c4a26fa1c
+libxdmcp6 1:1.1.5-2 amd64 pool/main/libx/libxdmcp/libxdmcp6_1.1.5-2_amd64.deb d5d51e67063ff11e81698d8ee90bab5af763dc0a793929f33712bb74e7633768
 libxkbcommon-dev 1.13.1-1 amd64 pool/main/libx/libxkbcommon/libxkbcommon-dev_1.13.1-1_amd64.deb dff586e787d464b6b9870d1f0958d97a296af0e3900ecaae1ba17616199936e9
 libxkbcommon0 1.13.1-1 amd64 pool/main/libx/libxkbcommon/libxkbcommon0_1.13.1-1_amd64.deb 7988d2375d10277ab4a54641aa6181accfaf3f5d25e48b050bf42a9583d4f926
 libxml-libxml-perl 2.0207+dfsg+really+2.0207-0ubuntu7 amd64 pool/main/libx/libxml-libxml-perl/libxml-libxml-perl_2.0207+dfsg+really+2.0207-0ubuntu7_amd64.deb 010c9051b3a686c9361dc241dfa1a9f2bce4d8893d5b8c4d7f09229d6e1027b4
@@ -419,6 +439,7 @@ ucf 3.0052ubuntu1 all pool/main/u/ucf/ucf_3.0052ubuntu1_all.deb 42354d322fda5985
 util-linux 2.41.3-3ubuntu2.2 amd64 pool/main/u/util-linux/util-linux_2.41.3-3ubuntu2.2_amd64.deb 11fd410b1d3797b1e9127b68302160213c15e1553745fb6982e270b1e32d1f2a
 uuid-dev 2.41.3-3ubuntu2.2 amd64 pool/main/u/util-linux/uuid-dev_2.41.3-3ubuntu2.2_amd64.deb 0ba791f89888491857c69ad3d59d8517d4926eae0c242f213579fc59ea0b5e94
 xkb-data 2.46-2 all pool/main/x/xkeyboard-config/xkb-data_2.46-2_all.deb a24f82b33020836444593a7ffbed959458852e28cfe16de2ff95bcbdcfbdb2d3
+xxd 2:9.1.2141-1ubuntu4.9 amd64 pool/main/v/vim/xxd_9.1.2141-1ubuntu4.9_amd64.deb e79b91c1c84b775370be8aa235d33116387bf36c9a1369bd33c1e1292ff8ad41
 xz-utils 5.8.3-1 amd64 pool/main/x/xz-utils/xz-utils_5.8.3-1_amd64.deb 5a8cddf80d9f5aeee1f39315158cfcc0f3e2c7573f9d6236fc6b85537400a937
 zlib1g 1:1.3.dfsg+really1.3.1-1ubuntu3.1 amd64 pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1ubuntu3.1_amd64.deb 450d9322ac4e9baea0f9a74548a20fde73b078235c1f5d1fb7084c2638e33cdd
 zlib1g-dev 1:1.3.dfsg+really1.3.1-1ubuntu3.1 amd64 pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1ubuntu3.1_amd64.deb 3c38ab54eebd22b7f67697c81c96dca078e43efc1695afddb2df71ddcb82e717
