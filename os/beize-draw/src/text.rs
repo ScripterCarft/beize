@@ -12,8 +12,8 @@ use beize_vulkan::error::{Context, Result, error};
 pub use parley::Layout;
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 use parley::{
-    Alignment, AlignmentOptions, FontContext, FontData, FontFamily, FontFamilyName, FontWeight,
-    LayoutContext, PositionedLayoutItem, StyleProperty,
+    FontContext, FontData, FontFamily, FontFamilyName, FontWeight, LayoutContext,
+    PositionedLayoutItem, StyleProperty,
 };
 use skrifa::{FontRef, MetadataProvider};
 
@@ -125,8 +125,8 @@ impl Text {
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(style.weight)));
         builder.push_default(StyleProperty::Brush(style.color));
         let mut layout = builder.build(text);
+        // Aligned to the start as it breaks (parley 0.13's default).
         layout.break_all_lines(width);
-        layout.align(Alignment::Start, AlignmentOptions::default());
         layout
     }
 

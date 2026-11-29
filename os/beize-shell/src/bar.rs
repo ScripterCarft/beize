@@ -204,16 +204,16 @@ pub(super) fn menu_bar(
                 along.push((which, bar_anchor(button), Align::Left));
                 x += layout.width() + 2.0 * MENU_PADDING;
             };
-        item(app, 700.0, Open::AppName, text, &mut scene);
+        item(app, tokens::SEMIBOLD, Open::AppName, text, &mut scene);
         for (i, title) in content.menus.iter().enumerate() {
-            item(title, 500.0, Open::AppMenu(i), text, &mut scene);
+            item(title, tokens::MEDIUM, Open::AppMenu(i), text, &mut scene);
         }
-        item("Window", 500.0, Open::WindowMenu, text, &mut scene);
+        item("Window", tokens::MEDIUM, Open::WindowMenu, text, &mut scene);
     }
 
     let mut right = w - MARGIN;
     if let Some(time) = &content.time {
-        let layout = text.layout(time, &style(500.0), None);
+        let layout = text.layout(time, &style(tokens::MEDIUM), None);
         right -= layout.width();
         scene.text(&layout, right.round(), centred(layout.height()));
         right -= BUTTON_SPACE;
