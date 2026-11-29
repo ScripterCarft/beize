@@ -45,14 +45,25 @@ minimiertes Fenster zurück, Unmap vergisst „ausgeblendet“, ein umgesetztes 
 in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
 
 **Nächster Schritt:** Phase C ohne eigene Oberfläche weiter, **C0 ist fertig**.
-1. **Ton, Bluetooth und WLAN zusammen** (C2, #17; Besitzer 29.11.: nativ, schnell,
-   zuverlässig, Beize weiß selbst, ob Treiber/Firmware fehlen; AirPods schnell beim ersten
-   Versuch; LAN bleibt sein Weg, WLAN als Option). **ADR 0035 angenommen** (29.11.;
-   dazu Helligkeit: Backlight über logind, externe Monitore über DDC/CI). Dann in Stufen:
-   Kernel + Firmware-Regeln (`bz`, ändert ADR 0015) + `hw-check` mit USB → Rezepte Ton →
-   Rezepte Bluetooth/WLAN → Shell (Funktion) → ein Messbau (Buchsen, HDMI, AirPods mit
-   `btmon`, Mikro, WLAN). Quellen zum Lesen in WSL `~/scratch/src`.
+1. **Ton, Bluetooth und WLAN zusammen** (C2, #17, **ADR 0035**; Besitzer 29.11.: nativ,
+   schnell, zuverlässig, Beize weiß selbst, ob Treiber/Firmware fehlen; AirPods schnell beim
+   ersten Versuch; LAN bleibt sein Weg, WLAN als Option; Helligkeit gehört dazu).
    Board des Besitzers: ASUS ROG Strix Z790-F Gaming WiFi (ALC4080 per USB, AX211).
+   - **Stufe 1 erledigt** (0004277): Kernel-Treiber (`70-sound.config`,
+     `80-wireless.config`), Firmware-Regeln `descend`/`runtime` in `bz` (ADR 0015),
+     wireless-regdb, `hw-check` mit USB (und wieder lauffähig). `/usr` +36 MB (Intel-Firmware).
+     Offen aus Stufe 1: Die Gegenprobe für `runtime` ist nur ein Unit-Test; ob
+     `intel/ibt-0040-0041` auf dem PC lädt, zeigt erst der Messbau.
+   - **Stufe 2 als Nächstes:** Rezepte Ton: alsa-lib, alsa-ucm-conf (v1.2.16.1, enthält
+     `0b05:1a52`), lua 5.4, libsndfile, pulseaudio (nur libpulse, `-Ddaemon=false`), rtkit,
+     pipewire 1.6.12 (`-Drlimits-install=false`), wireplumber 0.5.19 (`-Dsystem-lua=true`),
+     User-Units in `user.preset`, Smoke `sound` (QEMU `intel-hda` + `hda-duplex`,
+     `-audiodev none`). Jede Quelle braucht Schlüssel in `keys/` (eigener Commit je Schlüssel).
+   - Stufe 3: sbc, fdk-aac-free (Fedora, wtaymans), liblc3, bluez 5.88, iwd 3.12 (+ ell),
+     Smoke mit `hci_vhci`/`mac80211_hwsim`. Stufe 4: Shell (libpulse-FFI, sd-bus zu BlueZ/iwd,
+     MPRIS, Helligkeit logind/DDC-CI, Geräte-Kette). Stufe 5: ein Messbau.
+   - Quellen zum Lesen in WSL `~/scratch/src` (pipewire, wireplumber, bluez, iwd,
+     pulseaudio, alsa-ucm-conf).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR.
 3. **Apps installieren** (C3): der Besitzer möchte ein eigenes Format, aber jede App wie bei
    macOS installierbar (z. B. JetBrains Toolbox) – vor dem Bau gemeinsam besprechen.
