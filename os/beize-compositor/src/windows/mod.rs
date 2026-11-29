@@ -28,7 +28,8 @@
 //!
 //! Minimized, a window leaves the screen and keeps its place; the shell
 //! brings it back there (beize-shell-v1, `shell_v1`; `bring_back`), raised
-//! and active.
+//! and active. Its app hidden (`hide_app`, macOS' Hide), all its windows
+//! leave at once and come back together, in their order.
 //! The window below takes over the keyboard.
 //!
 //! Fullscreen (ADR 0028 §2), a window fills the whole screen, over the
@@ -100,8 +101,30 @@ struct Place {
     unmaximized_at: Option<Point<i32, Logical>>,
     /// Being resized: which edges move, and the window before.
     resize: Option<Resize>,
-    /// Where it was when it was minimized.
-    minimized_at: Option<Point<i32, Logical>>,
+    /// Where it was when it was minimized or hidden.
+    off_screen_at: Option<Point<i32, Logical>>,
+    /// Off the screen because its app was hidden, not minimized.
+    hidden: bool,
+}
+
+/// Whether `window` is off the screen because its app was hidden
+/// (`State::hide_app`), not minimized.
+pub fn hidden(window: &Window) -> bool {
+    with_place(window, |place| place.hidden)
+}
+
+/// Whether two windows are of one app: the same app id, or the same window
+/// where its app named none – as the shell counts them (ADR 0028 §3).
+fn same_app(a: &Window, b: &Window) -> bool {
+    let named = |window: &Window| {
+        let toplevel = window.toplevel()?;
+        with_states(toplevel.wl_surface(), |states| {
+            let data = states.data_map.get::<XdgToplevelSurfaceData>()?;
+            data.lock().ok()?.app_id.clone()
+        })
+        .filter(|id| !id.is_empty())
+    };
+    a == b || named(a).is_some_and(|id| named(b) == Some(id))
 }
 
 #[derive(Debug, Clone, Copy)]

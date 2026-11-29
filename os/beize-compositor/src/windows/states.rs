@@ -1,5 +1,6 @@
-//! A window's states: minimized and back, maximized, fullscreen, snapped
-//! to a half, arranged after the screen changed.
+//! A window's states: minimized and back, its app hidden and back,
+//! maximized, fullscreen, snapped to a half, arranged after the screen
+//! changed.
 
 use super::*;
 
@@ -9,7 +10,10 @@ impl State {
         let Some(at) = self.space.element_location(window) else {
             return;
         };
-        with_place(window, |place| place.minimized_at = Some(at));
+        with_place(window, |place| {
+            place.off_screen_at = Some(at);
+            place.hidden = false;
+        });
         info!("minimized {}", app_id(window));
         // Into its app's symbol (ADR 0032 §5), or gone at once.
         if !self.minimize_picture(window) {
@@ -18,7 +22,7 @@ impl State {
         }
         let active = self.active_window().as_ref() == Some(window);
         self.space.unmap_elem(window);
-        self.minimized.push(window.clone());
+        self.off_screen.push(window.clone());
         if active {
             window.set_activated(false);
             self.activate_next();
@@ -54,28 +58,94 @@ impl State {
         }
     }
 
-    /// Raises `window` and makes it the active one; back on the screen, in
-    /// its place, if it was minimized.
-    pub fn bring_back(&mut self, window: Window) {
-        if let Some(i) = self.minimized.iter().position(|w| *w == window) {
-            self.minimized.remove(i);
-            let at = with_place(&window, |place| place.minimized_at.take());
-            let area = self.window_area();
-            let size = window.geometry().size;
-            let half = window.toplevel().and_then(snapped);
-            let at = if fullscreen(&window) {
-                self.screen_area().loc
-            } else if let Some(half) = half {
-                half_place(area, half, size, bar_height(&window))
-            } else {
-                at.map_or(area.loc, |at| constrain_content(area, &window, size, at))
-            };
-            self.space.map_element(window.clone(), at, false);
-            info!("brought back {}", app_id(&window));
-            self.come_out(&window, false);
+    /// Hides `window`'s app, as macOS' Hide: its windows on the screen leave
+    /// it at once, without an animation (as macOS), keeping their places and
+    /// their order; minimized ones stay so. The window below becomes active.
+    /// Any of them brought back brings the others with it (`bring_back`).
+    pub fn hide_app(&mut self, window: &Window) {
+        // Bottom to top, so they come back in this order.
+        let app: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|w| same_app(w, window))
+            .cloned()
+            .collect();
+        if app.is_empty() {
+            return;
         }
+        let active = self.active_window();
+        for window in &app {
+            let Some(at) = self.space.element_location(window) else {
+                continue;
+            };
+            with_place(window, |place| {
+                place.off_screen_at = Some(at);
+                place.hidden = true;
+            });
+            self.animations.stop(window);
+            self.animations.stop_genie(window);
+            self.space.unmap_elem(window);
+            self.off_screen.push(window.clone());
+        }
+        info!("hid {}", app_id(window));
+        if let Some(active) = active.filter(|a| app.contains(a)) {
+            active.set_activated(false);
+            self.activate_next();
+        }
+        // The pointer may have been over them.
+        crate::input::refresh_pointer(self);
+    }
+
+    /// Raises `window` and makes it the active one; back on the screen, in
+    /// its place, if it was minimized. If its app was hidden, all its
+    /// hidden windows come back in their order, `window` on top: macOS
+    /// shows a hidden app again whichever way it is activated.
+    pub fn bring_back(&mut self, window: Window) {
+        if hidden(&window) {
+            let others: Vec<Window> = self
+                .off_screen
+                .iter()
+                .filter(|w| **w != window && same_app(w, &window) && hidden(w))
+                .cloned()
+                .collect();
+            for other in &others {
+                self.put_back(other);
+            }
+            info!("unhid {}", app_id(&window));
+        }
+        self.put_back(&window);
         self.focus(Some(window));
         crate::input::refresh_pointer(self);
+    }
+
+    /// `window` back on the screen in its place, if it is off it; out of
+    /// its app's symbol if it was minimized.
+    fn put_back(&mut self, window: &Window) {
+        let Some(i) = self.off_screen.iter().position(|w| w == window) else {
+            return;
+        };
+        self.off_screen.remove(i);
+        let (at, was_hidden) = with_place(window, |place| {
+            (
+                place.off_screen_at.take(),
+                std::mem::take(&mut place.hidden),
+            )
+        });
+        let area = self.window_area();
+        let size = window.geometry().size;
+        let half = window.toplevel().and_then(snapped);
+        let at = if fullscreen(window) {
+            self.screen_area().loc
+        } else if let Some(half) = half {
+            half_place(area, half, size, bar_height(window))
+        } else {
+            at.map_or(area.loc, |at| constrain_content(area, window, size, at))
+        };
+        self.space.map_element(window.clone(), at, false);
+        if !was_hidden {
+            info!("brought back {}", app_id(window));
+            self.come_out(window, false);
+        }
     }
 
     pub fn maximize(&mut self, toplevel: &ToplevelSurface) {
@@ -396,7 +466,7 @@ impl State {
             }
         }
         // Minimized ones fit the area when they come back (`bring_back`).
-        for window in &self.minimized {
+        for window in &self.off_screen {
             let Some(toplevel) = window.toplevel() else {
                 continue;
             };

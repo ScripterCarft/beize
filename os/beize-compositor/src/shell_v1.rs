@@ -140,8 +140,12 @@ fn shown(state: &State, window: &Window) -> Shown {
     if toplevel.with_pending_state(|s| s.states.contains(XdgState::Activated)) {
         bits |= beize_window_v1::State::Active;
     }
-    if state.minimized.contains(window) {
-        bits |= beize_window_v1::State::Minimized;
+    if state.off_screen.contains(window) {
+        bits |= if crate::windows::hidden(window) {
+            beize_window_v1::State::Hidden
+        } else {
+            beize_window_v1::State::Minimized
+        };
     }
     Shown {
         app_id: crate::app_menu::cut(app_id.unwrap_or_default()),
@@ -208,7 +212,7 @@ impl State {
         let mut windows: Vec<(u64, Window)> = self
             .space
             .elements()
-            .chain(&self.minimized)
+            .chain(&self.off_screen)
             .filter_map(|w| Some((with_listed(w, |l| l.number)?, w.clone())))
             .collect();
         windows.sort_by_key(|(number, _)| *number);
@@ -388,7 +392,7 @@ impl State {
     fn listed(&self, number: u64) -> Option<Window> {
         self.space
             .elements()
-            .chain(&self.minimized)
+            .chain(&self.off_screen)
             .find(|w| with_listed(w, |l| l.number) == Some(number))
             .cloned()
     }
@@ -535,6 +539,7 @@ impl Dispatch<BeizeWindowV1, u64> for State {
                 }
             }
             beize_window_v1::Request::Minimize => state.minimize(&window),
+            beize_window_v1::Request::HideApp => state.hide_app(&window),
             // Fullscreen stays: maximized under it would only show when it ends.
             beize_window_v1::Request::Zoom => {
                 if let Some(toplevel) = window.toplevel()

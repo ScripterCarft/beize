@@ -192,6 +192,7 @@
     <enum name="state" bitfield="true">
       <entry name="active" value="1" summary="it has the keyboard; at most one window is active"/>
       <entry name="minimized" value="2" summary="it is minimized: not on the screen"/>
+      <entry name="hidden" value="4" summary="its app is hidden: not on the screen"/>
     </enum>
 
     <event name="app_id">
@@ -276,6 +277,14 @@
 
     <request name="minimize">
       <description summary="take the window off the screen"/>
+    </request>
+
+    <request name="hide_app">
+      <description summary="hide the window's app">
+        As macOS' Hide: the windows of its app on the screen leave it at
+        once, keeping their places and order; minimized ones stay so.
+        Activating any of them brings them all back.
+      </description>
     </request>
 
     <request name="zoom">

@@ -76,8 +76,8 @@ pub(super) fn system_name() -> String {
 }
 
 /// The active app's menu by its name, the system's for every app (ADR 0028 §3),
-/// as macOS': about it, hiding, quitting. Hiding takes windows off the screen as
-/// minimizing does.
+/// as macOS': about it, hiding, quitting. Hiding is a state of its own (the
+/// compositor's): Show All brings hidden apps back, not minimized windows.
 pub(super) fn app_name_menu(
     window: &beize_ui::DesktopWindow,
     windows: &[beize_ui::DesktopWindow],
@@ -92,19 +92,23 @@ pub(super) fn app_name_menu(
     let same_app = |w: &beize_ui::DesktopWindow| {
         w.id == window.id || (!w.app_id.is_empty() && w.app_id == window.app_id)
     };
-    let of = |own: bool| -> Vec<_> {
+    // One window of each app: the compositor hides and shows its app
+    // whole, keeping its windows' order.
+    let one_each = |keep: &dyn Fn(&beize_ui::DesktopWindow) -> bool| -> Vec<_> {
+        let mut apps: Vec<&str> = Vec::new();
         windows
             .iter()
-            .filter(|w| same_app(w) == own && !w.minimized)
+            .filter(|w| keep(w))
+            .filter(|w| {
+                let first = w.app_id.is_empty() || !apps.contains(&w.app_id.as_str());
+                apps.push(&w.app_id);
+                first
+            })
             .map(|w| w.id)
             .collect()
     };
-    let (own, others) = (of(true), of(false));
-    let hidden: Vec<_> = windows
-        .iter()
-        .filter(|w| w.minimized)
-        .map(|w| w.id)
-        .collect();
+    let others = one_each(&|w| !same_app(w) && !w.minimized && !w.hidden);
+    let hidden = one_each(&|w| w.hidden);
     let any_hidden = !hidden.is_empty();
     // The window in use stays in front of those that come back.
     let show_all = hidden.into_iter().chain([window.id]).collect();
@@ -125,8 +129,8 @@ pub(super) fn app_name_menu(
     let commands = vec![
         Some(dock::Command::About(name)),
         None,
-        Some(dock::Command::Minimize(own)),
-        Some(dock::Command::Minimize(others)),
+        Some(dock::Command::Hide(vec![window.id])),
+        Some(dock::Command::Hide(others)),
         Some(dock::Command::Show(show_all)),
         None,
         Some(dock::Command::Quit(all_own)),

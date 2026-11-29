@@ -53,7 +53,6 @@ const SYMBOL_GAP: f32 = 8.0;
 const CARET: u32 = 14;
 const CARET_GAP: f32 = 14.0;
 const CHECK: u32 = 14;
-const DIAMOND: u32 = 11;
 /// A menu with a mark gives all its rows the column for it (Apple's image
 /// menus-toggled-item: mark from 17 pt, 8.5 wide, titles at 36): its centre and
 /// the titles, in px at `SCALE`, as the owner chose them (31.10.).
@@ -63,13 +62,14 @@ const MARKED_TITLE: f32 = 45.0;
 const SHORTCUT_GAP: f32 = 24.0;
 
 /// What stands before a title in the inset, as macOS' lists of windows have
-/// it: the active window, a minimized one.
+/// it: the active window. A minimized one says so where shortcuts stand
+/// ("Minimized"), in words rather than macOS' diamond, which has to be
+/// learnt.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mark {
     #[default]
     None,
     Check,
-    Diamond,
 }
 
 /// A command of a menu.
@@ -508,10 +508,6 @@ impl Menu {
                         Mark::Check => {
                             let x = (MARK_CENTRE - CHECK as f32 / 2.0).round();
                             scene.symbol("check-bold", x, centred(CHECK), CHECK, shown);
-                        }
-                        Mark::Diamond => {
-                            let x = (MARK_CENTRE - DIAMOND as f32 / 2.0).round();
-                            scene.symbol("diamond-fill", x, centred(DIAMOND), DIAMOND, shown);
                         }
                     }
                     let title_x = match item.symbol {

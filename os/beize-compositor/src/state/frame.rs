@@ -623,7 +623,7 @@ impl State {
         for window in self
             .space
             .elements()
-            .chain(&self.minimized)
+            .chain(&self.off_screen)
             .chain(&self.unmapped)
         {
             let Some(toplevel) = window.toplevel() else {

@@ -89,6 +89,8 @@ pub struct DesktopWindow {
     /// It has the keyboard.
     pub active: bool,
     pub minimized: bool,
+    /// Its app is hidden (`App::hide_desktop_app`); not minimized.
+    pub hidden: bool,
     /// The menus its app describes (`App::set_menus`).
     pub menus: Vec<AppMenu>,
 }
@@ -242,6 +244,12 @@ impl Desktop {
     pub(crate) fn minimize(&self, id: DesktopWindowId) {
         if let Some(entry) = self.entries.iter().find(|e| e.pending.id == id) {
             entry.proxy.minimize();
+        }
+    }
+
+    pub(crate) fn hide_app(&self, id: DesktopWindowId) {
+        if let Some(entry) = self.entries.iter().find(|e| e.pending.id == id) {
+            entry.proxy.hide_app();
         }
     }
 
@@ -441,6 +449,7 @@ impl Dispatch<BeizeShellV1, ()> for State {
                 title: String::new(),
                 active: false,
                 minimized: false,
+                hidden: false,
                 menus: Vec::new(),
             },
         });
@@ -508,6 +517,7 @@ impl Dispatch<BeizeWindowV1, ()> for State {
             } => {
                 entry.pending.active = bits.contains(beize_window_v1::State::Active);
                 entry.pending.minimized = bits.contains(beize_window_v1::State::Minimized);
+                entry.pending.hidden = bits.contains(beize_window_v1::State::Hidden);
             }
             beize_window_v1::Event::MenuClear => entry.pending.menus.clear(),
             beize_window_v1::Event::MenuAdd { title } => entry.pending.menus.push(AppMenu {

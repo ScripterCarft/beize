@@ -4,10 +4,12 @@
 //! magnification, not hidden.
 //!
 //! A click starts an app that does not run (`beize_systemd::apps`), and
-//! otherwise brings its windows to the front, the one used last on top; if
-//! all of them are minimized, the one minimized last comes back – as macOS'
-//! Dock does. Like a button, an app acts when the press is released over
-//! it.
+//! otherwise brings its windows to the front, the one used last on top,
+//! minimized or not – GNOME Shell's rule (`shell_app_activate_window`): the
+//! window the user was in comes back, where macOS' Dock brings a minimized
+//! one only when no other is on the screen. A hidden app comes back whole
+//! (the compositor). Like a button, an app acts when the press is released
+//! over it.
 //!
 //! Its measures are macOS 26's, measured in Apple's press image of it (a
 //! 14-inch MacBook Pro, 1512 pt across; as its commit says), in Beize's measures
@@ -100,6 +102,8 @@ pub enum Command {
     Show(Vec<DesktopWindowId>),
     /// These windows off the screen.
     Minimize(Vec<DesktopWindowId>),
+    /// The apps of these windows hidden (macOS' Hide).
+    Hide(Vec<DesktopWindowId>),
     Zoom(DesktopWindowId),
     MoveTo(DesktopWindowId, DesktopPlace),
     /// The dialog about the app of this name.
@@ -277,13 +281,15 @@ impl Dock {
             } else {
                 &window.title
             };
-            entries.push(Entry::item(title).mark(if window.active {
+            let mut entry = Entry::item(title).mark(if window.active {
                 Mark::Check
-            } else if window.minimized {
-                Mark::Diamond
             } else {
                 Mark::None
-            }));
+            });
+            if window.minimized {
+                entry = entry.shortcut("Minimized");
+            }
+            entries.push(entry);
             commands.push(Some(Command::Activate(window.id)));
         }
         if item.windows.is_empty() {
@@ -322,15 +328,27 @@ impl Dock {
         if item.windows.is_empty() {
             return Some(Action::Start(item.app_id.clone()));
         }
-        let shown = self.front_to_top(&item.app_id);
-        if shown.is_empty() {
-            let last = item
-                .windows
-                .iter()
-                .max_by_key(|w| (self.minimized.get(&w.id).copied().unwrap_or(0), w.id))?;
-            return Some(Action::Activate(vec![last.id]));
-        }
-        Some(Action::Activate(shown))
+        // The windows not minimized (on the screen, or hidden) in the order
+        // they were used, and the one used last on top, minimized or not.
+        let mut windows = self.by_use(item, |w| !w.minimized);
+        let last = item.windows.iter().max_by_key(|w| self.used(w))?;
+        windows.retain(|id| *id != last.id);
+        windows.push(last.id);
+        Some(Action::Activate(windows))
+    }
+
+    /// When `window` was last used: active, else minimized (one never
+    /// active, minimized later, counts as used later).
+    fn used(&self, window: &DesktopWindow) -> (u64, u64, DesktopWindowId) {
+        let at = |map: &HashMap<DesktopWindowId, u64>| map.get(&window.id).copied().unwrap_or(0);
+        (at(&self.activated), at(&self.minimized), window.id)
+    }
+
+    /// The windows of `item` that `keep`, the one used last at the end.
+    fn by_use(&self, item: &Item, keep: impl Fn(&DesktopWindow) -> bool) -> Vec<DesktopWindowId> {
+        let mut windows: Vec<&DesktopWindow> = item.windows.iter().filter(|w| keep(w)).collect();
+        windows.sort_by_key(|w| self.used(w));
+        windows.iter().map(|w| w.id).collect()
     }
 
     /// The app's windows on the screen to raise so they keep their order: the
@@ -339,9 +357,7 @@ impl Dock {
         let Some(item) = self.items.iter().find(|item| item.app_id == app_id) else {
             return Vec::new();
         };
-        let mut shown: Vec<&DesktopWindow> = item.windows.iter().filter(|w| !w.minimized).collect();
-        shown.sort_by_key(|w| (self.activated.get(&w.id).copied().unwrap_or(0), w.id));
-        shown.iter().map(|w| w.id).collect()
+        self.by_use(item, |w| !w.minimized && !w.hidden)
     }
 
     /// Its glass in `(w, h)`: all of it, medium, with round corners, its rim
@@ -427,7 +443,15 @@ mod tests {
             title: String::new(),
             active,
             minimized,
+            hidden: false,
             menus: Vec::new(),
+        }
+    }
+
+    fn hidden(id: u64, app: &str) -> DesktopWindow {
+        DesktopWindow {
+            hidden: true,
+            ..window(id, app, false, false)
         }
     }
 
@@ -510,6 +534,77 @@ mod tests {
             click(&mut dock, 0),
             Some(Action::Activate(vec![DesktopWindowId(1)]))
         );
+    }
+
+    #[test]
+    fn the_window_used_last_comes_back_minimized_as_gnome() {
+        let mut dock = Dock::new(&mut names);
+        let t = "beize-terminal";
+        // 1 then 0 active; 0 minimized, another app's window active.
+        dock.update(
+            &[window(0, t, false, false), window(1, t, true, false)],
+            &mut names,
+        );
+        dock.update(
+            &[window(0, t, true, false), window(1, t, false, false)],
+            &mut names,
+        );
+        dock.update(
+            &[
+                window(0, t, false, true),
+                window(1, t, false, false),
+                window(2, "other", true, false),
+            ],
+            &mut names,
+        );
+        assert_eq!(
+            click(&mut dock, 0),
+            Some(Action::Activate(vec![
+                DesktopWindowId(1),
+                DesktopWindowId(0)
+            ]))
+        );
+    }
+
+    #[test]
+    fn a_hidden_app_comes_back_and_bring_all_to_front_leaves_it() {
+        let mut dock = Dock::new(&mut names);
+        let t = "beize-terminal";
+        dock.update(
+            &[window(0, t, true, false), window(1, t, false, false)],
+            &mut names,
+        );
+        dock.update(
+            &[hidden(0, t), hidden(1, t), window(2, "other", true, false)],
+            &mut names,
+        );
+        assert_eq!(
+            click(&mut dock, 0),
+            Some(Action::Activate(vec![
+                DesktopWindowId(1),
+                DesktopWindowId(0)
+            ]))
+        );
+        assert!(dock.front_to_top(t).is_empty());
+    }
+
+    #[test]
+    fn a_minimized_window_says_so_in_the_dock_menu() {
+        let mut dock = Dock::new(&mut names);
+        let t = "beize-terminal";
+        dock.update(
+            &[window(0, t, true, false), window(1, t, false, true)],
+            &mut names,
+        );
+        let tile = Dock::tile(0);
+        dock.hover(Some((f64::from(tile.x) + 1.0, f64::from(tile.y) + 1.0)));
+        let menu = dock.menu().expect("a menu");
+        let shortcut = |i: usize| match &menu.entries[i] {
+            Entry::Item(item) => (item.mark, item.shortcut.clone()),
+            Entry::Separator => panic!("a separator"),
+        };
+        assert_eq!(shortcut(0), (Mark::Check, None));
+        assert_eq!(shortcut(1), (Mark::None, Some("Minimized".into())));
     }
 
     #[test]

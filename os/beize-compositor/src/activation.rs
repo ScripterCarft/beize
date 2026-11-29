@@ -154,7 +154,7 @@ impl XdgActivationHandler for State {
         }
         // One not yet placed comes forward when it is, as any new window
         // (`forward`).
-        if placed || self.minimized.contains(&window) {
+        if placed || self.off_screen.contains(&window) {
             self.bring_back(window);
         }
     }

@@ -146,6 +146,14 @@ impl App {
         }
     }
 
+    /// Hides the app of a window of the desktop, as macOS' Hide: its
+    /// windows leave the screen until one of them is activated.
+    pub fn hide_desktop_app(&mut self, id: DesktopWindowId) {
+        if let Some(desktop) = &self.state.desktop {
+            desktop.hide_app(id);
+        }
+    }
+
     /// Maximizes a window of the desktop, or brings it back.
     pub fn zoom_desktop_window(&mut self, id: DesktopWindowId) {
         if let Some(desktop) = &self.state.desktop {

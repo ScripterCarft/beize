@@ -53,8 +53,8 @@ Die Shell spricht mit dem Compositor über **wlr-layer-shell** (Ebenen oben und 
 reservierte Ränder; Smithay bringt es mit, COSMIC, KDE und niri nutzen es) und ein eigenes
 privilegiertes Protokoll **`beize-shell-v1`** (`os/beize-protocols`, nach dem Vorbild von
 ext-foreign-toplevel-list und wlr-foreign-toplevel-management): die Fensterliste mit App-ID,
-Titel und Zustand (aktiv, minimiert), das Aktivieren, das ein minimiertes Fenster
-zurückholt, Schließen, das Erscheinungsbild (hell, dunkel), Alt+Tab (Abschnitt 7); der
+Titel und Zustand (aktiv, minimiert, ausgeblendet), das Aktivieren, das ein minimiertes Fenster
+oder eine ausgeblendete App zurückholt, Ausblenden einer App, Schließen, das Erscheinungsbild (hell, dunkel), Alt+Tab (Abschnitt 7); der
 Ursprung von Animationen kommt mit (g). **`beize-app-v1`** bekommt jede App, wie AppKit es dem
 WindowServer gibt: Glas unter Popups (`beize_glass_v1`, Abschnitt 6; einer App bleibt es auf
 ihrer Fläche, höchstens 32 Formen), das Erscheinungsbild, ihre Menüs (Abschnitt 3).
@@ -223,7 +223,8 @@ Einstellung, die dann zur Laufzeit umschaltet.
   Hervorhebung (Akzentblau, 6 eingerückt, Ecken 10, also 16 minus Einzug), der Schatten. Kürzel stehen
   ausgeschrieben (Windows-Tastaturen). Ein Eintrag kann ein Untermenü öffnen (Pfeil von Phosphor,
   Popup neben seiner Zeile), und eine Gruppe kann Symbole haben, nach der HIG alle oder keins.
-  Listen von Fenstern markieren das aktive (Haken) und minimierte (Raute); hat ein Menü eine Marke,
+  Listen von Fenstern markieren das aktive (Haken); ein minimiertes sagt es in der Spalte der
+  Kürzel („Minimized“, in Worten statt macOS' Raute, die man lernen muss); hat ein Menü eine Marke,
   rücken alle Zeilen ein (Marke ab 21 px, Text bei 45, aus Apples `menus-toggled-item`). Gewählt wird beim Loslassen
   über einem Eintrag oder mit Return, Escape oder ein Klick in der Shell schließt. Der Knopf eines
   offenen Menüs liegt auf einer Pille mit runden Enden, 28 px hoch, Weiß 12 % (Besitzer, 31.10.; das
@@ -239,9 +240,14 @@ Einstellung, die dann zur Laufzeit umschaltet.
   gestartete Shell hört sie wieder). Fremde Apps
   liefern unter Wayland keine Menüs (GTK 4 hat das globale Menü entfernt, Qt kann es nur
   über KDEs D-Bus-Menü). Zwei Menüs gibt das System jeder App, wie AppKit: das am fetten Namen
-  (Über, Ausblenden, Andere ausblenden, Alle einblenden, Beenden; Ausblenden minimiert) und Window
+  (Über, Ausblenden, Andere ausblenden, Alle einblenden, Beenden) und Window
   (Minimieren, Zoomen, Alle nach vorne, Bewegen & Größe mit Links, Rechts, Vorherige Größe). Fenster
   stehen nicht darin, nur in Alt+Tab und im Dock (Besitzer, 31.10.).
+  **Ausblenden** ist ein eigener Zustand wie bei macOS, nicht Minimieren: Der Compositor nimmt
+  alle Fenster der App vom Bildschirm, sofort und ohne Trichter, mit Platz und Reihenfolge;
+  minimierte bleiben minimiert (`beize_window_v1.hide_app`, Zustand `hidden`). Wird eines davon
+  aktiviert – Dock, Alt+Tab, Alle einblenden –, kommt die ganze App in ihrer Reihenfolge
+  zurück. Alle einblenden holt nur Ausgeblendetes, nicht Minimiertes.
   Fremde Apps haben nur diese und behalten ihre eigenen Menüs im Fenster. Das ist ehrlich
   gesagt der eine Punkt, an dem Beize nicht wie macOS sein kann. Ist ein Menü offen, führt
   Bewegung auf einen Nachbarn und die Pfeiltasten dorthin (macOS). Kürzel zeigt das Menü nur,
@@ -279,7 +285,9 @@ Punkt darunter, rechts der Papierkorb (kommt mit dem Dateimanager).
 - **Vorgaben wie macOS:** keine Vergrößerung beim Überfahren, nicht automatisch
   ausblenden. Beides wird später in den Einstellungen abschaltbar.
 - **Ein Klick** startet die App bzw. holt ihre Fenster nach vorn, das zuletzt benutzte
-  obenauf; sind alle minimiert, kommt das zuletzt minimierte zurück (wie macOS' Dock).
+  obenauf, auch wenn es minimiert ist (GNOME Shell, `shell_app_activate_window`): Das Fenster,
+  in dem man war, kommt zurück; macOS' Dock holt ein minimiertes nur, wenn sonst keins auf dem
+  Bildschirm ist. Eine ausgeblendete App kommt ganz zurück.
   Gestartet wird als `app-<App-ID>@<Zufall>.service` über den Manager (`beize-systemd`,
   `apps`), von der Shell selbst, wie Strg+Alt+T vom Compositor. Fremde Apps ohne eigene
   Unit-Vorlage (nur `Exec=`) kommen mit ihnen.

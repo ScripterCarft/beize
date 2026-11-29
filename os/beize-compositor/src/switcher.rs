@@ -91,7 +91,7 @@ impl State {
             .space
             .elements()
             .rev()
-            .chain(self.minimized.iter().rev())
+            .chain(self.off_screen.iter().rev())
             .cloned()
             .collect();
         let active = self.active_window();

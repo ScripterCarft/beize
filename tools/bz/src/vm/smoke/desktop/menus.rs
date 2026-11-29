@@ -391,6 +391,31 @@ pub(super) fn system_menus(
     wait_for_shell_count(shell, "about closed", closed + 1)?;
     park(qmp, screen)?;
     say!("  ok: the app's name menu's About showed the dialog, Escape closed it");
+
+    // Hide, its second row past the line: the terminal leaves the screen
+    // hidden, not minimized (no genie); the dock's tile shows it again,
+    // without coming out of the symbol.
+    let genies = compositor_count(shell, "animation: beize-terminal minimizes")?;
+    let back = compositor_count(shell, "brought back beize-terminal")?;
+    open(name, "AppName open")?;
+    let hid = compositor_count(shell, "hid beize-terminal")?;
+    click(qmp, screen, (name.0 + 30, top + 30 + 14 + 15), 1)?;
+    wait_for_compositor_count(shell, "hid beize-terminal", hid + 1)?;
+    park(qmp, screen)?;
+    dark(right_half, "app-hidden", false)?;
+    let unhid = compositor_count(shell, "unhid beize-terminal")?;
+    let tile = dock_tile(screen, last_dock(shell)?.len(), 0)?;
+    click(qmp, screen, tile, 1)?;
+    wait_for_compositor_count(shell, "unhid beize-terminal", unhid + 1)?;
+    park(qmp, screen)?;
+    dark(right_half, "app-shown", true)?;
+    let genies = compositor_count(shell, "animation: beize-terminal minimizes")? - genies;
+    let back = compositor_count(shell, "brought back beize-terminal")? - back;
+    ensure!(
+        genies == 0 && back == 0,
+        "hiding went the minimizing way: {genies} genies, {back} brought back"
+    );
+    say!("  ok: Hide took the terminal off the screen without the genie; the dock showed it again");
     Ok(())
 }
 

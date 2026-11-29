@@ -25,7 +25,7 @@ impl State {
     /// too.
     pub fn any_window(&self, surface: &WlSurface) -> Option<Window> {
         self.window_for(surface).or_else(|| {
-            self.minimized
+            self.off_screen
                 .iter()
                 .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
                 .cloned()
@@ -175,7 +175,7 @@ impl State {
         }
         let other = |w: &Window| w.toplevel().is_some_and(|t| t.wl_surface() != surface);
         self.unmapped.retain(other);
-        self.minimized.retain(other);
+        self.off_screen.retain(other);
         // The pointer may have been over it: what lies there now has it,
         // with its image, without waiting for the pointer to move.
         if window.is_some() {
@@ -192,7 +192,7 @@ impl State {
         self.switcher_window_gone(window);
         self.unlist_window(window);
         self.space.unmap_elem(window);
-        self.minimized.retain(|w| w != window);
+        self.off_screen.retain(|w| w != window);
         window.set_activated(false);
         self.unmapped.push(window.clone());
         if active {

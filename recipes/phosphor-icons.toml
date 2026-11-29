@@ -20,8 +20,8 @@ unsigned = "Phosphor signs neither its npm releases nor its tags (checked 2026-1
 # (terminal-bold.svg), the motifs of Beize's app symbols (`AppIcon`). The
 # shell's: the network (globe-simple, -x; the owner, 28.10.: unfilled), the
 # control center's switch and light/dark (filled, as the mock-ups). The
-# menus': a command that opens a menu, Move & Resize, the marks of a list of
-# windows. A password field's Caps Lock (ADR 0031).
+# menus': a command that opens a menu, Move & Resize, the mark of the active
+# window in a list. A password field's Caps Lock (ADR 0031).
 script = '''
 for name in x square copy-simple globe-simple globe-simple-x square-half arrow-fat-line-up; do
   install -Dm644 "$SRC/assets/regular/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
@@ -29,7 +29,7 @@ done
 for name in terminal-bold caret-right-bold check-bold; do
   install -Dm644 "$SRC/assets/bold/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
-for name in toggle-left-fill circle-half-fill diamond-fill; do
+for name in toggle-left-fill circle-half-fill; do
   install -Dm644 "$SRC/assets/fill/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
 '''

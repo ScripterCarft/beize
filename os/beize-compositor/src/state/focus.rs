@@ -178,7 +178,7 @@ impl State {
     pub fn focus(&mut self, window: Option<Window>) {
         self.focus_ends_popup_grab(window.as_ref());
         self.overlay_keyboard = None;
-        for other in self.space.elements().chain(&self.minimized) {
+        for other in self.space.elements().chain(&self.off_screen) {
             if Some(other) != window.as_ref() {
                 other.set_activated(false);
             }
@@ -195,7 +195,7 @@ impl State {
         for toplevel in self
             .space
             .elements()
-            .chain(&self.minimized)
+            .chain(&self.off_screen)
             .filter_map(Window::toplevel)
         {
             if toplevel.is_initial_configure_sent() {

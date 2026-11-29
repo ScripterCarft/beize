@@ -173,9 +173,9 @@ pub struct State {
     pub space: Space<Window>,
     /// New windows until their first content places them (`windows`).
     pub unmapped: Vec<Window>,
-    /// Minimized windows, off the screen until the shell brings them back
-    /// (`windows`).
-    pub minimized: Vec<Window>,
+    /// Minimized and hidden windows, off the screen until the shell brings
+    /// them back (`windows`), the one that left last at the end.
+    pub off_screen: Vec<Window>,
     /// The shell's view of the windows (`shell_v1`).
     pub shell_windows: crate::shell_v1::ShellWindows,
     pub popups: PopupManager,
@@ -391,7 +391,7 @@ impl State {
             taken_keys: HashSet::new(),
             space: Space::default(),
             unmapped: Vec::new(),
-            minimized: Vec::new(),
+            off_screen: Vec::new(),
             shell_windows: crate::shell_v1::ShellWindows::new(&display),
             popups: PopupManager::default(),
             popup_grab: None,

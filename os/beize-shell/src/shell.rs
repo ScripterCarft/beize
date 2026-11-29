@@ -613,6 +613,11 @@ impl Shell {
                     app.minimize_desktop_window(window);
                 }
             }
+            Some(dock::Command::Hide(windows)) => {
+                for window in windows {
+                    app.hide_desktop_app(window);
+                }
+            }
             Some(dock::Command::Zoom(window)) => app.zoom_desktop_window(window),
             Some(dock::Command::MoveTo(window, place)) => {
                 app.move_desktop_window(window, place);
