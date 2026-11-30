@@ -26,10 +26,13 @@ SNAPSHOT=https://snapshot.ubuntu.com/ubuntu/$(< "$here/snapshot")
 
 # One package of the lock into the cache: from Ubuntu's archive, whose pool
 # is fast and holds every current version; from the snapshot when the
-# archive dropped it. Either way it must have the locked checksum.
+# archive dropped it. Either way it must have the locked checksum. Named as
+# apt names what it downloads (acquire-item.cc: `_` and `:` quoted, so an
+# epoch is `%3a`): under the pool's name apt did not recognise the 70
+# packages with an epoch and fetched each again from the snapshot.
 if [ "${1:-}" = --fetch ]; then
-    cache=$2 file=$3 sha256=$4
-    dest=$cache/${file##*/}
+    cache=$2 package=$3 version=$4 arch=$5 file=$6 sha256=$7
+    dest=$cache/${package}_${version//:/%3a}_$arch.deb
     if [ -e "$dest" ] && echo "$sha256  $dest" | sha256sum --check --status; then
         exit 0
     fi
@@ -89,8 +92,8 @@ fi
 out=${1:?usage: create.sh <archive.tar> [<package cache>]}
 cache=${2:-$(mktemp -d)}
 mkdir -p "$cache"
-grep -v '^#' "$here/packages.lock" | cut -d' ' -f4,5 |
-    xargs -P 16 -n 2 "$here/create.sh" --fetch "$cache"
+grep -v '^#' "$here/packages.lock" |
+    xargs -P 16 -n 5 "$here/create.sh" --fetch "$cache"
 packages=$(grep -vE '^\s*(#|$)' "$here/packages.txt" | paste -sd, -)
 # What the second stage needs, where it can read it: in unshare mode it
 # runs as root of a user namespace, to which the user's home is closed.
