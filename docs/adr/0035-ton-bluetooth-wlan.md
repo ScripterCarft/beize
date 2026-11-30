@@ -186,11 +186,40 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
    - WLAN: zwei Funkgeräte über `mac80211_hwsim`, eins als Zugangspunkt von iwd (so testet iwd
      sich selbst). Das andere meldet sich mit einem gespeicherten Netz an, networkd gibt ihm
      die Adresse hinter dem Kabel (Metrik 600 gegen 100).
-3. **Im laufenden System:** Die Shell schaut in `/sys` nach Ton-, Bluetooth- und WLAN-Geräten.
-   Gibt es die Hardware, erscheint die Kachel. Bricht die Kette ab, sagt die Kachel, woran:
-   „Kein Treiber“, „Firmware fehlt“, „Dienst läuft nicht“. Das Vorbild ist der Geräte-Manager
-   von Windows. Das ändert eine Regel des Kontrollzentrums (ADR 0028 §5): Die Kachel hängt an
-   der Hardware, nicht mehr nur am Dienst. Ohne die Hardware gibt es weiter keine leere Kachel.
+3. **Im laufenden System:** Die Shell schaut in `/sys` nach Ton-, Bluetooth- und WLAN-Geräten
+   (`beize-shell` `devices`), so wie `lspci -k` sie liest. Gibt es die Hardware, erscheint die
+   Kachel. Bricht die Kette ab, sagt die Kachel, woran – wie der Geräte-Manager von Windows
+   („Für das Gerät sind keine Treiber installiert“, Code 28; „Das Gerät kann nicht gestartet
+   werden“, Code 10):
+   - **Hardware:** eine PCI-Funktion oder ein USB-Gerät dieser Art, erkannt am Treiber, der es
+     nehmen würde (sein Ort im Kernel-Baum: `sound/`, `drivers/bluetooth/`,
+     `drivers/net/wireless/`), sonst am Klassencode (PCI 0401/0403, 0280, 0d11; USB-Schnittstelle
+     Audio Control, Bluetooth). Geräte nur des Kernels (QEMU, `hci_vhci`, `mac80211_hwsim`)
+     haben keinen Bus: ihr Klassengerät ist die Hardware.
+   - **„No Driver“:** Kein Modul nimmt das Gerät. Das sagt libkmod über die Alias-Suche, mit
+     der udev Module lädt (`lspci -k`: „Kernel modules“).
+   - **„Can't Start“:** Ein Treiber nimmt es, aber kein Gerät ist angemeldet (Soundkarte,
+     `hciN`, WLAN-PHY). So sieht ein Treiber aus, der aufgegeben hat: iwlwifi gibt das Gerät
+     frei, wenn die Firmware fehlt (`iwl-drv.c`, `device_release_driver`), snd-hda-intel bleibt
+     ohne Karte gebunden, wenn die Erkennung scheitert (`azx_probe_continue`). **Dass es die
+     Firmware war, steht nur im Log des Kernels** (iwlwifi: „no suitable firmware found!“,
+     btintel: „Failed to load Intel firmware file“), nicht in `/sys`; die Shell nennt es darum
+     nicht „Firmware fehlt“. „Direct firmware load … failed“ allein beweist nichts: iwlwifi
+     probiert Versionen abwärts, Fehlversuche gehören dazu. Dass jede Firmware, die ein Treiber
+     anfordert, im Image liegt, sichert §4 beim Bau.
+   - **Dienst:** Das letzte Glied prüft jede Kachel mit ihrem Dienst (Schritt 4: libpulse,
+     BlueZ, iwd). Ein Bluetooth-Controller, dessen Firmware scheiterte, ist in `/sys`
+     angemeldet, aber BlueZ bekommt ihn nie: Der Kernel meldet ihn erst nach dem Setup
+     (`hci_power_on`, `mgmt_index_added`).
+
+   Die Shell liest die Kette neu, wenn udev ein Gerät dieser Subsysteme meldet (sd-device,
+   `pci`, `usb`, `sound`, `bluetooth`, `ieee80211`), nie per Timer. udev sendet nur im
+   Haupt-Netz-Namensraum (`device-monitor.c`): Die Unit der Shell verzichtet darum auf
+   `PrivateNetwork=` und erlaubt `AF_NETLINK` (wie upower), ohne `AF_INET` erreicht sie trotzdem
+   kein Netz; `ProtectKernelModules=` entfällt, weil libkmod `/usr/lib/modules` liest – Module
+   laden kann sie weiterhin nicht. Das ändert eine Regel des Kontrollzentrums (ADR 0028 §5):
+   Die Kachel hängt an der Hardware, nicht mehr nur am Dienst. Ohne die Hardware gibt es weiter
+   keine leere Kachel.
 
 ## Konsequenzen
 

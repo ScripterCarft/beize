@@ -13,8 +13,11 @@
 # The compositor, in every user's service manager: what each app talks to
 # (Wayland).
 "beize-compositor.service" = 1.2
-# The shell (ADR 0028 §1): sandboxed like the compositor, without network.
-"beize-shell.service" = 0.7
+# The shell (ADR 0028 §1): sandboxed like the compositor, without IP
+# sockets. 0.7 until it followed devices (ADR 0035 §6): udev's events need
+# AF_NETLINK in the main network namespace (no PrivateNetwork=), libkmod
+# reads /usr/lib/modules (no ProtectKernelModules=; loading stays denied).
+"beize-shell.service" = 1.4
 # Sound (ADR 0035), as their units come: what every app talks to (PipeWire's
 # and the PulseAudio protocol's sockets) and the session manager.
 "pipewire.service" = 7.4

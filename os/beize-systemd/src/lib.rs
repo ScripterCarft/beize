@@ -4,11 +4,13 @@
 //! sd-event for the bus and the signals of the login. beize-session starts
 //! the desktop with it, the compositor and the shell the apps (`apps`,
 //! ADR 0027 §9). For the shell also logind on the system bus (`login`), and
-//! polkit's authentication agent (`polkit`, ADR 0031).
+//! polkit's authentication agent (`polkit`, ADR 0031); udev's events for
+//! the devices it shows (`device`, ADR 0035 §6).
 
 pub mod apps;
 pub mod bus;
 pub mod desktop;
+pub mod device;
 pub mod login;
 pub mod polkit;
 

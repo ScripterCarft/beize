@@ -13,16 +13,19 @@
 //! material, with the resting shadow: ink reads on them over anything
 //! (`tokens`' contrast test). The layout is the owner's (28.10.): network
 //! top left, the media player beside it, Bluetooth below the network,
-//! light/dark below that, then brightness and volume. Only tiles whose
-//! service is there show (no empty tiles, §5): network and light/dark now;
-//! Bluetooth, media and volume come with PipeWire and BlueZ (#17),
-//! brightness with them. Rows left empty close up.
+//! light/dark below that, then brightness and volume. There are no empty
+//! tiles (§5): Bluetooth and volume show when their hardware is there
+//! (ADR 0035 §6), and say where its chain breaks – no driver, cannot start
+//! (`devices`); what they do comes with BlueZ and libpulse (ADR 0035,
+//! step 4). Media and brightness come with MPRIS and logind. Rows left
+//! empty close up.
 
 use beize_ui::tokens::{self, ON_ACCENT};
 use beize_ui::{
     Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Style, Text,
 };
 
+use crate::devices::{self, Chain, Stage};
 use crate::network::{Kind, Status};
 
 /// A cell of the grid.
@@ -42,7 +45,10 @@ const LINE_GAP: f32 = 2.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tile {
     Network,
+    Bluetooth,
     Appearance,
+    /// The volume's row.
+    Sound,
 }
 
 /// The layout's rows.
@@ -54,10 +60,10 @@ const ROWS: u32 = 5;
 const LAYOUT: [(Option<Tile>, u32, u32, u32, u32); 6] = [
     (Some(Tile::Network), 0, 0, 2, 1),
     (None, 2, 0, 2, 2), // the media player
-    (None, 0, 1, 2, 1), // Bluetooth
+    (Some(Tile::Bluetooth), 0, 1, 2, 1),
     (Some(Tile::Appearance), 0, 2, 1, 1),
     (None, 0, 3, 4, 1), // brightness
-    (None, 0, 4, 4, 1), // volume
+    (Some(Tile::Sound), 0, 4, 4, 1),
 ];
 
 /// What a click in the control center does.
@@ -74,10 +80,18 @@ pub struct ControlCenter {
 }
 
 impl ControlCenter {
-    pub fn new() -> ControlCenter {
+    /// The tiles for the hardware in `chain`.
+    pub fn new(chain: &Chain) -> ControlCenter {
+        let there = |tile: Tile| match tile {
+            Tile::Network | Tile::Appearance => true,
+            Tile::Bluetooth => chain.stage(devices::Kind::Bluetooth).is_some(),
+            Tile::Sound => chain.stage(devices::Kind::Sound).is_some(),
+        };
         let shown: Vec<_> = LAYOUT
             .iter()
-            .filter_map(|&(tile, col, row, w, h)| Some((tile?, col, row, w, h)))
+            .filter_map(|&(tile, col, row, w, h)| {
+                Some((tile.filter(|&t| there(t))?, col, row, w, h))
+            })
             .collect();
         // Rows without a tile close up.
         let used = |row: u32| shown.iter().any(|t| t.2 == row);
@@ -152,14 +166,21 @@ impl ControlCenter {
                 Appearance::Light => Appearance::Dark,
                 Appearance::Dark => Appearance::Light,
             })),
-            // Its details come with Wi-Fi (#17).
-            Tile::Network => None,
+            // Its details come with Wi-Fi, Bluetooth's and the volume's
+            // with BlueZ and libpulse (ADR 0035, step 4).
+            Tile::Network | Tile::Bluetooth | Tile::Sound => None,
         }
     }
 
-    /// The tiles' content for the `network` and `appearance`; the rest is
-    /// transparent, the glass below shows.
-    pub fn draw(&self, text: &mut Text, network: Status, appearance: Appearance) -> Scene {
+    /// The tiles' content for the `network`, the devices' `chain` and the
+    /// `appearance`; the rest is transparent, the glass below shows.
+    pub fn draw(
+        &self,
+        text: &mut Text,
+        network: Status,
+        chain: &Chain,
+        appearance: Appearance,
+    ) -> Scene {
         let p = tokens::palette(appearance);
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let mut scene = Scene::new();
@@ -173,16 +194,11 @@ impl ControlCenter {
             match tile {
                 Tile::Network => {
                     // On: the accent with a white symbol, as macOS' switches.
-                    let margin = ((r.h - BUTTON) / 2.0).round();
-                    let centre = [r.x + margin + BUTTON / 2.0, r.y + r.h / 2.0];
                     let (disc, symbol, color) = if network.connected {
                         (p.accent, "globe-simple", ON_ACCENT)
                     } else {
                         (p.fill_chosen, "globe-simple-x", p.ink)
                     };
-                    scene.circle(centre, BUTTON / 2.0, disc);
-                    let half = SYMBOL as f32 / 2.0;
-                    scene.symbol(symbol, centre[0] - half, centre[1] - half, SYMBOL, color);
                     let title = match network.kind {
                         Some(Kind::Ethernet) => "Ethernet",
                         Some(Kind::WiFi) => "Wi-Fi",
@@ -193,18 +209,28 @@ impl ControlCenter {
                     } else {
                         "Not Connected"
                     };
-                    let x = r.x + margin + BUTTON + tokens::INSET;
-                    let title =
-                        text.layout(title, &style(tokens::TEXT, tokens::SEMIBOLD, p.ink), None);
-                    let state = text.layout(
-                        state,
-                        &style(tokens::TEXT_SMALL, tokens::REGULAR, p.ink_secondary),
-                        None,
-                    );
-                    let block = title.height() + LINE_GAP + state.height();
-                    let y = (r.y + (r.h - block) / 2.0).round();
-                    scene.text(&title, x, y);
-                    scene.text(&state, x, (y + title.height() + LINE_GAP).round());
+                    let button = (disc, symbol, color);
+                    capsule(&mut scene, text, r, button, title, Some(state), appearance);
+                }
+                // Until BlueZ and libpulse: the hardware's chain only. Where
+                // it breaks the symbol is crossed out, as the network's
+                // without a connection.
+                Tile::Bluetooth | Tile::Sound => {
+                    let (kind, title, symbol, broken) = if tile == Tile::Bluetooth {
+                        (
+                            devices::Kind::Bluetooth,
+                            "Bluetooth",
+                            "bluetooth",
+                            "bluetooth-x",
+                        )
+                    } else {
+                        (devices::Kind::Sound, "Sound", "speaker-high", "speaker-x")
+                    };
+                    let stage = chain.stage(kind).unwrap_or(Stage::NoDriver);
+                    let symbol = if stage == Stage::Up { symbol } else { broken };
+                    let state = (stage != Stage::Up).then(|| stage.words());
+                    let button = (p.fill_chosen, symbol, p.ink);
+                    capsule(&mut scene, text, r, button, title, state, appearance);
                 }
                 Tile::Appearance => {
                     let centre = [r.x + r.w / 2.0, r.y + r.h / 2.0];
@@ -227,6 +253,41 @@ impl ControlCenter {
             }
         }
         scene
+    }
+}
+
+/// A capsule's content: its round button – disc, symbol and the symbol's
+/// colour – at its left end, the title beside it and the line below, or
+/// the title alone in the middle.
+fn capsule(
+    scene: &mut Scene,
+    text: &mut Text,
+    r: Rect,
+    (disc, symbol, color): (Color, &str, Color),
+    title: &str,
+    line: Option<&str>,
+    appearance: Appearance,
+) {
+    let p = tokens::palette(appearance);
+    let margin = ((r.h - BUTTON) / 2.0).round();
+    let centre = [r.x + margin + BUTTON / 2.0, r.y + r.h / 2.0];
+    scene.circle(centre, BUTTON / 2.0, disc);
+    let half = SYMBOL as f32 / 2.0;
+    scene.symbol(symbol, centre[0] - half, centre[1] - half, SYMBOL, color);
+    let x = r.x + margin + BUTTON + tokens::INSET;
+    let title = text.layout(title, &style(tokens::TEXT, tokens::SEMIBOLD, p.ink), None);
+    let line = line.map(|line| {
+        text.layout(
+            line,
+            &style(tokens::TEXT_SMALL, tokens::REGULAR, p.ink_secondary),
+            None,
+        )
+    });
+    let block = title.height() + line.as_ref().map_or(0.0, |l| LINE_GAP + l.height());
+    let y = (r.y + (r.h - block) / 2.0).round();
+    scene.text(&title, x, y);
+    if let Some(line) = &line {
+        scene.text(line, x, (y + title.height() + LINE_GAP).round());
     }
 }
 

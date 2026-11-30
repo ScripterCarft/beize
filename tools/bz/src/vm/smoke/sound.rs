@@ -16,6 +16,13 @@
 //! Bluetooth and Wi-Fi in the same machine (`radio`): PipeWire's Bluetooth
 //! plugin needs the session that plays sound, and one boot fewer keeps the
 //! gate short.
+//!
+//! The shell knows how far each device got (ADR 0035 §6, `devices`): the
+//! HDA card is up, an AC'97 chip – for which Beize builds no driver – has
+//! none; Bluetooth and Wi-Fi appear when their test devices come (udev's
+//! events, not a timer); the HDA controller released by its driver, as
+//! iwlwifi releases a device whose firmware fails, cannot start, and is up
+//! again once bound.
 
 use std::thread;
 use std::time::Duration;
@@ -45,11 +52,12 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
     );
-    // run0 asks for the owner's password once: to mount the test medium and
-    // bring up Bluetooth and Wi-Fi test devices.
+    // run0 asks for the owner's password three times: to mount the test
+    // medium and bring up Bluetooth and Wi-Fi test devices, to release the
+    // sound card's driver, and to bind it again.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 3]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -111,6 +119,17 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     say!("  ok: without Bluetooth and Wi-Fi hardware, neither bluetoothd nor iwd runs");
 
     sign_in_on_tty1(shell, qmp)?;
+    let said = devices_said(shell, &[])?;
+    ensure!(
+        said == [
+            "sound 0000:00:14.0 (snd_hda_intel) up",
+            "sound 0000:00:15.0 no driver"
+        ],
+        "the shell should see the HDA card up and the AC'97 chip without a driver, \
+         and neither Bluetooth nor Wi-Fi: {said:?}"
+    );
+    say!("  ok: the shell sees the sound card up, a chip without a driver as such");
+
     let (status, lines) = shell.capture(&format!(
         "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
          && {}'",
@@ -174,6 +193,26 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
     radio::bluetooth(shell)?;
     radio::wifi(shell)?;
+    // hci_vhci's controllers and mac80211_hwsim's radios have no bus: they
+    // are up, with the driver of the radio (its device's).
+    let said = devices_said(shell, &["bluetooth hci1", "wifi phy1"])?;
+    let radios: Vec<&String> = said
+        .iter()
+        .filter(|d| d.starts_with("bluetooth ") || d.starts_with("wifi "))
+        .collect();
+    ensure!(
+        radios.len() == 4
+            && said.contains(&"bluetooth hci0 up".to_owned())
+            && said.contains(&"bluetooth hci1 up".to_owned())
+            && radios
+                .iter()
+                .filter(|d| d.starts_with("wifi phy") && d.ends_with(" up"))
+                .count()
+                == 2,
+        "after the test devices came, the shell should see two Bluetooth controllers and \
+         two Wi-Fi radios up: {said:?}"
+    );
+    say!("  ok: the shell saw the Bluetooth and Wi-Fi test devices come, up");
 
     // All of it without a warning: no plugin missing, no request refused.
     let (_, lines) = shell.capture(&format!(
@@ -194,7 +233,54 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "PipeWire, pipewire-pulse, WirePlumber, bluetoothd or iwd warned: {warnings:?}"
     );
     say!("  ok: PipeWire, pipewire-pulse, WirePlumber, bluetoothd and iwd ran without a warning");
+
+    // The driver releases the HDA controller, as iwlwifi releases a device
+    // whose firmware fails (`device_release_driver`): a driver exists, but
+    // the device is not up. Last, as PipeWire loses its card.
+    let driver = "/sys/bus/pci/drivers/snd_hda_intel";
+    let (status, lines) =
+        shell.capture(&format!("run0 sh -c 'echo 0000:00:14.0 > {driver}/unbind'"))?;
+    ensure!(
+        status == 0,
+        "could not release the sound card's driver: {lines:?}"
+    );
+    let said = devices_said(shell, &["0000:00:14.0 (snd_hda_intel) cannot start"])?;
+    ensure!(
+        said.contains(&"sound 0000:00:14.0 (snd_hda_intel) cannot start".to_owned()),
+        "released by its driver, the HDA controller should not start: {said:?}"
+    );
+    let (status, lines) =
+        shell.capture(&format!("run0 sh -c 'echo 0000:00:14.0 > {driver}/bind'"))?;
+    ensure!(
+        status == 0,
+        "could not bind the sound card's driver: {lines:?}"
+    );
+    let said = devices_said(shell, &["0000:00:14.0 (snd_hda_intel) up"])?;
+    ensure!(
+        said.contains(&"sound 0000:00:14.0 (snd_hda_intel) up".to_owned()),
+        "bound again, the HDA card should be up: {said:?}"
+    );
+    say!("  ok: released by its driver the sound card cannot start, bound again it is up");
     Ok(())
+}
+
+/// The devices of the shell's last `devices:` line (os/beize-shell,
+/// `devices`), once it holds each of `parts` – each `<kind> <name>
+/// [(<driver>)] <stage>`.
+fn devices_said(shell: &Shell, parts: &[&str]) -> Result<Vec<String>> {
+    let parts: String = parts.iter().map(|p| format!(" '{p}'")).collect();
+    let (_, lines) = shell.capture(&format!(
+        "said() {{ journalctl --user -b -u beize-shell.service -o cat \
+         | grep '^devices: ' | tail -n 1; }}; \
+         holds() {{ l=$(said); [ -n \"$l\" ] || return 1; for p in{parts}; do \
+         case \"$l\" in *\"$p\"*) ;; *) return 1;; esac; done; }}; \
+         for i in $(seq 300); do holds && break; sleep 0.2; done; said"
+    ))?;
+    let line = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("devices: "))
+        .with_context(|| format!("the shell said nothing of its devices: {lines:?}"))?;
+    Ok(line.split(", ").map(str::to_owned).collect())
 }
 
 /// The owner signs in on tty1 at the keyboard and starts the desktop, as in

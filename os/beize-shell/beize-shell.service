@@ -24,26 +24,31 @@ Slice=session.slice
 # Sandbox (images/desktop/security.toml), as the compositor's: Vulkan opens
 # the GPU's render node itself (no PrivateDevices); it writes nothing but
 # Mesa's shader cache, in a directory of its own. Lavapipe compiles shaders
-# to machine code, hence no MemoryDenyWriteExecute. Only the compositor's
-# socket (AF_UNIX).
+# to machine code, hence no MemoryDenyWriteExecute. Sockets: the
+# compositor's and the buses (AF_UNIX), and udev's events (AF_NETLINK), with
+# which the control center follows sound, Bluetooth and Wi-Fi devices
+# (ADR 0035 §6), as upower's unit allows them. udev sends them in the main
+# network namespace only (sd-device's device-monitor.c), hence no
+# PrivateNetwork=; without AF_INET/AF_INET6 it reaches no network anyway.
+# Whether a driver exists for a device libkmod reads in /usr/lib/modules,
+# which ProtectKernelModules= would hide; loading a module stays denied (no
+# capabilities, @module is not in @system-service).
 ProtectSystem=strict
 ProtectHome=read-only
 CacheDirectory=beize-shell
 Environment=MESA_SHADER_CACHE_DIR=%C/beize-shell
 PrivateTmp=yes
 PrivateUsers=self
-PrivateNetwork=yes
 ProtectProc=invisible
 ProcSubset=pid
 CapabilityBoundingSet=
 NoNewPrivileges=yes
-RestrictAddressFamilies=AF_UNIX
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 ProtectKernelTunables=yes
-ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes

@@ -118,16 +118,21 @@ impl Buttons {
             return Some(*found);
         }
         if self.control_center.is_some_and(|r| inside(&r)) {
-            let right = self.width - MARGIN;
-            let anchor = Rect {
-                x: right - 1.0,
-                y: 0.0,
-                w: 1.0,
-                h: HEIGHT as f32,
-            };
-            return Some((Open::ControlCenter, anchor, Align::Right));
+            return Some(self.control_center_opens());
         }
         None
+    }
+
+    /// Where the control center opens: a gap from the screen's right edge.
+    pub(super) fn control_center_opens(&self) -> (Open, Rect, Align) {
+        let right = self.width - MARGIN;
+        let anchor = Rect {
+            x: right - 1.0,
+            y: 0.0,
+            w: 1.0,
+            h: HEIGHT as f32,
+        };
+        (Open::ControlCenter, anchor, Align::Right)
     }
 }
 

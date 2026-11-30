@@ -101,6 +101,9 @@ libxkbcommon-dev
 # libpulse to link beize-shell on the build host (cargo test): the shell
 # sets volume and output through it (ADR 0035 §5)
 libpulse-dev
+# libkmod to link beize-shell on the build host (cargo test): the shell asks
+# it whether a driver exists for a device (ADR 0035 §6)
+libkmod-dev
 dosfstools
 erofs-utils
 fdisk

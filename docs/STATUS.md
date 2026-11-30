@@ -71,9 +71,9 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **CI:** Stufe 3 grün (Lauf 46435722656). 4.1 gepusht 30.11. (b8e21eb): den Lauf zu
-     Beginn prüfen. Dieser Doku-Commit liegt nur lokal: mit dem nächsten Push mitnehmen (ein
-     Push bricht den laufenden Lauf ab).
+   - **CI:** 4.1 grün (Lauf 46439150434). 4.2 ist lokal committet und gegated; Push erst nach
+     dem vollen Nachtlauf vom 30.11. (46450496425), sonst bricht er ab. Der Push baut den
+     Buildroot in der CI neu (`libkmod-dev`, `create.sh`): den Lauf prüfen.
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
@@ -96,8 +96,20 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
         Objekte (unbeantwortet fallen gelassen = Fehlerantwort). polkit, logind und der
         Manager laufen darüber. Die Shell muss `timeout()` und `wants_write()` in ihre
         Warteliste nehmen, sobald sie `call_async` nutzt (4.4).
-     2. Geräte-Kette (ADR §6): `/sys` → Kachel ja/nein und woran es hängt; ändert ADR 0028
-        §5.
+     2. **erledigt** (30.11.): Geräte-Kette (ADR 0035 §6.3, ADR 0028 §5). `beize-shell`
+        `devices` liest je Gerät aus `/sys` wie `lspci -k`: „No Driver“ (libkmod findet kein
+        Modul), „Can't Start“ (Treiber da, Gerät nicht angemeldet – iwlwifi gibt es ohne
+        Firmware frei, belegt in `iwl-drv.c`), „up“. Neu gelesen auf udev-Ereignisse
+        (`beize-systemd::device`, sd-device-Monitor), nie per Timer. Bluetooth-Kachel und
+        Ton-Zeile erscheinen mit der Hardware; ein offenes Kontrollzentrum wächst an seinem
+        Platz. „Firmware fehlt“ zeigt die Shell bewusst nicht: steht nur im Kernel-Log.
+        Sandbox der Shell: `AF_NETLINK`, ohne `PrivateNetwork=` (udev sendet nur im
+        Haupt-Netz-Namensraum, Gegenprobe im Smoke rot) und ohne `ProtectKernelModules=`;
+        Exposition 0,7 → 1,4. Smoke `sound`: AC'97 ohne Treiber, Testgeräte kommen, HDA
+        per `unbind` „cannot start“, per `bind` wieder „up“. Die WLAN-Kette zeigt erst 4.5 in
+        der Netz-Kachel. Nebenbei: `ci/buildroot/create.sh` legte Pakete mit Epoch unter
+        falschem Namen in den Cache, apt lud 70 Pakete bei jedem Buildroot neu (eigener
+        Commit).
      3. Ton: libpulse-FFI (`libpulse-dev` liegt im Buildroot) an `turn()`; Lautstärke,
         Stumm, Ausgabe wählen; XF86Audio-Tasten vom Compositor über beize-shell-v1, auch
         über Vollbild. Systemklänge erst, wenn das Facelift Klänge wählt.

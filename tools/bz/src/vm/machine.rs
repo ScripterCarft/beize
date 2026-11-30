@@ -575,9 +575,12 @@ pub(super) fn qemu(machine: &Machine, tpm: &Swtpm) -> Result<Command> {
     }
     if machine.sound {
         // On a slot of its own, like the tablet.
+        // Beside it an AC'97 chip, for which Beize builds no driver: the
+        // shell says so (ADR 0035 §6).
         cmd.args(["-audiodev", "none,id=sound"])
             .args(["-device", "intel-hda,id=hda,addr=0x14"])
-            .args(["-device", "hda-duplex,bus=hda.0,audiodev=sound"]);
+            .args(["-device", "hda-duplex,bus=hda.0,audiodev=sound"])
+            .args(["-device", "AC97,audiodev=sound,addr=0x15"]);
     }
     if machine.tablet {
         // On a slot of its own, like the test medium.

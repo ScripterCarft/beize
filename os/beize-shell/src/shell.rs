@@ -1,5 +1,5 @@
 //! The shell's state and one turn of its event loop (`Shell::turn`): what
-//! the compositor, the minute's timer, networkd and polkit said, handled
+//! the compositor, the minute's timer, networkd, udev and polkit said, handled
 //! source by source in a fixed order, then what changed drawn. Each panel
 //! and popup is drawn once the compositor has configured it and it is
 //! ready for a frame.
@@ -9,6 +9,9 @@ use super::*;
 /// What one dispatch brought: each window's events and the watches ready.
 struct Turn {
     ready: Vec<usize>,
+    /// Which of `ready` are networkd's and udev's watches.
+    network_at: Option<usize>,
+    devices_at: Option<usize>,
     desktop: bool,
     bar: beize_ui::Events,
     dock: beize_ui::Events,
@@ -53,6 +56,12 @@ pub(crate) struct Shell {
     // Without it the network shows as it was at the start.
     monitor: Option<network::Monitor>,
     network: network::Status,
+    // The chain of sound, Bluetooth and Wi-Fi devices (ADR 0035 §6), read
+    // again on udev's events; without them it stays as it was at the
+    // start, without libkmod devices go by their class codes.
+    devices: Option<beize_systemd::device::Monitor>,
+    modules: Option<devices::Modules>,
+    chain: devices::Chain,
     look: BarLook,
     appearance: Appearance,
     backdrop: Appearance,
@@ -145,6 +154,16 @@ impl Shell {
             .ok();
         let network = network::Status::now();
         info!("network: {network:?}");
+        // Listening before reading: nothing that changes in between is
+        // missed.
+        let devices = beize_systemd::device::Monitor::new(&devices::SUBSYSTEMS)
+            .inspect_err(|e| warn!("watching the devices: {e}"))
+            .ok();
+        let modules = devices::Modules::new()
+            .inspect_err(|e| warn!("libkmod: {e}"))
+            .ok();
+        let chain = devices::Chain::now(modules.as_ref());
+        info!("devices: {chain}");
         let look = BarLook::from_environment();
         info!("menu bar {look:?}");
         Ok(Shell {
@@ -157,6 +176,10 @@ impl Shell {
             minutes,
             monitor,
             network,
+            devices,
+            modules,
+            control_center: ControlCenter::new(&chain),
+            chain,
             look,
             bar_shown: false,
             dock_shown: false,
@@ -177,7 +200,6 @@ impl Shell {
             redraw_open: false,
             open_moved: false,
             beize_menu: Menu::new(beize_menu_entries()),
-            control_center: ControlCenter::new(),
             dock_menu: None,
             on_menu: None,
             submenu: None,
@@ -194,7 +216,14 @@ impl Shell {
     /// draws what changed.
     pub(crate) fn turn(&mut self) -> Result<(), String> {
         let mut watches = vec![Watch::Read(self.minutes.fd())];
-        watches.extend(self.monitor.as_ref().map(|m| Watch::Read(m.fd())));
+        let network_at = self.monitor.as_ref().map(|m| {
+            watches.push(Watch::Read(m.fd()));
+            watches.len() - 1
+        });
+        let devices_at = self.devices.as_ref().map(|m| {
+            watches.push(Watch::Read(m.fd()));
+            watches.len() - 1
+        });
         let (auth_fds, auth_watched) = match &self.auth {
             Some(auth) => {
                 let (fds, watched) = auth.watches(watches.len());
@@ -225,6 +254,8 @@ impl Shell {
                 .and_then(auth::Auth::window)
                 .map(|id| dispatched.take(id)),
             ready: std::mem::take(&mut dispatched.ready),
+            network_at,
+            devices_at,
             desktop: dispatched.desktop,
         };
         if turn.bar.closed || turn.dock.closed {
@@ -233,6 +264,7 @@ impl Shell {
             return Err("the compositor closed a panel".into());
         }
         self.timers(&turn)?;
+        self.devices_changed(&turn);
         self.look_changes();
         let active_changed = self.desktop_changed(&turn);
         self.switcher(&turn);
@@ -307,7 +339,7 @@ impl Shell {
                 .map_err(|e| format!("the minute's timer: {e}"))?;
         }
         if let Some(monitor) = &self.monitor
-            && turn.ready.contains(&1)
+            && turn.network_at.is_some_and(|i| turn.ready.contains(&i))
         {
             monitor.take();
             let now = network::Status::now();
@@ -321,6 +353,46 @@ impl Shell {
         self.redraw_bar |= turn.bar.configured || (tick && clock::now() != self.shown_time);
         self.redraw_dock |= turn.dock.configured;
         Ok(())
+    }
+
+    /// The devices' chain after udev's events: the control center gets the
+    /// tiles for the hardware there; open, it takes its new size where it
+    /// is, drawn once the compositor configures it.
+    fn devices_changed(&mut self, turn: &Turn) {
+        let Some(monitor) = &self.devices else {
+            return;
+        };
+        if !turn.devices_at.is_some_and(|i| turn.ready.contains(&i)) || !monitor.take() {
+            return;
+        }
+        let now = devices::Chain::now(self.modules.as_ref());
+        if now == self.chain {
+            return;
+        }
+        info!("devices: {now}");
+        self.chain = now;
+        let control_center = ControlCenter::new(&self.chain);
+        let resized = control_center.size() != self.control_center.size();
+        self.control_center = control_center;
+        let Some((Open::ControlCenter, id)) = self.open else {
+            return;
+        };
+        if resized {
+            let (_, anchor, align) = self.buttons.control_center_opens();
+            let popup = Popup {
+                anchor,
+                size: self.control_center.size(),
+                align,
+                above: false,
+            };
+            if !self.app.move_popup(id, &popup) {
+                self.close_menu();
+                return;
+            }
+            self.open_moved = true;
+        }
+        self.app.set_input(id, Some(&self.control_center.input()));
+        self.redraw_open = true;
     }
 
     /// The appearance and the background behind the bar, as the compositor
@@ -949,8 +1021,12 @@ impl Shell {
                 }
                 Open::ControlCenter => Some((
                     self.control_center.glass(),
-                    self.control_center
-                        .draw(self.app.text(), self.network, appearance),
+                    self.control_center.draw(
+                        self.app.text(),
+                        self.network,
+                        &self.chain,
+                        appearance,
+                    ),
                 )),
             };
             if let Some((glass, scene)) = drawn {

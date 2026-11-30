@@ -195,6 +195,7 @@ libkadm5clnt-mit12 1.22.1-2ubuntu4.1 amd64 pool/main/k/krb5/libkadm5clnt-mit12_1
 libkadm5srv-mit12 1.22.1-2ubuntu4.1 amd64 pool/main/k/krb5/libkadm5srv-mit12_1.22.1-2ubuntu4.1_amd64.deb 22b69e70aa5bb7c2c471533c6b96fac9cbdfcb22e743b890c9435a1b94e4497e
 libkdb5-10t64 1.22.1-2ubuntu4.1 amd64 pool/main/k/krb5/libkdb5-10t64_1.22.1-2ubuntu4.1_amd64.deb f14268b4b761d64987db63cb8ac5b758b3574b54aef853951619cf40a858c16c
 libkeyutils1 1.6.3-6ubuntu3 amd64 pool/main/k/keyutils/libkeyutils1_1.6.3-6ubuntu3_amd64.deb ea7d3cc642ffe2459c35a85c894f80e92499b9eba13bdcb225e0aa751c0970be
+libkmod-dev 34.2-2ubuntu2 amd64 pool/main/k/kmod/libkmod-dev_34.2-2ubuntu2_amd64.deb da8a5ae7125fdca46f12cfcb53089db191575a94596ff95bc692a28550c0a407
 libkmod2 34.2-2ubuntu2 amd64 pool/main/k/kmod/libkmod2_34.2-2ubuntu2_amd64.deb bb55dd5908866cf5b76b642ddfcb494ab35adb43ccba07431116398b373d4845
 libkrb5-3 1.22.1-2ubuntu4.1 amd64 pool/main/k/krb5/libkrb5-3_1.22.1-2ubuntu4.1_amd64.deb 54612a2019863c44d80218f40d40670c3684108f4b2a760aae644ab68457e239
 libkrb5-dev 1.22.1-2ubuntu4.1 amd64 pool/main/k/krb5/libkrb5-dev_1.22.1-2ubuntu4.1_amd64.deb 2a166a8544cb17fde7a11ed3fc806ff98b59a3f2dbde2e43b712df4435b46e60
