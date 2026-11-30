@@ -28,6 +28,13 @@ QEMU ✓ · M2 echte Hardware ✓ · **M3 Compositor (läuft)** · M4 alltagstau
   Reihenfolge so legen, dass nichts doppelt gebaut oder später umgebaut wird. Ursachen im Code
   belegen statt mit vielen Messbauten; schwer lesbaren Code umstrukturieren. Dem Besitzer sagen,
   was er parallel tun kann.
+- **Die beste Lösung, nicht die erste, die geht** (Besitzer, 30.11.): Beize soll technisch
+  vorn sein und überall zeigen, dass Sorgfalt drinsteckt. Vor jedem Bau ansehen, wie macOS,
+  Windows, ChromeOS und die Linux-Desktops es lösen, und das Beste nehmen, auch wenn es mehr
+  Arbeit ist. Findet sich später etwas Besseres, dem Besitzer kurz sagen und es in ADR und
+  `docs/STATUS.md` eintragen. Grundsatz daraus: **Die Shell ist nur Oberfläche;** was Kernel
+  oder Hardware anfasst, macht ein Systemdienst mit eigener, enger Sandbox, den sie fragt
+  (ADR 0035 §6.3).
 - Neue Architektur: ADR vorab abstimmen. Bei Problemen einen Schritt zurück, Alternativen mit
   Empfehlung vorlegen.
 - **Claude ist Design-Direktor** (Besitzer, 28.11.): verantwortlich dafür, dass Beize sein Look

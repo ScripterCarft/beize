@@ -74,8 +74,16 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
    - **CI:** 4.2 gepusht 30.11. (2bd14ce), grün mit neuem Buildroot (Lauf 46472818247);
      der volle Nachtlauf davor ebenso (46450496425). Dieser Doku-Commit liegt nur lokal: mit
      dem nächsten Push mitnehmen.
-   - **Als Nächstes: 4.3 Ton** (libpulse-FFI an `turn()`, Lautstärke-Zeile statt der
-     Platzhalter-Zeile aus 4.2, Ausgabe wählen, XF86Audio-Tasten).
+   - **Als Nächstes: 4.2b, dann 4.3.** 4.2b (Besitzer 30.11.: „immer die beste Lösung“):
+     die Geräte-Kette aus der Shell in einen Systemdienst **`beize-devices`** ziehen, wie
+     macOS/Windows/ChromeOS (ADR 0035 §6.3, Endfassung steht). Varlink wie networkd, per
+     Socket gestartet, `DynamicUser=`, eigener Eintrag in `security.toml`, Fuzz-Einstieg für
+     seine Varlink-Eingabe; `devices.rs` (Scan, libkmod, Tests) wandert mit, die Shell
+     abonniert nur. Die Shell bekommt ihre Sandbox zurück: `PrivateNetwork=yes`, nur
+     `AF_UNIX`, `ProtectKernelModules=yes`, Exposition wieder 0,7 (`security.toml`); `kmod`
+     fällt aus ihren deps. Smoke `sound` bleibt, wie er ist (prüft über die Shell). Dann
+     **4.3 Ton** (libpulse-FFI an `turn()`, Lautstärke-Zeile statt der Platzhalter-Zeile,
+     Ausgabe wählen, XF86Audio-Tasten).
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit

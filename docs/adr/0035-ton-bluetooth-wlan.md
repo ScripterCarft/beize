@@ -212,14 +212,25 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
      angemeldet, aber BlueZ bekommt ihn nie: Der Kernel meldet ihn erst nach dem Setup
      (`hci_power_on`, `mgmt_index_added`).
 
-   Die Shell liest die Kette neu, wenn udev ein Gerät dieser Subsysteme meldet (sd-device,
-   `pci`, `usb`, `sound`, `bluetooth`, `ieee80211`), nie per Timer. udev sendet nur im
-   Haupt-Netz-Namensraum (`device-monitor.c`): Die Unit der Shell verzichtet darum auf
-   `PrivateNetwork=` und erlaubt `AF_NETLINK` (wie upower), ohne `AF_INET` erreicht sie trotzdem
-   kein Netz; `ProtectKernelModules=` entfällt, weil libkmod `/usr/lib/modules` liest – Module
-   laden kann sie weiterhin nicht. Das ändert eine Regel des Kontrollzentrums (ADR 0028 §5):
-   Die Kachel hängt an der Hardware, nicht mehr nur am Dienst. Ohne die Hardware gibt es weiter
-   keine leere Kachel.
+   **Wer die Kette liest: ein Systemdienst, nicht die Shell.** Die Shell ist nur Oberfläche;
+   was Kernel und Hardware anfasst, macht ein Dienst, den sie fragt – wie macOS (das
+   Kontrollzentrum fragt coreaudiod, bluetoothd, IOKit über XPC), Windows (Geräte-Meldungen
+   und Gerätestatus vom Plug-and-Play-Dienst) und ChromeOS (die Oberfläche spricht nur über
+   D-Bus mit shill, BlueZ, cras, powerd). GNOME Shell und plasmashell lesen udev selbst, laufen
+   aber ganz ohne Sandbox. **`beize-devices`** (Systemdienst, per Socket gestartet,
+   `DynamicUser=`, ohne Rechte) hört auf udev (sd-device: `pci`, `usb`, `sound`, `bluetooth`,
+   `ieee80211`), fragt libkmod und gibt die Kette über **Varlink** weiter (wie networkd die
+   Netz-Kachel versorgt; Abonnement mit `more`, also Ereignisse, nie Abfragen per Timer). Nur
+   er braucht, was udev verlangt: `AF_NETLINK` im Haupt-Netz-Namensraum (udev sendet nur dort,
+   `device-monitor.c`; Gegenprobe im Smoke: mit `PrivateNetwork=` kommt kein Ereignis an) und
+   Lesen von `/usr/lib/modules`. Die Shell behält ihre volle Sandbox (`PrivateNetwork=yes`,
+   nur `AF_UNIX`, `ProtectKernelModules=yes`). Was er von Nutzern liest (Varlink), läuft durch
+   einen Fuzz-Einstieg. Dieselbe Regel gilt für alles Spätere mit Hardware: DDC/CI für die
+   Helligkeit externer Monitore (§5) geht ebenso über einen Dienst, nie über `/dev/i2c-*` aus
+   der Shell.
+
+   Das ändert eine Regel des Kontrollzentrums (ADR 0028 §5): Die Kachel hängt an der Hardware,
+   nicht mehr nur am Dienst. Ohne die Hardware gibt es weiter keine leere Kachel.
 
 ## Konsequenzen
 
