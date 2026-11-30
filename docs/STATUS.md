@@ -71,10 +71,10 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **Push ausstehend (29.11. abends):** Stufe 3 und die Doku-Commits liegen nur lokal auf
-     `main` (Gate grün). Erst pushen, wenn CI-Lauf 46306336153 (82f6f4d, Buildroot-Neubau)
-     grün ist: `gh run list -L 3`. Ist er rot, zuerst die Ursache dort klären.
-   - **Stufe 3 erledigt** (lokal committet, siehe oben): sbc 2.2, fdk-aac-free 2.0.3, liblc3
+   - **CI:** Stufe 3 gepusht 30.11. (97bb277), Lauf 46435722656 zu Beginn prüfen. Dieser
+     Doku-Commit liegt nur lokal: mit dem nächsten Push mitnehmen (ein Push bricht den
+     laufenden Lauf ab).
+   - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
      Bluetooth. bluetoothd über `bluetooth.target`, iwd über eine eigene udev-Regel am
