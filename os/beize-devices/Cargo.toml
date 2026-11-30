@@ -1,0 +1,18 @@
+[package]
+name = "beize-devices"
+description = "Beize's device service (beize-devicesd): how far each sound, Bluetooth and Wi-Fi device got, over Varlink, and its client (ADR 0035 §6)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+beize-varlink = { path = "../beize-varlink" }
+# The service follows udev (`device`); the library itself needs none of it.
+beize-systemd = { path = "../beize-systemd" }
+# The service waits on its connection and udev at once (poll).
+rustix = { version = "1.1", default-features = false, features = ["std", "event"] }
+
+[lints]
+workspace = true

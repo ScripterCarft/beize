@@ -1,0 +1,34 @@
+# Beize's device service (os/beize-devices, ADR 0035 §6.3): how far each
+# sound, Bluetooth and Wi-Fi device got, over Varlink to the shell. Its
+# library is the shell's client, built with Beize UI (recipes/beize-ui.toml).
+name = "beize-devices"
+version = "0.1.0"
+stage = "target"
+# libgcc_s for Rust's unwinding; libsystemd (sd-device for udev's events,
+# sd-json for the calls); libkmod says whether a driver exists for a device.
+deps = ["gcc", "glibc", "gcc-runtime", "systemd", "kmod"]
+repo = ["os/beize-devices", "os/beize-varlink", "os/beize-systemd", "Cargo.toml", "Cargo.lock"]
+
+[build]
+script = '''
+"$CARGO" fetch --locked --manifest-path "$REPO/Cargo.toml"
+MAKEFLAGS="$JOBSERVER" "$CARGO" build --offline --locked --release --manifest-path "$REPO/Cargo.toml" \
+  -p beize-devices --target x86_64-unknown-linux-gnu
+install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-devicesd" \
+  "$PKG/usr/lib/beize/beize-devicesd"
+install -D -m 644 "$REPO/os/beize-devices/beize-devices.socket" \
+  "$PKG/usr/lib/systemd/system/beize-devices.socket"
+install -D -m 644 "$REPO/os/beize-devices/beize-devices@.service" \
+  "$PKG/usr/lib/systemd/system/beize-devices@.service"
+'''
+
+[sbom]
+# Beize's own code (LICENSE).
+license = "MPL-2.0"
+
+[files]
+image = [
+  "usr/lib/beize/beize-devicesd",
+  "usr/lib/systemd/system/beize-devices.socket",
+  "usr/lib/systemd/system/beize-devices@.service",
+]

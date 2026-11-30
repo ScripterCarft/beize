@@ -1,0 +1,47 @@
+[Unit]
+Description=Beize's device service, one subscriber
+Documentation=file:/usr/lib/beize/beize-devicesd
+
+[Service]
+ExecStart=/usr/lib/beize/beize-devicesd
+StandardInput=socket
+# Not inherited from stdin: the connection carries only the protocol.
+StandardOutput=journal
+StandardError=journal
+# Without rights: what it reads – /sys, /usr/lib/modules – anyone may. One
+# name for every instance, so they share one dynamic user.
+DynamicUser=yes
+User=beize-devices
+# Sandbox (images/desktop/security.toml), as systemd's hardware report
+# (systemd-report-hwmon@.service) but for two things only it needs (ADR 0035
+# §6.3): udev sends its events in the main network namespace only
+# (sd-device's device-monitor.c), hence AF_NETLINK and no PrivateNetwork=
+# (IPAddressDeny= and no AF_INET/AF_INET6: it reaches no network); libkmod
+# reads /usr/lib/modules, which ProtectKernelModules= would hide – loading a
+# module stays denied (no capabilities, @module is not in @system-service).
+CapabilityBoundingSet=
+DeviceAllow=
+IPAddressDeny=any
+PrivateDevices=yes
+PrivateIPC=yes
+PrivateUsers=self
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0077

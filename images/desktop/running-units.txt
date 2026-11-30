@@ -2,3 +2,7 @@
 
 # Part of what makes a start good (the compositor can draw).
 beize-compositor-check.service
+
+# The device service's socket (ADR 0035 §6.3); its processes come with the
+# shell, after the login.
+beize-devices.socket

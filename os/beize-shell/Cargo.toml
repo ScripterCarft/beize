@@ -14,6 +14,8 @@ beize-ui = { path = "../beize-ui" }
 beize-systemd = { path = "../beize-systemd" }
 # networkd's links (io.systemd.Network).
 beize-varlink = { path = "../beize-varlink" }
+# The devices' chain, from the device service (ADR 0035 §6.3).
+beize-devices = { path = "../beize-devices" }
 # The local time: glibc's localtime_r with the zone in /etc/localtime.
 libc = "0.2"
 # The minute's timer (timerfd), which also hears when the clock is set;

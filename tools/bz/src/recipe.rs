@@ -447,6 +447,39 @@ mod tests {
         assert!(Recipe::parse("name = \"a\"\npatches = []\n").is_err());
     }
 
+    /// A recipe of Beize's own code names every crate it builds (`repo`),
+    /// the crates they depend on by path too: `repo` is part of its
+    /// fingerprint, and a change to a crate left out would not build it
+    /// again (beize-ui lacked beize-varlink, 30.11.).
+    #[test]
+    fn repository_recipes_name_the_crates_they_depend_on() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for name in names_in(&root.join("recipes")).unwrap() {
+            let path = root.join("recipes").join(format!("{name}.toml"));
+            let recipe = Recipe::parse(&fs::read_to_string(&path).unwrap()).unwrap();
+            for entry in recipe.repo.iter().filter(|e| e.starts_with("os/")) {
+                let manifest: toml::Table = toml::from_str(
+                    &fs::read_to_string(root.join(entry).join("Cargo.toml")).unwrap(),
+                )
+                .unwrap();
+                let Some(deps) = manifest.get("dependencies").and_then(|d| d.as_table()) else {
+                    continue;
+                };
+                for dep in deps.values() {
+                    let Some(dep_path) = dep.get("path").and_then(|p| p.as_str()) else {
+                        continue;
+                    };
+                    let crate_dir = Path::new(dep_path).file_name().unwrap().to_str().unwrap();
+                    let wanted = format!("os/{crate_dir}");
+                    assert!(
+                        recipe.repo.contains(&wanted),
+                        "{name}: {entry} depends on {wanted}, which `repo` does not name"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn all_repository_recipes_parse_and_have_keyrings() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

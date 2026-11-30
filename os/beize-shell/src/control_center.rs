@@ -25,8 +25,8 @@ use beize_ui::{
     Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Style, Text,
 };
 
-use crate::devices::{self, Chain, Stage};
 use crate::network::{Kind, Status};
+use beize_devices::{self as devices, Chain, Stage};
 
 /// A cell of the grid.
 const CELL: f32 = 19.0 * tokens::GRID;

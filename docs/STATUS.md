@@ -71,19 +71,8 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **CI:** 4.2 gepusht 30.11. (2bd14ce), grün mit neuem Buildroot (Lauf 46472818247);
-     der volle Nachtlauf davor ebenso (46450496425). Dieser Doku-Commit liegt nur lokal: mit
-     dem nächsten Push mitnehmen.
-   - **Als Nächstes: 4.2b, dann 4.3.** 4.2b (Besitzer 30.11.: „immer die beste Lösung“):
-     die Geräte-Kette aus der Shell in einen Systemdienst **`beize-devices`** ziehen, wie
-     macOS/Windows/ChromeOS (ADR 0035 §6.3, Endfassung steht). Varlink wie networkd, per
-     Socket gestartet, `DynamicUser=`, eigener Eintrag in `security.toml`, Fuzz-Einstieg für
-     seine Varlink-Eingabe; `devices.rs` (Scan, libkmod, Tests) wandert mit, die Shell
-     abonniert nur. Die Shell bekommt ihre Sandbox zurück: `PrivateNetwork=yes`, nur
-     `AF_UNIX`, `ProtectKernelModules=yes`, Exposition wieder 0,7 (`security.toml`); `kmod`
-     fällt aus ihren deps. Smoke `sound` bleibt, wie er ist (prüft über die Shell). Dann
-     **4.3 Ton** (libpulse-FFI an `turn()`, Lautstärke-Zeile statt der Platzhalter-Zeile,
-     Ausgabe wählen, XF86Audio-Tasten).
+   - **Als Nächstes: 4.3 Ton** (libpulse-FFI an `turn()`, Lautstärke-Zeile statt der
+     Platzhalter-Zeile, Ausgabe wählen, XF86Audio-Tasten).
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
@@ -120,6 +109,18 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
         der Netz-Kachel. Nebenbei: `ci/buildroot/create.sh` legte Pakete mit Epoch unter
         falschem Namen in den Cache, apt lud 70 Pakete bei jedem Buildroot neu (eigener
         Commit).
+     2b. **erledigt** (30.11.): Die Kette liest der Systemdienst **`beize-devices`**, nicht
+        mehr die Shell (ADR 0035 §6.3). `os/beize-devices`: Bibliothek (Typen, Varlink
+        `io.beize.Devices.Watch` mit `more`, Client `Watch` der Shell, Fuzz-Einstieg
+        `devices_request`) und `beize-devicesd` (Scan, libkmod, sd-device). Ein Prozess je
+        Verbindung wie systemds Varlink-Dienste, `DynamicUser=`, Exposition 0,8; die Shell
+        wieder 0,7 (`PrivateNetwork=yes`, nur `AF_UNIX`, `ProtectKernelModules=yes`).
+        Wartung: `varlinkctl call --more /run/beize-devices/io.beize.Devices
+        io.beize.Devices.Watch '{}'`. Gegenprobe: Dienst mit `PrivateNetwork=yes` → Smoke
+        `sound` rot („should see two Bluetooth controllers“). Nebenbei: das Rezept
+        `beize-ui` nannte `os/beize-varlink` nicht (Änderungen dort bauten die Shell nicht
+        neu); ein `bz`-Test prüft jetzt jedes Rezept gegen die Pfad-Abhängigkeiten seiner
+        Crates. `sha2` 0.11.2 wurde zurückgezogen → 0.11.3 (eigener Commit).
      3. Ton: libpulse-FFI (`libpulse-dev` liegt im Buildroot) an `turn()`; Lautstärke,
         Stumm, Ausgabe wählen; XF86Audio-Tasten vom Compositor über beize-shell-v1, auch
         über Vollbild. Systemklänge erst, wenn das Facelift Klänge wählt.

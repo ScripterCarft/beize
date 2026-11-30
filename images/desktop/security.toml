@@ -8,16 +8,18 @@
 "rtkit-daemon.service" = 7.0
 "bluetooth.service" = 6.0
 "iwd.service" = 6.0
+# The device service (ADR 0035 §6.3): a dynamic user without rights; only
+# udev's events (AF_NETLINK in the main network namespace) and libkmod's
+# reading of /usr/lib/modules open its sandbox.
+"beize-devices@.service" = 0.8
 
 [user-exposure]
 # The compositor, in every user's service manager: what each app talks to
 # (Wayland).
 "beize-compositor.service" = 1.2
 # The shell (ADR 0028 §1): sandboxed like the compositor, without IP
-# sockets. 0.7 until it followed devices (ADR 0035 §6): udev's events need
-# AF_NETLINK in the main network namespace (no PrivateNetwork=), libkmod
-# reads /usr/lib/modules (no ProtectKernelModules=; loading stays denied).
-"beize-shell.service" = 1.4
+# sockets; the devices' chain comes from the device service (ADR 0035 §6.3).
+"beize-shell.service" = 0.7
 # Sound (ADR 0035), as their units come: what every app talks to (PipeWire's
 # and the PulseAudio protocol's sockets) and the session manager.
 "pipewire.service" = 7.4

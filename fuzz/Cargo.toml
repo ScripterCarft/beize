@@ -12,6 +12,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4.13"
 beize-update = { path = "../os/beize-update" }
 beize-varlink = { path = "../os/beize-varlink" }
+beize-devices = { path = "../os/beize-devices" }
 # beize-tpm's parsers (firmware target), as beize-tpm has it.
 sha2 = "0.11.0"
 
@@ -35,6 +36,13 @@ bench = false
 [[bin]]
 name = "update_list"
 path = "fuzz_targets/update_list.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "devices_request"
+path = "fuzz_targets/devices_request.rs"
 test = false
 doc = false
 bench = false

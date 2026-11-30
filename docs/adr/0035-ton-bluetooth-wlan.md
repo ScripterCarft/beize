@@ -225,7 +225,18 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
    `device-monitor.c`; Gegenprobe im Smoke: mit `PrivateNetwork=` kommt kein Ereignis an) und
    Lesen von `/usr/lib/modules`. Die Shell behält ihre volle Sandbox (`PrivateNetwork=yes`,
    nur `AF_UNIX`, `ProtectKernelModules=yes`). Was er von Nutzern liest (Varlink), läuft durch
-   einen Fuzz-Einstieg. Dieselbe Regel gilt für alles Spätere mit Hardware: DDC/CI für die
+   einen Fuzz-Einstieg.
+
+   Ein Prozess je Verbindung (`Accept=yes`, `MaxConnectionsPerSource=16`), wie systemd seine
+   eigenen Varlink-Dienste betreibt (`systemd-creds`, `systemd-sysext` …) und wie Beizes
+   Konten- und Update-Dienst: kein geteilter Zustand, kein Daemon ohne Abonnenten; er lebt,
+   solange die Shell verbunden ist. Typen, Protokoll und der Client der Shell liegen in einer
+   Bibliothek (`beize-devices`), beide Seiten werden zusammen gebaut und getestet. Endet ein
+   Abonnement, das schon geantwortet hat (Dienst beendet), fragt die Shell einmal neu; endet es
+   vor der ersten Antwort, ist der Dienst kaputt (Journal), und die Shell fragt nicht im Kreis.
+   Zur Wartung zeigt `varlinkctl call --more /run/beize-devices/io.beize.Devices
+   io.beize.Devices.Watch '{}'` die Kette ohne Shell; `varlinkctl list-sockets` findet den
+   Dienst (`XAttrListen=`). Dieselbe Regel gilt für alles Spätere mit Hardware: DDC/CI für die
    Helligkeit externer Monitore (§5) geht ebenso über einen Dienst, nie über `/dev/i2c-*` aus
    der Shell.
 

@@ -1,0 +1,22 @@
+[Unit]
+Description=Beize's device service (io.beize.Devices)
+Documentation=file:/usr/lib/beize/beize-devicesd
+
+[Socket]
+# Its own directory, as the account service's: /run/beize is root's only.
+ListenStream=/run/beize-devices/io.beize.Devices
+DirectoryMode=0755
+# One service process per connection, as systemd's own Varlink services
+# (systemd-creds.socket, systemd-sysext.socket …): it lives as long as its
+# subscriber, and no subscriber sees another's process.
+Accept=yes
+# Anyone may ask: what it says, anyone may read in /sys (lspci -k).
+SocketMode=0666
+# As systemd's Varlink sockets: no user takes all connections.
+MaxConnectionsPerSource=16
+# Found by `varlinkctl list-sockets`, as systemd's are.
+XAttrListen=user.varlink=listen
+
+[Install]
+# As every unit of the desktop: the start "(Basis)" runs without it (ADR 0025).
+WantedBy=graphical.target

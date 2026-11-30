@@ -1,15 +1,15 @@
 //! The shell's state and one turn of its event loop (`Shell::turn`): what
-//! the compositor, the minute's timer, networkd, udev and polkit said, handled
-//! source by source in a fixed order, then what changed drawn. Each panel
-//! and popup is drawn once the compositor has configured it and it is
-//! ready for a frame.
+//! the compositor, the minute's timer, networkd, the device service and
+//! polkit said, handled source by source in a fixed order, then what changed
+//! drawn. Each panel and popup is drawn once the compositor has configured
+//! it and it is ready for a frame.
 
 use super::*;
 
 /// What one dispatch brought: each window's events and the watches ready.
 struct Turn {
     ready: Vec<usize>,
-    /// Which of `ready` are networkd's and udev's watches.
+    /// Which of `ready` are networkd's and the device service's watches.
     network_at: Option<usize>,
     devices_at: Option<usize>,
     desktop: bool,
@@ -56,12 +56,11 @@ pub(crate) struct Shell {
     // Without it the network shows as it was at the start.
     monitor: Option<network::Monitor>,
     network: network::Status,
-    // The chain of sound, Bluetooth and Wi-Fi devices (ADR 0035 §6), read
-    // again on udev's events; without them it stays as it was at the
-    // start, without libkmod devices go by their class codes.
-    devices: Option<beize_systemd::device::Monitor>,
-    modules: Option<devices::Modules>,
-    chain: devices::Chain,
+    // The chain of sound, Bluetooth and Wi-Fi devices (ADR 0035 §6), as the
+    // device service sends it; none until its first answer, and as it was
+    // last without the service.
+    devices: Option<beize_devices::Watch>,
+    chain: beize_devices::Chain,
     look: BarLook,
     appearance: Appearance,
     backdrop: Appearance,
@@ -154,16 +153,11 @@ impl Shell {
             .ok();
         let network = network::Status::now();
         info!("network: {network:?}");
-        // Listening before reading: nothing that changes in between is
-        // missed.
-        let devices = beize_systemd::device::Monitor::new(&devices::SUBSYSTEMS)
-            .inspect_err(|e| warn!("watching the devices: {e}"))
+        // The chain comes with the service's first answer, in a turn.
+        let devices = beize_devices::Watch::new()
+            .inspect_err(|e| warn!("the device service: {e}"))
             .ok();
-        let modules = devices::Modules::new()
-            .inspect_err(|e| warn!("libkmod: {e}"))
-            .ok();
-        let chain = devices::Chain::now(modules.as_ref());
-        info!("devices: {chain}");
+        let chain = beize_devices::Chain::default();
         let look = BarLook::from_environment();
         info!("menu bar {look:?}");
         Ok(Shell {
@@ -177,7 +171,6 @@ impl Shell {
             monitor,
             network,
             devices,
-            modules,
             control_center: ControlCenter::new(&chain),
             chain,
             look,
@@ -355,18 +348,36 @@ impl Shell {
         Ok(())
     }
 
-    /// The devices' chain after udev's events: the control center gets the
-    /// tiles for the hardware there; open, it takes its new size where it
-    /// is, drawn once the compositor configures it.
+    /// The devices' chain as the device service sends it: the control center
+    /// gets the tiles for the hardware there; open, it takes its new size
+    /// where it is, drawn once the compositor configures it. If the service
+    /// ends a subscription that worked (it was stopped), the shell asks once
+    /// more; one that ends before its first answer is broken (the journal
+    /// says why), and the chain stays as it was.
     fn devices_changed(&mut self, turn: &Turn) {
-        let Some(monitor) = &self.devices else {
+        let Some(watch) = &mut self.devices else {
             return;
         };
-        if !turn.devices_at.is_some_and(|i| turn.ready.contains(&i)) || !monitor.take() {
+        if !turn.devices_at.is_some_and(|i| turn.ready.contains(&i)) {
             return;
         }
-        let now = devices::Chain::now(self.modules.as_ref());
-        if now == self.chain {
+        let first = !watch.delivered();
+        let now = match watch.take() {
+            Ok(Some(now)) => now,
+            Ok(None) => return,
+            Err(e) => {
+                warn!("the device service: {e}");
+                self.devices = if watch.delivered() {
+                    beize_devices::Watch::new()
+                        .inspect_err(|e| warn!("the device service: {e}"))
+                        .ok()
+                } else {
+                    None
+                };
+                return;
+            }
+        };
+        if now == self.chain && !first {
             return;
         }
         info!("devices: {now}");

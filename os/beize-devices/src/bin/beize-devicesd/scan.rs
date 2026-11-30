@@ -1,16 +1,10 @@
-//! Beize knows what is there (ADR 0035 §6): for sound, Bluetooth and Wi-Fi
-//! each device goes through a chain – hardware there, driver bound, device
-//! up, service sees it – and the control center shows where it breaks, as
-//! Windows' Device Manager shows a device without a driver or one that
-//! "cannot start" (Code 28, Code 10). Without the hardware there is no tile.
-//!
-//! The first three links come from `/sys`, as `lspci -k` reads them: the
-//! hardware is a PCI function or a USB device of the kind (by the driver
-//! that would take it, else by its class code), its driver the `driver`
-//! link, the device up once the driver registered it with its subsystem –
-//! a sound card, a Bluetooth controller (`hciN`), a wireless PHY. Whether a
-//! driver exists for a device without one, libkmod says (the alias lookup
-//! udev loads modules by, which `lspci -k` prints as "Kernel modules"):
+//! The chain read from `/sys`, as `lspci -k` reads it: the hardware is a
+//! PCI function or a USB device of the kind (by the driver that would take
+//! it, else by its class code), its driver the `driver` link, the device up
+//! once the driver registered it with its subsystem – a sound card, a
+//! Bluetooth controller (`hciN`), a wireless PHY. Whether a driver exists
+//! for a device without one, libkmod says (the alias lookup udev loads
+//! modules by, which `lspci -k` prints as "Kernel modules"):
 //!
 //! - no module takes it: **no driver** in Beize;
 //! - one does, yet nothing is up: the driver gave up – iwlwifi releases the
@@ -27,184 +21,73 @@
 //!
 //! Devices only the kernel makes – QEMU's, `hci_vhci`, `mac80211_hwsim` –
 //! have no bus: their class device is the hardware, and up.
-//!
-//! The chain is read again whenever udev announces a device of these
-//! subsystems (`beize_systemd::device`), never on a timer.
 
-use std::ffi::{CStr, CString, c_char, c_int, c_void};
-use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::ptr;
+
+use beize_devices::{Chain, Device, Kind, Stage};
+
+use crate::kmod::{Module, Modules};
 
 /// The subsystems whose events change the chain: the buses its hardware
 /// is on, and the classes its devices register with once up.
 pub const SUBSYSTEMS: [&str; 5] = ["pci", "usb", "sound", "bluetooth", "ieee80211"];
 
-/// What kind of device.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Kind {
-    Sound,
-    Bluetooth,
-    WiFi,
+/// The chain now, asking libkmod which driver would take a device. Without
+/// libkmod (the journal says why) a device without a driver counts as
+/// having none, and devices go by their class codes alone.
+pub fn now(modules: Option<&Modules>) -> Chain {
+    scan(Path::new("/sys"), &|alias| {
+        modules.map(|m| m.lookup(alias)).unwrap_or_default()
+    })
 }
 
-impl Kind {
-    const ALL: [Kind; 3] = [Kind::Sound, Kind::Bluetooth, Kind::WiFi];
-
-    /// The class its devices register with once up, and which of its
-    /// entries are devices: a sound card's controls, PCMs and timers sit
-    /// beside it, a Bluetooth connection is `hciN:handle`.
-    fn class(self) -> (&'static str, fn(&str) -> bool) {
-        match self {
-            Kind::Sound => ("sound", |name| name.starts_with("card")),
-            Kind::Bluetooth => ("bluetooth", |name| !name.contains(':')),
-            Kind::WiFi => ("ieee80211", |_| true),
-        }
-    }
-
-    /// By the module that would take a device: where it lies in the
-    /// kernel's tree.
-    fn of_module(path: &str) -> Option<Kind> {
-        if path.contains("/sound/") {
-            Some(Kind::Sound)
-        } else if path.contains("/drivers/bluetooth/") {
-            Some(Kind::Bluetooth)
-        } else if path.contains("/drivers/net/wireless/") {
-            Some(Kind::WiFi)
-        } else {
-            None
-        }
-    }
-
-    /// By a PCI function's class code (PCI Code and ID Assignment
-    /// Specification): multimedia audio, HD Audio; wireless "other" network
-    /// controllers, which Wi-Fi chips name; Bluetooth.
-    fn of_pci_class(class: u32) -> Option<Kind> {
-        match class >> 8 {
-            0x0401 | 0x0403 => Some(Kind::Sound),
-            0x0280 => Some(Kind::WiFi),
-            0x0d11 => Some(Kind::Bluetooth),
-            _ => None,
-        }
-    }
-
-    /// By a USB interface's class, subclass and protocol (usb.org's class
-    /// codes): Audio Control; Wireless Controller, RF, Bluetooth. A
-    /// vendor-specific Wi-Fi stick has none and goes by its driver.
-    fn of_usb_interface(class: u8, subclass: u8, protocol: u8) -> Option<Kind> {
-        match (class, subclass, protocol) {
-            (0x01, 0x01, _) => Some(Kind::Sound),
-            (0xe0, 0x01, 0x01) => Some(Kind::Bluetooth),
-            _ => None,
-        }
+/// The class a kind's devices register with once up, and which of its
+/// entries are devices: a sound card's controls, PCMs and timers sit beside
+/// it, a Bluetooth connection is `hciN:handle`.
+fn class(kind: Kind) -> (&'static str, fn(&str) -> bool) {
+    match kind {
+        Kind::Sound => ("sound", |name| name.starts_with("card")),
+        Kind::Bluetooth => ("bluetooth", |name| !name.contains(':')),
+        Kind::WiFi => ("ieee80211", |_| true),
     }
 }
 
-impl fmt::Display for Kind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Kind::Sound => "sound",
-            Kind::Bluetooth => "bluetooth",
-            Kind::WiFi => "wifi",
-        })
+/// The kind by the module that would take a device: where it lies in the
+/// kernel's tree.
+fn of_module(path: &str) -> Option<Kind> {
+    if path.contains("/sound/") {
+        Some(Kind::Sound)
+    } else if path.contains("/drivers/bluetooth/") {
+        Some(Kind::Bluetooth)
+    } else if path.contains("/drivers/net/wireless/") {
+        Some(Kind::WiFi)
+    } else {
+        None
     }
 }
 
-/// How far a device got, worst first: the better of two devices of a kind
-/// is the larger.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Stage {
-    /// No driver in Beize takes it.
-    NoDriver,
-    /// A driver takes it, but the device is not up: it gave up.
-    CannotStart,
-    /// The driver registered it.
-    Up,
-}
-
-impl Stage {
-    /// As the control center says it.
-    pub fn words(self) -> &'static str {
-        match self {
-            Stage::NoDriver => "No Driver",
-            Stage::CannotStart => "Can't Start",
-            Stage::Up => "",
-        }
+/// The kind by a PCI function's class code (PCI Code and ID Assignment
+/// Specification): multimedia audio, HD Audio; wireless "other" network
+/// controllers, which Wi-Fi chips name; Bluetooth.
+fn of_pci_class(class: u32) -> Option<Kind> {
+    match class >> 8 {
+        0x0401 | 0x0403 => Some(Kind::Sound),
+        0x0280 => Some(Kind::WiFi),
+        0x0d11 => Some(Kind::Bluetooth),
+        _ => None,
     }
 }
 
-impl fmt::Display for Stage {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Stage::NoDriver => "no driver",
-            Stage::CannotStart => "cannot start",
-            Stage::Up => "up",
-        })
+/// The kind by a USB interface's class, subclass and protocol (usb.org's
+/// class codes): Audio Control; Wireless Controller, RF, Bluetooth. A
+/// vendor-specific Wi-Fi stick has none and goes by its driver.
+fn of_usb_interface(class: u8, subclass: u8, protocol: u8) -> Option<Kind> {
+    match (class, subclass, protocol) {
+        (0x01, 0x01, _) => Some(Kind::Sound),
+        (0xe0, 0x01, 0x01) => Some(Kind::Bluetooth),
+        _ => None,
     }
-}
-
-/// One device of a kind and how far it got.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Device {
-    pub kind: Kind,
-    /// Its name in `/sys`: a PCI function (`0000:00:14.3`), a USB device
-    /// (`1-14`), a device without a bus by its class name (`hci0`).
-    pub name: String,
-    /// The driver bound, else the module that would take it.
-    pub driver: Option<String>,
-    pub stage: Stage,
-}
-
-/// Every device of the three kinds.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Chain(Vec<Device>);
-
-impl Chain {
-    /// Reads `/sys`, asking libkmod which driver would take a device.
-    /// Without libkmod (the journal says why) a device without a driver
-    /// counts as having none, and devices go by their class codes alone.
-    pub fn now(modules: Option<&Modules>) -> Chain {
-        scan(Path::new("/sys"), &|alias| {
-            modules.map(|m| m.lookup(alias)).unwrap_or_default()
-        })
-    }
-
-    /// How far the best device of `kind` got; `None` without one: no tile.
-    pub fn stage(&self, kind: Kind) -> Option<Stage> {
-        self.0
-            .iter()
-            .filter(|d| d.kind == kind)
-            .map(|d| d.stage)
-            .max()
-    }
-}
-
-impl fmt::Display for Chain {
-    /// For the journal and the tests: each device, or "none".
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0.is_empty() {
-            return f.write_str("none");
-        }
-        for (i, d) in self.0.iter().enumerate() {
-            if i > 0 {
-                f.write_str(", ")?;
-            }
-            write!(f, "{} {} ", d.kind, d.name)?;
-            if let Some(driver) = &d.driver {
-                write!(f, "({driver}) ")?;
-            }
-            write!(f, "{}", d.stage)?;
-        }
-        Ok(())
-    }
-}
-
-/// A module libkmod found for an alias: its name and, unless it is built
-/// into the kernel, its file.
-pub struct Module {
-    pub name: String,
-    pub path: Option<String>,
 }
 
 /// A bus device of a kind while it is gathered: where it lies, its
@@ -240,7 +123,7 @@ fn scan(sys: &Path, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
         lookup(modalias)
             .into_iter()
             .find_map(|m| {
-                let kind = Kind::of_module(m.path.as_deref()?)?;
+                let kind = of_module(m.path.as_deref()?)?;
                 Some((Some(kind), Some(m.name)))
             })
             .unwrap_or((None, None))
@@ -252,7 +135,7 @@ fn scan(sys: &Path, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
             .and_then(|c| u32::from_str_radix(c.trim_start_matches("0x"), 16).ok());
         let modalias = read(&path, "modalias").unwrap_or_default();
         let (by_module, module) = wanted(&modalias);
-        if let Some(kind) = by_module.or(class.and_then(Kind::of_pci_class)) {
+        if let Some(kind) = by_module.or(class.and_then(of_pci_class)) {
             add(kind, path.clone(), driver(&path), module);
         }
     }
@@ -271,7 +154,7 @@ fn scan(sys: &Path, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
             code("bInterfaceSubClass"),
             code("bInterfaceProtocol"),
         ) {
-            (Some(c), Some(s), Some(p)) => Kind::of_usb_interface(c, s, p),
+            (Some(c), Some(s), Some(p)) => of_usb_interface(c, s, p),
             _ => None,
         };
         let modalias = read(&path, "modalias").unwrap_or_default();
@@ -284,7 +167,7 @@ fn scan(sys: &Path, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
     let mut chain = Vec::new();
     let mut claimed: Vec<(Kind, PathBuf)> = Vec::new();
     for unit in &units {
-        let (class, is_device) = unit.kind.class();
+        let (class, is_device) = class(unit.kind);
         let up = entries(&sys.join("class").join(class))
             .into_iter()
             .filter(|d| file_name(d).is_some_and(|n| is_device(&n)))
@@ -306,7 +189,7 @@ fn scan(sys: &Path, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
     }
     // Devices only the kernel makes: their class device is all there is.
     for kind in Kind::ALL {
-        let (class, is_device) = kind.class();
+        let (class, is_device) = class(kind);
         for d in entries(&sys.join("class").join(class)) {
             let Some(name) = file_name(&d).filter(|n| is_device(n)) else {
                 continue;
@@ -326,8 +209,7 @@ fn scan(sys: &Path, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
             });
         }
     }
-    chain.sort();
-    Chain(chain)
+    Chain::new(chain)
 }
 
 /// The entries of a directory of links (`/sys/bus/*/devices`,
@@ -359,86 +241,6 @@ fn driver(device: &Path) -> Option<String> {
     file_name(&fs::read_link(device.join("driver")).ok()?)
 }
 
-#[link(name = "kmod")]
-unsafe extern "C" {
-    fn kmod_new(dirname: *const c_char, config_paths: *const *const c_char) -> *mut c_void;
-    fn kmod_unref(ctx: *mut c_void) -> *mut c_void;
-    fn kmod_module_new_from_lookup(
-        ctx: *mut c_void,
-        alias: *const c_char,
-        list: *mut *mut c_void,
-    ) -> c_int;
-    fn kmod_list_next(list: *const c_void, curr: *const c_void) -> *mut c_void;
-    fn kmod_module_get_module(entry: *const c_void) -> *mut c_void;
-    fn kmod_module_unref(module: *mut c_void) -> *mut c_void;
-    fn kmod_module_unref_list(list: *mut c_void) -> c_int;
-    fn kmod_module_get_name(module: *const c_void) -> *const c_char;
-    fn kmod_module_get_path(module: *const c_void) -> *const c_char;
-}
-
-/// libkmod on the running kernel's modules (`/usr/lib/modules/<release>`,
-/// with its built-in ones), as udev and `lspci -k` open it.
-pub struct Modules(*mut c_void);
-
-impl Modules {
-    pub fn new() -> Result<Modules, String> {
-        // SAFETY: null asks for the running kernel's directory and the
-        // default configuration; the context this returns is owned here.
-        let ctx = unsafe { kmod_new(ptr::null(), ptr::null()) };
-        if ctx.is_null() {
-            return Err("kmod_new failed".into());
-        }
-        Ok(Modules(ctx))
-    }
-
-    /// The modules that take a device with `alias` (its modalias).
-    pub fn lookup(&self, alias: &str) -> Vec<Module> {
-        let Ok(alias) = CString::new(alias) else {
-            return Vec::new();
-        };
-        let mut list = ptr::null_mut();
-        // SAFETY: the context is alive; `alias` outlives the call; `list`
-        // is a valid out-pointer, dropped below.
-        let r = unsafe { kmod_module_new_from_lookup(self.0, alias.as_ptr(), &mut list) };
-        if r < 0 || list.is_null() {
-            return Vec::new();
-        }
-        let mut found = Vec::new();
-        let mut entry = list;
-        while !entry.is_null() {
-            // SAFETY: `entry` is an entry of `list`, alive until the list
-            // is dropped; the module's reference is dropped after use, its
-            // strings copied before.
-            unsafe {
-                let module = kmod_module_get_module(entry);
-                if !module.is_null() {
-                    let text = |p: *const c_char| {
-                        (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned())
-                    };
-                    if let Some(name) = text(kmod_module_get_name(module)) {
-                        found.push(Module {
-                            name,
-                            path: text(kmod_module_get_path(module)),
-                        });
-                    }
-                    kmod_module_unref(module);
-                }
-                entry = kmod_list_next(list, entry);
-            }
-        }
-        // SAFETY: the list `lookup` made, dropped once with its references.
-        unsafe { kmod_module_unref_list(list) };
-        found
-    }
-}
-
-impl Drop for Modules {
-    fn drop(&mut self) {
-        // SAFETY: the context `new` made, dropped once.
-        unsafe { kmod_unref(self.0) };
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -451,8 +253,8 @@ mod tests {
 
     impl Sys {
         fn new(test: &str) -> Sys {
-            let root = std::env::temp_dir()
-                .join(format!("beize-shell-devices-{test}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("beize-devicesd-{test}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(&root).unwrap();
             Sys(root)

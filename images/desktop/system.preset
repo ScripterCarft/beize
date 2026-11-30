@@ -8,3 +8,7 @@ enable beize-compositor-check.service
 # nothing runs. iwd needs no line: its own udev rule starts it with the
 # first Wi-Fi radio (recipes/iwd.toml).
 enable bluetooth.service
+
+# The device service (ADR 0035 §6.3): its socket; a process runs only while
+# someone – the shell – follows the devices.
+enable beize-devices.socket

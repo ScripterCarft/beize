@@ -33,7 +33,6 @@ mod auth;
 mod bar;
 mod clock;
 mod control_center;
-mod devices;
 mod dock;
 mod menus;
 mod network;

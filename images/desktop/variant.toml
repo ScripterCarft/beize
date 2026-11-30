@@ -11,7 +11,8 @@ extends = "base"
 # Graphics (ADR 0027): Vulkan with Mesa's drivers (NVK for NVIDIA) and
 # Beize's compositor, which links libseat (logind hands it the devices) and
 # libinput; beize-session starts it from a login; Beize UI, the toolkit of
-# its own apps, with the shell and the terminal. The system fonts, the
+# its own apps, with the shell and the terminal; the device service, which
+# tells the control center how far each device got (ADR 0035 §6.3). The system fonts, the
 # symbols (Phosphor, ADR 0028 §8), the 3D images (Fluent Emoji, ADR 0031),
 # the pointers (Bibata) and the Compose tables for typing (ADR 0027 §9).
 # Sound (ADR 0035): PipeWire with pipewire-pulse and pipewire-alsa,
@@ -20,6 +21,7 @@ extends = "base"
 # only when its hardware exists.
 packages = [
   "mesa", "vulkan-loader", "beize-compositor", "beize-session", "beize-ui",
+  "beize-devices",
   "inter", "jetbrains-mono", "phosphor-icons", "fluent-emoji", "bibata-cursor",
   "libx11-compose",
   "pipewire", "wireplumber", "pulseaudio", "alsa-ucm-conf", "rtkit",

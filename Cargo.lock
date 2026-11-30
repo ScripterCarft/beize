@@ -182,6 +182,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "beize-devices"
+version = "0.1.0"
+dependencies = [
+ "beize-systemd",
+ "beize-varlink",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "beize-draw"
 version = "0.1.0"
 dependencies = [
@@ -223,6 +232,7 @@ dependencies = [
 name = "beize-shell"
 version = "0.1.0"
 dependencies = [
+ "beize-devices",
  "beize-systemd",
  "beize-ui",
  "beize-varlink",
