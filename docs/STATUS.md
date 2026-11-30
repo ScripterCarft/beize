@@ -71,9 +71,9 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **CI:** Stufe 3 gepusht 30.11. (97bb277), Lauf 46435722656 zu Beginn prüfen. Dieser
-     Doku-Commit liegt nur lokal: mit dem nächsten Push mitnehmen (ein Push bricht den
-     laufenden Lauf ab).
+   - **CI:** Stufe 3 grün (Lauf 46435722656). 4.1 gepusht 30.11. (b8e21eb): den Lauf zu
+     Beginn prüfen. Dieser Doku-Commit liegt nur lokal: mit dem nächsten Push mitnehmen (ein
+     Push bricht den laufenden Lauf ab).
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
@@ -88,13 +88,38 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      Offen aus Stufe 3:
      - Finden und Koppeln zweier Controller prüft erst der Test der Shell (Stufe 4): Suchen
        braucht einen Agenten, der mit BlueZ verbunden bleibt.
-     - iwds D-Bus-Regel lässt nur `wheel`/`netdev` an iwd. Ein Standardnutzer könnte kein
-       WLAN wählen (macOS erlaubt es): in Stufe 4 entscheiden, mit Vorbild.
      - Kein UPower: das Headset bekommt keinen Akkustand des Rechners (auf dem PC des
        Besitzers ohnehin keiner); mit Laptops neu prüfen.
-   - **Stufe 4 als Nächstes:** Shell (libpulse-FFI – `libpulse-dev` liegt schon im
-     Buildroot –, sd-bus zu BlueZ/iwd als Agent, MPRIS, Helligkeit logind/DDC-CI,
-     Geräte-Kette). Stufe 5: ein Messbau (btmon, wpctl auf dem Messzweig).
+   - **Stufe 4: die Shell, in Teilen** (Plan 30.11.; erst, was alle brauchen):
+     1. **erledigt** (b8e21eb): `beize-systemd::bus` – Nachrichten als `Value`, asynchrone
+        Aufrufe (Antwort per Cookie, Frist über `Bus::timeout`), Signale, exportierte
+        Objekte (unbeantwortet fallen gelassen = Fehlerantwort). polkit, logind und der
+        Manager laufen darüber. Die Shell muss `timeout()` und `wants_write()` in ihre
+        Warteliste nehmen, sobald sie `call_async` nutzt (4.4).
+     2. Geräte-Kette (ADR §6): `/sys` → Kachel ja/nein und woran es hängt; ändert ADR 0028
+        §5.
+     3. Ton: libpulse-FFI (`libpulse-dev` liegt im Buildroot) an `turn()`; Lautstärke,
+        Stumm, Ausgabe wählen; XF86Audio-Tasten vom Compositor über beize-shell-v1, auch
+        über Vollbild. Systemklänge erst, wenn das Facelift Klänge wählt.
+     4. Bluetooth: BlueZ über ObjectManager, Kachel mit Geräteliste, Agent1, Suchen/
+        Koppeln/Verbinden asynchron. Smoke: zwei btvirt-Controller finden und koppeln sich.
+        BlueZ lässt jeden Nutzer an `org.bluez` (`bluetooth.conf`).
+     5. WLAN: iwd, Netzliste, Agent fürs Passwort (Dialog). Smoke: hwsim-Netz aus der Shell
+        wählen. **Vorher eine Rechte-Tabelle** (Besitzer 30.11.): je Handlung, wer sie darf
+        und ob gefragt wird, mit Vorbild (macOS, GNOME/NetworkManager-polkit), durchgedacht
+        für die echten Fälle: meist ein Konto, das Administrator ist (ADR 0019), dazu
+        Standardnutzer und Gäste. Grundsatz wie macOS: Verbinden, Trennen, Netz wählen nie
+        mit Admin-Passwort; **gespeichertes WLAN-Passwort ansehen** nur nach Admin-
+        Bestätigung (auch für den Admin selbst; iwd gibt Passphrasen nicht über D-Bus
+        heraus, `/var/lib/iwd` ist root-only → eigene polkit-Aktion, wiederverwendbar für
+        alle späteren Beize-Rechte). Vorschlag bisher: jedes Konto in `netdev` – prüfen, was
+        das sonst erlaubt (Netze vergessen, Zugangspunkt, SSH-Sitzungen), ggf. enger.
+        Dasselbe für Bluetooth (Koppeln ohne Admin; was ein Gast darf).
+     6. Medien: MPRIS auf dem Sitzungsbus (dbus-broker läuft je Nutzer), Kachel 2 × 2.
+     7. Helligkeit: logind `SetBrightness`; DDC/CI vorher libddcutil gegen eigenen Weg über
+        `/dev/i2c-*` vergleichen.
+     Danach `beize-reviewer` über Stufe 4 (Themenwechsel), dann Stufe 5: ein Messbau (btmon,
+     wpctl auf dem Messzweig).
    - Quellen zum Lesen in WSL `~/scratch/src` (pipewire, wireplumber, bluez, iwd,
      pulseaudio, alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR.
