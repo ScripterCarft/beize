@@ -71,9 +71,11 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **CI:** 4.1 grün (Lauf 46439150434). 4.2 ist lokal committet und gegated; Push erst nach
-     dem vollen Nachtlauf vom 30.11. (46450496425), sonst bricht er ab. Der Push baut den
-     Buildroot in der CI neu (`libkmod-dev`, `create.sh`): den Lauf prüfen.
+   - **CI:** 4.2 gepusht 30.11. (2bd14ce), grün mit neuem Buildroot (Lauf 46472818247);
+     der volle Nachtlauf davor ebenso (46450496425). Dieser Doku-Commit liegt nur lokal: mit
+     dem nächsten Push mitnehmen.
+   - **Als Nächstes: 4.3 Ton** (libpulse-FFI an `turn()`, Lautstärke-Zeile statt der
+     Platzhalter-Zeile aus 4.2, Ausgabe wählen, XF86Audio-Tasten).
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
