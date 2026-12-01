@@ -1,0 +1,59 @@
+From 881106d82d4fc72b0ee3ffdc7071a2947d052a2d Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Tue, 1 Dec 2026 18:34:42 +0100
+Subject: [PATCH 2/2] profile: Don't log an error when an external profile's
+ link goes
+
+ext_io_disconnected() runs when the socket of an external profile's
+connection hangs up, and asks it for the peer's address, only for a
+debug message. The kernel no longer has one then: RFCOMM's and L2CAP's
+getname fail with ENOTCONN once the socket is not connected
+(rfcomm_sock_getname(), l2cap_sock_getname()). So every such link that
+goes logs "Unable to get io data for Hands-Free unit: getpeername:
+Transport endpoint is not connected (107)" as an error, e.g. the
+hands-free links PipeWire holds when the adapter is powered off.
+
+Take the address from the connection's device instead, which it has
+from the start.
+---
+ src/profile.c | 17 ++++++++---------
+ 1 file changed, 8 insertions(+), 9 deletions(-)
+
+diff --git a/src/profile.c b/src/profile.c
+index d9dc92b..3107343 100644
+--- a/src/profile.c
++++ b/src/profile.c
+@@ -915,22 +915,21 @@ static gboolean ext_io_disconnected(GIOChannel *io, GIOCondition cond,
+ {
+ 	struct ext_io *conn = user_data;
+ 	struct ext_profile *ext = conn->ext;
+-	GError *gerr = NULL;
+ 	char addr[18];
+ 
+ 	if (cond & G_IO_NVAL)
+ 		return FALSE;
+ 
+-	bt_io_get(io, &gerr, BT_IO_OPT_DEST, addr, BT_IO_OPT_INVALID);
+-	if (gerr != NULL) {
+-		error("Unable to get io data for %s: %s",
+-						ext->name, gerr->message);
+-		g_error_free(gerr);
+-		goto drop;
++	/* The socket hung up: its peer's address went with the connection
++	 * (getpeername fails with ENOTCONN), the device still has it.
++	 */
++	if (conn->device) {
++		ba2str(device_get_address(conn->device), addr);
++		DBG("%s disconnected from %s", ext->name, addr);
++	} else {
++		DBG("%s disconnected", ext->name);
+ 	}
+ 
+-	DBG("%s disconnected from %s", ext->name, addr);
+-drop:
+ 	if (conn->service) {
+ 		if (btd_service_get_state(conn->service) ==
+ 						BTD_SERVICE_STATE_CONNECTING)
+-- 
+2.53.0
+

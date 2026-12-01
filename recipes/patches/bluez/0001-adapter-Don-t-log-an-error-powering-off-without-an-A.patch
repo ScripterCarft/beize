@@ -1,0 +1,37 @@
+From 50e177e8208050404af61507140c5e1b874320b8 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Tue, 1 Dec 2026 18:34:42 +0100
+Subject: [PATCH 1/2] adapter: Don't log an error powering off without an Adv
+ Monitor Manager
+
+The Adv Monitor Manager is created only with experimental features
+(-E): without them adapter->adv_monitor_manager is NULL. Powering the
+adapter off over D-Bus (Powered=false) still calls
+btd_adv_monitor_power_down(), which logs "Unexpected NULL
+btd_adv_monitor_manager object upon power down" as an error, on every
+power off.
+
+There is nothing to clear without the manager: call it only when the
+adapter has one.
+---
+ src/adapter.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/adapter.c b/src/adapter.c
+index 1ec1c70..59c04fc 100644
+--- a/src/adapter.c
++++ b/src/adapter.c
+@@ -3312,7 +3312,9 @@ static void property_set_mode(struct btd_adapter *adapter, uint32_t setting,
+ 		len = sizeof(mode);
+ 
+ 		if (!mode) {
+-			btd_adv_monitor_power_down(
++			/* The manager exists only with experimental features */
++			if (adapter->adv_monitor_manager)
++				btd_adv_monitor_power_down(
+ 						adapter->adv_monitor_manager);
+ 			clear_discoverable(adapter);
+ 			remove_temporary_devices(adapter);
+-- 
+2.53.0
+
