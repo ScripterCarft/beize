@@ -72,8 +72,22 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
    - **Als Nächstes: 4.5 WLAN** (unten), zuerst die Rechte-Tabelle und das polkit-Muster.
-     4.4 gepusht (c6d7836, 8e14863), CI grün (46707412131). Dieser Doku-Commit liegt nur
-     lokal: mit dem nächsten Push mitnehmen.
+     4.4 gepusht (c6d7836, 8e14863), CI grün (46707412131); danach überarbeitet (1.12.,
+     Besitzer: „alles, was unsauber ist“): Bluetooth-Modell typisiert (117 → 39 KiB, Shell
+     5784 → 5665 KiB), Ton je Sink-Index statt ganzer Liste je Meldung, Namen gekürzt,
+     Akkustand, Galerie 15–17 (Bluetooth). Kacheln stehen immer da, ausgegraut wenn nicht
+     nutzbar (Besitzer 1.12., ADR 0028 §5): festes Raster aus vier Spalten. Die Galerie-
+     Maschine hat Soundkarte und Bluetooth wie der PC des Besitzers. `shell.rs` → Schleife +
+     `shell/control.rs` (Kontrollzentrum); `beize-systemd::bluez` → `mod.rs` (Dienst),
+     `model.rs` (Modell, für die Einstellungen-App), `agent.rs`. Fürs Facelift: ein Klick
+     auf die Bluetooth-Kachel soll sie wie macOS 26 zum Modul aufzoomen, statt die Liste als
+     zweite Fläche darunter zu legen (Besitzer 1.12.). **WLAN baut nach den Regeln in ADR 0035 §5
+     („Wie jedes Modell eines Dienstes gebaut ist“)** – iwds Objekte typisiert wie
+     `beize-systemd::bluez`, Netzliste in fester Reihenfolge (Signalstärke nur als Symbol,
+     neu sortiert nur beim Öffnen), keine Kopie je Signal. **Und zuerst das Netz:**
+     `network.rs` ruft bei jeder Änderung der Statusdateien von networkd `Describe`
+     blockierend auf (2 s Frist, in der Bildschleife) – ersetzen durch networkds D-Bus
+     (`org.freedesktop.network1`, Link-Objekte, `PropertiesChanged`), ohne inotify.
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
@@ -282,7 +296,11 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
   - Ein Journal-Leser auf dem Host, der einmal folgt, statt ~260 Abfragen, die je 200 ms das
     ganze Journal neu lesen.
   - Positive Marken statt ~45 fester Pausen, allein 29 in `menus.rs`: „Menü offen“, „Taste an
-    App“.
+    App“. **Dringlicher seit 1.12.:** zwei Gates rot unter VM-Last (libinput „your system is
+    too slow“, Bilder bis 280 ms spät), je an einer solchen Stelle: `menus.rs` ~228 (Klick
+    auf eine Menüzeile 300 ms nach dem Umsetzen, „menu: SelectAll“ 0×) und ~374 (Klick auf
+    die Dock-Kachel direkt nach dem Minimieren, „window-unminimized“). Die Shell war dabei
+    gemessen ruhig (0,5 s CPU in 45 s Leerlauf).
   - Erledigt 28.11.: der Desktop in zwei Szenarien (`desktop`, `desktop-menus`), `bz gate`
     324 → 229 s. Ein dritter Teil lohnt erst mit dem Journal-Leser (jeder Teil zahlt ~50 s Start).
   - Erledigt 28.11.: die **Galerie** (`bz smoke --only gallery`, ~2 min): 24 Bilder, 12 Zustände

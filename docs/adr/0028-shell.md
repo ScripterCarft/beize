@@ -334,11 +334,11 @@ Besitzer verwarf.
   Geräte zählen nicht) und **Hell/Dunkel** (schaltet zur Laufzeit, §6). Bluetooth, Medien und
   Lautstärke mit PipeWire und BlueZ (#17, M4), Helligkeit mit ihnen; Fokus mit den
   Einstellungen.
-- Leere Kacheln gibt es nicht: Bluetooth und Lautstärke erscheinen, wenn ihre Hardware da ist,
-  und sagen, wo ihre Kette bricht („No Driver“, „Can't Start“; ADR 0035 §6), Medien und
-  Helligkeit mit ihren Diensten. Reihen ohne Kachel rücken zusammen, und das Kontrollzentrum
-  ist so breit wie die belegten Spalten, also rechts unter seinem Knopf. Kommt oder geht
-  Hardware, während es offen ist, nimmt es an seinem Platz die neue Größe an.
+- Jede Kachel steht immer an ihrem Platz (Besitzer, 1.12.; wie macOS): an mit dem Akzent,
+  aus grau, nicht nutzbar ausgegraut mit dem Grund – „Not Available“ (keine Hardware, oder ihr
+  Dienst hat sie nicht), „No Driver“, „Can't Start“ (ADR 0035 §6). Das Raster bewegt sich
+  nie, wenn ein Gerät kommt oder geht. Medien und Helligkeit kommen mit ihren Diensten; bis
+  dahin rücken ihre Reihen zusammen.
 - Die Schrift folgt dem Erscheinungsbild: dunkle Tinte im hellen, helle im dunklen Modus (ADR
   0033 §5); der Kontrast-Test der Tokens hält sie über dem schwersten Hintergrund.
 - Der Knopf in der Leiste liegt, solange es offen ist, auf einer flachen Pille, kein Glas: helles

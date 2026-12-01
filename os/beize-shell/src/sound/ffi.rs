@@ -16,9 +16,17 @@ pub const CONTEXT_FAILED: c_int = 5;
 pub const CONTEXT_TERMINATED: c_int = 6;
 /// `PA_CONTEXT_NOFAIL`: wait for the server instead of failing at once.
 pub const CONTEXT_NOFAIL: c_int = 0x2;
-/// `pa_subscription_mask_t`: sinks, the server (its default sink), cards
-/// (a port's availability, a jack plugged).
-pub const SUBSCRIPTION_MASK: c_int = 0x0001 | 0x0080 | 0x0200;
+/// `pa_subscription_mask_t`: sinks and the server (its default sink). Not
+/// cards: a jack plugged in changes its device's route, and pipewire-pulse
+/// then reports the sink of that route as changed too (`manager.c`,
+/// `device_event_param`).
+pub const SUBSCRIPTION_MASK: c_int = 0x0001 | 0x0080;
+/// `pa_subscription_event_type_t`: which facility, and what happened.
+pub const FACILITY_MASK: c_int = 0x000F;
+pub const FACILITY_SINK: c_int = 0x0000;
+pub const FACILITY_SERVER: c_int = 0x0007;
+pub const TYPE_MASK: c_int = 0x0030;
+pub const TYPE_REMOVE: c_int = 0x0020;
 /// `PA_PORT_AVAILABLE_NO`: nothing is plugged into the jack.
 pub const PORT_AVAILABLE_NO: c_int = 1;
 
@@ -67,7 +75,7 @@ pub struct SinkPortInfo {
 #[repr(C)]
 pub struct SinkInfo {
     pub name: *const c_char,
-    index: u32,
+    pub index: u32,
     pub description: *const c_char,
     sample_spec: SampleSpec,
     channel_map: ChannelMap,
@@ -136,6 +144,12 @@ unsafe extern "C" {
         cb: Option<ServerInfoCb>,
         ud: *mut c_void,
     ) -> *mut Operation;
+    pub fn pa_context_get_sink_info_by_index(
+        c: *mut Context,
+        index: u32,
+        cb: Option<SinkInfoCb>,
+        ud: *mut c_void,
+    ) -> *mut Operation;
     pub fn pa_context_get_sink_info_list(
         c: *mut Context,
         cb: Option<SinkInfoCb>,
@@ -193,6 +207,7 @@ mod tests {
         // 320, driver 328, flags 336, proplist 344, configured_latency 352,
         // base_volume 360, state 364, n_volume_steps 368, card 372, n_ports
         // 376, ports 384, active_port 392.
+        assert_eq!(offset_of!(SinkInfo, index), 8);
         assert_eq!(offset_of!(SinkInfo, volume), 172);
         assert_eq!(offset_of!(SinkInfo, mute), 304);
         assert_eq!(offset_of!(SinkInfo, n_ports), 376);

@@ -4,8 +4,10 @@
 //! passes the shell, only commands.
 //!
 //! libpulse runs on the shell's loop (`mainloop`), with no thread and no
-//! timer of the shell's: it says what changed (a subscription to sinks, the
-//! server and cards), and the shell asks again then. An output is a sink, or
+//! timer of the shell's. At the start the shell reads the server and every
+//! sink once; then it hears what changed (a subscription to sinks and the
+//! server) and asks for that alone – the one sink by its index, as libgvc
+//! does –, and a sink removed goes by its index. An output is a sink, or
 //! each port of a sink that has several (speakers and headphones of one
 //! card), as GNOME lists them; a port with nothing plugged in is none.
 //!
@@ -70,8 +72,9 @@ impl fmt::Display for Now {
 }
 
 /// A sink as the server said it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Sink {
+    index: u32,
     name: String,
     description: String,
     volume: ffi::Cvolume,
@@ -88,8 +91,8 @@ struct Shared {
     failed: bool,
     default_sink: Option<String>,
     sinks: Vec<Sink>,
-    /// The list being gathered, and whether to gather once more after it
-    /// (something changed meanwhile).
+    /// The list being read whole – at the start –, and whether to read it
+    /// once more after it (a sink changed meanwhile).
     gathering: Option<Vec<Sink>>,
     again: bool,
     changed: bool,
@@ -266,9 +269,13 @@ impl Sound {
         let target = (volume.clamp(0.0, 1.0) * ffi::VOLUME_NORM as f32).round() as u32;
         // SAFETY: a valid volume; scaled in place.
         unsafe { ffi::pa_cvolume_scale(&mut cv, target) };
-        // Shown at once, before the server's answer.
-        if let Some(sink) = self.default_mut() {
+        // Shown at once, before the server's answer, which then brings
+        // nothing new.
+        if let Some(sink) = self.default_mut()
+            && sink.volume != cv
+        {
             sink.volume = cv;
+            self.shared.changed = true;
         }
         if self.shared.sending {
             self.shared.waiting = Some((name, cv));
@@ -450,12 +457,97 @@ unsafe extern "C" fn state_changed(context: *mut ffi::Context, shared: *mut c_vo
     }
 }
 
-unsafe extern "C" fn subscribed(_: *mut ffi::Context, _: c_int, _: u32, shared: *mut c_void) {
+/// What changed: a sink removed goes; a sink new or changed is asked for
+/// alone, the server's default likewise. While the whole list is being
+/// read, it is read once more after.
+unsafe extern "C" fn subscribed(
+    context: *mut ffi::Context,
+    event: c_int,
+    index: u32,
+    shared: *mut c_void,
+) {
+    let shared = shared.cast::<Shared>();
     // SAFETY: as `state_changed`.
-    unsafe { gather(shared.cast()) };
+    unsafe {
+        if (*shared).gathering.is_some() {
+            (*shared).again = true;
+            return;
+        }
+        match (event & ffi::FACILITY_MASK, event & ffi::TYPE_MASK) {
+            (ffi::FACILITY_SINK, ffi::TYPE_REMOVE) => {
+                let before = (*shared).sinks.len();
+                (*shared).sinks.retain(|s| s.index != index);
+                (*shared).changed |= (*shared).sinks.len() != before;
+            }
+            (ffi::FACILITY_SINK, _) => unref(ffi::pa_context_get_sink_info_by_index(
+                context,
+                index,
+                Some(sink_changed),
+                shared.cast(),
+            )),
+            (ffi::FACILITY_SERVER, _) => unref(ffi::pa_context_get_server_info(
+                context,
+                Some(server_changed),
+                shared.cast(),
+            )),
+            _ => {}
+        }
+    }
 }
 
-/// Asks for the default sink, then the sinks; once more after the answer
+/// The server's default sink, after a change.
+unsafe extern "C" fn server_changed(
+    _: *mut ffi::Context,
+    info: *const ffi::ServerInfo,
+    shared: *mut c_void,
+) {
+    let shared = shared.cast::<Shared>();
+    // SAFETY: as `server_info`.
+    unsafe {
+        if info.is_null() {
+            return;
+        }
+        let default = text((*info).default_sink_name);
+        if (*shared).default_sink != default {
+            (*shared).default_sink = default;
+            (*shared).changed = true;
+        }
+    }
+}
+
+/// One sink, after it changed or came: in its place, or added. Unchanged –
+/// the answer to the shell's own volume, already shown – it is nothing new.
+unsafe extern "C" fn sink_changed(
+    _: *mut ffi::Context,
+    info: *const ffi::SinkInfo,
+    eol: c_int,
+    shared: *mut c_void,
+) {
+    let shared = shared.cast::<Shared>();
+    // SAFETY: as `server_info`.
+    unsafe {
+        if eol != 0 || info.is_null() {
+            return;
+        }
+        let Some(sink) = sink_of(&*info) else {
+            return;
+        };
+        let sinks = &mut (*shared).sinks;
+        match sinks.iter_mut().find(|s| s.index == sink.index) {
+            Some(known) if *known == sink => {}
+            Some(known) => {
+                *known = sink;
+                (*shared).changed = true;
+            }
+            None => {
+                sinks.push(sink);
+                (*shared).changed = true;
+            }
+        }
+    }
+}
+
+/// Asks for the default sink, then all sinks; once more after the answer
 /// if something changed meanwhile.
 ///
 /// # Safety
@@ -517,35 +609,50 @@ unsafe extern "C" fn sink_info(
         if info.is_null() {
             return;
         }
-        let info = &*info;
-        let mut ports = Vec::new();
-        if !info.ports.is_null() {
-            for i in 0..info.n_ports as usize {
-                let port = *info.ports.add(i);
-                if port.is_null() || (*port).available == ffi::PORT_AVAILABLE_NO {
-                    continue;
-                }
-                if let (Some(name), Some(description)) =
-                    (text((*port).name), text((*port).description))
-                {
-                    ports.push((name, description));
-                }
-            }
-        }
-        let active_port = (!info.active_port.is_null())
-            .then(|| text((*info.active_port).name))
-            .flatten();
-        if let (Some(name), Some(gathering)) = (text(info.name), &mut (*shared).gathering) {
-            gathering.push(Sink {
-                description: text(info.description).unwrap_or_else(|| name.clone()),
-                name,
-                volume: info.volume,
-                muted: info.mute != 0,
-                ports,
-                active_port,
-            });
+        if let (Some(sink), Some(gathering)) = (sink_of(&*info), &mut (*shared).gathering) {
+            gathering.push(sink);
         }
     }
+}
+
+/// A sink as libpulse describes it: its ports with something plugged in.
+///
+/// # Safety
+/// `info` is libpulse's, valid in the callback that has it; its ports
+/// array holds `n_ports` entries.
+unsafe fn sink_of(info: &ffi::SinkInfo) -> Option<Sink> {
+    let name = text(info.name)?;
+    let mut ports = Vec::new();
+    if !info.ports.is_null() {
+        for i in 0..info.n_ports as usize {
+            // SAFETY: the caller's.
+            let port = unsafe { *info.ports.add(i) };
+            if port.is_null() {
+                continue;
+            }
+            // SAFETY: a port of the sink, valid with it.
+            let port = unsafe { &*port };
+            if port.available == ffi::PORT_AVAILABLE_NO {
+                continue;
+            }
+            if let (Some(name), Some(description)) = (text(port.name), text(port.description)) {
+                ports.push((name, description));
+            }
+        }
+    }
+    let active_port = (!info.active_port.is_null())
+        // SAFETY: the sink's active port, valid with it.
+        .then(|| text(unsafe { (*info.active_port).name }))
+        .flatten();
+    Some(Sink {
+        index: info.index,
+        description: text(info.description).unwrap_or_else(|| name.clone()),
+        name,
+        volume: info.volume,
+        muted: info.mute != 0,
+        ports,
+        active_port,
+    })
 }
 
 #[cfg(test)]

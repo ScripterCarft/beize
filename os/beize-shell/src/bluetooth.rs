@@ -9,14 +9,19 @@
 //! and, as Windows 11's quick settings, the devices nearby: a press pairs
 //! one, which is then trusted and connected (`bluez`). While the list is
 //! open the adapter searches and others can find the computer, as macOS'
-//! and GNOME's Bluetooth settings while they are open. A nearby device that
-//! never said its name is left out: to a person it is only an address
-//! (macOS, Windows). The closest come first, by their signal.
+//! and GNOME's Bluetooth settings while they are open.
 //!
-//! The shell is the adapter's: the first BlueZ lists (bluetoothctl's
-//! default). Switched off, Bluetooth is off until it is switched on again –
-//! for now only while the computer runs: that it stays off across a restart
-//! comes with rfkill through a system service (ADR 0035 §2).
+//! The list never moves under the pointer: paired devices by name, nearby
+//! ones in the order they were found, a new one below the last – not by
+//! signal strength, which changes every second while the adapter searches.
+//! A nearby device that never said its name is left out: to a person it is
+//! only an address (macOS, Windows). A connected device's symbol is in the
+//! accent, its battery at the row's end if it says it (macOS).
+//!
+//! The shell takes the default adapter (`Bluez::adapter`). Switched off,
+//! Bluetooth is off until it is switched on again – for now only while the
+//! computer runs: that it stays off across a restart comes with rfkill
+//! through a system service (ADR 0035 §2).
 //!
 //! A pairing's questions open one at a time, as polkit's: whether the
 //! device shows the same code, whether a device may pair, its PIN or code;
@@ -26,7 +31,7 @@
 //! of the user's own devices, but of nearby ones – other people's – only
 //! how many.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::fmt;
 use std::os::fd::BorrowedFd;
 use std::time::Duration;
@@ -37,10 +42,13 @@ use beize_ui::field::Field;
 use beize_ui::{App, Appearance, Events, Overlay, WindowId};
 use tracing::{info, warn};
 
-/// The nearby devices the list shows at most, the closest: in a crowded
-/// place dozens answer a search, and the control center stays within a
-/// small screen. A list that scrolls is the facelift's (Phase D).
+/// The nearby devices the list shows at most, the first found: in a
+/// crowded place dozens answer a search, and the control center stays
+/// within a small screen. A list that scrolls is the facelift's (Phase D).
 const NEARBY: usize = 8;
+
+const MY_DEVICES: &str = "My Devices";
+const NEARBY_DEVICES: &str = "Nearby Devices";
 
 /// Whether Bluetooth is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,10 +68,11 @@ pub struct Row {
     /// The device a press acts on.
     pub device: Option<String>,
     pub label: String,
-    /// Its symbol (Phosphor), for a device.
+    /// Its symbol (Phosphor), for a device; `on` while it is connected.
     pub symbol: Option<&'static str>,
-    /// What goes on, at the row's end.
-    pub state: Option<&'static str>,
+    pub on: bool,
+    /// At the row's end: what goes on, or the battery.
+    pub state: Option<String>,
     pub heading: bool,
 }
 
@@ -96,7 +105,7 @@ impl fmt::Display for Now {
                 continue;
             }
             match (&row.device, mine) {
-                (Some(_), true) => paired.push(match row.state {
+                (Some(_), true) => paired.push(match &row.state {
                     Some(state) => format!("{} ({state})", row.label),
                     None => row.label.clone(),
                 }),
@@ -114,9 +123,6 @@ impl fmt::Display for Now {
     }
 }
 
-const MY_DEVICES: &str = "My Devices";
-const NEARBY_DEVICES: &str = "Nearby Devices";
-
 /// The question on screen.
 struct Asking {
     ask: Ask,
@@ -133,7 +139,7 @@ pub struct Bluetooth {
     asking: Option<Asking>,
     /// What last failed for a device, said in its row until it is tried
     /// again or the list closes.
-    failed: BTreeMap<String, Doing>,
+    failed: Vec<(String, Doing)>,
 }
 
 impl Bluetooth {
@@ -144,7 +150,7 @@ impl Bluetooth {
             bluez: Bluez::new().inspect_err(|e| warn!("Bluetooth: {e}")).ok(),
             waiting: VecDeque::new(),
             asking: None,
-            failed: BTreeMap::new(),
+            failed: Vec::new(),
         }
     }
 
@@ -166,10 +172,16 @@ impl Bluetooth {
     }
 
     /// What BlueZ said, if `ready`, and the dialog's input: whether what
-    /// the control center shows may have changed.
+    /// the control center shows changed.
     pub fn handle(&mut self, app: &mut App, ready: bool, events: Option<Events>) -> bool {
         let mut changed = false;
-        if ready && let Some(bluez) = &mut self.bluez {
+        // Readable, or due: a call reached its deadline, or sd-bus holds
+        // what it read already – it says so by a timeout of zero, and only
+        // `process` empties it (else the loop would turn without end).
+        let due = self.timeout().is_some_and(|t| t.is_zero());
+        if (ready || due)
+            && let Some(bluez) = &mut self.bluez
+        {
             match bluez.process() {
                 Ok(happened) => {
                     for event in happened {
@@ -197,11 +209,16 @@ impl Bluetooth {
 
     /// Bluetooth as it is now.
     pub fn now(&self) -> Now {
-        let Some(bluez) = &self.bluez else {
-            return unavailable();
+        let unavailable = Now {
+            power: Power::Unavailable,
+            connected: Vec::new(),
+            rows: Vec::new(),
         };
-        let Some(adapter) = bluez.adapters().into_iter().next() else {
-            return unavailable();
+        let Some(bluez) = &self.bluez else {
+            return unavailable;
+        };
+        let Some(adapter) = bluez.adapter() else {
+            return unavailable;
         };
         let power = if adapter.powered {
             Power::On
@@ -210,14 +227,17 @@ impl Bluetooth {
         } else {
             Power::Off
         };
-        let devices: Vec<Device> = bluez
+        let ours = |d: &&Device| d.adapter == adapter.path;
+        let mut paired: Vec<&Device> = bluez
             .devices()
-            .into_iter()
-            .filter(|d| d.adapter == adapter.path)
-            .collect();
-        let connected = devices
             .iter()
-            .filter(|d| d.paired && d.connected)
+            .filter(ours)
+            .filter(|d| d.paired)
+            .collect();
+        paired.sort_by(|a, b| a.alias.cmp(&b.alias));
+        let connected = paired
+            .iter()
+            .filter(|d| d.connected)
             .map(|d| d.alias.clone())
             .collect();
         let mut rows = Vec::new();
@@ -229,27 +249,23 @@ impl Bluetooth {
                 rows,
             };
         }
-        let row = |d: &Device| Row {
-            device: Some(d.path.clone()),
-            label: d.alias.clone(),
-            symbol: Some(symbol(d.icon.as_deref())),
-            state: self.state(bluez, d),
-            heading: false,
-        };
-        let mut paired: Vec<&Device> = devices.iter().filter(|d| d.paired).collect();
-        paired.sort_by(|a, b| a.alias.cmp(&b.alias));
         if !paired.is_empty() {
             rows.push(heading(MY_DEVICES));
-            rows.extend(paired.iter().map(|d| row(d)));
+            rows.extend(paired.iter().map(|d| self.row(d)));
         }
-        let mut nearby: Vec<&Device> = devices.iter().filter(|d| !d.paired && d.named).collect();
-        // The closest first; one not heard in this search last.
-        nearby.sort_by_key(|d| std::cmp::Reverse(d.rssi.unwrap_or(i16::MIN)));
         rows.push(heading(NEARBY_DEVICES));
-        if nearby.is_empty() {
+        let nearby = bluez
+            .devices()
+            .iter()
+            .filter(ours)
+            .filter(|d| !d.paired && d.named)
+            .take(NEARBY)
+            .map(|d| self.row(d));
+        let before = rows.len();
+        rows.extend(nearby);
+        if rows.len() == before {
             rows.push(line("Searching…"));
         }
-        rows.extend(nearby.iter().take(NEARBY).map(|d| row(d)));
         Now {
             power,
             connected,
@@ -257,16 +273,28 @@ impl Bluetooth {
         }
     }
 
-    /// What goes on with a device, for its row.
-    fn state(&self, bluez: &Bluez, d: &Device) -> Option<&'static str> {
-        match (bluez.doing(&d.path), self.failed.get(&d.path)) {
-            (Some(Doing::Pairing), _) => Some("Pairing…"),
-            (Some(Doing::Connecting), _) => Some("Connecting…"),
-            (Some(Doing::Disconnecting), _) => Some("Disconnecting…"),
-            (None, _) if d.connected && d.paired => Some("Connected"),
-            (None, Some(Doing::Pairing)) => Some("Couldn't Pair"),
-            (None, Some(_)) => Some("Couldn't Connect"),
+    /// A device's row.
+    fn row(&self, d: &Device) -> Row {
+        let failed = self.failed.iter().find(|(p, _)| *p == d.path).map(|f| f.1);
+        let state = match (d.doing, failed) {
+            (Some(Doing::Pairing), _) => Some("Pairing…".to_owned()),
+            (Some(Doing::Connecting), _) => Some("Connecting…".to_owned()),
+            (Some(Doing::Disconnecting), _) => Some("Disconnecting…".to_owned()),
+            (None, _) if d.connected && d.paired => Some(match d.battery {
+                Some(percent) => format!("{percent} %"),
+                None => "Connected".to_owned(),
+            }),
+            (None, Some(Doing::Pairing)) => Some("Couldn't Pair".to_owned()),
+            (None, Some(_)) => Some("Couldn't Connect".to_owned()),
             (None, None) => None,
+        };
+        Row {
+            device: Some(d.path.clone()),
+            label: d.alias.clone(),
+            symbol: Some(symbol(d.icon.as_deref())),
+            on: d.connected && d.paired,
+            state,
+            heading: false,
         }
     }
 
@@ -275,14 +303,11 @@ impl Bluetooth {
         let Some(bluez) = &mut self.bluez else {
             return;
         };
-        let Some(adapter) = bluez.adapters().into_iter().next() else {
+        let Some((path, on)) = bluez.adapter().map(|a| (a.path.clone(), a.powered)) else {
             return;
         };
-        info!(
-            "Bluetooth: switched {}",
-            if adapter.powered { "off" } else { "on" }
-        );
-        bluez.set_powered(&adapter.path, !adapter.powered);
+        info!("Bluetooth: switched {}", if on { "off" } else { "on" });
+        bluez.set_powered(&path, !on);
     }
 
     /// A press on a row of the list: a paired device connects or
@@ -291,21 +316,22 @@ impl Bluetooth {
         let (Some(bluez), Some(path)) = (&mut self.bluez, &row.device) else {
             return;
         };
-        let Some(device) = bluez.devices().into_iter().find(|d| d.path == *path) else {
+        let Some(d) = bluez.device(path) else {
             return;
         };
-        if bluez.doing(path).is_some() {
+        if d.doing.is_some() {
             return;
         }
-        self.failed.remove(path);
-        if !device.paired {
+        let (paired, connected, alias) = (d.paired, d.connected, d.alias.clone());
+        self.failed.retain(|(p, _)| p != path);
+        if !paired {
             info!("Bluetooth: pairing a nearby device");
             bluez.pair(path);
-        } else if device.connected {
-            info!("Bluetooth: disconnecting {}", device.alias);
+        } else if connected {
+            info!("Bluetooth: disconnecting {alias}");
             bluez.disconnect(path);
         } else {
-            info!("Bluetooth: connecting {}", device.alias);
+            info!("Bluetooth: connecting {alias}");
             bluez.connect(path);
         }
     }
@@ -317,11 +343,10 @@ impl Bluetooth {
             return;
         };
         let adapter = bluez
-            .adapters()
-            .into_iter()
-            .next()
-            .filter(|a| open && a.powered);
-        bluez.browse(adapter.as_ref().map(|a| a.path.as_str()));
+            .adapter()
+            .filter(|a| open && a.powered)
+            .map(|a| a.path.clone());
+        bluez.browse(adapter.as_deref());
         if !open {
             self.failed.clear();
         }
@@ -353,16 +378,15 @@ impl Bluetooth {
         match event {
             Event::Changed => {
                 // A code to type shows until its device is paired.
-                let paired: Vec<String> = self
-                    .bluez
-                    .as_ref()
-                    .map(|b| b.devices())
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|d| d.paired)
-                    .map(|d| d.path)
-                    .collect();
-                self.close_shown(app, |device| paired.iter().any(|p| p == device));
+                if let Some(bluez) = &self.bluez {
+                    let paired: Vec<String> = bluez
+                        .devices()
+                        .iter()
+                        .filter(|d| d.paired)
+                        .map(|d| d.path.clone())
+                        .collect();
+                    self.close_shown(app, |device| paired.iter().any(|p| p == device));
+                }
                 true
             }
             Event::Ask(ask) => {
@@ -370,8 +394,7 @@ impl Bluetooth {
                 match &mut self.asking {
                     // A code shown again, with more digits typed.
                     Some(asking) if asking.ask.id == ask.id => {
-                        let name = asking.name.clone();
-                        asking.dialog = dialog_for(&ask.question, &name);
+                        asking.dialog = dialog_for(&ask.question, &asking.name);
                         asking.ask = ask;
                         asking.redraw = true;
                     }
@@ -397,19 +420,13 @@ impl Bluetooth {
                 doing,
                 result,
             } => {
-                let name = self
-                    .bluez
-                    .as_ref()
-                    .and_then(|b| b.devices().into_iter().find(|d| d.path == device))
-                    .map_or_else(|| "a device".to_owned(), |d| d.alias);
+                let name = self.name(&device);
+                self.failed.retain(|(p, _)| *p != device);
                 match result {
-                    Ok(()) => {
-                        info!("Bluetooth: {doing:?} {name}: done");
-                        self.failed.remove(&device);
-                    }
+                    Ok(()) => info!("Bluetooth: {doing:?} {name}: done"),
                     Err(e) => {
                         info!("Bluetooth: {doing:?} {name}: {e}");
-                        self.failed.insert(device.clone(), doing);
+                        self.failed.push((device.clone(), doing));
                     }
                 }
                 if doing == Doing::Pairing {
@@ -420,13 +437,19 @@ impl Bluetooth {
         }
     }
 
+    /// A device's name, for a dialog and the journal.
+    fn name(&self, path: &str) -> String {
+        self.bluez
+            .as_ref()
+            .and_then(|b| b.device(path))
+            .map_or_else(|| "A device".to_owned(), |d| d.alias.clone())
+    }
+
     /// Closes the codes shown for the devices `done` picks: their pairing
     /// ended.
     fn close_shown(&mut self, app: &mut App, done: impl Fn(&str) -> bool) {
-        let shown =
-            |q: &Question| matches!(q, Question::ShowPinCode(_) | Question::ShowPasskey { .. });
         if let Some(asking) = &self.asking
-            && shown(&asking.ask.question)
+            && asking.ask.question.shows()
             && done(&asking.ask.device)
             && let Some(asking) = self.asking.take()
         {
@@ -436,7 +459,7 @@ impl Bluetooth {
         let gone: Vec<u32> = self
             .waiting
             .iter()
-            .filter(|w| shown(&w.question) && done(&w.device))
+            .filter(|w| w.question.shows() && done(&w.device))
             .map(|w| w.id)
             .collect();
         self.waiting.retain(|w| !gone.contains(&w.id));
@@ -457,20 +480,13 @@ impl Bluetooth {
             let Some(ask) = self.waiting.pop_front() else {
                 return;
             };
-            let name = self
-                .bluez
-                .as_ref()
-                .and_then(|b| b.devices().into_iter().find(|d| d.path == ask.device))
-                .map_or_else(|| "A device".to_owned(), |d| d.alias);
+            let name = self.name(&ask.device);
             let dialog = dialog_for(&ask.question, &name);
             let overlay = Overlay {
                 namespace: "bluetooth-pairing",
                 size: dialog.size(app.text()),
                 // A code to type goes to the device, not here.
-                keyboard: !matches!(
-                    ask.question,
-                    Question::ShowPinCode(_) | Question::ShowPasskey { .. }
-                ),
+                keyboard: !ask.question.shows(),
             };
             match app.overlay(&overlay) {
                 Ok(window) => {
@@ -511,9 +527,8 @@ impl Bluetooth {
                     match confirmed(&mut asking.dialog, &asking.ask.question) {
                         Ok(answer) => reply = Some(answer),
                         Err(note) => {
-                            let name = asking.name.clone();
                             asking.dialog.set_note(Some(Note {
-                                text: note.replace("{name}", &name),
+                                text: note.replace("{name}", &asking.name),
                                 error: true,
                             }));
                             let size = asking.dialog.size(app.text());
@@ -539,19 +554,12 @@ impl Bluetooth {
     }
 }
 
-fn unavailable() -> Now {
-    Now {
-        power: Power::Unavailable,
-        connected: Vec::new(),
-        rows: Vec::new(),
-    }
-}
-
 fn heading(label: &str) -> Row {
     Row {
         device: None,
         label: label.to_owned(),
         symbol: None,
+        on: false,
         state: None,
         heading: true,
     }
@@ -692,11 +700,12 @@ mod tests {
 
     #[test]
     fn says_paired_devices_by_name_and_nearby_ones_by_count() {
-        let device = |label: &str, state| Row {
+        let device = |label: &str, state: Option<&str>| Row {
             device: Some(format!("/org/bluez/hci0/dev_{label}")),
             label: label.into(),
             symbol: Some("headphones"),
-            state,
+            on: state.is_some(),
+            state: state.map(str::to_owned),
             heading: false,
         };
         let now = Now {
@@ -704,7 +713,7 @@ mod tests {
             connected: vec!["AirPods".into()],
             rows: vec![
                 heading(MY_DEVICES),
-                device("AirPods", Some("Connected")),
+                device("AirPods", Some("80 %")),
                 device("Keyboard", None),
                 heading(NEARBY_DEVICES),
                 device("Someone's Phone", None),
@@ -712,7 +721,7 @@ mod tests {
         };
         assert_eq!(
             now.to_string(),
-            "on; paired AirPods (Connected), Keyboard; nearby 1"
+            "on; paired AirPods (80 %), Keyboard; nearby 1"
         );
         let searching = Now {
             power: Power::On,
@@ -720,7 +729,6 @@ mod tests {
             rows: vec![heading(NEARBY_DEVICES), line("Searching…")],
         };
         assert_eq!(searching.to_string(), "on; nearby 0");
-        assert_eq!(unavailable().to_string(), "unavailable");
     }
 
     #[test]

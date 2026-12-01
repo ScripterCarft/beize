@@ -13,11 +13,13 @@
 //! material, with the resting shadow: ink reads on them over anything
 //! (`tokens`' contrast test). The layout is the owner's (28.10.): network
 //! top left, the media player beside it, Bluetooth below the network,
-//! light/dark below that, then brightness and volume. There are no empty
-//! tiles (§5): Bluetooth and volume show when their hardware is there
-//! (ADR 0035 §6), and say where its chain breaks – no driver, cannot start
-//! (`devices`). Media and brightness come with MPRIS and logind. Rows left
-//! empty close up.
+//! light/dark below that, then brightness and volume. Every tile is always
+//! there, in its place (the owner, 1.12.; macOS): one that cannot be used
+//! is greyed and says why – not available (no hardware, or its service
+//! has not taken it), no driver, cannot start (`devices`, ADR 0035 §6) –,
+//! one switched off is grey, one on has the accent. So the grid never
+//! moves when a device comes or goes. Media and brightness come with MPRIS
+//! and logind; until then their rows close up.
 //!
 //! The volume (ADR 0035 §5) is a slider once the sound server answers: the
 //! speaker at its start mutes, a press or drag on it sets the volume, and
@@ -28,6 +30,7 @@
 //! control center, and the rows below move down for it (GNOME's quick
 //! settings); one is open at a time. Its looks are the facelift's (Phase D).
 
+use beize_ui::menu::fitted;
 use beize_ui::tokens::{self, ON_ACCENT};
 use beize_ui::{
     Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Style, Text,
@@ -172,22 +175,13 @@ pub struct ControlCenter {
 }
 
 impl ControlCenter {
-    /// The tiles for the hardware in `chain`, and the `list` open with its
-    /// rows, if any.
-    pub fn new(chain: &Chain, list: Option<(List, usize)>) -> ControlCenter {
-        let there = |tile: Tile| match tile {
-            Tile::Network | Tile::Appearance => true,
-            Tile::Bluetooth => chain.stage(devices::Kind::Bluetooth).is_some(),
-            Tile::Sound => chain.stage(devices::Kind::Sound).is_some(),
-            Tile::List => false,
-        };
+    /// The tiles, and the `list` open with its rows, if any.
+    pub fn new(list: Option<(List, usize)>) -> ControlCenter {
         let shown: Vec<_> = LAYOUT
             .iter()
-            .filter_map(|&(tile, col, row, w, h)| {
-                Some((tile.filter(|&t| there(t))?, col, row, w, h))
-            })
+            .filter_map(|&(tile, col, row, w, h)| Some((tile?, col, row, w, h)))
             .collect();
-        // Rows without a tile close up.
+        // Rows of tiles not built yet close up.
         let used = |row: u32| shown.iter().any(|t| t.2 == row);
         let row_of = |row: u32| (0..row).filter(|&r| used(r)).count() as f32;
         let rows = (0..ROWS).filter(|&r| used(r)).count() as f32;
@@ -433,25 +427,22 @@ impl ControlCenter {
                         appearance,
                     );
                 }
-                // The volume without its server, Bluetooth without BlueZ:
-                // the hardware's chain only. Where it breaks the symbol is
-                // crossed out, as the network's without a connection.
+                // Not usable: greyed, saying why – where the hardware's chain
+                // breaks (its symbol crossed out, as the network's without a
+                // connection), or not available: no such hardware, or its
+                // service has not taken it.
                 Tile::Bluetooth | Tile::Sound => {
-                    let (kind, title, symbol, broken) = if tile == Tile::Bluetooth {
-                        (
-                            devices::Kind::Bluetooth,
-                            "Bluetooth",
-                            "bluetooth",
-                            "bluetooth-x",
-                        )
+                    let (kind, title, broken) = if tile == Tile::Bluetooth {
+                        (devices::Kind::Bluetooth, "Bluetooth", "bluetooth-x")
                     } else {
-                        (devices::Kind::Sound, "Sound", "speaker-high", "speaker-x")
+                        (devices::Kind::Sound, "Sound", "speaker-x")
                     };
-                    let stage = chain.stage(kind).unwrap_or(Stage::NoDriver);
-                    let symbol = if stage == Stage::Up { symbol } else { broken };
-                    let state = (stage != Stage::Up).then(|| stage.words());
-                    let button = (p.fill_chosen, symbol, p.ink);
-                    capsule(&mut scene, text, r, button, title, state, appearance);
+                    let state = match chain.stage(kind) {
+                        Some(stage) if stage != Stage::Up => stage.words(),
+                        _ => "Not Available",
+                    };
+                    let button = (p.fill_chosen, broken, p.ink_secondary);
+                    greyed(&mut scene, text, r, button, title, state, appearance);
                 }
                 Tile::List => match self.list() {
                     Some(List::Outputs) => {
@@ -570,8 +561,9 @@ fn outputs(
     }
 }
 
-/// Bluetooth's list: headings, each device with its symbol, its name and
-/// what goes on with it at the end, and lines.
+/// Bluetooth's list: headings, each device with its symbol – the accent's
+/// while it is connected –, its name, cut to fit, and at the end what goes
+/// on with it or its battery; and lines.
 fn device_rows(
     scene: &mut Scene,
     text: &mut Text,
@@ -594,21 +586,45 @@ fn device_rows(
         };
         let mut left = x;
         if let Some(symbol) = row.symbol {
-            scene.symbol(symbol, x, (middle - half).round(), SYMBOL, p.ink);
+            let color = if row.on { p.accent } else { p.ink };
+            scene.symbol(symbol, x, (middle - half).round(), SYMBOL, color);
             left += SYMBOL as f32 + tokens::INSET / 2.0;
         }
-        let label = text.layout(&row.label, &style(size, weight, ink), None);
-        scene.text(&label, left, (middle - label.height() / 2.0).round());
-        if let Some(state) = row.state {
+        // The state first: the name gets the room left of it.
+        let mut right = r.x + r.w - tokens::INSET;
+        if let Some(state) = &row.state {
             let state = text.layout(
                 state,
                 &style(tokens::TEXT_SMALL, tokens::REGULAR, p.ink_secondary),
                 None,
             );
-            let at = r.x + r.w - tokens::INSET - state.width();
-            scene.text(&state, at.round(), (middle - state.height() / 2.0).round());
+            right -= state.width();
+            scene.text(
+                &state,
+                right.round(),
+                (middle - state.height() / 2.0).round(),
+            );
+            right -= tokens::INSET;
         }
+        let style = style(size, weight, ink);
+        let label = fitted(text, &row.label, &style, right - left);
+        let label = text.layout(&label, &style, None);
+        scene.text(&label, left, (middle - label.height() / 2.0).round());
     }
+}
+
+/// A capsule that cannot be used: its title in the secondary ink too.
+fn greyed(
+    scene: &mut Scene,
+    text: &mut Text,
+    r: Rect,
+    button: (Color, &str, Color),
+    title: &str,
+    line: &str,
+    appearance: Appearance,
+) {
+    let ink = tokens::palette(appearance).ink_secondary;
+    capsule_in(scene, text, r, button, (title, ink), Some(line), appearance);
 }
 
 /// A capsule's content: its round button – disc, symbol and the symbol's
@@ -618,8 +634,22 @@ fn capsule(
     scene: &mut Scene,
     text: &mut Text,
     r: Rect,
-    (disc, symbol, color): (Color, &str, Color),
+    button: (Color, &str, Color),
     title: &str,
+    line: Option<&str>,
+    appearance: Appearance,
+) {
+    let ink = tokens::palette(appearance).ink;
+    capsule_in(scene, text, r, button, (title, ink), line, appearance);
+}
+
+/// `capsule`, its title in `ink`.
+fn capsule_in(
+    scene: &mut Scene,
+    text: &mut Text,
+    r: Rect,
+    (disc, symbol, color): (Color, &str, Color),
+    (title, ink): (&str, Color),
     line: Option<&str>,
     appearance: Appearance,
 ) {
@@ -628,13 +658,13 @@ fn capsule(
     let centre = [r.x + margin + BUTTON / 2.0, r.y + r.h / 2.0];
     button(scene, centre, disc, symbol, color);
     let x = r.x + margin + BUTTON + tokens::INSET;
-    let title = text.layout(title, &style(tokens::TEXT, tokens::SEMIBOLD, p.ink), None);
+    // Within the capsule, as far from its end as the button from its start.
+    let room = r.x + r.w - margin - x;
+    let title = text.layout(title, &style(tokens::TEXT, tokens::SEMIBOLD, ink), None);
     let line = line.map(|line| {
-        text.layout(
-            line,
-            &style(tokens::TEXT_SMALL, tokens::REGULAR, p.ink_secondary),
-            None,
-        )
+        let style = style(tokens::TEXT_SMALL, tokens::REGULAR, p.ink_secondary);
+        let line = fitted(text, line, &style, room);
+        text.layout(&line, &style, None)
     });
     let block = title.height() + line.as_ref().map_or(0.0, |l| LINE_GAP + l.height());
     let y = (r.y + (r.h - block) / 2.0).round();

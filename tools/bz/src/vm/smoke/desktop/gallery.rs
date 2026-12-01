@@ -58,14 +58,19 @@ fn pictures(
         .copy_as(paths, &format!("smoke-gallery-{name}"))?;
     machine.test_medium = test_medium(paths)?;
     machine.tablet = true;
+    // As on a real computer: a sound card, and Bluetooth (the test's
+    // controllers, after the login), so every tile of the control center
+    // shows working.
+    machine.sound = true;
     machine.memory_mib = DESKTOP_MEMORY_MIB;
     machine.screen = Some(size);
     machine.scale = scale.parse()?;
     // run0 asks for the owner's password: to unplug the screen before the
-    // login and plug it in after, and to mount the test medium.
+    // login and plug it in after, to mount the test medium, and to bring up
+    // the Bluetooth test devices.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 3]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 4]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -83,6 +88,14 @@ fn pictures(
         "could not set the scale {scale} (exit status {status}): {lines:?}"
     );
     sign_in(&shell, &machine, &qmp)?;
+    let (status, lines) = shell.capture(
+        "run0 sh -c 'modprobe hci_vhci && systemd-run --quiet --unit=beize-btvirt /run/t/btvirt -l2'",
+    )?;
+    ensure!(
+        status == 0,
+        "could not bring up the Bluetooth test devices: {lines:?}"
+    );
+    wait_for_shell_line(&shell, |l| l.starts_with("bluetooth: on"))?;
     wait_for_compositor_line(
         &shell,
         &format!(
@@ -234,6 +247,7 @@ fn pictures(
         shot(&format!("14-control-center-over-windows-{look}"))?;
         close(&shell, &qmp, "ControlCenter closed")?;
     }
+    bluetooth(&shell, &qmp, screen, &mut shot)?;
     shell.stop()?;
     remove_screens(&machine.logs)?;
     machine.remove()?;
@@ -261,6 +275,118 @@ fn close(shell: &Shell, qmp: &Path, closed: &str) -> Result<()> {
     wait_for_shell_count(shell, closed, before + 1)
 }
 
+/// Bluetooth (ADR 0035 §2): the test's two controllers, the other one named
+/// as people name things – long, so the list cuts it –; in each look the
+/// list with it nearby, the pairing's question, the list with it paired and
+/// connected; then the pairing is undone on both sides for the next look.
+fn bluetooth(
+    shell: &Shell,
+    qmp: &Path,
+    screen: (usize, usize),
+    shot: &mut dyn FnMut(&str) -> Result<()>,
+) -> Result<()> {
+    let (_, lines) = shell.capture(
+        "for i in $(seq 300); do busctl get-property org.bluez /org/bluez/hci1 \
+         org.bluez.Adapter1 Powered 2>/dev/null | grep -q true && break; sleep 0.2; done; \
+         busctl set-property org.bluez /org/bluez/hci1 org.bluez.Adapter1 Alias s \
+         'Wireless Studio Headphones (Living Room)' && \
+         systemd-run --user --quiet --unit=beize-bluetooth-peer \
+         /run/t/beize-bluetooth-peer /org/bluez/hci1 && echo STARTED",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l == "STARTED"),
+        "the other side of the pairing did not start: {lines:?}"
+    );
+    let (left, top) = control_center_at(screen);
+    // The Bluetooth tile beside its button, the second row.
+    let tile = (
+        i32::try_from(left + 2 * CONTROL_CENTER_TILE)?,
+        i32::try_from(top + CONTROL_CENTER_TILE + CONTROL_CENTER_GAP + CONTROL_CENTER_TILE / 2)?,
+    );
+    let list = |shell: &Shell| -> Result<()> {
+        let (_, centre) = bar_buttons(shell)?;
+        open(shell, qmp, screen, centre, "ControlCenter open")?;
+        let opened = shell_count(shell, "control center: list Some(Devices)")?;
+        click(qmp, screen, tile, 1)?;
+        wait_for_shell_count(shell, "control center: list Some(Devices)", opened + 1)?;
+        park(qmp, screen)
+    };
+    for look in ["light", "dark"] {
+        set_dark(shell, qmp, screen, look == "dark")?;
+        let nearby = said(shell, |l| l == "bluetooth: on; nearby 1")?;
+        list(shell)?;
+        wait_until(|| Ok(said(shell, |l| l == "bluetooth: on; nearby 1")? > nearby))?;
+        shot(&format!("15-bluetooth-nearby-{look}"))?;
+
+        // The pairing's question: a press on the device, below its heading.
+        let rows = last_rows(shell)?;
+        let row = rows.get(1).context("the list has no device row")?;
+        let at = (
+            i32::try_from(left)? + row.0,
+            i32::try_from(MENU_BAR)? + row.1,
+        );
+        let asked = said(shell, |l| l.starts_with("Bluetooth dialog: confirm "))?;
+        click(qmp, screen, at, 1)?;
+        wait_until(|| Ok(said(shell, |l| l.starts_with("Bluetooth dialog: confirm "))? > asked))?;
+        park(qmp, screen)?;
+        shot(&format!("16-bluetooth-pairing-{look}"))?;
+        let connected = said(shell, |l| l.contains("(Connected)"))?;
+        keys(qmp, &["ret"])?;
+        wait_until(|| Ok(said(shell, |l| l.contains("(Connected)"))? > connected))?;
+
+        // Paired and connected: the tile names it, the list has it first.
+        list(shell)?;
+        shot(&format!("17-bluetooth-paired-{look}"))?;
+        close(shell, qmp, "ControlCenter closed")?;
+
+        // Undone on both sides, for the next look's pairing.
+        let (_, lines) = shell.capture(
+            "for a in hci0 hci1; do for d in $(busctl tree org.bluez --list \
+             | grep \"^/org/bluez/$a/dev_\"); do busctl call org.bluez /org/bluez/$a \
+             org.bluez.Adapter1 RemoveDevice o $d; done; done; echo REMOVED",
+        )?;
+        ensure!(
+            lines.iter().any(|l| l == "REMOVED"),
+            "could not undo the pairing: {lines:?}"
+        );
+    }
+    Ok(())
+}
+
+/// How many of the shell's lines `wanted` picks.
+fn said(shell: &Shell, wanted: impl Fn(&str) -> bool) -> Result<usize> {
+    let (_, lines) = shell.capture(SHELL_SAID)?;
+    Ok(lines.iter().filter(|l| wanted(l)).count())
+}
+
+/// Waits until `done`, as long as a screen may take.
+fn wait_until(mut done: impl FnMut() -> Result<bool>) -> Result<()> {
+    let deadline = Instant::now() + SCREEN_TIMEOUT;
+    while !done()? {
+        ensure!(Instant::now() < deadline, "waited in vain");
+        thread::sleep(Duration::from_millis(200));
+    }
+    Ok(())
+}
+
+/// The centres of the control center's list's rows, in the popup, as the
+/// shell said them last.
+fn last_rows(shell: &Shell) -> Result<Vec<(i32, i32)>> {
+    let (_, lines) = shell.capture(&format!(
+        "{SHELL_SAID} | grep '^control center rows: ' | tail -n 1"
+    ))?;
+    let line = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("control center rows: "))
+        .context("the shell said no rows")?;
+    line.split(' ')
+        .map(|p| {
+            let (x, y) = p.split_once(',').context("not a place")?;
+            Ok((x.parse()?, y.parse()?))
+        })
+        .collect()
+}
+
 /// The appearance: dark or light, by the control center's tile.
 fn set_dark(shell: &Shell, qmp: &Path, screen: (usize, usize), dark: bool) -> Result<()> {
     let wanted = if dark {
@@ -278,7 +404,7 @@ fn set_dark(shell: &Shell, qmp: &Path, screen: (usize, usize), dark: bool) -> Re
     }
     let (_, centre) = bar_buttons(shell)?;
     open(shell, qmp, screen, centre, "ControlCenter open")?;
-    // The light/dark tile: the second row's first (as `menus`).
+    // The light/dark tile (as `menus`).
     let tile = appearance_tile(screen)?;
     let before = shell_count(shell, wanted)?;
     click(qmp, screen, tile, 1)?;

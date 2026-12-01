@@ -102,13 +102,10 @@ pub(super) fn control_center_glass(
     );
     let (left, top) = control_center_at(screen);
     // The network capsule, the first row.
-    let capsule = (
-        left..left + CONTROL_CENTER_WIDTH,
-        top..top + CONTROL_CENTER_TILE,
-    );
+    let capsule = (left..left + CAPSULE_WIDTH, top..top + CONTROL_CENTER_TILE);
     // Glass alone: in the capsule's round right end, right of its text, as
     // high as two of the terminal's rows (every other one is short there).
-    let right = left + CONTROL_CENTER_WIDTH;
+    let right = left + CAPSULE_WIDTH;
     let glass = (right - 20..right - 12, top + 16..top + 60);
     // Its title and state, right of its round button.
     let title = (
@@ -258,12 +255,14 @@ pub(super) const GLASS_DENSE_DARK: f64 = 0.94;
 
 /// The control center's measures in the VM, as the shell's (`tokens`): its
 /// tiles below the bar and a gap, cells of 76 with the inset between them;
-/// as wide as its columns used, two while network and light/dark are its
-/// only tiles; its right edge where the menu bar's margin ends.
+/// its grid of four columns always there, whatever hardware the machine has
+/// (os/beize-shell/src/control_center.rs); its right edge where the menu
+/// bar's margin ends. The network capsule is two cells wide.
 pub(in crate::vm::smoke) const CONTROL_CENTER_GAP: usize = 12;
 pub(in crate::vm::smoke) const CONTROL_CENTER_TILE: usize = 76;
 pub(in crate::vm::smoke) const BAR_MARGIN: usize = 20;
-pub(super) const CONTROL_CENTER_WIDTH: usize = 2 * CONTROL_CENTER_TILE + CONTROL_CENTER_GAP;
+pub(super) const CONTROL_CENTER_WIDTH: usize = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
+pub(super) const CAPSULE_WIDTH: usize = 2 * CONTROL_CENTER_TILE + CONTROL_CENTER_GAP;
 
 /// The control center's first tile's top left corner.
 pub(super) fn control_center_at(screen: (usize, usize)) -> (usize, usize) {
@@ -273,13 +272,15 @@ pub(super) fn control_center_at(screen: (usize, usize)) -> (usize, usize) {
     )
 }
 
-/// The light/dark tile's centre: the second row's first
-/// (os/beize-shell/src/control_center.rs).
+/// The light/dark tile's centre: the third row's first, below network and
+/// Bluetooth (os/beize-shell/src/control_center.rs).
 pub(super) fn appearance_tile(screen: (usize, usize)) -> Result<(i32, i32)> {
     let (left, top) = control_center_at(screen);
     Ok((
         i32::try_from(left + CONTROL_CENTER_TILE / 2)?,
-        i32::try_from(top + CONTROL_CENTER_TILE + CONTROL_CENTER_GAP + CONTROL_CENTER_TILE / 2)?,
+        i32::try_from(
+            top + 2 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + CONTROL_CENTER_TILE / 2,
+        )?,
     ))
 }
 

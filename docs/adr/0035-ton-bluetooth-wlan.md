@@ -181,6 +181,24 @@ die Firmware für sie.
 - **Bluetooth und WLAN über D-Bus** mit sd-bus aus `beize-systemd`, wie heute logind und
   polkit: BlueZ `org.bluez` (ObjectManager, Adapter1, Device1, Agent1) und iwd
   `net.connman.iwd`. Die Shell fragt nie ab, sie hört auf Signale.
+- **Wie jedes Modell eines Dienstes gebaut ist** (Bluetooth, WLAN, Medien, Ton):
+  - Einmal ganz lesen (`GetManagedObjects`, die Sink-Liste), nachdem das Abonnement steht;
+    danach nur die Meldungen, je Objekt und Feld. Nie ein ganzes Abbild neu holen, weil sich
+    eins geändert hat: libpulse fragt den einen Sink per Index (wie libgvc), Karten abonniert
+    die Shell gar nicht (eine geänderte Route meldet pipewire-pulse auch am Sink,
+    `manager.c`).
+  - Das Modell hält nur, was gezeigt wird, in festen Typen, und sagt je Feld, ob es sich
+    geändert hat. Alles andere (Signalstärke, Werbedaten einer Suche) geht ohne Kopie vorbei
+    und löst nichts aus. So zeichnet die Shell nur, wenn sich etwas Sichtbares ändert.
+  - Listen bewegen sich nie unter dem Zeiger: Gekoppeltes nach Name, Gefundenes in der
+    Reihenfolge des Findens, nicht nach Signalstärke.
+  - Ein Dienst wird über seinen Busnamen verfolgt, nie per Aktivierung geweckt; kein Aufruf
+    blockiert die Bildschleife (lange Aufrufe warten auf die Fristen des Dienstes).
+  - Das Modell ist eine Bibliothek ohne Oberfläche (`beize-systemd::bluez`): Die
+    Einstellungen-App nimmt dasselbe Modell und hört dieselben Signale, beide zeigen jede
+    Änderung im selben Moment – wie GNOME Shell und GNOMEs Einstellungen je
+    gnome-bluetooths Client halten. Agent ist nur die Shell: BlueZ fragt den Standard-Agenten
+    auch für Kopplungen anderer Programme, jede Frage des Systems kommt in einen Dialog.
 - **Abgewogen** (Stand 29.11.2026):
 
   | Weg | Für | Gegen |
@@ -249,8 +267,8 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
      sich selbst). Das andere meldet sich mit einem gespeicherten Netz an, networkd gibt ihm
      die Adresse hinter dem Kabel (Metrik 600 gegen 100).
 3. **Im laufenden System:** Die Shell schaut in `/sys` nach Ton-, Bluetooth- und WLAN-Geräten
-   (`beize-shell` `devices`), so wie `lspci -k` sie liest. Gibt es die Hardware, erscheint die
-   Kachel. Bricht die Kette ab, sagt die Kachel, woran – wie der Geräte-Manager von Windows
+   (`beize-shell` `devices`), so wie `lspci -k` sie liest. Die Kachel steht immer da (ADR 0028
+   §5); ohne Hardware ist sie ausgegraut, „Not Available“. Bricht die Kette ab, sagt sie, woran – wie der Geräte-Manager von Windows
    („Für das Gerät sind keine Treiber installiert“, Code 28; „Das Gerät kann nicht gestartet
    werden“, Code 10):
    - **Hardware:** eine PCI-Funktion oder ein USB-Gerät dieser Art, erkannt am Treiber, der es
@@ -302,8 +320,8 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
    Helligkeit externer Monitore (§5) geht ebenso über einen Dienst, nie über `/dev/i2c-*` aus
    der Shell.
 
-   Das ändert eine Regel des Kontrollzentrums (ADR 0028 §5): Die Kachel hängt an der Hardware,
-   nicht mehr nur am Dienst. Ohne die Hardware gibt es weiter keine leere Kachel.
+   Hardware da, aber ihr Dienst hat sie nicht (BlueZ ohne Adapter, kein Ton-Server): die Kachel
+   ist ausgegraut, „Not Available“.
 
 ## Konsequenzen
 
