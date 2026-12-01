@@ -72,7 +72,8 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
    - **Als Nächstes: 4.5 WLAN** (unten), zuerst die Rechte-Tabelle und das polkit-Muster.
-     4.4 gepusht (c6d7836, 8e14863), CI grün (46707412131); danach überarbeitet (1.12.,
+     4.4 gepusht (c6d7836, 8e14863), CI grün (46707412131); danach überarbeitet (0c585cc,
+     CI grün 46726333056; 1.12.,
      Besitzer: „alles, was unsauber ist“): Bluetooth-Modell typisiert (117 → 39 KiB, Shell
      5784 → 5665 KiB), Ton je Sink-Index statt ganzer Liste je Meldung, Namen gekürzt,
      Akkustand, Galerie 15–17 (Bluetooth). Kacheln stehen immer da, ausgegraut wenn nicht
