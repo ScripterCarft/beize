@@ -1,10 +1,11 @@
 //! The shell's state and one turn of its event loop (`Shell::turn`): what
-//! the compositor, the minute's timer, networkd, the device service and
-//! polkit said, handled source by source in a fixed order, then what changed
-//! drawn. Each panel and popup is drawn once the compositor has configured
+//! the compositor, the minute's timer, networkd, the device service, the
+//! sound server, BlueZ and polkit said, handled source by source in a fixed
+//! order, then what changed drawn. Each panel and popup is drawn once the compositor has configured
 //! it and it is ready for a frame.
 
 use super::*;
+use control_center::List;
 
 /// What one dispatch brought: each window's events and the watches ready.
 struct Turn {
@@ -14,6 +15,8 @@ struct Turn {
     devices_at: Option<usize>,
     /// Where libpulse's watches begin in `ready`, and how many.
     sound_at: (usize, usize),
+    /// BlueZ' connection's watches: to read, and to write while it wants.
+    bluetooth_at: Vec<usize>,
     desktop: bool,
     bar: beize_ui::Events,
     dock: beize_ui::Events,
@@ -22,6 +25,7 @@ struct Turn {
     asking: Option<beize_ui::Events>,
     switching: Option<beize_ui::Events>,
     auth: Option<beize_ui::Events>,
+    bluetooth: Option<beize_ui::Events>,
 }
 
 /// A menu to open once the one open is closed: which, its anchor, its
@@ -64,12 +68,18 @@ pub(crate) struct Shell {
     devices: Option<beize_devices::Watch>,
     chain: beize_devices::Chain,
     // Sound (ADR 0035 §5): libpulse on this loop; the sound as last said,
-    // none without a server or an output; a drag on the volume going on,
-    // and the outputs' list open.
+    // none without a server or an output; a drag on the volume going on.
     sound: sound::Sound,
     sound_now: Option<sound::Now>,
     volume_drag: bool,
-    outputs_open: bool,
+    // Bluetooth (ADR 0035 §2, §5): BlueZ on this loop, as last shown.
+    bluetooth: bluetooth::Bluetooth,
+    bluetooth_now: bluetooth::Now,
+    // The control center's list open, and where its rows were said to be.
+    list_open: Option<List>,
+    rows_said: Vec<(i32, i32)>,
+    // The adapter searches for the open list.
+    browsing: bool,
     look: BarLook,
     appearance: Appearance,
     backdrop: Appearance,
@@ -169,6 +179,7 @@ impl Shell {
         let chain = beize_devices::Chain::default();
         let look = BarLook::from_environment();
         info!("menu bar {look:?}");
+        let bluetooth = bluetooth::Bluetooth::new();
         Ok(Shell {
             appearance: app.appearance(),
             backdrop: app.menu_bar_backdrop(),
@@ -180,12 +191,16 @@ impl Shell {
             monitor,
             network,
             devices,
-            control_center: ControlCenter::new(&chain, 0),
+            control_center: ControlCenter::new(&chain, None),
             chain,
             sound: sound::Sound::new(),
             sound_now: None,
             volume_drag: false,
-            outputs_open: false,
+            bluetooth_now: bluetooth.now(),
+            bluetooth,
+            list_open: None,
+            rows_said: Vec::new(),
+            browsing: false,
             look,
             bar_shown: false,
             dock_shown: false,
@@ -242,6 +257,15 @@ impl Shell {
                 sound::Wait::Write => Watch::Write(fd),
             });
         }
+        let mut bluetooth_at = Vec::new();
+        if let Some((fd, write)) = self.bluetooth.fd() {
+            watches.push(Watch::Read(fd));
+            bluetooth_at.push(watches.len() - 1);
+            if write {
+                watches.push(Watch::Write(fd));
+                bluetooth_at.push(watches.len() - 1);
+            }
+        }
         let (auth_fds, auth_watched) = match &self.auth {
             Some(auth) => {
                 let (fds, watched) = auth.watches(watches.len());
@@ -250,9 +274,13 @@ impl Shell {
             None => (Vec::new(), None),
         };
         watches.extend(auth_fds.into_iter().map(Watch::Read));
+        let timeout = match (self.sound.timeout(), self.bluetooth.timeout()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         let mut dispatched = self
             .app
-            .dispatch(self.sound.timeout(), &watches)
+            .dispatch(timeout, &watches)
             .map_err(|e| e.to_string())?;
         drop(watches);
         // Apps the dock starts, once their activation tokens are made.
@@ -271,10 +299,12 @@ impl Shell {
                 .as_ref()
                 .and_then(auth::Auth::window)
                 .map(|id| dispatched.take(id)),
+            bluetooth: self.bluetooth.window().map(|id| dispatched.take(id)),
             ready: std::mem::take(&mut dispatched.ready),
             network_at,
             devices_at,
             sound_at,
+            bluetooth_at,
             desktop: dispatched.desktop,
         };
         if turn.bar.closed || turn.dock.closed {
@@ -285,6 +315,7 @@ impl Shell {
         self.timers(&turn)?;
         self.devices_changed(&turn);
         self.sound_changed(&turn);
+        self.bluetooth_changed(&mut turn);
         self.look_changes();
         let active_changed = self.desktop_changed(&turn);
         self.switcher(&turn);
@@ -299,6 +330,14 @@ impl Shell {
             || turn.auth.as_ref().is_some_and(pressed)
         {
             self.close_menu();
+        }
+        // While the devices' list is open and Bluetooth on, the adapter
+        // searches: told when that changes, not each turn.
+        let browse = self.list_open == Some(List::Devices)
+            && self.bluetooth_now.power == bluetooth::Power::On;
+        if browse != self.browsing {
+            self.browsing = browse;
+            self.bluetooth.browse(browse);
         }
         if let (Some(agent), Some(watched)) = (&mut self.auth, &auth_watched) {
             let known = &mut self.known;
@@ -344,11 +383,11 @@ impl Shell {
         info!("{which:?} closed");
         self.app.close(id);
         self.open_moved = false;
-        // The control center opens again with the outputs' list closed, as
-        // macOS' sound module.
+        // The control center opens again with its lists closed, as macOS'
+        // modules.
         if which == Open::ControlCenter {
             self.volume_drag = false;
-            if std::mem::take(&mut self.outputs_open) {
+            if self.list_open.take().is_some() {
                 self.control_center_changed();
             }
         }
@@ -446,29 +485,75 @@ impl Shell {
             None => info!("sound: none"),
             Some(_) => {}
         }
-        let rows = self.shown_outputs();
+        let list = self.shown_list();
         self.sound_now = now;
-        if self.shown_outputs() != rows {
+        if self.shown_list() != list {
             self.control_center_changed();
         } else {
             self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
         }
     }
 
-    /// The rows of the outputs' list as shown: none while it is closed or
-    /// there is no choice.
-    fn shown_outputs(&self) -> usize {
-        match &self.sound_now {
-            Some(now) if self.outputs_open && now.outputs.len() > 1 => now.outputs.len(),
-            _ => 0,
+    /// What BlueZ said and the answer to its question: the control center
+    /// shows Bluetooth as it is now. A question closes the control center:
+    /// its dialog takes the keyboard, as polkit's.
+    fn bluetooth_changed(&mut self, turn: &mut Turn) {
+        let ready = turn.bluetooth_at.iter().any(|i| turn.ready.contains(i));
+        let asking = self.bluetooth.window().is_some();
+        let changed = self
+            .bluetooth
+            .handle(&mut self.app, ready, turn.bluetooth.take());
+        if !asking && self.bluetooth.window().is_some() {
+            self.close_menu();
+        }
+        if !changed {
+            return;
+        }
+        let now = self.bluetooth.now();
+        if now == self.bluetooth_now {
+            return;
+        }
+        if now.to_string() != self.bluetooth_now.to_string() {
+            info!("bluetooth: {now}");
+        }
+        let list = self.shown_list();
+        self.bluetooth_now = now;
+        if self.shown_list() != list {
+            self.control_center_changed();
+        } else {
+            self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
         }
     }
 
-    /// The control center anew, for the hardware there and the outputs'
-    /// list; open, it takes its new size where it is, drawn once the
-    /// compositor configures it.
+    /// The list as shown, with its rows: none while it is closed, or the
+    /// outputs' while there is no choice.
+    fn shown_list(&self) -> Option<(List, usize)> {
+        match self.list_open? {
+            List::Outputs => match &self.sound_now {
+                Some(now) if now.outputs.len() > 1 => Some((List::Outputs, now.outputs.len())),
+                _ => None,
+            },
+            List::Devices => Some((List::Devices, self.bluetooth_now.rows.len())),
+        }
+    }
+
+    /// Opens `list` below its tile, or closes it if it is open; one at a
+    /// time.
+    fn toggle_list(&mut self, list: List) {
+        self.list_open = if self.list_open == Some(list) {
+            None
+        } else {
+            Some(list)
+        };
+        info!("control center: list {:?}", self.list_open);
+        self.control_center_changed();
+    }
+
+    /// The control center anew, for the hardware there and the list open;
+    /// open, it takes its new size where it is, drawn once the compositor
+    /// configures it.
     fn control_center_changed(&mut self) {
-        let control_center = ControlCenter::new(&self.chain, self.shown_outputs());
+        let control_center = ControlCenter::new(&self.chain, self.shown_list());
         let resized = control_center.size() != self.control_center.size();
         self.control_center = control_center;
         let Some((Open::ControlCenter, id)) = self.open else {
@@ -504,9 +589,12 @@ impl Shell {
                 let Some(at) = self.on_menu else {
                     return;
                 };
-                let action =
-                    self.control_center
-                        .press(at, self.appearance, self.sound_now.as_ref());
+                let action = self.control_center.press(
+                    at,
+                    self.appearance,
+                    self.sound_now.as_ref(),
+                    &self.bluetooth_now,
+                );
                 match action {
                     Some(control_center::Action::Appearance(chosen)) => {
                         info!("control center: appearance {chosen:?}");
@@ -520,18 +608,24 @@ impl Shell {
                         self.volume_drag = true;
                         self.set_volume(volume);
                     }
-                    Some(control_center::Action::Outputs) => {
-                        self.outputs_open = !self.outputs_open;
-                        info!("control center: outputs open {}", self.outputs_open);
-                        self.control_center_changed();
-                    }
-                    Some(control_center::Action::Output(i)) => {
-                        let output = self.sound_now.as_ref().and_then(|n| n.outputs.get(i));
-                        if let Some(output) = output.cloned() {
-                            info!("control center: output {}", output.label);
-                            self.sound.choose(&output);
+                    Some(control_center::Action::Outputs) => self.toggle_list(List::Outputs),
+                    Some(control_center::Action::Devices) => self.toggle_list(List::Devices),
+                    Some(control_center::Action::BluetoothPower) => self.bluetooth.toggle(),
+                    Some(control_center::Action::Row(i)) => match self.control_center.list() {
+                        Some(List::Outputs) => {
+                            let output = self.sound_now.as_ref().and_then(|n| n.outputs.get(i));
+                            if let Some(output) = output.cloned() {
+                                info!("control center: output {}", output.label);
+                                self.sound.choose(&output);
+                            }
                         }
-                    }
+                        Some(List::Devices) => {
+                            if let Some(row) = self.bluetooth_now.rows.get(i).cloned() {
+                                self.bluetooth.press(&row);
+                            }
+                        }
+                        None => {}
+                    },
                     None => {}
                 }
             }
@@ -580,6 +674,7 @@ impl Shell {
             if let Some(auth) = &mut self.auth {
                 auth.appearance_changed();
             }
+            self.bluetooth.appearance_changed();
         }
         if self.app.menu_bar_backdrop() != self.backdrop {
             self.backdrop = self.app.menu_bar_backdrop();
@@ -1182,16 +1277,26 @@ impl Shell {
                         )
                     })
                 }
-                Open::ControlCenter => Some((
-                    self.control_center.glass(),
-                    self.control_center.draw(
-                        self.app.text(),
-                        self.network,
-                        &self.chain,
-                        self.sound_now.as_ref(),
-                        appearance,
-                    ),
-                )),
+                Open::ControlCenter => {
+                    // Where to click, for the tests.
+                    let rows = self.control_center.rows();
+                    if rows != self.rows_said {
+                        let at: Vec<String> =
+                            rows.iter().map(|(x, y)| format!("{x},{y}")).collect();
+                        info!("control center rows: {}", at.join(" "));
+                        self.rows_said = rows;
+                    }
+                    Some((
+                        self.control_center.glass(),
+                        self.control_center.draw(
+                            self.app.text(),
+                            self.network,
+                            &self.chain,
+                            (self.sound_now.as_ref(), &self.bluetooth_now),
+                            appearance,
+                        ),
+                    ))
+                }
             };
             if let Some((glass, scene)) = drawn {
                 self.app.set_glass(id, Some(glass));
@@ -1223,6 +1328,7 @@ impl Shell {
         if let Some(auth) = &mut self.auth {
             auth.draw(&mut self.app, self.appearance)?;
         }
+        self.bluetooth.draw(&mut self.app, self.appearance)?;
         self.draw_switcher()?;
         self.dock_shown |= turn.dock.configured;
         if self.dock_shown && self.redraw_dock && self.app.ready(self.dock_panel) {

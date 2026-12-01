@@ -160,9 +160,20 @@ impl Dialog {
 
     /// Something to read: only OK, as Apple's informational alerts.
     pub fn info(title: impl Into<String>, line: impl Into<String>) -> Dialog {
+        Dialog::single(title, line, "OK")
+    }
+
+    /// One button, `button`, which answers `Confirmed`: something that
+    /// happens elsewhere and can only be stopped – a code to type on a
+    /// Bluetooth keyboard, whose only button is Cancel (macOS).
+    pub fn single(
+        title: impl Into<String>,
+        line: impl Into<String>,
+        button: impl Into<String>,
+    ) -> Dialog {
         Dialog {
             cancel: false,
-            ..Dialog::new(title, line, "OK")
+            ..Dialog::new(title, line, button)
         }
     }
 

@@ -43,7 +43,11 @@ pub(super) fn compositor_count(shell: &Shell, line: &str) -> Result<usize> {
 }
 
 /// Waits until the compositor said `line` `count` times this boot.
-pub(super) fn wait_for_compositor_count(shell: &Shell, line: &str, count: usize) -> Result<()> {
+pub(in crate::vm::smoke) fn wait_for_compositor_count(
+    shell: &Shell,
+    line: &str,
+    count: usize,
+) -> Result<()> {
     for _ in 0..300 {
         if compositor_count(shell, line)? >= count {
             return Ok(());

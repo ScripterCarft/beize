@@ -22,14 +22,18 @@
 //! The volume (ADR 0035 §5) is a slider once the sound server answers: the
 //! speaker at its start mutes, a press or drag on it sets the volume, and
 //! with more than one output the arrow at its end opens their list below
-//! it, as GNOME's quick settings and macOS 26's sound module do. Its looks
-//! are the facelift's (Phase D).
+//! it, as GNOME's quick settings and macOS 26's sound module do. Bluetooth's
+//! button switches it on and off, the rest of its tile opens its devices'
+//! list (`bluetooth`). A list lies below its tile's row, as wide as the
+//! control center, and the rows below move down for it (GNOME's quick
+//! settings); one is open at a time. Its looks are the facelift's (Phase D).
 
 use beize_ui::tokens::{self, ON_ACCENT};
 use beize_ui::{
     Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Style, Text,
 };
 
+use crate::bluetooth::{self, Power};
 use crate::network::{Kind, Status};
 use crate::sound;
 use beize_devices::{self as devices, Chain, Stage};
@@ -49,7 +53,7 @@ const LINE_GAP: f32 = 2.0;
 /// The volume's track and its knob.
 const TRACK: f32 = 2.0 * tokens::GRID;
 const KNOB: f32 = 5.0 * tokens::GRID;
-/// A row of the outputs' list: a menu's row (`beize_ui::menu`).
+/// A row of a list: a menu's row (`beize_ui::menu`).
 const LIST_ROW: f32 = 7.0 * tokens::GRID;
 
 /// The tiles there are.
@@ -60,8 +64,27 @@ enum Tile {
     Appearance,
     /// The volume's row.
     Sound,
-    /// The outputs' list, below the volume when opened.
+    /// The open list, below its tile's row.
+    List,
+}
+
+/// A list the control center opens below a tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum List {
+    /// The sound's outputs, below the volume.
     Outputs,
+    /// Bluetooth's devices, below its tile.
+    Devices,
+}
+
+impl List {
+    /// The tile it opens below.
+    fn below(self) -> Tile {
+        match self {
+            List::Outputs => Tile::Sound,
+            List::Devices => Tile::Bluetooth,
+        }
+    }
 }
 
 /// The layout's rows.
@@ -90,8 +113,12 @@ pub enum Action {
     Volume(f32),
     /// Open the outputs' list, or close it.
     Outputs,
-    /// Play on the output of this row.
-    Output(usize),
+    /// Switch Bluetooth on or off.
+    BluetoothPower,
+    /// Open Bluetooth's devices, or close them.
+    Devices,
+    /// A press on this row of the open list.
+    Row(usize),
 }
 
 /// Where the volume's parts lie in its row: the speaker's button, the
@@ -139,18 +166,20 @@ fn within_button(centre: [f32; 2], (x, y): (f32, f32)) -> bool {
 pub struct ControlCenter {
     /// Each tile there is, with its rectangle in the popup and its corners.
     tiles: Vec<(Tile, Rect, f32)>,
+    /// The list open, and its rows.
+    list: Option<(List, usize)>,
     size: (u32, u32),
 }
 
 impl ControlCenter {
-    /// The tiles for the hardware in `chain`, and the outputs' list with
-    /// `outputs` rows when it is open (none: closed).
-    pub fn new(chain: &Chain, outputs: usize) -> ControlCenter {
+    /// The tiles for the hardware in `chain`, and the `list` open with its
+    /// rows, if any.
+    pub fn new(chain: &Chain, list: Option<(List, usize)>) -> ControlCenter {
         let there = |tile: Tile| match tile {
             Tile::Network | Tile::Appearance => true,
             Tile::Bluetooth => chain.stage(devices::Kind::Bluetooth).is_some(),
             Tile::Sound => chain.stage(devices::Kind::Sound).is_some(),
-            Tile::Outputs => false,
+            Tile::List => false,
         };
         let shown: Vec<_> = LAYOUT
             .iter()
@@ -185,23 +214,50 @@ impl ControlCenter {
             .collect();
         let width = columns * (CELL + GAP) - GAP;
         let mut height = GAP + rows * (CELL + GAP) - GAP;
-        // The outputs' list below the volume, a surface's corners.
-        if outputs > 0
-            && let Some(&(_, sound, _)) = tiles.iter().find(|t| t.0 == Tile::Sound)
+        // The list below its tile's row, a surface's corners; the rows
+        // below move down.
+        let list = list.filter(|&(_, rows)| rows > 0);
+        if let Some((which, rows)) = list
+            && let Some(&(_, owner, _)) = tiles.iter().find(|t| t.0 == which.below())
         {
             let rect = Rect {
-                x: sound.x,
-                y: height + GAP,
-                w: sound.w,
-                h: outputs as f32 * LIST_ROW + 2.0 * tokens::INSET,
+                x: 0.0,
+                y: owner.y + owner.h + GAP,
+                w: width,
+                h: rows as f32 * LIST_ROW + 2.0 * tokens::INSET,
             };
-            height = rect.y + rect.h;
-            tiles.push((Tile::Outputs, rect, tokens::RADIUS_SURFACE));
+            for (_, r, _) in &mut tiles {
+                if r.y > owner.y {
+                    r.y += rect.h + GAP;
+                }
+            }
+            height += rect.h + GAP;
+            tiles.push((Tile::List, rect, tokens::RADIUS_SURFACE));
         }
         ControlCenter {
             tiles,
+            list,
             size: (width as u32, height as u32),
         }
+    }
+
+    /// The list open, if any.
+    pub fn list(&self) -> Option<List> {
+        self.list.map(|(which, _)| which)
+    }
+
+    /// The centres of the open list's rows, in the popup: where to click,
+    /// for the tests.
+    pub fn rows(&self) -> Vec<(i32, i32)> {
+        let (Some(r), Some((_, rows))) = (self.tile(Tile::List), self.list) else {
+            return Vec::new();
+        };
+        (0..rows)
+            .map(|i| {
+                let y = r.y + tokens::INSET + (i as f32 + 0.5) * LIST_ROW;
+                ((r.x + r.w / 2.0) as i32, y as i32)
+            })
+            .collect()
     }
 
     /// The popup's size: the grid, and the space above it below the bar.
@@ -240,12 +296,13 @@ impl ControlCenter {
     }
 
     /// What a press at `(x, y)` does, on a desktop in `appearance`, with
-    /// the `sound` as it is.
+    /// the `sound` and `bluetooth` as they are.
     pub fn press(
         &self,
         (x, y): (f64, f64),
         appearance: Appearance,
         sound: Option<&sound::Now>,
+        bluetooth: &bluetooth::Now,
     ) -> Option<Action> {
         let at = (x as f32, y as f32);
         let (tile, r, _) = *self
@@ -268,13 +325,23 @@ impl ControlCenter {
                     Some(Action::Volume(slider.volume_at(at.0)))
                 }
             }
-            Tile::Outputs => {
+            Tile::List => {
                 let row = ((at.1 - r.y - tokens::INSET) / LIST_ROW).floor();
-                (row >= 0.0).then_some(Action::Output(row as usize))
+                (row >= 0.0).then_some(Action::Row(row as usize))
             }
-            // Its details come with Wi-Fi, Bluetooth's with BlueZ (ADR 0035,
-            // step 4).
-            Tile::Network | Tile::Bluetooth => None,
+            // Without BlueZ there is nothing to switch or list.
+            Tile::Bluetooth if bluetooth.power == Power::Unavailable => None,
+            Tile::Bluetooth => {
+                let margin = ((r.h - BUTTON) / 2.0).round();
+                let button = [r.x + margin + BUTTON / 2.0, r.y + r.h / 2.0];
+                if within_button(button, at) {
+                    Some(Action::BluetoothPower)
+                } else {
+                    Some(Action::Devices)
+                }
+            }
+            // Its details come with Wi-Fi (ADR 0035, step 4).
+            Tile::Network => None,
         }
     }
 
@@ -285,14 +352,14 @@ impl ControlCenter {
     }
 
     /// The tiles' content for the `network`, the devices' `chain`, the
-    /// `sound` and the `appearance`; the rest is transparent, the glass
-    /// below shows.
+    /// `sound`, `bluetooth` and the `appearance`; the rest is transparent,
+    /// the glass below shows.
     pub fn draw(
         &self,
         text: &mut Text,
         network: Status,
         chain: &Chain,
-        sound: Option<&sound::Now>,
+        (sound, bluetooth): (Option<&sound::Now>, &bluetooth::Now),
         appearance: Appearance,
     ) -> Scene {
         let p = tokens::palette(appearance);
@@ -331,12 +398,43 @@ impl ControlCenter {
                     if chain.stage(devices::Kind::Sound) == Some(Stage::Up) && sound.is_some() =>
                 {
                     if let Some(sound) = sound {
-                        let open = self.tile(Tile::Outputs).is_some();
+                        let open = self.list() == Some(List::Outputs);
                         slider(&mut scene, r, sound, open, appearance);
                     }
                 }
-                // Until BlueZ, and the volume without its server: the
-                // hardware's chain only. Where it breaks the symbol is
+                // Bluetooth, once BlueZ has the adapter: on – the accent –
+                // or off, slashed; the devices connected, or whether it is
+                // on.
+                Tile::Bluetooth
+                    if chain.stage(devices::Kind::Bluetooth) == Some(Stage::Up)
+                        && bluetooth.power != Power::Unavailable =>
+                {
+                    let on = bluetooth.power == Power::On;
+                    let button = if on {
+                        (p.accent, "bluetooth", ON_ACCENT)
+                    } else {
+                        (p.fill_chosen, "bluetooth-slash", p.ink)
+                    };
+                    let joined = bluetooth.connected.join(", ");
+                    let state = match bluetooth.power {
+                        Power::On if !joined.is_empty() => joined.as_str(),
+                        Power::On => "On",
+                        // rfkill's block, too: switched on again by the
+                        // service that takes rfkill (ADR 0035 §2).
+                        Power::Off | Power::Blocked | Power::Unavailable => "Off",
+                    };
+                    capsule(
+                        &mut scene,
+                        text,
+                        r,
+                        button,
+                        "Bluetooth",
+                        Some(state),
+                        appearance,
+                    );
+                }
+                // The volume without its server, Bluetooth without BlueZ:
+                // the hardware's chain only. Where it breaks the symbol is
                 // crossed out, as the network's without a connection.
                 Tile::Bluetooth | Tile::Sound => {
                     let (kind, title, symbol, broken) = if tile == Tile::Bluetooth {
@@ -355,11 +453,17 @@ impl ControlCenter {
                     let button = (p.fill_chosen, symbol, p.ink);
                     capsule(&mut scene, text, r, button, title, state, appearance);
                 }
-                Tile::Outputs => {
-                    if let Some(sound) = sound {
-                        outputs(&mut scene, text, r, sound, appearance);
+                Tile::List => match self.list() {
+                    Some(List::Outputs) => {
+                        if let Some(sound) = sound {
+                            outputs(&mut scene, text, r, sound, appearance);
+                        }
                     }
-                }
+                    Some(List::Devices) => {
+                        device_rows(&mut scene, text, r, &bluetooth.rows, appearance);
+                    }
+                    None => {}
+                },
                 Tile::Appearance => {
                     let centre = [r.x + r.w / 2.0, r.y + r.h / 2.0];
                     // On – the accent – when dark is on, as macOS' switch.
@@ -463,6 +567,47 @@ fn outputs(
         );
         let left = x + SYMBOL as f32 + tokens::INSET / 2.0;
         scene.text(&label, left, (middle - label.height() / 2.0).round());
+    }
+}
+
+/// Bluetooth's list: headings, each device with its symbol, its name and
+/// what goes on with it at the end, and lines.
+fn device_rows(
+    scene: &mut Scene,
+    text: &mut Text,
+    r: Rect,
+    rows: &[bluetooth::Row],
+    appearance: Appearance,
+) {
+    let p = tokens::palette(appearance);
+    let x = r.x + tokens::INSET;
+    let half = SYMBOL as f32 / 2.0;
+    for (i, row) in rows.iter().enumerate() {
+        let y = r.y + tokens::INSET + i as f32 * LIST_ROW;
+        let middle = y + LIST_ROW / 2.0;
+        let (size, weight, ink) = if row.heading {
+            (tokens::TEXT_SMALL, tokens::SEMIBOLD, p.ink_secondary)
+        } else if row.device.is_some() {
+            (tokens::TEXT, tokens::REGULAR, p.ink)
+        } else {
+            (tokens::TEXT, tokens::REGULAR, p.ink_secondary)
+        };
+        let mut left = x;
+        if let Some(symbol) = row.symbol {
+            scene.symbol(symbol, x, (middle - half).round(), SYMBOL, p.ink);
+            left += SYMBOL as f32 + tokens::INSET / 2.0;
+        }
+        let label = text.layout(&row.label, &style(size, weight, ink), None);
+        scene.text(&label, left, (middle - label.height() / 2.0).round());
+        if let Some(state) = row.state {
+            let state = text.layout(
+                state,
+                &style(tokens::TEXT_SMALL, tokens::REGULAR, p.ink_secondary),
+                None,
+            );
+            let at = r.x + r.w - tokens::INSET - state.width();
+            scene.text(&state, at.round(), (middle - state.height() / 2.0).round());
+        }
     }
 }
 

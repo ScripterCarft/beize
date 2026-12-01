@@ -71,8 +71,8 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **Als Nächstes: 4.4 Bluetooth** (unten). 4.3 gepusht (3c7d026), CI grün (46688755126).
-     Dieser Doku-Commit liegt nur lokal: mit dem nächsten Push mitnehmen.
+   - **Als Nächstes: 4.5 WLAN** (unten). 4.4 Bluetooth fertig (1.12.), lokal committet,
+     Push nach `bz gate`.
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
@@ -85,8 +85,6 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      A2DP und HFP bei BlueZ, SBC/AAC/LC3 geladen; hwsim-Zugangspunkt von iwd, Anmeldung mit
      gespeichertem Netz, DHCP mit Metrik 600 neben dem Kabel mit 100; keine Warnung.
      Offen aus Stufe 3:
-     - Finden und Koppeln zweier Controller prüft erst der Test der Shell (Stufe 4): Suchen
-       braucht einen Agenten, der mit BlueZ verbunden bleibt.
      - Kein UPower: das Headset bekommt keinen Akkustand des Rechners (auf dem PC des
        Besitzers ohnehin keiner); mit Laptops neu prüfen.
    - **Stufe 4: die Shell, in Teilen** (Plan 30.11.; erst, was alle brauchen):
@@ -135,9 +133,28 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
         (ohne den Fix rot aus genau seinem Grund). Offen: gehaltene Lautstärketasten
         wiederholen nicht (kommt mit der Rückmeldung im Facelift); Systemklänge, wenn das
         Facelift Klänge wählt; der GLib-Fix braucht vor dem Senden einen Test in GLib.
-     4. Bluetooth: BlueZ über ObjectManager, Kachel mit Geräteliste, Agent1, Suchen/
-        Koppeln/Verbinden asynchron. Smoke: zwei btvirt-Controller finden und koppeln sich.
-        BlueZ lässt jeden Nutzer an `org.bluez` (`bluetooth.conf`).
+     4. **erledigt** (1.12.): Bluetooth (ADR 0035 §2, §5). `beize-systemd::bluez`: BlueZ
+        über seinen Busnamen verfolgt (nie aktiviert), ObjectManager + Signale, Agent1 als
+        Standard-Agent (`KeyboardDisplay`, alle sechs Fragen als Dialog, eine nach der
+        anderen), Koppeln → vertrauen → verbinden wie gnome-bluetooth, `AuthorizeService` nur
+        für gekoppelte. `bus`: `Wait::Service` (ohne Frist, BlueZ' eigene Fristen),
+        `add_match`. Shell `bluetooth`: Kachel-Knopf ein/aus, Rest öffnet die Liste („My
+        Devices“ verbinden/trennen, „Nearby Devices“ koppeln, Windows-11-Vorbild); Suchen und
+        Sichtbarkeit nur bei offener Liste. Das Kontrollzentrum hat jetzt eine allgemeine
+        Liste unter ihrer Kachel (Ausgaben oder Geräte, eine zugleich). Rechte-Tabelle im ADR
+        (wie Upstream: jeder lokale Nutzer, nie Passwort). Smoke `sound`: hci0 findet hci1,
+        Koppeln per Druck mit Dialog, Gegenseite `beize-bluetooth-peer` (Test-Medium, wie
+        BlueZ' Funktionstest), vertraut + verbunden, Knopf aus/ein; Gegenprobe ohne
+        „vertrauen“ rot. Zwei eigene BlueZ-Fixes (0001/0002, `docs/upstream.md`, Gegenprobe:
+        ohne sie die Fehler beim Ausschalten). Zwei bluetoothd-Fehlerzeilen nimmt der Smoke
+        gezielt aus: zwei „PCs“ mit beiden Freisprech-Rollen (`TWO_PCS`, belegt in PipeWires
+        `backend-native.c`), bei Headset/Handy unmöglich. btvirt gibt immer die Zahl 000000
+        (`btdev.c`): der Smoke belegt, dass beide Seiten fragen, nicht den Zahlenvergleich.
+        Shell +261 KiB (`sizes.toml`). Offen: **Aus übersteht keinen Neustart** (kommt mit
+        rfkill über einen Dienst, mit dem polkit-Muster aus 4.5; GNOME-Vorbild, ADR §2);
+        „Gerät vergessen“ mit den Einstellungen; ein Gerät, das selbst koppelt (eingehend),
+        prüft der Smoke nicht (die Gegenseite ist dort Standard-Agent); auf Hardware: AirPods
+        im Messbau.
      5. WLAN: iwd, Netzliste, Agent fürs Passwort (Dialog). Smoke: hwsim-Netz aus der Shell
         wählen. **Vorher eine Rechte-Tabelle** (Besitzer 30.11.): je Handlung, wer sie darf
         und ob gefragt wird, mit Vorbild (macOS, GNOME/NetworkManager-polkit), durchgedacht
@@ -148,7 +165,8 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
         heraus, `/var/lib/iwd` ist root-only → eigene polkit-Aktion, wiederverwendbar für
         alle späteren Beize-Rechte). Vorschlag bisher: jedes Konto in `netdev` – prüfen, was
         das sonst erlaubt (Netze vergessen, Zugangspunkt, SSH-Sitzungen), ggf. enger.
-        Dasselbe für Bluetooth (Koppeln ohne Admin; was ein Gast darf).
+        Bluetooths Tabelle steht in ADR 0035 §2. Mit dem Muster auch rfkill (Bluetooth und
+        WLAN aus über Neustarts) über einen Dienst.
      6. Medien: MPRIS auf dem Sitzungsbus (dbus-broker läuft je Nutzer), Kachel 2 × 2.
      7. Helligkeit: logind `SetBrightness`; DDC/CI vorher libddcutil gegen eigenen Weg über
         `/dev/i2c-*` vergleichen.

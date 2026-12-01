@@ -2,7 +2,8 @@
 # windows on Wayland drawn with Vulkan through beize-vulkan. A library;
 # what goes into the image are the programs built with it, in the same
 # cargo build: the shell (os/beize-shell, ADR 0028), the terminal
-# (os/beize-terminal), and the test program for the VM.
+# (os/beize-terminal), and the test programs for the VM – among them the
+# other side of a Bluetooth pairing (os/beize-systemd, ADR 0035 §6).
 #
 # Built apart from the compositor: its wayland-client goes through
 # libwayland (Mesa's WSI takes the display), the compositor's test client
@@ -28,7 +29,7 @@ script = '''
 # the build itself runs offline.
 "$CARGO" fetch --locked --manifest-path "$REPO/Cargo.toml"
 MAKEFLAGS="$JOBSERVER" "$CARGO" build --offline --locked --release --manifest-path "$REPO/Cargo.toml" \
-  -p beize-ui -p beize-shell -p beize-terminal --target x86_64-unknown-linux-gnu
+  -p beize-ui -p beize-shell -p beize-terminal -p beize-systemd --target x86_64-unknown-linux-gnu
 install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-shell" \
   "$PKG/usr/lib/beize/beize-shell"
 install -D -m 644 "$REPO/os/beize-shell/beize-shell.service" \
@@ -45,6 +46,8 @@ install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-load
   "$PKG/usr/lib/beize/test/beize-load-test"
 install -D -m 755 "$REPO/os/beize-terminal/tests/sample.sh" \
   "$PKG/usr/lib/beize/test/beize-terminal-sample"
+install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-bluetooth-peer" \
+  "$PKG/usr/lib/beize/test/beize-bluetooth-peer"
 '''
 
 [sbom]
@@ -62,4 +65,5 @@ build = [
   { path = "usr/lib/beize/test/beize-ui-test", why = "checks Beize UI's window in the VM, on bz's test medium; not for computers" },
   { path = "usr/lib/beize/test/beize-load-test", why = "the load test's scene (ADR 0028 §9), on bz's test medium; not for computers" },
   { path = "usr/lib/beize/test/beize-terminal-sample", why = "what the smoke test shows in a terminal, on bz's test medium; not for computers" },
+  { path = "usr/lib/beize/test/beize-bluetooth-peer", why = "the other side of the smoke test's Bluetooth pairing, as BlueZ' functional test has it, on bz's test medium; not for computers" },
 ]

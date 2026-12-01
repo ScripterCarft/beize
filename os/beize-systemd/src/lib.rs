@@ -8,6 +8,7 @@
 //! the devices it shows (`device`, ADR 0035 §6).
 
 pub mod apps;
+pub mod bluez;
 pub mod bus;
 pub mod desktop;
 pub mod device;

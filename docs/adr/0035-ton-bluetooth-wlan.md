@@ -83,9 +83,45 @@ WLAN-Teil unter NetworkManager.
   Ursache behoben. Kandidaten aus BlueZ: `PageTimeout` (Vorgabe 5,12 s; Hörer, die gerade ein
   Handy bedienen, antworten womöglich später), `FastConnectable`, `ReconnectAttempts`. Jede
   Änderung mit Beleg in `main.conf`.
-- **Koppeln:** Die Shell meldet sich als Agent bei BlueZ an (`org.bluez.Agent1`), wie heute als
-  Agent bei polkit (ADR 0031). AirPods koppeln ohne PIN; ein Handy fragt nach der Zahl im
-  Dialog.
+- **Koppeln:** Die Shell meldet sich als Agent bei BlueZ an (`org.bluez.Agent1`), wie als
+  Agent bei polkit (ADR 0031): mit `KeyboardDisplay` (zeigt Zahlen und nimmt sie, wie
+  gnome-bluetooth) und als Standard-Agent, damit BlueZ sie auch fragt, wenn ein Gerät das
+  Koppeln beginnt. Nur solange sie läuft, ist der Rechner koppelbar (BlueZ'
+  `AlwaysPairable=false`). AirPods koppeln ohne Frage („Just Works“, von uns begonnen); ein
+  Handy fragt, ob es dieselbe Zahl zeigt; alte Tastaturen zeigen eine Zahl zum Abtippen,
+  alte Headsets wollen eine PIN – jede Frage hat ihren Dialog, eine nach der anderen (BlueZ
+  fragt einen Agenten nur einmal zugleich, `agent.c`). Ablauf wie gnome-bluetooths
+  `setup_device`: koppeln, vertrauen, verbinden. Ein gekoppeltes Gerät darf seine Dienste
+  ohne weitere Frage nutzen (`AuthorizeService` → vertraut), ein ungekoppeltes nicht: Wer
+  koppelt, hat zugestimmt, wie bei macOS. Koppeln und Verbinden warten, so lange BlueZ
+  braucht – es beendet sie mit eigenen Fristen (Agent 60 s, Page-Timeout); geht bluetoothd,
+  antwortet der Broker. Die Shell weckt BlueZ nie per D-Bus-Aktivierung, sie folgt seinem
+  Namen auf dem Bus.
+- **Im Kontrollzentrum:** Der Knopf der Kachel schaltet ein und aus, der Rest der Kachel
+  öffnet die Geräteliste darunter (GNOMEs Schnelleinstellungen, das Modul von macOS 26). Sie
+  zeigt „My Devices“ – ein Druck verbindet oder trennt – und, wie die Schnelleinstellungen
+  von Windows 11, „Nearby Devices“: ein Druck koppelt. Solange die Liste offen ist, sucht der
+  Adapter und ist für andere sichtbar, wie die Bluetooth-Einstellungen von macOS und GNOME,
+  solange sie offen sind. Geräte ohne eigenen Namen fehlen (für Menschen nur eine Adresse,
+  wie bei macOS und Windows), die nächsten stehen oben (nach Signal), höchstens acht, bis das
+  Facelift die Liste scrollen lässt. „Gerät vergessen“ kommt mit den Einstellungen.
+- **Ausgeschaltet bleibt ausgeschaltet** – als Ziel. GNOME schaltet Bluetooth über rfkill aus
+  (gsd-rfkill), systemd-rfkill (läuft in Beize) merkt es sich über Neustarts, und BlueZ
+  schaltet ein blockiertes Gerät nicht ein. rfkill ist Hardware; die Shell fasst sie nicht
+  an (§6.3). Bis ein Dienst das übernimmt – mit dem Rechte-Muster aus Schritt 4.5, das WLAN
+  ebenso braucht –, schaltet die Kachel über BlueZ' `Powered`, und nach einem Neustart ist
+  Bluetooth wieder an (BlueZ' `AutoEnable`).
+- **Rechte** (Besitzer, 30.11.: was die Leute wirklich tun; meist ein Konto, das Administrator
+  ist, ADR 0019):
+
+  | Handlung | Admin, Standardnutzer, Gast | SSH-Sitzung | Vorbild |
+  | --- | --- | --- | --- |
+  | Ein/Aus, suchen, koppeln, verbinden, trennen | ja, nie mit Passwort | darf es über `org.bluez`, bekommt aber keine Frage gestellt (kein Agent): nur Geräte ohne Frage | macOS (Bluetooth nie mit Admin-Passwort, auch als Gast); Fedora, Ubuntu, Arch (BlueZ' `bluetooth.conf`: jeder lokale Nutzer) |
+  | Kopplungen gelten für alle Konten | – | – | macOS (systemweit), BlueZ (`/var/lib/bluetooth`) |
+  | Die Fragen eines Geräts beantworten | wer an diesem Bildschirm angemeldet ist (die Shell ist der Agent) | nein | GNOME Shell, macOS |
+
+  Enger als Upstream (etwa SSH aussperren) ginge nur über einen eigenen Vermittler mit polkit,
+  den keine Distribution hat; das bleibt bei BlueZ' Regel.
 
 ### 3. WLAN: iwd mit networkd
 
@@ -203,8 +239,12 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
      Treiber wie auf dem PC des Besitzers;
    - Bluetooth: zwei virtuelle Controller über `hci_vhci` (BlueZ' `btvirt`); bluetoothd
      schaltet sie ein, PipeWire meldet A2DP und das Headset-Profil mit SBC, AAC und LC3 an.
-     Dass sie einander finden und koppeln, prüft der Test der Shell (Stufe 4): Suchen und
-     Koppeln braucht einen Agenten, der mit BlueZ verbunden bleibt;
+     Die Shell findet in ihrer Liste den anderen Controller und koppelt ihn per Druck, wie
+     BlueZ' Funktionstest zwei Rechner koppelt (`test_agent_pair_bredr`): Die Shell fragt
+     nach der Zahl, auf der Gegenseite sagt `beize-bluetooth-peer` (nur Test-Medium) als
+     Standard-Agent ja zur selben Zahl – beide Controller hängen an einem bluetoothd, und der
+     fragt jeden Agenten nur einmal zugleich. Danach ist das Gerät vertraut und verbunden;
+     der Knopf schaltet aus und wieder ein;
    - WLAN: zwei Funkgeräte über `mac80211_hwsim`, eins als Zugangspunkt von iwd (so testet iwd
      sich selbst). Das andere meldet sich mit einem gespeicherten Netz an, networkd gibt ihm
      die Adresse hinter dem Kabel (Metrik 600 gegen 100).
@@ -287,4 +327,6 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
   Verbindungsversuch mit `btmon`), Mikrofon, WLAN neben dem Kabel. `btmon` und `wpctl` liegen
   nur auf dem Messzweig im Image.
 - Phase D bekommt fertige Funktionen und gestaltet sie: Kacheln, Lautstärke-Rückmeldung,
-  Koppel-Dialog, Klänge.
+  Koppel-Dialog, Geräteliste (scrollend), Klänge.
+- **Offen:** Bluetooth bleibt über einen Neustart nur aus, wenn rfkill über einen Dienst
+  kommt (§2, mit Schritt 4.5); „Gerät vergessen“ mit den Einstellungen.

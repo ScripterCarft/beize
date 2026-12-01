@@ -36,11 +36,19 @@ unsafe extern "C" {
     fn sd_bus_get_timeout(bus: *mut c_void, ret: *mut u64) -> c_int;
     fn sd_bus_process(bus: *mut c_void, r: *mut *mut c_void) -> c_int;
     fn sd_bus_flush(bus: *mut c_void) -> c_int;
+    fn sd_bus_wait(bus: *mut c_void, timeout_usec: u64) -> c_int;
     fn sd_bus_get_unique_name(bus: *mut c_void, unique: *mut *const c_char) -> c_int;
     fn sd_bus_add_object(
         bus: *mut c_void,
         slot: *mut *mut c_void,
         path: *const c_char,
+        callback: MessageHandler,
+        userdata: *mut c_void,
+    ) -> c_int;
+    fn sd_bus_add_match(
+        bus: *mut c_void,
+        slot: *mut *mut c_void,
+        rule: *const c_char,
         callback: MessageHandler,
         userdata: *mut c_void,
     ) -> c_int;
@@ -118,6 +126,20 @@ unsafe extern "C" {
 
 /// sd-bus' default for a call's reply: 25 s (`BUS_DEFAULT_TIMEOUT`).
 const DEFAULT_TIMEOUT: u64 = 0;
+/// No deadline: sd-bus sets no timer (`calc_elapse`, `USEC_INFINITY`).
+const NO_TIMEOUT: u64 = u64::MAX;
+
+/// How long a `call_async` waits for its reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wait {
+    /// sd-bus' default, 25 s: for a service that answers at once.
+    Default,
+    /// As long as the service takes, for a call it ends by its own
+    /// deadlines – BlueZ' Pair waits for the user up to its agent's 60 s,
+    /// then for the radio. If the service goes, the broker answers for it
+    /// (`NoReply`), so nothing waits forever.
+    Service,
+}
 /// `POLLOUT`: sd-bus has a message only partly written.
 const POLLOUT: c_int = 4;
 
@@ -833,14 +855,13 @@ impl Bus {
     }
 
     /// Calls `member` without waiting: the reply comes as an
-    /// [`Event::Reply`] with the cookie this gives.
+    /// [`Event::Reply`] with the cookie this gives, within `wait`.
     pub fn call_async(
         &mut self,
-        destination: &str,
-        path: &str,
-        interface: &str,
+        (destination, path, interface): (&str, &str, &str),
         member: &str,
         args: &[Value],
+        wait: Wait,
     ) -> Result<u64, String> {
         // SAFETY: an open bus.
         let message =
@@ -854,7 +875,10 @@ impl Bus {
                 message.0,
                 on_reply,
                 self.inbox.cast(),
-                DEFAULT_TIMEOUT,
+                match wait {
+                    Wait::Default => DEFAULT_TIMEOUT,
+                    Wait::Service => NO_TIMEOUT,
+                },
             )
         };
         if r < 0 {
@@ -902,6 +926,28 @@ impl Bus {
         Ok(())
     }
 
+    /// Delivers the signals a match `rule` of D-Bus' own syntax selects as
+    /// [`Event::Signal`], for what `match_signal` cannot say: one name's
+    /// owner (`arg0`), the objects below a path (`path_namespace`).
+    pub fn add_match(&mut self, rule: &str) -> Result<(), String> {
+        let rule = c(rule)?;
+        // SAFETY: an open bus; a NUL-terminated rule; a floating slot as in
+        // `call_async`.
+        let r = unsafe {
+            sd_bus_add_match(
+                self.bus,
+                ptr::null_mut(),
+                rule.as_ptr(),
+                on_signal,
+                self.inbox.cast(),
+            )
+        };
+        if r < 0 {
+            return Err(errno(r));
+        }
+        Ok(())
+    }
+
     /// Delivers calls of `interface` on the object at `path` as
     /// [`Event::Call`]; other interfaces there are unknown.
     pub fn export(&mut self, path: &str, interface: &str) -> Result<(), String> {
@@ -932,6 +978,14 @@ impl Bus {
         if r < 0 {
             tracing::warn!("writing to the bus: {}", errno(r));
         }
+    }
+
+    /// Waits until something arrives or a call times out, for a program
+    /// with nothing else to wait on (a test's).
+    pub fn wait(&mut self) -> Result<(), String> {
+        // SAFETY: an open bus; no timeout of its own.
+        let r = unsafe { sd_bus_wait(self.bus, NO_TIMEOUT) };
+        if r < 0 { Err(errno(r)) } else { Ok(()) }
     }
 
     /// Handles what arrived and writes what waits; what came, in order.

@@ -28,6 +28,13 @@
 //! (libpulse's subscription); the volume keys, which the compositor takes for
 //! it, step by a sixteenth and mute (up unmutes, as macOS'); a press on the
 //! control center's slider sets the volume the server then has.
+//!
+//! The shell's Bluetooth (ADR 0035 §2, §5), as BlueZ' functional test pairs
+//! two hosts (`test_agent_pair_bredr`): the shell's adapter finds the other
+//! controller in the devices' list, a press pairs it – the shell asks
+//! whether the codes match, the other side's agent says yes to the same
+//! code –, and it is trusted and connected. The tile's button switches
+//! Bluetooth off and on.
 
 use std::thread;
 use std::time::Duration;
@@ -36,7 +43,7 @@ use anyhow::{Context, Result, ensure};
 
 use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons,
-    wait_for_compositor_line, wait_for_shell_count,
+    wait_for_compositor_count, wait_for_compositor_line, wait_for_shell_count,
 };
 use super::{Installed, radio};
 use crate::paths::Paths;
@@ -50,6 +57,26 @@ use crate::vm::machine::{DESKTOP_MEMORY_MIB, test_medium};
 /// The tools that ask and play as an app does (libpulse), on the test medium.
 const PACTL: &str = "/run/t/pactl";
 const PACAT: &str = "/run/t/pacat";
+/// The other side of the pairing, on the test medium, and its unit.
+const PEER: &str = "/run/t/beize-bluetooth-peer";
+const PEER_UNIT: &str = "beize-bluetooth-peer.service";
+/// What bluetoothd says when two computers connect, each with both roles
+/// of the hands-free profile – the test's two controllers in one PipeWire,
+/// never a headset or a phone, which have one: BlueZ connects both
+/// directions, and PipeWire refuses the second on each side ("Already
+/// connected in the opposite direction", `backend-native.c`, answered as
+/// unhandled, which libdbus turns into this error).
+const TWO_PCS: [&str; 2] = [
+    "new_conn_reply() Hands-Free Voice gateway replied with an error: \
+     org.freedesktop.DBus.Error.UnknownMethod, Method \"NewConnection\" with signature \
+     \"oha{sv}\" on interface \"org.bluez.Profile1\" doesn't exist",
+    "new_conn_reply() Hands-Free unit replied with an error: \
+     org.freedesktop.DBus.Error.UnknownMethod, Method \"NewConnection\" with signature \
+     \"oha{sv}\" on interface \"org.bluez.Profile1\" doesn't exist",
+];
+/// The shell's adapter, and the other.
+const OURS: &str = "/org/bluez/hci0";
+const THEIRS: &str = "/org/bluez/hci1";
 
 pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
     let mut machine = installed.machine.copy_as(paths, "smoke-sound")?;
@@ -83,7 +110,8 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
              p=$(systemctl --user show -P MainPID pipewire.service); \
              for t in /proc/$p/task/*; do echo \"$(cat $t/comm) $(cut -d' ' -f41 $t/stat)\"; done; \
              pkcheck --action-id org.freedesktop.RealtimeKit1.acquire-real-time --process $p; \
-             echo pkcheck=$?;              journalctl --user -b -o cat -n 40 -u beize-shell.service",
+             echo pkcheck=$?;              journalctl --user -b -o cat -n 40 -u beize-shell.service; \
+             journalctl --user -b -o cat -u beize-bluetooth-peer.service",
         )?;
         for line in lines {
             say!("  | {line}");
@@ -228,6 +256,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // With them the control center has its rows: network, Bluetooth,
     // light/dark, volume.
     volume(shell, qmp)?;
+    bluetooth(shell, qmp)?;
 
     // All of it without a warning: no plugin missing, no request refused.
     let (_, lines) = shell.capture(&format!(
@@ -242,6 +271,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let warnings: Vec<&String> = lines
         .iter()
         .filter(|l| l.starts_with("BEIZE-WARNING "))
+        .filter(|l| !TWO_PCS.iter().any(|said| l.ends_with(said)))
         .collect();
     ensure!(
         warnings.is_empty(),
@@ -345,6 +375,183 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     wait_for_shell_count(shell, "ControlCenter closed", 1)?;
     say!("  ok: a press on the control center's slider set the volume the server has: {said}");
     Ok(())
+}
+
+/// Bluetooth in the shell: hci1 found, paired with the same code on both
+/// sides, trusted and connected; switched off and on with the tile's button.
+fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    // The other side: pairable, visible, its agent the default one.
+    let (_, lines) = shell.capture(&format!(
+        "systemd-run --user --quiet --unit={PEER_UNIT} {PEER} {THEIRS}; \
+         said() {{ journalctl --user -b -u {PEER_UNIT} -o cat; }}; \
+         for i in $(seq 300); do said | grep -q '^BEIZE-PEER ready' && break; sleep 0.2; done; said"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l.starts_with("BEIZE-PEER ready")),
+        "the other side of the pairing did not get ready: {lines:?}"
+    );
+    let said = bluetooth_said(shell, "on", "")?;
+    ensure!(
+        !said.contains("paired"),
+        "before the pairing, the shell should know no paired device: {said}"
+    );
+
+    // The control center, its Bluetooth tile pressed beside the button: the
+    // devices' list opens, and the adapter searches until it hears hci1.
+    let (_, button) = bar_buttons(shell)?;
+    click(qmp, SCREEN, button, 1)?;
+    wait_for_shell_count(shell, "ControlCenter open", 2)?;
+    wait_for_compositor_count(shell, "animation: control center appeared", 2)?;
+    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
+    let left = SCREEN.0 - BAR_MARGIN - width;
+    let tile = (
+        i32::try_from(left + 2 * CONTROL_CENTER_TILE)?,
+        i32::try_from(
+            MENU_BAR + 2 * CONTROL_CENTER_GAP + CONTROL_CENTER_TILE + CONTROL_CENTER_TILE / 2,
+        )?,
+    );
+    click(qmp, SCREEN, tile, 1)?;
+    wait_for_shell_count(shell, "control center: list Some(Devices)", 1)?;
+    let said = bluetooth_said(shell, "on", "nearby 1")?;
+    ensure!(
+        !said.contains("paired"),
+        "the list should have hci1 nearby, nothing paired: {said}"
+    );
+    let (_, lines) = shell.capture(&format!(
+        "busctl get-property org.bluez {OURS} org.bluez.Adapter1 Discovering Discoverable"
+    ))?;
+    ensure!(
+        lines == ["b true", "b true"],
+        "while the list is open, the adapter should search and be visible: {lines:?}"
+    );
+    say!("  ok: the devices' list opened; the adapter searched and found the other: {said}");
+
+    // Its rows: the heading "Nearby Devices", then hci1.
+    let rows = rows_said(shell, 2)?;
+    let row = rows[1];
+    let at = (
+        i32::try_from(left)? + row.0,
+        i32::try_from(MENU_BAR)? + row.1,
+    );
+    click(qmp, SCREEN, at, 1)?;
+    // The shell asks whether the codes match; the dialog closed the control
+    // center and has the keyboard.
+    wait_for_shell_count(shell, "ControlCenter closed", 2)?;
+    let asked = shell_line(shell, "Bluetooth dialog: confirm ")?;
+    wait_for_compositor_count(shell, "animation: dialog appeared", 1)?;
+    keys(qmp, &["ret"])?;
+    wait_for_shell_count(shell, "Bluetooth answered: yes", 1)?;
+    let said = bluetooth_said(shell, "on", "(Connected)")?;
+    let (_, lines) = shell.capture(&format!(
+        "journalctl --user -b -u {PEER_UNIT} -o cat | grep '^BEIZE-PEER confirm'; \
+         d=$(busctl tree org.bluez --list | grep '^{OURS}/dev_' | head -n 1); \
+         echo BEIZE-DEVICE $d; for p in Paired Trusted Connected; do \
+         echo \"BEIZE-$p $(busctl get-property org.bluez $d org.bluez.Device1 $p)\"; done"
+    ))?;
+    // Both sides were asked; that the codes match says little here:
+    // btvirt's controllers always give 000000 (`btdev.c`).
+    let code = asked.trim_start_matches("Bluetooth dialog: confirm ");
+    ensure!(
+        lines
+            .iter()
+            .any(|l| *l == format!("BEIZE-PEER confirm {code}")),
+        "both sides should have been asked for the same code ({code}): {lines:?}"
+    );
+    for flag in ["Paired", "Trusted", "Connected"] {
+        ensure!(
+            lines.iter().any(|l| *l == format!("BEIZE-{flag} b true")),
+            "after the pairing, hci1 should be {flag} at BlueZ: {lines:?}"
+        );
+    }
+    say!(
+        "  ok: a press paired the nearby device, both sides asked ({code}); trusted and \
+         connected: {said}"
+    );
+
+    // The button: off, and on again.
+    for (n, (want, flag)) in [("off", "false"), ("on", "true")].into_iter().enumerate() {
+        click(qmp, SCREEN, button, 1)?;
+        wait_for_shell_count(shell, "ControlCenter open", 3 + n)?;
+        wait_for_compositor_count(shell, "animation: control center appeared", 3 + n)?;
+        let power = (
+            i32::try_from(left)? + (CONTROL_CENTER_TILE / 2) as i32,
+            tile.1,
+        );
+        click(qmp, SCREEN, power, 1)?;
+        let said = bluetooth_said(shell, want, "")?;
+        let (_, lines) = shell.capture(&format!(
+            "busctl get-property org.bluez {OURS} org.bluez.Adapter1 Powered"
+        ))?;
+        ensure!(
+            lines == [format!("b {flag}")] && said.starts_with(want),
+            "the tile's button should switch Bluetooth {want}: {said}, {lines:?}"
+        );
+        keys(qmp, &["esc"])?;
+        wait_for_shell_count(shell, "ControlCenter closed", 3 + n)?;
+    }
+    say!("  ok: the tile's button switched Bluetooth off and on again");
+    Ok(())
+}
+
+/// The shell's last `bluetooth:` line once it begins with `start` and
+/// holds `part` (os/beize-shell, `bluetooth`).
+fn bluetooth_said(shell: &Shell, start: &str, part: &str) -> Result<String> {
+    let (_, lines) = shell.capture(&format!(
+        "said() {{ journalctl --user -b -u beize-shell.service -o cat \
+         | grep '^bluetooth: ' | tail -n 1; }}; \
+         for i in $(seq 300); do case \"$(said)\" in 'bluetooth: {start}'*'{part}'*) break;; esac; \
+         sleep 0.2; done; said"
+    ))?;
+    let line = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("bluetooth: "))
+        .with_context(|| format!("the shell said nothing of Bluetooth: {lines:?}"))?;
+    ensure!(
+        line.starts_with(start) && line.contains(part),
+        "the shell's Bluetooth should begin with {start:?} and hold {part:?}: {line}"
+    );
+    Ok(line.to_owned())
+}
+
+/// The shell's first line that begins with `start`, once it said one.
+fn shell_line(shell: &Shell, start: &str) -> Result<String> {
+    let (_, lines) = shell.capture(&format!(
+        "said() {{ journalctl --user -b -u beize-shell.service -o cat \
+         | grep -m 1 '^{start}'; }}; \
+         for i in $(seq 300); do [ -n \"$(said)\" ] && break; sleep 0.2; done; said"
+    ))?;
+    lines
+        .iter()
+        .find(|l| l.starts_with(start))
+        .cloned()
+        .with_context(|| format!("the shell did not say {start:?}: {lines:?}"))
+}
+
+/// The centres of the control center's list's rows, in the popup, once it
+/// has `count` (os/beize-shell, `control center rows:`).
+fn rows_said(shell: &Shell, count: usize) -> Result<Vec<(i32, i32)>> {
+    let (_, lines) = shell.capture(&format!(
+        "said() {{ journalctl --user -b -u beize-shell.service -o cat \
+         | grep '^control center rows: ' | tail -n 1; }}; \
+         for i in $(seq 300); do [ \"$(said | wc -w)\" -ge {} ] && break; sleep 0.2; done; said",
+        count + 3
+    ))?;
+    let line = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("control center rows: "))
+        .with_context(|| format!("the shell said no rows: {lines:?}"))?;
+    let rows: Vec<(i32, i32)> = line
+        .split(' ')
+        .filter_map(|at| {
+            let (x, y) = at.split_once(',')?;
+            Some((x.parse().ok()?, y.parse().ok()?))
+        })
+        .collect();
+    ensure!(
+        rows.len() >= count,
+        "the list should have {count} rows: {line}"
+    );
+    Ok(rows)
 }
 
 /// The screen of the test's machine (QEMU's).
