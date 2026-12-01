@@ -80,8 +80,10 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      (`bluetooth::Now::rows`, `press`, Smoke `sound` → `bluetooth()` klickt dann im Modul).
      Ein allgemeines Modul, nicht nur für Bluetooth: WLANs Netzliste (4.5) und die
      Ton-Ausgaben nehmen dasselbe (heute die Liste unter der Lautstärke, auch sie wandert ins
-     Modul). Dazu der Lautsprecher-Knopf am Regler: **blau (Akzent) wenn an, grau und
-     durchgestrichen wenn stumm**, wie macOS. Fürs Facelift (Besitzer: „als Prototyp reicht
+     Modul). Dazu die Lautstärke wie macOS 26 (Bild des Besitzers): **Titel „Sound“ über dem
+     Regler, links das kleine Lautsprecher-Symbol ohne Hintergrund-Scheibe (stumm:
+     durchgestrichen; ein Klick schaltet stumm), rechts das laute, am Ende der Knopf für die
+     Ausgaben** (öffnet ihr Modul). Fürs Facelift (Besitzer: „als Prototyp reicht
      das“): der Regler in Ruhe nur als Balken ohne Knopf, beim Ziehen erscheint der Knopf,
      etwas breiter als hoch (Kapsel), wie macOS 26. 4.4 gepusht (c6d7836, 8e14863), CI grün (46707412131); danach überarbeitet (0c585cc,
      CI grün 46726333056; 1.12.,
