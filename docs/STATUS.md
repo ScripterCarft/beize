@@ -71,8 +71,8 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **Als Nächstes: 4.4 Bluetooth** (unten). 4.2b ist gepusht und grün (CI 46505536657);
-     4.3 liegt mit dem Doku-Commit fbe6408 lokal, Push nach dem Gate.
+   - **Als Nächstes: 4.4 Bluetooth** (unten). 4.3 gepusht (3c7d026), CI grün (46688755126).
+     Dieser Doku-Commit liegt nur lokal: mit dem nächsten Push mitnehmen.
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
