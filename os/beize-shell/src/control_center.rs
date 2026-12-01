@@ -9,7 +9,7 @@
 //! 75 px), on Beize's grid (`tokens`): cells of 76 with the inset between
 //! them; its right edge under the clock's. A tile is one cell (a circle),
 //! two across (a capsule), two by two (a surface's corners) or a row of four
-//! (a slider, a capsule). The tiles are dense Beize glass, the menus'
+//! (a slider under its title, a surface's corners). The tiles are dense Beize glass, the menus'
 //! material, with the resting shadow: ink reads on them over anything
 //! (`tokens`' contrast test). The layout is the owner's (28.10.): network
 //! top left, the media player beside it, Bluetooth below the network,
@@ -21,14 +21,22 @@
 //! moves when a device comes or goes. Media and brightness come with MPRIS
 //! and logind; until then their rows close up.
 //!
-//! The volume (ADR 0035 §5) is a slider once the sound server answers: the
-//! speaker at its start mutes, a press or drag on it sets the volume, and
-//! with more than one output the arrow at its end opens their list below
-//! it, as GNOME's quick settings and macOS 26's sound module do. Bluetooth's
-//! button switches it on and off, the rest of its tile opens its devices'
-//! list (`bluetooth`). A list lies below its tile's row, as wide as the
-//! control center, and the rows below move down for it (GNOME's quick
-//! settings); one is open at a time. Its looks are the facelift's (Phase D).
+//! The volume (ADR 0035 §5) is macOS 26's sound tile once the sound server
+//! answers: its title "Sound" above the slider, the small speaker at its
+//! start without a disc – a press mutes, the level stays where it is, as
+//! the speaker in Windows 11's quick settings; muted, it is slashed –, the
+//! loud one at its end, and after it the button for the outputs. A press
+//! or drag on the slider sets the volume. Bluetooth's button switches it
+//! on and off, the rest of its tile opens its devices (`bluetooth`).
+//!
+//! A module (macOS 26: "click an item to show more options") opens over
+//! the control center: the outputs' or Bluetooth's devices, under a title,
+//! as wide as the grid and in its place – the tiles give way to it, the
+//! popup keeps its size unless the module is taller. One is open at a time;
+//! a click beside it closes the control center, which opens again with its
+//! grid, as macOS'. Later modules (Wi-Fi's networks, 4.5) are one more
+//! `Module`. Their looks and the zoom out of the tile are the facelift's
+//! (Phase D).
 
 use beize_ui::menu::fitted;
 use beize_ui::tokens::{self, ON_ACCENT};
@@ -56,6 +64,11 @@ const LINE_GAP: f32 = 2.0;
 /// The volume's track and its knob.
 const TRACK: f32 = 2.0 * tokens::GRID;
 const KNOB: f32 = 5.0 * tokens::GRID;
+/// The sound tile's margin at its sides – the capsules' buttons' – and the
+/// button for the outputs at its end, smaller than a capsule's: it shares
+/// the tile with the title (macOS 26's).
+const SIDE: f32 = 4.0 * tokens::GRID;
+const OUTPUTS: f32 = 8.0 * tokens::GRID;
 /// A row of a list: a menu's row (`beize_ui::menu`).
 const LIST_ROW: f32 = 7.0 * tokens::GRID;
 
@@ -67,25 +80,25 @@ enum Tile {
     Appearance,
     /// The volume's row.
     Sound,
-    /// The open list, below its tile's row.
-    List,
+    /// The open module, over the grid.
+    Module,
 }
 
-/// A list the control center opens below a tile.
+/// A module the control center opens over its grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum List {
-    /// The sound's outputs, below the volume.
+pub enum Module {
+    /// The sound's outputs, from the volume's button.
     Outputs,
-    /// Bluetooth's devices, below its tile.
+    /// Bluetooth's devices, from its tile.
     Devices,
 }
 
-impl List {
-    /// The tile it opens below.
-    fn below(self) -> Tile {
+impl Module {
+    /// Its title, as macOS 26's.
+    fn title(self) -> &'static str {
         match self {
-            List::Outputs => Tile::Sound,
-            List::Devices => Tile::Bluetooth,
+            Module::Outputs => "Sound Output",
+            Module::Devices => "Bluetooth",
         }
     }
 }
@@ -114,37 +127,39 @@ pub enum Action {
     Mute(bool),
     /// Set the volume, 0 to 1; a drag follows (`volume_at`).
     Volume(f32),
-    /// Open the outputs' list, or close it.
+    /// Open the outputs' module.
     Outputs,
     /// Switch Bluetooth on or off.
     BluetoothPower,
-    /// Open Bluetooth's devices, or close them.
+    /// Open Bluetooth's devices.
     Devices,
-    /// A press on this row of the open list.
+    /// A press on this row of the open module.
     Row(usize),
 }
 
-/// Where the volume's parts lie in its row: the speaker's button, the
-/// track (the knob's centre runs along it), the outputs' button if any.
+/// Where the volume's parts lie in its tile, below its title: the speakers'
+/// symbols' centres – the small one mutes, as far as a button's reach
+/// around it –, the track (the knob's centre runs along it), the outputs'
+/// button.
 struct Slider {
     speaker: [f32; 2],
+    loud: [f32; 2],
     track: Rect,
-    outputs: Option<[f32; 2]>,
+    outputs: [f32; 2],
 }
 
 impl Slider {
-    fn of(r: Rect, outputs: bool) -> Slider {
-        let margin = ((r.h - BUTTON) / 2.0).round();
-        let y = r.y + r.h / 2.0;
-        let speaker = [r.x + margin + BUTTON / 2.0, y];
-        let outputs = outputs.then(|| [r.x + r.w - margin - BUTTON / 2.0, y]);
-        let start = r.x + margin + BUTTON + tokens::INSET + KNOB / 2.0;
-        let end = match outputs {
-            Some(o) => o[0] - BUTTON / 2.0 - tokens::INSET - KNOB / 2.0,
-            None => r.x + r.w - margin - KNOB / 2.0,
-        };
+    fn of(r: Rect) -> Slider {
+        let y = r.y + r.h - tokens::INSET - OUTPUTS / 2.0;
+        let half = SYMBOL as f32 / 2.0;
+        let speaker = [r.x + SIDE + half, y];
+        let outputs = [r.x + r.w - SIDE - OUTPUTS / 2.0, y];
+        let loud = [outputs[0] - OUTPUTS / 2.0 - tokens::INSET - half, y];
+        let start = speaker[0] + half + tokens::INSET + KNOB / 2.0;
+        let end = loud[0] - half - tokens::INSET - KNOB / 2.0;
         Slider {
             speaker,
+            loud,
             track: Rect {
                 x: start,
                 y: (y - TRACK / 2.0).round(),
@@ -161,22 +176,24 @@ impl Slider {
     }
 }
 
-fn within_button(centre: [f32; 2], (x, y): (f32, f32)) -> bool {
+/// Whether `(x, y)` is within `size`'s circle around `centre`.
+fn within(centre: [f32; 2], size: f32, (x, y): (f32, f32)) -> bool {
     let (dx, dy) = (x - centre[0], y - centre[1]);
-    dx * dx + dy * dy <= (BUTTON / 2.0) * (BUTTON / 2.0)
+    dx * dx + dy * dy <= (size / 2.0) * (size / 2.0)
 }
 
 pub struct ControlCenter {
-    /// Each tile there is, with its rectangle in the popup and its corners.
+    /// Each tile there is, with its rectangle in the popup and its corners;
+    /// while a module is open, only the module.
     tiles: Vec<(Tile, Rect, f32)>,
-    /// The list open, and its rows.
-    list: Option<(List, usize)>,
+    /// The module open, and its rows.
+    module: Option<(Module, usize)>,
     size: (u32, u32),
 }
 
 impl ControlCenter {
-    /// The tiles, and the `list` open with its rows, if any.
-    pub fn new(list: Option<(List, usize)>) -> ControlCenter {
+    /// The tiles, or the `module` open with its rows.
+    pub fn new(module: Option<(Module, usize)>) -> ControlCenter {
         let shown: Vec<_> = LAYOUT
             .iter()
             .filter_map(|&(tile, col, row, w, h)| Some((tile?, col, row, w, h)))
@@ -196,9 +213,10 @@ impl ControlCenter {
                     w: w as f32 * CELL + (w - 1) as f32 * GAP,
                     h: h as f32 * CELL + (h - 1) as f32 * GAP,
                 };
-                // A row of one cell is round at its ends; a larger tile has a
-                // surface's corners.
-                let radius = if h == 1 {
+                // A row of one cell is round at its ends; a larger tile and
+                // a slider's row – its title above it – have a surface's
+                // corners, concentric to the slider's button (macOS 26).
+                let radius = if h == 1 && w < 4 {
                     rect.h / 2.0
                 } else {
                     tokens::RADIUS_SURFACE
@@ -208,47 +226,39 @@ impl ControlCenter {
             .collect();
         let width = columns * (CELL + GAP) - GAP;
         let mut height = GAP + rows * (CELL + GAP) - GAP;
-        // The list below its tile's row, a surface's corners; the rows
-        // below move down.
-        let list = list.filter(|&(_, rows)| rows > 0);
-        if let Some((which, rows)) = list
-            && let Some(&(_, owner, _)) = tiles.iter().find(|t| t.0 == which.below())
-        {
+        // The module in the grid's place, its title a row above its rows,
+        // a surface's corners; taller than the grid, the popup grows.
+        if let Some((_, rows)) = module {
             let rect = Rect {
                 x: 0.0,
-                y: owner.y + owner.h + GAP,
+                y: GAP,
                 w: width,
-                h: rows as f32 * LIST_ROW + 2.0 * tokens::INSET,
+                h: (rows + 1) as f32 * LIST_ROW + 2.0 * tokens::INSET,
             };
-            for (_, r, _) in &mut tiles {
-                if r.y > owner.y {
-                    r.y += rect.h + GAP;
-                }
-            }
-            height += rect.h + GAP;
-            tiles.push((Tile::List, rect, tokens::RADIUS_SURFACE));
+            height = height.max(GAP + rect.h);
+            tiles = vec![(Tile::Module, rect, tokens::RADIUS_SURFACE)];
         }
         ControlCenter {
             tiles,
-            list,
+            module,
             size: (width as u32, height as u32),
         }
     }
 
-    /// The list open, if any.
-    pub fn list(&self) -> Option<List> {
-        self.list.map(|(which, _)| which)
+    /// The module open, if any.
+    pub fn module(&self) -> Option<Module> {
+        self.module.map(|(which, _)| which)
     }
 
-    /// The centres of the open list's rows, in the popup: where to click,
+    /// The centres of the open module's rows, in the popup: where to click,
     /// for the tests.
     pub fn rows(&self) -> Vec<(i32, i32)> {
-        let (Some(r), Some((_, rows))) = (self.tile(Tile::List), self.list) else {
+        let (Some(r), Some((_, rows))) = (self.tile(Tile::Module), self.module) else {
             return Vec::new();
         };
         (0..rows)
             .map(|i| {
-                let y = r.y + tokens::INSET + (i as f32 + 0.5) * LIST_ROW;
+                let y = r.y + tokens::INSET + (i as f32 + 1.5) * LIST_ROW;
                 ((r.x + r.w / 2.0) as i32, y as i32)
             })
             .collect()
@@ -310,17 +320,21 @@ impl ControlCenter {
             })),
             Tile::Sound => {
                 let sound = sound?;
-                let slider = Slider::of(r, sound.outputs.len() > 1);
-                if within_button(slider.speaker, at) {
+                let slider = Slider::of(r);
+                if within(slider.speaker, OUTPUTS, at) {
                     Some(Action::Mute(!sound.muted))
-                } else if slider.outputs.is_some_and(|o| within_button(o, at)) {
+                } else if within(slider.outputs, OUTPUTS, at) {
                     Some(Action::Outputs)
+                } else if within(slider.loud, OUTPUTS, at) {
+                    // Only a symbol, as macOS 26's.
+                    None
                 } else {
                     Some(Action::Volume(slider.volume_at(at.0)))
                 }
             }
-            Tile::List => {
-                let row = ((at.1 - r.y - tokens::INSET) / LIST_ROW).floor();
+            // Below the title, a row.
+            Tile::Module => {
+                let row = ((at.1 - r.y - tokens::INSET) / LIST_ROW).floor() - 1.0;
                 (row >= 0.0).then_some(Action::Row(row as usize))
             }
             // Without BlueZ there is nothing to switch or list.
@@ -328,7 +342,7 @@ impl ControlCenter {
             Tile::Bluetooth => {
                 let margin = ((r.h - BUTTON) / 2.0).round();
                 let button = [r.x + margin + BUTTON / 2.0, r.y + r.h / 2.0];
-                if within_button(button, at) {
+                if within(button, BUTTON, at) {
                     Some(Action::BluetoothPower)
                 } else {
                     Some(Action::Devices)
@@ -340,9 +354,9 @@ impl ControlCenter {
     }
 
     /// The volume a drag that began on the slider is at, at `x`.
-    pub fn volume_at(&self, x: f64, sound: &sound::Now) -> Option<f32> {
+    pub fn volume_at(&self, x: f64) -> Option<f32> {
         let r = self.tile(Tile::Sound)?;
-        Some(Slider::of(r, sound.outputs.len() > 1).volume_at(x as f32))
+        Some(Slider::of(r).volume_at(x as f32))
     }
 
     /// The tiles' content for the `network`, the devices' `chain`, the
@@ -392,8 +406,7 @@ impl ControlCenter {
                     if chain.stage(devices::Kind::Sound) == Some(Stage::Up) && sound.is_some() =>
                 {
                     if let Some(sound) = sound {
-                        let open = self.list() == Some(List::Outputs);
-                        slider(&mut scene, r, sound, open, appearance);
+                        slider(&mut scene, text, r, sound, appearance);
                     }
                 }
                 // Bluetooth, once BlueZ has the adapter: on – the accent –
@@ -444,17 +457,36 @@ impl ControlCenter {
                     let button = (p.fill_chosen, broken, p.ink_secondary);
                     greyed(&mut scene, text, r, button, title, state, appearance);
                 }
-                Tile::List => match self.list() {
-                    Some(List::Outputs) => {
-                        if let Some(sound) = sound {
-                            outputs(&mut scene, text, r, sound, appearance);
+                Tile::Module => {
+                    let Some(module) = self.module() else {
+                        continue;
+                    };
+                    // The title, a row above the rows.
+                    let p = tokens::palette(appearance);
+                    let title = text.layout(
+                        module.title(),
+                        &style(tokens::TEXT, tokens::SEMIBOLD, p.ink),
+                        None,
+                    );
+                    let middle = r.y + tokens::INSET + LIST_ROW / 2.0;
+                    let top = (middle - title.height() / 2.0).round();
+                    scene.text(&title, r.x + tokens::INSET, top);
+                    let rows = Rect {
+                        y: r.y + LIST_ROW,
+                        h: r.h - LIST_ROW,
+                        ..r
+                    };
+                    match module {
+                        Module::Outputs => {
+                            if let Some(sound) = sound {
+                                outputs(&mut scene, text, rows, sound, appearance);
+                            }
+                        }
+                        Module::Devices => {
+                            device_rows(&mut scene, text, rows, &bluetooth.rows, appearance);
                         }
                     }
-                    Some(List::Devices) => {
-                        device_rows(&mut scene, text, r, &bluetooth.rows, appearance);
-                    }
-                    None => {}
-                },
+                }
                 Tile::Appearance => {
                     let centre = [r.x + r.w / 2.0, r.y + r.h / 2.0];
                     // On – the accent – when dark is on, as macOS' switch.
@@ -486,22 +518,24 @@ fn button(scene: &mut Scene, centre: [f32; 2], disc: Color, symbol: &str, color:
     scene.symbol(symbol, centre[0] - half, centre[1] - half, SYMBOL, color);
 }
 
-/// The volume's row: the speaker (crossed out when muted, its waves by the
-/// level), the track filled up to the knob – grey when muted, as macOS' –
-/// and the outputs' arrow, down while their list is open.
-fn slider(scene: &mut Scene, r: Rect, sound: &sound::Now, open: bool, appearance: Appearance) {
+/// The sound tile: its title, the small speaker – slashed when muted –,
+/// the track filled up to the knob – grey when muted, as macOS' –, the loud
+/// speaker and the outputs' button.
+fn slider(scene: &mut Scene, text: &mut Text, r: Rect, sound: &sound::Now, appearance: Appearance) {
     let p = tokens::palette(appearance);
-    let s = Slider::of(r, sound.outputs.len() > 1);
+    let s = Slider::of(r);
+    let title = text.layout("Sound", &style(tokens::TEXT, tokens::SEMIBOLD, p.ink), None);
+    scene.text(&title, r.x + SIDE, r.y + tokens::INSET);
+    let half = SYMBOL as f32 / 2.0;
     let speaker = if sound.muted {
-        "speaker-x"
-    } else if sound.volume == 0.0 {
-        "speaker-none"
-    } else if sound.volume < 0.5 {
-        "speaker-low"
+        "speaker-slash"
     } else {
-        "speaker-high"
+        "speaker-none"
     };
-    button(scene, s.speaker, p.fill_chosen, speaker, p.ink);
+    for (symbol, at) in [(speaker, s.speaker), ("speaker-high", s.loud)] {
+        let (x, y) = ((at[0] - half).round(), (at[1] - half).round());
+        scene.symbol(symbol, x, y, SYMBOL, p.ink);
+    }
     let t = s.track;
     let knob = t.x + sound.volume * t.w;
     let fill = if sound.muted {
@@ -528,13 +562,12 @@ fn slider(scene: &mut Scene, r: Rect, sound: &sound::Now, open: bool, appearance
         fill,
     );
     scene.circle([knob, t.y + TRACK / 2.0], KNOB / 2.0, fill);
-    if let Some(at) = s.outputs {
-        let arrow = if open { "caret-down" } else { "caret-right" };
-        button(scene, at, p.fill_chosen, arrow, p.ink);
-    }
+    scene.circle(s.outputs, OUTPUTS / 2.0, p.fill_chosen);
+    let (x, y) = ((s.outputs[0] - half).round(), (s.outputs[1] - half).round());
+    scene.symbol("caret-right", x, y, SYMBOL, p.ink);
 }
 
-/// The outputs' list: each output, the one playing checked.
+/// The outputs' list: each output, cut to fit, the one playing checked.
 fn outputs(
     scene: &mut Scene,
     text: &mut Text,
@@ -551,12 +584,16 @@ fn outputs(
             let half = SYMBOL as f32 / 2.0;
             scene.symbol("check-bold", x, (middle - half).round(), SYMBOL, p.ink);
         }
-        let label = text.layout(
-            &output.label,
-            &style(tokens::TEXT, tokens::REGULAR, p.ink),
-            None,
-        );
+        // Cut to fit, as the devices' names.
         let left = x + SYMBOL as f32 + tokens::INSET / 2.0;
+        let style = style(tokens::TEXT, tokens::REGULAR, p.ink);
+        let label = fitted(
+            text,
+            &output.label,
+            &style,
+            r.x + r.w - tokens::INSET - left,
+        );
+        let label = text.layout(&label, &style, None);
         scene.text(&label, left, (middle - label.height() / 2.0).round());
     }
 }

@@ -227,8 +227,8 @@ fn pictures(
         wait_for_compositor_count(&shell, "brought back beize-terminal", back + 1)?;
         park(&qmp, screen)?;
     }
-    // Three apps in the dock, their windows over the terminals: the test
-    // client and Beize UI's sample, for a minute.
+    // Three apps in the dock, their windows over the terminals, below the
+    // control center: the test client and Beize UI's sample, for a minute.
     let (_, said) = shell.capture(
         "systemd-run --user --unit=gallery-client /run/t/beize-testclient --seconds 60 && \
          systemd-run --user --unit=gallery-ui /run/t/beize-ui-test --seconds 60 && echo STARTED",
@@ -240,11 +240,9 @@ fn pictures(
     wait_for_dock(&shell, |apps| apps.len() >= 3)?;
     for look in ["dark", "light"] {
         set_dark(&shell, &qmp, screen, look == "dark")?;
-        park(&qmp, screen)?;
-        shot(&format!("13-three-apps-{look}"))?;
         let (_, centre) = bar_buttons(&shell)?;
         open(&shell, &qmp, screen, centre, "ControlCenter open")?;
-        shot(&format!("14-control-center-over-windows-{look}"))?;
+        shot(&format!("13-control-center-over-windows-{look}"))?;
         close(&shell, &qmp, "ControlCenter closed")?;
     }
     bluetooth(&shell, &qmp, screen, &mut shot)?;
@@ -276,9 +274,10 @@ fn close(shell: &Shell, qmp: &Path, closed: &str) -> Result<()> {
 }
 
 /// Bluetooth (ADR 0035 §2): the test's two controllers, the other one named
-/// as people name things – long, so the list cuts it –; in each look the
-/// list with it nearby, the pairing's question, the list with it paired and
-/// connected; then the pairing is undone on both sides for the next look.
+/// as people name things – long, so the module cuts it –; in each look the
+/// devices' module with it nearby, the pairing's question, the grid with it
+/// paired and connected and the sound's outputs' module; then the pairing
+/// is undone on both sides for the next look.
 fn bluetooth(
     shell: &Shell,
     qmp: &Path,
@@ -306,9 +305,9 @@ fn bluetooth(
     let list = |shell: &Shell| -> Result<()> {
         let (_, centre) = bar_buttons(shell)?;
         open(shell, qmp, screen, centre, "ControlCenter open")?;
-        let opened = shell_count(shell, "control center: list Some(Devices)")?;
+        let opened = shell_count(shell, "control center: module Devices")?;
         click(qmp, screen, tile, 1)?;
-        wait_for_shell_count(shell, "control center: list Some(Devices)", opened + 1)?;
+        wait_for_shell_count(shell, "control center: module Devices", opened + 1)?;
         park(qmp, screen)
     };
     for look in ["light", "dark"] {
@@ -316,7 +315,7 @@ fn bluetooth(
         let nearby = said(shell, |l| l == "bluetooth: on; nearby 1")?;
         list(shell)?;
         wait_until(|| Ok(said(shell, |l| l == "bluetooth: on; nearby 1")? > nearby))?;
-        shot(&format!("15-bluetooth-nearby-{look}"))?;
+        shot(&format!("14-bluetooth-nearby-{look}"))?;
 
         // The pairing's question: a press on the device, below its heading.
         let rows = last_rows(shell)?;
@@ -329,14 +328,31 @@ fn bluetooth(
         click(qmp, screen, at, 1)?;
         wait_until(|| Ok(said(shell, |l| l.starts_with("Bluetooth dialog: confirm "))? > asked))?;
         park(qmp, screen)?;
-        shot(&format!("16-bluetooth-pairing-{look}"))?;
+        shot(&format!("15-bluetooth-pairing-{look}"))?;
         let connected = said(shell, |l| l.contains("(Connected)"))?;
         keys(qmp, &["ret"])?;
         wait_until(|| Ok(said(shell, |l| l.contains("(Connected)"))? > connected))?;
 
-        // Paired and connected: the tile names it, the list has it first.
-        list(shell)?;
-        shot(&format!("17-bluetooth-paired-{look}"))?;
+        // Paired and connected: the tile names it; beside the grid's sound
+        // tile.
+        let (_, centre) = bar_buttons(shell)?;
+        open(shell, qmp, screen, centre, "ControlCenter open")?;
+        shot(&format!("16-bluetooth-paired-{look}"))?;
+        // The sound's outputs: the button at the end of the sound tile, the
+        // fourth row – 16 from its side, 32 across, 12 above its bottom
+        // (os/beize-shell/src/control_center.rs: `Slider`).
+        let outputs = (
+            i32::try_from(left + CONTROL_CENTER_WIDTH - 32)?,
+            i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?,
+        );
+        open(
+            shell,
+            qmp,
+            screen,
+            outputs,
+            "control center: module Outputs",
+        )?;
+        shot(&format!("17-sound-outputs-{look}"))?;
         close(shell, qmp, "ControlCenter closed")?;
 
         // Undone on both sides, for the next look's pairing.

@@ -5,7 +5,7 @@
 //! it and it is ready for a frame.
 
 use super::*;
-use control_center::List;
+use control_center::Module;
 
 mod control;
 
@@ -78,7 +78,7 @@ pub(crate) struct Shell {
     bluetooth: bluetooth::Bluetooth,
     bluetooth_now: bluetooth::Now,
     // The control center's list open, and where its rows were said to be.
-    list_open: Option<List>,
+    module_open: Option<Module>,
     rows_said: Vec<(i32, i32)>,
     // The adapter searches for the open list.
     browsing: bool,
@@ -200,7 +200,7 @@ impl Shell {
             volume_drag: false,
             bluetooth_now: bluetooth.now(),
             bluetooth,
-            list_open: None,
+            module_open: None,
             rows_said: Vec::new(),
             browsing: false,
             look,
@@ -333,9 +333,9 @@ impl Shell {
         {
             self.close_menu();
         }
-        // While the devices' list is open and Bluetooth on, the adapter
+        // While the devices' module is open and Bluetooth on, the adapter
         // searches: told when that changes, not each turn.
-        let browse = self.list_open == Some(List::Devices)
+        let browse = self.module_open == Some(Module::Devices)
             && self.bluetooth_now.power == bluetooth::Power::On;
         if browse != self.browsing {
             self.browsing = browse;
@@ -385,11 +385,10 @@ impl Shell {
         info!("{which:?} closed");
         self.app.close(id);
         self.open_moved = false;
-        // The control center opens again with its lists closed, as macOS'
-        // modules.
+        // The control center opens again with its grid, as macOS'.
         if which == Open::ControlCenter {
             self.volume_drag = false;
-            if self.list_open.take().is_some() {
+            if self.module_open.take().is_some() {
                 self.control_center_changed();
             }
         }

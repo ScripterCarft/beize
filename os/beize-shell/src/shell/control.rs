@@ -1,5 +1,5 @@
 //! The shell's control center, as one turn handles it (`Shell::turn`): the
-//! devices' chain, the sound, Bluetooth, the list open below a tile, and a
+//! devices' chain, the sound, Bluetooth, the module open over the grid, and a
 //! press or drag in it. Its tiles and how they are drawn: `control_center`.
 
 use super::*;
@@ -68,9 +68,9 @@ impl Shell {
             None => info!("sound: none"),
             Some(_) => {}
         }
-        let list = self.shown_list();
+        let module = self.shown_module();
         self.sound_now = now;
-        if self.shown_list() != list {
+        if self.shown_module() != module {
             self.control_center_changed();
         } else {
             self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
@@ -99,44 +99,40 @@ impl Shell {
         if now.to_string() != self.bluetooth_now.to_string() {
             info!("bluetooth: {now}");
         }
-        let list = self.shown_list();
+        let module = self.shown_module();
         self.bluetooth_now = now;
-        if self.shown_list() != list {
+        if self.shown_module() != module {
             self.control_center_changed();
         } else {
             self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
         }
     }
 
-    /// The list as shown, with its rows: none while it is closed, or the
-    /// outputs' while there is no choice.
-    pub(super) fn shown_list(&self) -> Option<(List, usize)> {
-        match self.list_open? {
-            List::Outputs => match &self.sound_now {
-                Some(now) if now.outputs.len() > 1 => Some((List::Outputs, now.outputs.len())),
+    /// The module as shown, with its rows: none while it is closed, or the
+    /// outputs' while the sound server has none.
+    pub(super) fn shown_module(&self) -> Option<(Module, usize)> {
+        match self.module_open? {
+            Module::Outputs => match &self.sound_now {
+                Some(now) if !now.outputs.is_empty() => Some((Module::Outputs, now.outputs.len())),
                 _ => None,
             },
-            List::Devices => Some((List::Devices, self.bluetooth_now.rows.len())),
+            Module::Devices => Some((Module::Devices, self.bluetooth_now.rows.len())),
         }
     }
 
-    /// Opens `list` below its tile, or closes it if it is open; one at a
-    /// time.
-    pub(super) fn toggle_list(&mut self, list: List) {
-        self.list_open = if self.list_open == Some(list) {
-            None
-        } else {
-            Some(list)
-        };
-        info!("control center: list {:?}", self.list_open);
+    /// Opens `module` over the grid; it closes with the control center, as
+    /// macOS 26's.
+    pub(super) fn open_module(&mut self, module: Module) {
+        self.module_open = Some(module);
+        info!("control center: module {module:?}");
         self.control_center_changed();
     }
 
-    /// The control center anew, for the hardware there and the list open;
+    /// The control center anew, for the hardware there and the module open;
     /// open, it takes its new size where it is, drawn once the compositor
     /// configures it.
     pub(super) fn control_center_changed(&mut self) {
-        let control_center = ControlCenter::new(self.shown_list());
+        let control_center = ControlCenter::new(self.shown_module());
         let resized = control_center.size() != self.control_center.size();
         self.control_center = control_center;
         let Some((Open::ControlCenter, id)) = self.open else {
@@ -191,18 +187,18 @@ impl Shell {
                         self.volume_drag = true;
                         self.set_volume(volume);
                     }
-                    Some(control_center::Action::Outputs) => self.toggle_list(List::Outputs),
-                    Some(control_center::Action::Devices) => self.toggle_list(List::Devices),
+                    Some(control_center::Action::Outputs) => self.open_module(Module::Outputs),
+                    Some(control_center::Action::Devices) => self.open_module(Module::Devices),
                     Some(control_center::Action::BluetoothPower) => self.bluetooth.toggle(),
-                    Some(control_center::Action::Row(i)) => match self.control_center.list() {
-                        Some(List::Outputs) => {
+                    Some(control_center::Action::Row(i)) => match self.control_center.module() {
+                        Some(Module::Outputs) => {
                             let output = self.sound_now.as_ref().and_then(|n| n.outputs.get(i));
                             if let Some(output) = output.cloned() {
                                 info!("control center: output {}", output.label);
                                 self.sound.choose(&output);
                             }
                         }
-                        Some(List::Devices) => {
+                        Some(Module::Devices) => {
                             if let Some(row) = self.bluetooth_now.rows.get(i).cloned() {
                                 self.bluetooth.press(&row);
                             }
@@ -213,11 +209,7 @@ impl Shell {
                 }
             }
             Input::Pointer(Pointer::Motion(x, _)) if self.volume_drag => {
-                let volume = self
-                    .sound_now
-                    .as_ref()
-                    .and_then(|now| self.control_center.volume_at(*x, now));
-                if let Some(volume) = volume {
+                if let Some(volume) = self.control_center.volume_at(*x) {
                     self.set_volume(volume);
                 }
             }

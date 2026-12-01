@@ -343,9 +343,11 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
     say!("  ok: the volume keys step by a sixteenth and mute, up unmutes: {said}");
 
-    // The slider: the volume's row, the fourth below the network's, the
-    // Bluetooth's and the light/dark tile's, four cells wide; a press three
-    // quarters along it.
+    // The sound tile, the fourth row below the network's, the Bluetooth's
+    // and the light/dark tile's, four cells wide; its slider below its
+    // title, 48 from the tile's top (os/beize-shell/src/control_center.rs:
+    // `Slider`): the small speaker's centre 26 from its side, the track
+    // from 58 to 238 – a press three quarters along it.
     let (_, button) = bar_buttons(shell)?;
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", 1)?;
@@ -353,13 +355,8 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
     let left = SCREEN.0 - BAR_MARGIN - width;
     let top = MENU_BAR + CONTROL_CENTER_GAP;
-    let at = (
-        i32::try_from(left + width * 3 / 4)?,
-        i32::try_from(
-            top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + CONTROL_CENTER_TILE / 2,
-        )?,
-    );
-    click(qmp, SCREEN, at, 1)?;
+    let y = i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?;
+    click(qmp, SCREEN, (i32::try_from(left + 58 + 180 * 3 / 4)?, y), 1)?;
     let said = sound_said_after(shell, "% on ", "50 % on ")?;
     let shown: u32 = said
         .split(" %")
@@ -368,12 +365,32 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         .with_context(|| format!("the shell's volume is no number: {said}"))?;
     let (at_server, muted) = server(shell)?;
     ensure!(
-        (55..=95).contains(&shown) && at_server == shown && !muted,
-        "a press three quarters along the slider should set about 75 %, at the server as          shown ({at_server} %): {said}"
+        (65..=85).contains(&shown) && at_server == shown && !muted,
+        "a press three quarters along the slider should set about 75 %, at the server as \
+         shown ({at_server} %): {said}"
     );
+    say!("  ok: a press on the control center's slider set the volume the server has: {said}");
+
+    // The small speaker mutes and the level stays (Windows 11's quick
+    // settings); a second press unmutes at that level.
+    let speaker = (i32::try_from(left + 26)?, y);
+    for muted in [true, false] {
+        click(qmp, SCREEN, speaker, 1)?;
+        let want = if muted {
+            format!("{shown} % muted on ")
+        } else {
+            format!("{shown} % on ")
+        };
+        let said = sound_said(shell, &want)?;
+        ensure!(
+            server(shell)? == (shown, muted),
+            "a press on the speaker should leave {shown} % and muted {muted} at the server: \
+             {said}"
+        );
+    }
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "ControlCenter closed", 1)?;
-    say!("  ok: a press on the control center's slider set the volume the server has: {said}");
+    say!("  ok: a press on the speaker muted at {shown} %, a second one unmuted");
     Ok(())
 }
 
@@ -411,7 +428,7 @@ fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         )?,
     );
     click(qmp, SCREEN, tile, 1)?;
-    wait_for_shell_count(shell, "control center: list Some(Devices)", 1)?;
+    wait_for_shell_count(shell, "control center: module Devices", 1)?;
     let said = bluetooth_said(shell, "on", "nearby 1")?;
     ensure!(
         !said.contains("paired"),
@@ -424,7 +441,7 @@ fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         lines == ["b true", "b true"],
         "while the list is open, the adapter should search and be visible: {lines:?}"
     );
-    say!("  ok: the devices' list opened; the adapter searched and found the other: {said}");
+    say!("  ok: the devices' module opened; the adapter searched and found the other: {said}");
 
     // Its rows: the heading "Nearby Devices", then hci1.
     let rows = rows_said(shell, 2)?;

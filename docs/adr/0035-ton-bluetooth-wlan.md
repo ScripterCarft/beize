@@ -98,9 +98,9 @@ WLAN-Teil unter NetworkManager.
   antwortet der Broker. Die Shell weckt BlueZ nie per D-Bus-Aktivierung, sie folgt seinem
   Namen auf dem Bus.
 - **Im Kontrollzentrum:** Der Knopf der Kachel schaltet ein und aus, der Rest der Kachel
-  öffnet die Geräteliste darunter (GNOMEs Schnelleinstellungen, das Modul von macOS 26). Sie
+  öffnet das Bluetooth-Modul (§5, „Module“). Es
   zeigt „My Devices“ – ein Druck verbindet oder trennt – und, wie die Schnelleinstellungen
-  von Windows 11, „Nearby Devices“: ein Druck koppelt. Solange die Liste offen ist, sucht der
+  von Windows 11, „Nearby Devices“: ein Druck koppelt. Solange das Modul offen ist, sucht der
   Adapter und ist für andere sichtbar, wie die Bluetooth-Einstellungen von macOS und GNOME,
   solange sie offen sind. Geräte ohne eigenen Namen fehlen (für Menschen nur eine Adresse,
   wie bei macOS und Windows), die nächsten stehen oben (nach Signal), höchstens acht, bis das
@@ -226,14 +226,26 @@ die Firmware für sie.
   macOS. Ein Druck ist ein Sechzehntel, wie die 16 Stufen von macOS; lauter hebt Stumm auf.
   Gehaltene Tasten wiederholen noch nicht (der Compositor wiederholt keine Tasten; kommt mit
   der Rückmeldung). Die Rückmeldung auf dem Bildschirm gestaltet das Facelift.
-- **Der Regler** im Kontrollzentrum: der Lautsprecher am Anfang schaltet stumm, ein Druck oder
-  Ziehen auf dem Regler setzt die Lautstärke, die Anzeige folgt dem Finger; mit mehr als
-  einer Ausgabe klappt der Pfeil am Ende ihre Liste darunter auf (wie GNOMEs Schnell-
-  einstellungen und das Ton-Modul von macOS 26). Beim Ziehen geht immer nur ein Wert hinaus;
-  der neueste wartet, bis der Server geantwortet hat (ein Ereignis, kein Timer).
+- **Der Regler** im Kontrollzentrum, wie die Ton-Kachel von macOS 26 (Besitzer, 1.12.): Titel
+  „Sound“ über dem Regler, links das kleine Lautsprecher-Symbol ohne Scheibe, rechts das
+  laute, am Ende der Knopf für die Ausgaben (öffnet ihr Modul, auch bei nur einer Ausgabe,
+  wie macOS). Ein Druck auf den kleinen Lautsprecher schaltet stumm, die Lautstärke bleibt
+  stehen, ein zweiter hebt es auf – das hat macOS nicht (dort nur die Stummtaste), Vorbild
+  ist der Lautsprecher der Schnelleinstellungen von Windows 11; stumm ist er durchgestrichen.
+  Ein Druck oder Ziehen auf dem Regler setzt die Lautstärke, die Anzeige folgt dem Finger.
+  Beim Ziehen geht immer nur ein Wert hinaus; der neueste wartet, bis der Server geantwortet
+  hat (ein Ereignis, kein Timer). Fürs Facelift: in Ruhe nur der Balken, beim Ziehen der
+  Knopf als Kapsel, wie macOS 26.
+- **Module** (Besitzer, 1.12., macOS 26: „auf ein Objekt klicken, um weitere Optionen zu
+  zeigen“): Was mehr zeigt als eine Kachel – Bluetooths Geräte, die Ausgaben, WLANs Netze
+  (Schritt 4.5) –, öffnet ein Modul über dem Kontrollzentrum: Titel und Zeilen, so breit wie
+  das Raster und an seiner Stelle; das Raster weicht, das Kontrollzentrum behält seine Größe,
+  außer das Modul ist höher. Eines zugleich; ein Klick daneben schließt das Kontrollzentrum,
+  das wieder mit dem Raster aufgeht, wie macOS. Das Aufzoomen aus der Kachel und der
+  Schalter im Kopf des Moduls kommen mit dem Facelift.
 - Kacheln im Kontrollzentrum, im Layout des Besitzers (28.10., wie macOS 26):
   - Netzwerk oben links (2 × 1), mit WLAN;
-  - darunter Bluetooth (2 × 1) mit Geräteliste;
+  - darunter Bluetooth (2 × 1), Geräte im Modul;
   - rechts der Medienspieler (2 × 2, über MPRIS);
   - darunter Hell/Dunkel als Kreis;
   - dann Helligkeit und Lautstärke als Zeilen über alle vier Spalten, die Lautstärke mit dem
