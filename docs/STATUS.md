@@ -71,8 +71,9 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **Als Nächstes: 4.4b, dann 4.5 WLAN.** 4.4b (Besitzer 1.12., Bild seines macOS-26-
-     Kontrollzentrums): **Die Geräteliste kommt aus dem Raster heraus.** Im Kontrollzentrum
+   - **Als Nächstes: 4.4b, dann 4.5 WLAN.** 4.4b (Besitzer 1.12.; Vorlage: sein Bild des
+     macOS-26-Kontrollzentrums, `D:\beize-ref\macos26-kontrollzentrum.jpg`, so wie es dort
+     ist): **Die Geräteliste kommt aus dem Raster heraus.** Im Kontrollzentrum
      steht nur die Bluetooth-Kachel (2 × 1: Knopf ein/aus, Name, Zustand). Ein Klick auf die
      Kachel (nicht den Knopf) öffnet ein **Modul, das über dem Kontrollzentrum aufploppt**
      (aus der Kachel heraus aufgezoomt, darübergelegt, wie macOS 26: „auf ein Objekt klicken,
