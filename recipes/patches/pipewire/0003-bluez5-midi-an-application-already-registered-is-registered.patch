@@ -1,0 +1,87 @@
+From 6f8ce783f99eab4dd4c692a7a275f9f3f03f472a Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Tue, 1 Dec 2026 17:05:05 +0100
+Subject: [PATCH] bluez5: midi: an application already registered is registered
+
+The MIDI enumerator and server register their GATT application once per
+GattManager1 proxy. GDBusObjectManagerClient replaces an interface's
+proxy when the object is reported again: when bluetoothd starts after
+PipeWire, it announces its adapters with InterfacesAdded and lists them
+once more in the GetManagedObjects() reply that follows the new name
+owner. The second proxy registers again, and BlueZ answers
+org.bluez.Error.AlreadyExists, logged as an error for each adapter.
+
+BlueZ answers so only to the sender that registered the same path
+(gatt-database.c, match_app), so the application is registered: take the
+answer as success.
+---
+ spa/plugins/bluez5/midi-enum.c   | 14 ++++++++++++++
+ spa/plugins/bluez5/midi-server.c | 14 ++++++++++++++
+ spa/plugins/bluez5/midi.h        |  1 +
+ 3 files changed, 29 insertions(+)
+
+diff --git a/spa/plugins/bluez5/midi-enum.c b/spa/plugins/bluez5/midi-enum.c
+index dafc99e..58c0d05 100644
+--- a/spa/plugins/bluez5/midi-enum.c
++++ b/spa/plugins/bluez5/midi-enum.c
+@@ -473,6 +473,20 @@ static void manager_register_application_reply(GObject *source_object, GAsyncRes
+ 		goto done;
+ 	}
+ 	if (err) {
++		gchar *remote = g_dbus_error_get_remote_error(err);
++		bool registered = spa_streq(remote, BLUEZ_ERROR_ALREADY_EXISTS);
++
++		g_free(remote);
++		/* BlueZ answers so only to the sender that registered this path:
++		 * the adapter's GattManager1 got a new proxy (its objects listed
++		 * again after BlueZ appeared), the application is registered. */
++		if (registered) {
++			spa_log_debug(impl->log, "%s.RegisterApplication(): already registered",
++					BLUEZ_GATT_MANAGER_INTERFACE);
++			g_error_free(err);
++			manager->registered = true;
++			goto done;
++		}
+ 		spa_log_error(impl->log, "%s.RegisterApplication() failed: %s",
+ 				BLUEZ_GATT_MANAGER_INTERFACE,
+ 				err->message);
+diff --git a/spa/plugins/bluez5/midi-server.c b/spa/plugins/bluez5/midi-server.c
+index 1333f45..e68736e 100644
+--- a/spa/plugins/bluez5/midi-server.c
++++ b/spa/plugins/bluez5/midi-server.c
+@@ -356,6 +356,20 @@ static void manager_register_application_reply(GObject *source_object, GAsyncRes
+ 		goto done;
+ 	}
+ 	if (err) {
++		gchar *remote = g_dbus_error_get_remote_error(err);
++		bool registered = spa_streq(remote, BLUEZ_ERROR_ALREADY_EXISTS);
++
++		g_free(remote);
++		/* BlueZ answers so only to the sender that registered this path:
++		 * the adapter's GattManager1 got a new proxy (its objects listed
++		 * again after BlueZ appeared), the application is registered. */
++		if (registered) {
++			spa_log_debug(impl->log, "%s.RegisterApplication(): already registered",
++					BLUEZ_GATT_MANAGER_INTERFACE);
++			g_error_free(err);
++			manager->registered = true;
++			goto done;
++		}
+ 		spa_log_error(impl->log, "%s.RegisterApplication() failed: %s",
+ 				BLUEZ_GATT_MANAGER_INTERFACE,
+ 				err->message);
+diff --git a/spa/plugins/bluez5/midi.h b/spa/plugins/bluez5/midi.h
+index bfe1e2a..f37f83b 100644
+--- a/spa/plugins/bluez5/midi.h
++++ b/spa/plugins/bluez5/midi.h
+@@ -19,6 +19,7 @@
+ #define BLUEZ_ADAPTER_INTERFACE		BLUEZ_SERVICE ".Adapter1"
+ #define BLUEZ_DEVICE_INTERFACE		BLUEZ_SERVICE ".Device1"
+ #define BLUEZ_GATT_MANAGER_INTERFACE	BLUEZ_SERVICE ".GattManager1"
++#define BLUEZ_ERROR_ALREADY_EXISTS	BLUEZ_SERVICE ".Error.AlreadyExists"
+ #define BLUEZ_GATT_PROFILE_INTERFACE	BLUEZ_SERVICE ".GattProfile1"
+ #define BLUEZ_GATT_SERVICE_INTERFACE	BLUEZ_SERVICE ".GattService1"
+ #define BLUEZ_GATT_CHR_INTERFACE	BLUEZ_SERVICE ".GattCharacteristic1"
+-- 
+2.53.0
+

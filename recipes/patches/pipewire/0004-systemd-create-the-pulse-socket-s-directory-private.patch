@@ -1,0 +1,33 @@
+From 8f4b1a85a67fbdeded6cdf171de0320709ccf21c Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Tue, 1 Dec 2026 17:07:41 +0100
+Subject: [PATCH] systemd: create the pulse socket's directory private
+
+libpulse wants %t/pulse to be 0700 and makes it so before it connects
+(pa_get_runtime_dir() -> pa_make_secure_dir(), fchmod()). systemd creates
+the directory for pipewire-pulse.socket with DirectoryMode='s default,
+0755, so the first client changes it. A client that may not - one whose
+sandbox mounts /run/user read-only (ProtectHome=read-only) - fails to
+connect: "Failed to create secure directory".
+
+Let systemd create it as libpulse wants it, as PulseAudio's daemon made
+its runtime directory.
+---
+ src/daemon/systemd/user/pipewire-pulse.socket | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/daemon/systemd/user/pipewire-pulse.socket b/src/daemon/systemd/user/pipewire-pulse.socket
+index 1ae5eda..668eeb2 100644
+--- a/src/daemon/systemd/user/pipewire-pulse.socket
++++ b/src/daemon/systemd/user/pipewire-pulse.socket
+@@ -6,6 +6,7 @@ Conflicts=pulseaudio.socket
+ [Socket]
+ Priority=6
+ ListenStream=%t/pulse/native
++DirectoryMode=0700
+ 
+ [Install]
+ WantedBy=sockets.target
+-- 
+2.53.0
+

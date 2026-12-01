@@ -1,0 +1,38 @@
+From f3923c90e15ca4a5ef5682e2ba71646f6d572b54 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Tue, 1 Dec 2026 16:58:11 +0100
+Subject: [PATCH] bluez5: don't warn when bluetoothd is not running
+
+The monitor asks BlueZ for its objects without auto start, so that
+PipeWire does not start bluetoothd itself. Where bluetoothd runs only
+with an adapter (bluetooth.target, as systemd's udev rule wakes it), a
+computer without Bluetooth has none, and every start of the session
+logs "BlueZ system service is not available" as a warning.
+
+That is no failure: the monitor subscribes to NameOwnerChanged for
+org.bluez and lists the objects once bluetoothd appears, as it does
+when an adapter is plugged in later. Log it at info level, saying that
+PipeWire waits for it.
+---
+ spa/plugins/bluez5/bluez5-dbus.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/spa/plugins/bluez5/bluez5-dbus.c b/spa/plugins/bluez5/bluez5-dbus.c
+index a228c79..30015b4 100644
+--- a/spa/plugins/bluez5/bluez5-dbus.c
++++ b/spa/plugins/bluez5/bluez5-dbus.c
+@@ -6964,7 +6964,10 @@ static void get_managed_objects_reply(DBusPendingCall *pending, void *user_data)
+ 	}
+ 
+ 	if (dbus_message_is_error(r, DBUS_ERROR_NAME_HAS_NO_OWNER)) {
+-		spa_log_warn(monitor->log, "BlueZ system service is not available");
++		/* bluetoothd runs only with an adapter on many systems, and is
++		 * not activated from here (no auto start): NameOwnerChanged
++		 * lists the objects once it appears. */
++		spa_log_info(monitor->log, "BlueZ system service is not running, waiting for it");
+ 		return;
+ 	}
+ 
+-- 
+2.53.0
+

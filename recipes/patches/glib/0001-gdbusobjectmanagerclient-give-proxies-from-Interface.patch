@@ -1,0 +1,45 @@
+From 581cde62c37243b5b0f7914f451b5b5062629148 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Tue, 1 Dec 2026 17:02:06 +0100
+Subject: [PATCH] gdbusobjectmanagerclient: give proxies from InterfacesAdded a
+ destination
+
+When the manager's name gets a new owner, on_notify_g_name_owner() sets
+priv->name_owner to NULL, subscribes to the new owner's signals and
+calls GetManagedObjects(); the owner is stored only once that returns.
+A service that adds objects right after taking its name - bluetoothd
+announcing its adapters - sends InterfacesAdded within that window, and
+add_interfaces() then makes the interface proxies with a NULL g-name.
+
+Their method calls go out without a destination and reach the message
+bus itself: PipeWire's BLE MIDI server, started before bluetoothd,
+gets "org.freedesktop.DBus.Error.UnknownMethod: Invalid method call"
+from dbus-broker for GattManager1.RegisterApplication().
+
+The signal's sender is the new owner (the signals are subscribed for
+it), so use it, and priv->name_owner only where there is no sender (a
+peer-to-peer connection).
+---
+ gio/gdbusobjectmanagerclient.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/gio/gdbusobjectmanagerclient.c b/gio/gdbusobjectmanagerclient.c
+index 4b9f93d..3831bc6 100644
+--- a/gio/gdbusobjectmanagerclient.c
++++ b/gio/gdbusobjectmanagerclient.c
+@@ -1792,7 +1792,11 @@ on_control_proxy_g_signal (GDBusProxy   *proxy,
+                      "(&o@a{sa{sv}})",
+                      &object_path,
+                      &ifaces_and_properties);
+-      add_interfaces (manager, object_path, ifaces_and_properties, manager->priv->name_owner);
++      /* The signal comes from the remote manager itself. After its name
++       * changed owner, priv->name_owner stays NULL until GetManagedObjects()
++       * returns, and proxies made in between would have no destination. */
++      add_interfaces (manager, object_path, ifaces_and_properties,
++                      sender_name != NULL ? sender_name : manager->priv->name_owner);
+       g_variant_unref (ifaces_and_properties);
+     }
+   else if (g_strcmp0 (signal_name, "InterfacesRemoved") == 0)
+-- 
+2.53.0
+
