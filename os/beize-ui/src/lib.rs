@@ -24,6 +24,7 @@ pub use beize_draw::{
 };
 pub use desktop::{
     Density, DesktopPlace, DesktopWindow, DesktopWindowId, Glass, GlassShape, Shadow, SwitcherNews,
+    VolumeKey,
 };
 pub use input::{Input, Key, KeyState, Keysym, Modifiers};
 pub use offscreen::Offscreen;

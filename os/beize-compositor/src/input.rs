@@ -25,6 +25,7 @@ use tracing::warn;
 
 use crate::apps;
 use crate::decorations::Hit;
+use crate::shell_v1::VolumeKey;
 use crate::state::State;
 use crate::switcher::SwitcherKey;
 use crate::windows::Arrow;
@@ -79,6 +80,7 @@ enum Action {
     Arrow(Arrow),
     SwitcherStart(isize),
     Switcher(SwitcherKey),
+    Volume(VolumeKey),
 }
 
 fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
@@ -161,6 +163,8 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
         Some(Action::Close | Action::Arrow(_)) => {}
         Some(Action::SwitcherStart(by)) => state.switcher_start(by),
         Some(Action::Switcher(key)) => state.switcher_key(key),
+        // Past fullscreen windows and dialogs, as macOS' volume keys.
+        Some(Action::Volume(key)) => state.tell_volume_key(key),
         None => {}
     }
     // Alt let go, which went to the window whole: the choice.
@@ -186,13 +190,20 @@ fn switcher_key(sym: Keysym) -> Option<SwitcherKey> {
 /// owner's, 31.10.), Super+Shift+3 for a screenshot
 /// (macOS' ⌘⇧3; the key's own level, whatever Shift makes of it) and Print
 /// alone (Windows, GNOME), Alt+F4 to close the active window and Super+arrows
-/// to snap it (Windows, ADR 0028 §7). The letter counts as a Latin
+/// to snap it (Windows, ADR 0028 §7), and the volume keys with any
+/// modifiers, for the shell (ADR 0035 §5). The letter counts as a Latin
 /// layout among the loaded ones has it (Smithay), so with Russian next to
 /// US the key stays where it is, as in GNOME.
 fn action(modifiers: &ModifiersState, sym: Keysym, latin: Option<Keysym>) -> Option<Action> {
     let first = Keysym::XF86_Switch_VT_1.raw();
     if (first..=Keysym::XF86_Switch_VT_12.raw()).contains(&sym.raw()) {
         return Some(Action::SwitchVt(sym.raw() - first + 1));
+    }
+    match sym {
+        Keysym::XF86_AudioRaiseVolume => return Some(Action::Volume(VolumeKey::Up)),
+        Keysym::XF86_AudioLowerVolume => return Some(Action::Volume(VolumeKey::Down)),
+        Keysym::XF86_AudioMute => return Some(Action::Volume(VolumeKey::Mute)),
+        _ => {}
     }
     let only_ctrl_alt = modifiers.ctrl && modifiers.alt && !modifiers.shift && !modifiers.logo;
     let only_super = modifiers.logo && !modifiers.ctrl && !modifiers.alt && !modifiers.shift;

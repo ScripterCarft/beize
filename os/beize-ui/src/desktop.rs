@@ -111,6 +111,14 @@ pub enum DesktopPlace {
     Previous,
 }
 
+/// A volume key the compositor took for the shell (`App::take_volume_keys`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumeKey {
+    Up,
+    Down,
+    Mute,
+}
+
 /// The switcher (Alt+Tab) as the compositor last said (`App::desktop_switcher`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SwitcherNews {
@@ -134,6 +142,8 @@ pub(crate) struct Desktop {
     pub(crate) menu_bar_backdrop: Option<Appearance>,
     /// The Beize menu's key was pressed since the app last heard.
     pub(crate) beize_menu_key: bool,
+    /// The volume keys pressed since the app last heard, in order.
+    pub(crate) volume_keys: Vec<VolumeKey>,
 }
 
 /// The glass asked for below the app's windows.
@@ -156,6 +166,7 @@ impl Desktop {
             appearance: Appearance::Light,
             menu_bar_backdrop: None,
             beize_menu_key: false,
+            volume_keys: Vec::new(),
         }
     }
 
@@ -423,6 +434,17 @@ impl Dispatch<BeizeShellV1, ()> for State {
             }
             beize_shell_v1::Event::BeizeMenu => {
                 desktop.beize_menu_key = true;
+                return;
+            }
+            beize_shell_v1::Event::VolumeKey { key } => {
+                if let WEnum::Value(key) = key {
+                    desktop.volume_keys.push(match key {
+                        beize_shell_v1::VolumeKey::Up => VolumeKey::Up,
+                        beize_shell_v1::VolumeKey::Down => VolumeKey::Down,
+                        beize_shell_v1::VolumeKey::Mute => VolumeKey::Mute,
+                        _ => return,
+                    });
+                }
                 return;
             }
             beize_shell_v1::Event::MenuBarBackdrop { tone } => {

@@ -123,7 +123,21 @@ die Firmware für sie.
   gehen denselben Weg. Ein eigener Weg über libpipewire müsste nachbauen, wie WirePlumber die
   Lautstärke auf Gerät und Knoten verteilt; über `pipewire-pulse` ist genau das der
   meistgetestete Pfad des Linux-Desktops. libpulse hängt am Ereigniskreis der Shell (`turn()`,
-  eine Quelle mehr).
+  eine Quelle mehr): `pa_mainloop_api` über `turn()`, wie libpulses `pa_glib_mainloop` es
+  GNOME und KDE auf ihre GLib-Schleife legt – ohne Thread; libpulses Deskriptoren sind Wachen
+  des `dispatch`, seine Zeitgeber dessen Frist. Eine Ausgabe ist ein Sink, oder je Anschluss
+  eines Sinks mit mehreren (Lautsprecher und Kopfhörer einer Karte) ein Eintrag, wie GNOME sie
+  listet; ein Anschluss ohne Stecker ist keine. Geht der Server (pipewire-pulse beendet),
+  verbindet die Shell neu – wie libgvc –, aber nur, wenn die Verbindung schon bereit war.
+- **Die Shell spricht ab der Anmeldung mit `pipewire-pulse`** (wie GNOME Shell): PipeWire und
+  WirePlumber laufen also in jeder Sitzung, nicht erst mit der ersten App. Das legte drei
+  Fehler frei, die nur auftreten, wenn PipeWire vor bluetoothd oder in einer Sandbox
+  verbindet; jeder ist ein eigener Upstream-Fix, den Beize trägt, bis Upstream ihn hat
+  (`recipes/patches/README.md`): `pipewire-pulse.socket` legt `%t/pulse` mit 0700 an
+  (libpulse ändert den Modus sonst selbst und scheitert, wo `/run/user` schreibgeschützt
+  ist); kein Warnen, solange bluetoothd nicht läuft (PipeWire wartet darauf ohnehin); GLibs
+  Objektmanager gibt Proxys aus `InterfacesAdded` ein Ziel, und PipeWires BLE-MIDI nimmt
+  „AlreadyExists“ als registriert.
 - **Systemklänge** liegen einmal im Sample-Cache von `pipewire-pulse`
   (`pa_context_play_sample`, so spielt libcanberra unter GNOME): sofort hörbar, nichts wird je
   Klang neu gelesen oder dekodiert. Welche Klänge es gibt und wie sie klingen, entscheidet das
@@ -153,8 +167,16 @@ die Firmware für sie.
     eigener Weg über `/dev/i2c-*`, wird vor dem Bau verglichen.
   - Ein Monitor nimmt nur etwa alle 50 ms einen Befehl an. Der Regler schickt deshalb immer
     den neuesten Wert, sobald der vorige angekommen ist: ein Ereignis, kein Timer.
-- **Tasten:** Die Lautstärke- und Stummtasten (`XF86Audio…`) gibt der Compositor an die Shell,
-  auch über Vollbild. Die Rückmeldung auf dem Bildschirm gestaltet das Facelift.
+- **Tasten:** Die Lautstärke- und Stummtasten (`XF86Audio…`) gibt der Compositor an die Shell
+  (`beize_shell_v1.volume_key`), mit jeder Umschalttaste, auch über Vollbild und Dialoge, wie
+  macOS. Ein Druck ist ein Sechzehntel, wie die 16 Stufen von macOS; lauter hebt Stumm auf.
+  Gehaltene Tasten wiederholen noch nicht (der Compositor wiederholt keine Tasten; kommt mit
+  der Rückmeldung). Die Rückmeldung auf dem Bildschirm gestaltet das Facelift.
+- **Der Regler** im Kontrollzentrum: der Lautsprecher am Anfang schaltet stumm, ein Druck oder
+  Ziehen auf dem Regler setzt die Lautstärke, die Anzeige folgt dem Finger; mit mehr als
+  einer Ausgabe klappt der Pfeil am Ende ihre Liste darunter auf (wie GNOMEs Schnell-
+  einstellungen und das Ton-Modul von macOS 26). Beim Ziehen geht immer nur ein Wert hinaus;
+  der neueste wartet, bis der Server geantwortet hat (ein Ereignis, kein Timer).
 - Kacheln im Kontrollzentrum, im Layout des Besitzers (28.10., wie macOS 26):
   - Netzwerk oben links (2 × 1), mit WLAN;
   - darunter Bluetooth (2 × 1) mit Geräteliste;
@@ -250,7 +272,8 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
   ell (iwds Bibliothek, eigenes Rezept wie bei Fedora und Arch), iwd. Neue Dienste in `security.toml`: rtkit-daemon, bluetoothd, iwd (jeweils so gehärtet,
   wie ihre Units es zulassen); PipeWire, pipewire-pulse und WirePlumber unter
   `[user-exposure]`. Die User-Units in `user.preset`. `running-units.txt` ändert sich nicht:
-  Ohne App läuft nichts davon (Sockets, D-Bus-Aktivierung von rtkit).
+  Vor der Anmeldung läuft nichts davon (Sockets, D-Bus-Aktivierung von rtkit); in einer
+  Desktop-Sitzung läuft PipeWire ab der Anmeldung (§5).
 - **Kernel:** Ton (`snd-hda-intel` mit Realtek-, HDMI- und generischem Codec, `snd-usb-audio`),
   Bluetooth (`btusb`, `btintel`, `hci_vhci`), WLAN (`iwlwifi` MVM und MLD, `mac80211`,
   `cfg80211`, `mac80211_hwsim`) und die Kernel-Krypto, die iwd über `AF_ALG` und `keyctl`

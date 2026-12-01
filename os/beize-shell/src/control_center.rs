@@ -16,9 +16,14 @@
 //! light/dark below that, then brightness and volume. There are no empty
 //! tiles (§5): Bluetooth and volume show when their hardware is there
 //! (ADR 0035 §6), and say where its chain breaks – no driver, cannot start
-//! (`devices`); what they do comes with BlueZ and libpulse (ADR 0035,
-//! step 4). Media and brightness come with MPRIS and logind. Rows left
+//! (`devices`). Media and brightness come with MPRIS and logind. Rows left
 //! empty close up.
+//!
+//! The volume (ADR 0035 §5) is a slider once the sound server answers: the
+//! speaker at its start mutes, a press or drag on it sets the volume, and
+//! with more than one output the arrow at its end opens their list below
+//! it, as GNOME's quick settings and macOS 26's sound module do. Its looks
+//! are the facelift's (Phase D).
 
 use beize_ui::tokens::{self, ON_ACCENT};
 use beize_ui::{
@@ -26,6 +31,7 @@ use beize_ui::{
 };
 
 use crate::network::{Kind, Status};
+use crate::sound;
 use beize_devices::{self as devices, Chain, Stage};
 
 /// A cell of the grid.
@@ -40,6 +46,11 @@ const SYMBOL: u32 = 5 * tokens::GRID as u32;
 const TOGGLE_SYMBOL: u32 = 7 * tokens::GRID as u32;
 /// Between a title and the line below it.
 const LINE_GAP: f32 = 2.0;
+/// The volume's track and its knob.
+const TRACK: f32 = 2.0 * tokens::GRID;
+const KNOB: f32 = 5.0 * tokens::GRID;
+/// A row of the outputs' list: a menu's row (`beize_ui::menu`).
+const LIST_ROW: f32 = 7.0 * tokens::GRID;
 
 /// The tiles there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +60,8 @@ enum Tile {
     Appearance,
     /// The volume's row.
     Sound,
+    /// The outputs' list, below the volume when opened.
+    Outputs,
 }
 
 /// The layout's rows.
@@ -66,11 +79,61 @@ const LAYOUT: [(Option<Tile>, u32, u32, u32, u32); 6] = [
     (Some(Tile::Sound), 0, 4, 4, 1),
 ];
 
-/// What a click in the control center does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a press in the control center does.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     /// Switch to the other appearance.
     Appearance(Appearance),
+    /// Mute the output, or no more.
+    Mute(bool),
+    /// Set the volume, 0 to 1; a drag follows (`volume_at`).
+    Volume(f32),
+    /// Open the outputs' list, or close it.
+    Outputs,
+    /// Play on the output of this row.
+    Output(usize),
+}
+
+/// Where the volume's parts lie in its row: the speaker's button, the
+/// track (the knob's centre runs along it), the outputs' button if any.
+struct Slider {
+    speaker: [f32; 2],
+    track: Rect,
+    outputs: Option<[f32; 2]>,
+}
+
+impl Slider {
+    fn of(r: Rect, outputs: bool) -> Slider {
+        let margin = ((r.h - BUTTON) / 2.0).round();
+        let y = r.y + r.h / 2.0;
+        let speaker = [r.x + margin + BUTTON / 2.0, y];
+        let outputs = outputs.then(|| [r.x + r.w - margin - BUTTON / 2.0, y]);
+        let start = r.x + margin + BUTTON + tokens::INSET + KNOB / 2.0;
+        let end = match outputs {
+            Some(o) => o[0] - BUTTON / 2.0 - tokens::INSET - KNOB / 2.0,
+            None => r.x + r.w - margin - KNOB / 2.0,
+        };
+        Slider {
+            speaker,
+            track: Rect {
+                x: start,
+                y: (y - TRACK / 2.0).round(),
+                w: end - start,
+                h: TRACK,
+            },
+            outputs,
+        }
+    }
+
+    /// The volume at `x`, held to the track's ends.
+    fn volume_at(&self, x: f32) -> f32 {
+        ((x - self.track.x) / self.track.w).clamp(0.0, 1.0)
+    }
+}
+
+fn within_button(centre: [f32; 2], (x, y): (f32, f32)) -> bool {
+    let (dx, dy) = (x - centre[0], y - centre[1]);
+    dx * dx + dy * dy <= (BUTTON / 2.0) * (BUTTON / 2.0)
 }
 
 pub struct ControlCenter {
@@ -80,12 +143,14 @@ pub struct ControlCenter {
 }
 
 impl ControlCenter {
-    /// The tiles for the hardware in `chain`.
-    pub fn new(chain: &Chain) -> ControlCenter {
+    /// The tiles for the hardware in `chain`, and the outputs' list with
+    /// `outputs` rows when it is open (none: closed).
+    pub fn new(chain: &Chain, outputs: usize) -> ControlCenter {
         let there = |tile: Tile| match tile {
             Tile::Network | Tile::Appearance => true,
             Tile::Bluetooth => chain.stage(devices::Kind::Bluetooth).is_some(),
             Tile::Sound => chain.stage(devices::Kind::Sound).is_some(),
+            Tile::Outputs => false,
         };
         let shown: Vec<_> = LAYOUT
             .iter()
@@ -99,7 +164,7 @@ impl ControlCenter {
         let rows = (0..ROWS).filter(|&r| used(r)).count() as f32;
         // As wide as the columns used, so it lies under its button.
         let columns = shown.iter().map(|t| t.1 + t.3).max().unwrap_or(1) as f32;
-        let tiles = shown
+        let mut tiles: Vec<(Tile, Rect, f32)> = shown
             .iter()
             .map(|&(tile, col, row, w, h)| {
                 let rect = Rect {
@@ -119,7 +184,20 @@ impl ControlCenter {
             })
             .collect();
         let width = columns * (CELL + GAP) - GAP;
-        let height = GAP + rows * (CELL + GAP) - GAP;
+        let mut height = GAP + rows * (CELL + GAP) - GAP;
+        // The outputs' list below the volume, a surface's corners.
+        if outputs > 0
+            && let Some(&(_, sound, _)) = tiles.iter().find(|t| t.0 == Tile::Sound)
+        {
+            let rect = Rect {
+                x: sound.x,
+                y: height + GAP,
+                w: sound.w,
+                h: outputs as f32 * LIST_ROW + 2.0 * tokens::INSET,
+            };
+            height = rect.y + rect.h;
+            tiles.push((Tile::Outputs, rect, tokens::RADIUS_SURFACE));
+        }
         ControlCenter {
             tiles,
             size: (width as u32, height as u32),
@@ -154,31 +232,67 @@ impl ControlCenter {
         }
     }
 
-    /// What a click at `(x, y)` does, on a desktop in `appearance`.
-    pub fn click(&self, (x, y): (f64, f64), appearance: Appearance) -> Option<Action> {
-        let (x, y) = (x as f32, y as f32);
-        let (tile, _, _) = self
+    fn tile(&self, which: Tile) -> Option<Rect> {
+        self.tiles
+            .iter()
+            .find(|(t, ..)| *t == which)
+            .map(|&(_, r, _)| r)
+    }
+
+    /// What a press at `(x, y)` does, on a desktop in `appearance`, with
+    /// the `sound` as it is.
+    pub fn press(
+        &self,
+        (x, y): (f64, f64),
+        appearance: Appearance,
+        sound: Option<&sound::Now>,
+    ) -> Option<Action> {
+        let at = (x as f32, y as f32);
+        let (tile, r, _) = *self
             .tiles
             .iter()
-            .find(|(_, r, _)| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)?;
+            .find(|(_, r, _)| at.0 >= r.x && at.0 < r.x + r.w && at.1 >= r.y && at.1 < r.y + r.h)?;
         match tile {
             Tile::Appearance => Some(Action::Appearance(match appearance {
                 Appearance::Light => Appearance::Dark,
                 Appearance::Dark => Appearance::Light,
             })),
-            // Its details come with Wi-Fi, Bluetooth's and the volume's
-            // with BlueZ and libpulse (ADR 0035, step 4).
-            Tile::Network | Tile::Bluetooth | Tile::Sound => None,
+            Tile::Sound => {
+                let sound = sound?;
+                let slider = Slider::of(r, sound.outputs.len() > 1);
+                if within_button(slider.speaker, at) {
+                    Some(Action::Mute(!sound.muted))
+                } else if slider.outputs.is_some_and(|o| within_button(o, at)) {
+                    Some(Action::Outputs)
+                } else {
+                    Some(Action::Volume(slider.volume_at(at.0)))
+                }
+            }
+            Tile::Outputs => {
+                let row = ((at.1 - r.y - tokens::INSET) / LIST_ROW).floor();
+                (row >= 0.0).then_some(Action::Output(row as usize))
+            }
+            // Its details come with Wi-Fi, Bluetooth's with BlueZ (ADR 0035,
+            // step 4).
+            Tile::Network | Tile::Bluetooth => None,
         }
     }
 
-    /// The tiles' content for the `network`, the devices' `chain` and the
-    /// `appearance`; the rest is transparent, the glass below shows.
+    /// The volume a drag that began on the slider is at, at `x`.
+    pub fn volume_at(&self, x: f64, sound: &sound::Now) -> Option<f32> {
+        let r = self.tile(Tile::Sound)?;
+        Some(Slider::of(r, sound.outputs.len() > 1).volume_at(x as f32))
+    }
+
+    /// The tiles' content for the `network`, the devices' `chain`, the
+    /// `sound` and the `appearance`; the rest is transparent, the glass
+    /// below shows.
     pub fn draw(
         &self,
         text: &mut Text,
         network: Status,
         chain: &Chain,
+        sound: Option<&sound::Now>,
         appearance: Appearance,
     ) -> Scene {
         let p = tokens::palette(appearance);
@@ -212,9 +326,18 @@ impl ControlCenter {
                     let button = (disc, symbol, color);
                     capsule(&mut scene, text, r, button, title, Some(state), appearance);
                 }
-                // Until BlueZ and libpulse: the hardware's chain only. Where
-                // it breaks the symbol is crossed out, as the network's
-                // without a connection.
+                // The volume, once the sound server answered with an output.
+                Tile::Sound
+                    if chain.stage(devices::Kind::Sound) == Some(Stage::Up) && sound.is_some() =>
+                {
+                    if let Some(sound) = sound {
+                        let open = self.tile(Tile::Outputs).is_some();
+                        slider(&mut scene, r, sound, open, appearance);
+                    }
+                }
+                // Until BlueZ, and the volume without its server: the
+                // hardware's chain only. Where it breaks the symbol is
+                // crossed out, as the network's without a connection.
                 Tile::Bluetooth | Tile::Sound => {
                     let (kind, title, symbol, broken) = if tile == Tile::Bluetooth {
                         (
@@ -231,6 +354,11 @@ impl ControlCenter {
                     let state = (stage != Stage::Up).then(|| stage.words());
                     let button = (p.fill_chosen, symbol, p.ink);
                     capsule(&mut scene, text, r, button, title, state, appearance);
+                }
+                Tile::Outputs => {
+                    if let Some(sound) = sound {
+                        outputs(&mut scene, text, r, sound, appearance);
+                    }
                 }
                 Tile::Appearance => {
                     let centre = [r.x + r.w / 2.0, r.y + r.h / 2.0];
@@ -256,6 +384,88 @@ impl ControlCenter {
     }
 }
 
+/// A round button: disc and symbol.
+fn button(scene: &mut Scene, centre: [f32; 2], disc: Color, symbol: &str, color: Color) {
+    scene.circle(centre, BUTTON / 2.0, disc);
+    let half = SYMBOL as f32 / 2.0;
+    scene.symbol(symbol, centre[0] - half, centre[1] - half, SYMBOL, color);
+}
+
+/// The volume's row: the speaker (crossed out when muted, its waves by the
+/// level), the track filled up to the knob – grey when muted, as macOS' –
+/// and the outputs' arrow, down while their list is open.
+fn slider(scene: &mut Scene, r: Rect, sound: &sound::Now, open: bool, appearance: Appearance) {
+    let p = tokens::palette(appearance);
+    let s = Slider::of(r, sound.outputs.len() > 1);
+    let speaker = if sound.muted {
+        "speaker-x"
+    } else if sound.volume == 0.0 {
+        "speaker-none"
+    } else if sound.volume < 0.5 {
+        "speaker-low"
+    } else {
+        "speaker-high"
+    };
+    button(scene, s.speaker, p.fill_chosen, speaker, p.ink);
+    let t = s.track;
+    let knob = t.x + sound.volume * t.w;
+    let fill = if sound.muted {
+        p.ink_secondary
+    } else {
+        p.accent
+    };
+    scene.rounded(
+        Rect {
+            x: t.x - KNOB / 2.0,
+            w: t.w + KNOB,
+            ..t
+        },
+        TRACK / 2.0,
+        p.fill_chosen,
+    );
+    scene.rounded(
+        Rect {
+            x: t.x - KNOB / 2.0,
+            w: knob - t.x + KNOB / 2.0,
+            ..t
+        },
+        TRACK / 2.0,
+        fill,
+    );
+    scene.circle([knob, t.y + TRACK / 2.0], KNOB / 2.0, fill);
+    if let Some(at) = s.outputs {
+        let arrow = if open { "caret-down" } else { "caret-right" };
+        button(scene, at, p.fill_chosen, arrow, p.ink);
+    }
+}
+
+/// The outputs' list: each output, the one playing checked.
+fn outputs(
+    scene: &mut Scene,
+    text: &mut Text,
+    r: Rect,
+    sound: &sound::Now,
+    appearance: Appearance,
+) {
+    let p = tokens::palette(appearance);
+    let x = r.x + tokens::INSET;
+    for (i, output) in sound.outputs.iter().enumerate() {
+        let y = r.y + tokens::INSET + i as f32 * LIST_ROW;
+        let middle = y + LIST_ROW / 2.0;
+        if sound.chosen == Some(i) {
+            let half = SYMBOL as f32 / 2.0;
+            scene.symbol("check-bold", x, (middle - half).round(), SYMBOL, p.ink);
+        }
+        let label = text.layout(
+            &output.label,
+            &style(tokens::TEXT, tokens::REGULAR, p.ink),
+            None,
+        );
+        let left = x + SYMBOL as f32 + tokens::INSET / 2.0;
+        scene.text(&label, left, (middle - label.height() / 2.0).round());
+    }
+}
+
 /// A capsule's content: its round button – disc, symbol and the symbol's
 /// colour – at its left end, the title beside it and the line below, or
 /// the title alone in the middle.
@@ -271,9 +481,7 @@ fn capsule(
     let p = tokens::palette(appearance);
     let margin = ((r.h - BUTTON) / 2.0).round();
     let centre = [r.x + margin + BUTTON / 2.0, r.y + r.h / 2.0];
-    scene.circle(centre, BUTTON / 2.0, disc);
-    let half = SYMBOL as f32 / 2.0;
-    scene.symbol(symbol, centre[0] - half, centre[1] - half, SYMBOL, color);
+    button(scene, centre, disc, symbol, color);
     let x = r.x + margin + BUTTON + tokens::INSET;
     let title = text.layout(title, &style(tokens::TEXT, tokens::SEMIBOLD, p.ink), None);
     let line = line.map(|line| {

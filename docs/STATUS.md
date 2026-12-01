@@ -71,8 +71,8 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **Als Nächstes: 4.3 Ton** (libpulse-FFI an `turn()`, Lautstärke-Zeile statt der
-     Platzhalter-Zeile, Ausgabe wählen, XF86Audio-Tasten).
+   - **Als Nächstes: 4.4 Bluetooth** (unten). 4.2b ist gepusht und grün (CI 46505536657);
+     4.3 liegt mit dem Doku-Commit fbe6408 lokal, Push nach dem Gate.
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
@@ -121,9 +121,20 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
         `beize-ui` nannte `os/beize-varlink` nicht (Änderungen dort bauten die Shell nicht
         neu); ein `bz`-Test prüft jetzt jedes Rezept gegen die Pfad-Abhängigkeiten seiner
         Crates. `sha2` 0.11.2 wurde zurückgezogen → 0.11.3 (eigener Commit).
-     3. Ton: libpulse-FFI (`libpulse-dev` liegt im Buildroot) an `turn()`; Lautstärke,
-        Stumm, Ausgabe wählen; XF86Audio-Tasten vom Compositor über beize-shell-v1, auch
-        über Vollbild. Systemklänge erst, wenn das Facelift Klänge wählt.
+     3. **erledigt** (1.12.): Ton (ADR 0035 §5). `beize-shell` `sound`: libpulse über einen
+        `pa_mainloop_api`-Adapter auf `turn()` (wie `pa_glib_mainloop`, ohne Thread),
+        Abonnement auf Sinks/Server/Karten, Ausgaben je Sink oder Anschluss wie GNOME,
+        Lautstärke (beim Ziehen immer nur ein Wert unterwegs), Stumm, Vorgabe-Ausgabe; neu
+        verbinden nur nach einer Verbindung, die bereit war. Kontrollzentrum: Regler mit
+        Lautsprecher (stumm) und Pfeil, der die Ausgaben aufklappt. Tasten: der Compositor
+        nimmt `XF86Audio…` mit jeder Umschalttaste (`beize_shell_v1.volume_key`), 1/16 je
+        Druck wie macOS, lauter hebt Stumm auf. Smoke `sound`: Änderung von außen, Tasten,
+        Klick auf den Regler, alles gegen `pactl`. Weil die Shell ab der Anmeldung mit
+        pipewire-pulse spricht, startet PipeWire vor bluetoothd und in einer Sandbox: drei
+        Upstream-Fixes (PipeWire 0002–0004, GLib 0001; `docs/upstream.md`), je mit Gegenprobe
+        (ohne den Fix rot aus genau seinem Grund). Offen: gehaltene Lautstärketasten
+        wiederholen nicht (kommt mit der Rückmeldung im Facelift); Systemklänge, wenn das
+        Facelift Klänge wählt; der GLib-Fix braucht vor dem Senden einen Test in GLib.
      4. Bluetooth: BlueZ über ObjectManager, Kachel mit Geräteliste, Agent1, Suchen/
         Koppeln/Verbinden asynchron. Smoke: zwei btvirt-Controller finden und koppeln sich.
         BlueZ lässt jeden Nutzer an `org.bluez` (`bluetooth.conf`).

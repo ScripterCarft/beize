@@ -791,7 +791,7 @@ pub(super) fn left_mean(screen: &Image) -> f64 {
 pub(super) const MENU_LIGHT: u32 = 200;
 /// Where the bar's buttons are, as the shell said last: the Beize menu's
 /// and the control center's (the clock's width moves it).
-pub(super) fn bar_buttons(shell: &Shell) -> Result<((i32, i32), (i32, i32))> {
+pub(in crate::vm::smoke) fn bar_buttons(shell: &Shell) -> Result<((i32, i32), (i32, i32))> {
     let line = wait_for_shell_line(shell, |l| l.starts_with("menu bar buttons: "))?;
     let (_, lines) = shell.capture(&format!("{SHELL_SAID} | grep '^menu bar buttons: '"))?;
     let line = lines

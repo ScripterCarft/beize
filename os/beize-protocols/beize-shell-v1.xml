@@ -125,6 +125,21 @@
       </description>
     </event>
 
+    <enum name="volume_key">
+      <entry name="up" value="0" summary="XF86AudioRaiseVolume"/>
+      <entry name="down" value="1" summary="XF86AudioLowerVolume"/>
+      <entry name="mute" value="2" summary="XF86AudioMute"/>
+    </enum>
+
+    <event name="volume_key">
+      <description summary="a volume key was pressed">
+        The shell changes the default output's volume. The compositor takes
+        these keys whatever has the keyboard – a fullscreen window, a dialog
+        – as macOS does (ADR 0035 §5).
+      </description>
+      <arg name="key" type="uint" enum="volume_key"/>
+    </event>
+
     <request name="dialog">
       <description summary="a surface of the shell's is a dialog">
         It appears and goes as one (ADR 0032): growing in from 94 % as it

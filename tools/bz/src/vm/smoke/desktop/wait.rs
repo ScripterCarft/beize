@@ -10,7 +10,11 @@ pub(super) fn shell_count(shell: &Shell, line: &str) -> Result<usize> {
 }
 
 /// Waits until the shell said `line` at least `count` times in this boot.
-pub(super) fn wait_for_shell_count(shell: &Shell, line: &str, count: usize) -> Result<()> {
+pub(in crate::vm::smoke) fn wait_for_shell_count(
+    shell: &Shell,
+    line: &str,
+    count: usize,
+) -> Result<()> {
     let deadline = Instant::now() + SCREEN_TIMEOUT;
     loop {
         let (_, lines) = shell.capture(SHELL_SAID)?;
@@ -266,7 +270,7 @@ pub(super) fn wait_for_control_center_grown(shell: &Shell, nth: usize) -> Result
     Ok(())
 }
 
-pub(super) fn wait_for_compositor_line(shell: &Shell, line: &str) -> Result<String> {
+pub(in crate::vm::smoke) fn wait_for_compositor_line(shell: &Shell, line: &str) -> Result<String> {
     let (_, lines) = shell.capture(&format!(
         "for i in $(seq 300); do journalctl --user -b -u beize-compositor.service -o cat \
          | grep -qx '{line}' && break; sleep 0.2; done; \

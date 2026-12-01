@@ -121,7 +121,7 @@ const POINTER_SIZE: usize = 24;
 
 /// The menu bar along the top of the screen (os/beize-draw, `measures`);
 /// windows lie below it.
-const MENU_BAR: usize = 32;
+pub(in crate::vm::smoke) const MENU_BAR: usize = 32;
 /// Where the active app's name and its menus are, the system's Window with
 /// them: the left end of the bar, at most this wide (the shell's journal says
 /// which name it shows, `SHELL_SAID`).
@@ -400,7 +400,11 @@ impl Phases {
 }
 
 pub(super) use self::animations::animations;
+// For the sound test: the control center's place, its button, the waits.
 pub(super) use self::gallery::gallery;
+pub(super) use self::glass::{BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE};
+pub(super) use self::menus::bar_buttons;
+pub(super) use self::wait::{wait_for_compositor_line, wait_for_shell_count};
 
 pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     let mut phases = Phases(Instant::now());

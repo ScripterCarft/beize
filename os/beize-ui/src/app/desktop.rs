@@ -28,8 +28,6 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// How light it is behind the menu bar (`watch_desktop`): light wants
-    /// dark ink. The appearance's until the compositor has measured it.
     /// Whether the Beize menu's key was pressed since the last asked.
     pub fn take_beize_menu_key(&mut self) -> bool {
         self.state
@@ -38,6 +36,18 @@ impl App {
             .is_some_and(|d| std::mem::take(&mut d.beize_menu_key))
     }
 
+    /// The volume keys pressed since the last asked, in order
+    /// (`watch_desktop`).
+    pub fn take_volume_keys(&mut self) -> Vec<crate::VolumeKey> {
+        self.state
+            .desktop
+            .as_mut()
+            .map(|d| std::mem::take(&mut d.volume_keys))
+            .unwrap_or_default()
+    }
+
+    /// How light it is behind the menu bar (`watch_desktop`): light wants
+    /// dark ink. The appearance's until the compositor has measured it.
     pub fn menu_bar_backdrop(&self) -> Appearance {
         self.state
             .desktop

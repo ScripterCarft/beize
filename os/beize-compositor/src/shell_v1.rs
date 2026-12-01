@@ -15,6 +15,7 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
+pub use beize_protocols::shell::server::beize_shell_v1::VolumeKey;
 use beize_protocols::shell::server::beize_shell_v1::{self, BeizeShellV1};
 use beize_protocols::shell::server::beize_window_v1::{self, BeizeWindowV1};
 use smithay::desktop::Window;
@@ -379,6 +380,13 @@ impl State {
     pub fn tell_beize_menu(&mut self) {
         for instance in &self.shell_windows.instances {
             instance.beize_menu();
+        }
+    }
+
+    /// A volume key: the shell changes the volume (ADR 0035 §5).
+    pub fn tell_volume_key(&mut self, key: VolumeKey) {
+        for instance in &self.shell_windows.instances {
+            instance.volume_key(key);
         }
     }
 

@@ -260,9 +260,9 @@ pub(super) const GLASS_DENSE_DARK: f64 = 0.94;
 /// tiles below the bar and a gap, cells of 76 with the inset between them;
 /// as wide as its columns used, two while network and light/dark are its
 /// only tiles; its right edge where the menu bar's margin ends.
-pub(super) const CONTROL_CENTER_GAP: usize = 12;
-pub(super) const CONTROL_CENTER_TILE: usize = 76;
-pub(super) const BAR_MARGIN: usize = 20;
+pub(in crate::vm::smoke) const CONTROL_CENTER_GAP: usize = 12;
+pub(in crate::vm::smoke) const CONTROL_CENTER_TILE: usize = 76;
+pub(in crate::vm::smoke) const BAR_MARGIN: usize = 20;
 pub(super) const CONTROL_CENTER_WIDTH: usize = 2 * CONTROL_CENTER_TILE + CONTROL_CENTER_GAP;
 
 /// The control center's first tile's top left corner.

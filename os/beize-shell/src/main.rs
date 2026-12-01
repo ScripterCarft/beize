@@ -37,9 +37,11 @@ mod dock;
 mod menus;
 mod network;
 mod shell;
+mod sound;
 mod switcher;
 
 use std::collections::HashMap;
+use std::os::fd::BorrowedFd;
 use std::process::ExitCode;
 
 use beize_systemd::login::{self, Power};

@@ -23,17 +23,26 @@
 //! events, not a timer); the HDA controller released by its driver, as
 //! iwlwifi releases a device whose firmware fails, cannot start, and is up
 //! again once bound.
+//!
+//! The shell's volume (ADR 0035 §5): it hears a volume set elsewhere
+//! (libpulse's subscription); the volume keys, which the compositor takes for
+//! it, step by a sixteenth and mute (up unmutes, as macOS'); a press on the
+//! control center's slider sets the volume the server then has.
 
 use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 
+use super::desktop::{
+    BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons,
+    wait_for_compositor_line, wait_for_shell_count,
+};
 use super::{Installed, radio};
 use crate::paths::Paths;
 use crate::say;
 use crate::vm::console::{
-    Answers, OWNER_CONSOLE_CREDENTIALS, SMOKE_PASSWORD, SMOKE_USER, german_presses, keys,
+    Answers, OWNER_CONSOLE_CREDENTIALS, SMOKE_PASSWORD, SMOKE_USER, click, german_presses, keys,
 };
 use crate::vm::debug::Shell;
 use crate::vm::machine::{DESKTOP_MEMORY_MIB, test_medium};
@@ -48,6 +57,8 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
     machine.sound = true;
     // The desktop runs (the display session); its memory, as in its tests.
     machine.memory_mib = DESKTOP_MEMORY_MIB;
+    // A press on the control center lands on the pixel (`console::click`).
+    machine.tablet = true;
     ensure!(
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
@@ -72,7 +83,7 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
              p=$(systemctl --user show -P MainPID pipewire.service); \
              for t in /proc/$p/task/*; do echo \"$(cat $t/comm) $(cut -d' ' -f41 $t/stat)\"; done; \
              pkcheck --action-id org.freedesktop.RealtimeKit1.acquire-real-time --process $p; \
-             echo pkcheck=$?",
+             echo pkcheck=$?;              journalctl --user -b -o cat -n 40 -u beize-shell.service",
         )?;
         for line in lines {
             say!("  | {line}");
@@ -214,6 +225,10 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
     say!("  ok: the shell saw the Bluetooth and Wi-Fi test devices come, up");
 
+    // With them the control center has its rows: network, Bluetooth,
+    // light/dark, volume.
+    volume(shell, qmp)?;
+
     // All of it without a warning: no plugin missing, no request refused.
     let (_, lines) = shell.capture(&format!(
         "journalctl -b -p warning -o cat --no-hostname _SYSTEMD_USER_UNIT=pipewire.service \
@@ -262,6 +277,126 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
     say!("  ok: released by its driver the sound card cannot start, bound again it is up");
     Ok(())
+}
+
+/// The shell's volume against the server's (`pactl`), each step said by
+/// both: set elsewhere, by the keys, by a press on the slider.
+fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    sound_said(shell, " on ")?;
+    pactl(shell, "set-sink-volume @DEFAULT_SINK@ 50%")?;
+    let said = sound_said(shell, "50 % on ")?;
+    ensure!(
+        server(shell)? == (50, false),
+        "the server does not have the volume set (50 %): {said}"
+    );
+    say!("  ok: the shell heard a volume set elsewhere: {said}");
+
+    // A sixteenth down from 8/16: 7/16, 44 %.
+    keys(qmp, &["volumedown"])?;
+    let said = sound_said(shell, "44 % on ")?;
+    ensure!(
+        server(shell)? == (44, false),
+        "the volume key down should leave 7/16 (44 %) at the server: {said}"
+    );
+    keys(qmp, &["audiomute"])?;
+    let said = sound_said(shell, "44 % muted on ")?;
+    ensure!(
+        server(shell)? == (44, true),
+        "the mute key should mute the output: {said}"
+    );
+    // Up unmutes, and a sixteenth up: 8/16.
+    keys(qmp, &["volumeup"])?;
+    let said = sound_said(shell, "50 % on ")?;
+    ensure!(
+        server(shell)? == (50, false),
+        "the volume key up should unmute and leave 8/16 (50 %): {said}"
+    );
+    say!("  ok: the volume keys step by a sixteenth and mute, up unmutes: {said}");
+
+    // The slider: the volume's row, the fourth below the network's, the
+    // Bluetooth's and the light/dark tile's, four cells wide; a press three
+    // quarters along it.
+    let (_, button) = bar_buttons(shell)?;
+    click(qmp, SCREEN, button, 1)?;
+    wait_for_shell_count(shell, "ControlCenter open", 1)?;
+    wait_for_compositor_line(shell, "animation: control center appeared")?;
+    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
+    let left = SCREEN.0 - BAR_MARGIN - width;
+    let top = MENU_BAR + CONTROL_CENTER_GAP;
+    let at = (
+        i32::try_from(left + width * 3 / 4)?,
+        i32::try_from(
+            top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + CONTROL_CENTER_TILE / 2,
+        )?,
+    );
+    click(qmp, SCREEN, at, 1)?;
+    let said = sound_said_after(shell, "% on ", "50 % on ")?;
+    let shown: u32 = said
+        .split(" %")
+        .next()
+        .and_then(|v| v.parse().ok())
+        .with_context(|| format!("the shell's volume is no number: {said}"))?;
+    let (at_server, muted) = server(shell)?;
+    ensure!(
+        (55..=95).contains(&shown) && at_server == shown && !muted,
+        "a press three quarters along the slider should set about 75 %, at the server as          shown ({at_server} %): {said}"
+    );
+    keys(qmp, &["esc"])?;
+    wait_for_shell_count(shell, "ControlCenter closed", 1)?;
+    say!("  ok: a press on the control center's slider set the volume the server has: {said}");
+    Ok(())
+}
+
+/// The screen of the test's machine (QEMU's).
+const SCREEN: (usize, usize) = (1280, 800);
+
+/// The shell's last `sound:` line once it holds `part` (os/beize-shell,
+/// `sound`): `<volume> %[ muted] on <output>`.
+fn sound_said(shell: &Shell, part: &str) -> Result<String> {
+    sound_said_after(shell, part, "")
+}
+
+/// As `sound_said`, once the line is no longer the one that began with
+/// `before` (the shell said something new).
+fn sound_said_after(shell: &Shell, part: &str, before: &str) -> Result<String> {
+    let (_, lines) = shell.capture(&format!(
+        "said() {{ journalctl --user -b -u beize-shell.service -o cat \
+         | grep '^sound: ' | tail -n 1; }}; \
+         for i in $(seq 300); do l=$(said); case \"$l\" in *'{part}'*) \
+         case \"$l\" in 'sound: {before}'*) [ -z '{before}' ] && break;; *) break;; esac;; \
+         esac; sleep 0.2; done; said"
+    ))?;
+    let line = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("sound: "))
+        .with_context(|| format!("the shell said nothing of the sound: {lines:?}"))?;
+    ensure!(
+        line.contains(part),
+        "the shell's sound should hold {part:?}: {line}"
+    );
+    Ok(line.to_owned())
+}
+
+fn pactl(shell: &Shell, args: &str) -> Result<()> {
+    let (status, lines) = shell.capture(&format!("{PACTL} {args}"))?;
+    ensure!(status == 0, "pactl {args}: {lines:?}");
+    Ok(())
+}
+
+/// The default output's volume (its first channel, in %) and mute, as the
+/// server has them.
+fn server(shell: &Shell) -> Result<(u32, bool)> {
+    let (_, lines) = shell.capture(&format!(
+        "{PACTL} get-sink-volume @DEFAULT_SINK@; {PACTL} get-sink-mute @DEFAULT_SINK@"
+    ))?;
+    let volume = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("Volume: "))
+        .and_then(|l| l.split(" / ").nth(1))
+        .and_then(|v| v.trim().trim_end_matches('%').parse().ok())
+        .with_context(|| format!("pactl said no volume: {lines:?}"))?;
+    let muted = lines.iter().any(|l| l == "Mute: yes");
+    Ok((volume, muted))
 }
 
 /// The devices of the shell's last `devices:` line (os/beize-shell,

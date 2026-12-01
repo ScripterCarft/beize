@@ -12,6 +12,8 @@ struct Turn {
     /// Which of `ready` are networkd's and the device service's watches.
     network_at: Option<usize>,
     devices_at: Option<usize>,
+    /// Where libpulse's watches begin in `ready`, and how many.
+    sound_at: (usize, usize),
     desktop: bool,
     bar: beize_ui::Events,
     dock: beize_ui::Events,
@@ -61,6 +63,13 @@ pub(crate) struct Shell {
     // last without the service.
     devices: Option<beize_devices::Watch>,
     chain: beize_devices::Chain,
+    // Sound (ADR 0035 §5): libpulse on this loop; the sound as last said,
+    // none without a server or an output; a drag on the volume going on,
+    // and the outputs' list open.
+    sound: sound::Sound,
+    sound_now: Option<sound::Now>,
+    volume_drag: bool,
+    outputs_open: bool,
     look: BarLook,
     appearance: Appearance,
     backdrop: Appearance,
@@ -171,8 +180,12 @@ impl Shell {
             monitor,
             network,
             devices,
-            control_center: ControlCenter::new(&chain),
+            control_center: ControlCenter::new(&chain, 0),
             chain,
+            sound: sound::Sound::new(),
+            sound_now: None,
+            volume_drag: false,
+            outputs_open: false,
             look,
             bar_shown: false,
             dock_shown: false,
@@ -217,6 +230,18 @@ impl Shell {
             watches.push(Watch::Read(m.fd()));
             watches.len() - 1
         });
+        let sound_watches = self.sound.watches();
+        let sound_at = (watches.len(), sound_watches.len());
+        for (fd, wait) in sound_watches {
+            // SAFETY: libpulse keeps the descriptor open while its event
+            // lives, and frees events only from its callbacks, which run
+            // after this turn's wait (`sound::mainloop`).
+            let fd = unsafe { BorrowedFd::borrow_raw(fd) };
+            watches.push(match wait {
+                sound::Wait::Read => Watch::Read(fd),
+                sound::Wait::Write => Watch::Write(fd),
+            });
+        }
         let (auth_fds, auth_watched) = match &self.auth {
             Some(auth) => {
                 let (fds, watched) = auth.watches(watches.len());
@@ -227,7 +252,7 @@ impl Shell {
         watches.extend(auth_fds.into_iter().map(Watch::Read));
         let mut dispatched = self
             .app
-            .dispatch(None, &watches)
+            .dispatch(self.sound.timeout(), &watches)
             .map_err(|e| e.to_string())?;
         drop(watches);
         // Apps the dock starts, once their activation tokens are made.
@@ -249,6 +274,7 @@ impl Shell {
             ready: std::mem::take(&mut dispatched.ready),
             network_at,
             devices_at,
+            sound_at,
             desktop: dispatched.desktop,
         };
         if turn.bar.closed || turn.dock.closed {
@@ -258,6 +284,7 @@ impl Shell {
         }
         self.timers(&turn)?;
         self.devices_changed(&turn);
+        self.sound_changed(&turn);
         self.look_changes();
         let active_changed = self.desktop_changed(&turn);
         self.switcher(&turn);
@@ -317,6 +344,14 @@ impl Shell {
         info!("{which:?} closed");
         self.app.close(id);
         self.open_moved = false;
+        // The control center opens again with the outputs' list closed, as
+        // macOS' sound module.
+        if which == Open::ControlCenter {
+            self.volume_drag = false;
+            if std::mem::take(&mut self.outputs_open) {
+                self.control_center_changed();
+            }
+        }
         self.on_menu = None;
         self.beize_menu = Menu::new(beize_menu_entries());
         self.dock_menu = None;
@@ -349,8 +384,7 @@ impl Shell {
     }
 
     /// The devices' chain as the device service sends it: the control center
-    /// gets the tiles for the hardware there; open, it takes its new size
-    /// where it is, drawn once the compositor configures it. If the service
+    /// gets the tiles for the hardware there. If the service
     /// ends a subscription that worked (it was stopped), the shell asks once
     /// more; one that ends before its first answer is broken (the journal
     /// says why), and the chain stays as it was.
@@ -382,7 +416,59 @@ impl Shell {
         }
         info!("devices: {now}");
         self.chain = now;
-        let control_center = ControlCenter::new(&self.chain);
+        self.control_center_changed();
+    }
+
+    /// What libpulse heard this turn, and the volume keys: the control
+    /// center shows the sound as it is now. While a drag sets the volume,
+    /// the journal hears the sound only once it is let go.
+    fn sound_changed(&mut self, turn: &Turn) {
+        let (start, count) = turn.sound_at;
+        let ready: Vec<usize> = turn
+            .ready
+            .iter()
+            .filter(|&&i| i >= start && i < start + count)
+            .map(|&i| i - start)
+            .collect();
+        self.sound.dispatch(&ready);
+        for key in self.app.take_volume_keys() {
+            info!("volume key {key:?}");
+            self.sound.key(key);
+        }
+        let Some(now) = self.sound.take_changed() else {
+            return;
+        };
+        if now == self.sound_now {
+            return;
+        }
+        match &now {
+            Some(now) if !self.volume_drag => info!("sound: {now}"),
+            None => info!("sound: none"),
+            Some(_) => {}
+        }
+        let rows = self.shown_outputs();
+        self.sound_now = now;
+        if self.shown_outputs() != rows {
+            self.control_center_changed();
+        } else {
+            self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
+        }
+    }
+
+    /// The rows of the outputs' list as shown: none while it is closed or
+    /// there is no choice.
+    fn shown_outputs(&self) -> usize {
+        match &self.sound_now {
+            Some(now) if self.outputs_open && now.outputs.len() > 1 => now.outputs.len(),
+            _ => 0,
+        }
+    }
+
+    /// The control center anew, for the hardware there and the outputs'
+    /// list; open, it takes its new size where it is, drawn once the
+    /// compositor configures it.
+    fn control_center_changed(&mut self) {
+        let control_center = ControlCenter::new(&self.chain, self.shown_outputs());
         let resized = control_center.size() != self.control_center.size();
         self.control_center = control_center;
         let Some((Open::ControlCenter, id)) = self.open else {
@@ -404,6 +490,82 @@ impl Shell {
         }
         self.app.set_input(id, Some(&self.control_center.input()));
         self.redraw_open = true;
+    }
+
+    /// A press, a drag or a release in the open control center: the
+    /// appearance, and the sound – the volume follows the finger at once,
+    /// before the server's answer (ADR 0035 §5).
+    fn control_center_input(&mut self, input: &Input) {
+        match input {
+            Input::Pointer(Pointer::Button {
+                button: Button::Left,
+                pressed: true,
+            }) => {
+                let Some(at) = self.on_menu else {
+                    return;
+                };
+                let action =
+                    self.control_center
+                        .press(at, self.appearance, self.sound_now.as_ref());
+                match action {
+                    Some(control_center::Action::Appearance(chosen)) => {
+                        info!("control center: appearance {chosen:?}");
+                        self.app.choose_appearance(chosen);
+                    }
+                    Some(control_center::Action::Mute(muted)) => {
+                        info!("control center: muted {muted}");
+                        self.sound.set_muted(muted);
+                    }
+                    Some(control_center::Action::Volume(volume)) => {
+                        self.volume_drag = true;
+                        self.set_volume(volume);
+                    }
+                    Some(control_center::Action::Outputs) => {
+                        self.outputs_open = !self.outputs_open;
+                        info!("control center: outputs open {}", self.outputs_open);
+                        self.control_center_changed();
+                    }
+                    Some(control_center::Action::Output(i)) => {
+                        let output = self.sound_now.as_ref().and_then(|n| n.outputs.get(i));
+                        if let Some(output) = output.cloned() {
+                            info!("control center: output {}", output.label);
+                            self.sound.choose(&output);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            Input::Pointer(Pointer::Motion(x, _)) if self.volume_drag => {
+                let volume = self
+                    .sound_now
+                    .as_ref()
+                    .and_then(|now| self.control_center.volume_at(*x, now));
+                if let Some(volume) = volume {
+                    self.set_volume(volume);
+                }
+            }
+            Input::Pointer(Pointer::Button {
+                button: Button::Left,
+                pressed: false,
+            }) if self.volume_drag => {
+                self.volume_drag = false;
+                if let Some(now) = &self.sound_now {
+                    info!("sound: {now}");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The volume a press or drag chose: out at once, and shown.
+    fn set_volume(&mut self, volume: f32) {
+        self.sound.set_volume(volume);
+        if let Some(now) = &mut self.sound_now
+            && now.volume != volume
+        {
+            now.volume = volume;
+            self.redraw_open = true;
+        }
     }
 
     /// The appearance and the background behind the bar, as the compositor
@@ -603,17 +765,7 @@ impl Shell {
                     }
                 }
                 Open::ControlCenter => {
-                    if let Input::Pointer(Pointer::Button {
-                        button: Button::Left,
-                        pressed: true,
-                    }) = input
-                        && let Some(at) = self.on_menu
-                        && let Some(control_center::Action::Appearance(chosen)) =
-                            self.control_center.click(at, self.appearance)
-                    {
-                        info!("control center: appearance {chosen:?}");
-                        self.app.choose_appearance(chosen);
-                    }
+                    self.control_center_input(input);
                     // Pressed, as the Beize menu's (`Menu::input`): the
                     // release of an Escape that closed that menu comes
                     // here when this opened while it was held.
@@ -1036,6 +1188,7 @@ impl Shell {
                         self.app.text(),
                         self.network,
                         &self.chain,
+                        self.sound_now.as_ref(),
                         appearance,
                     ),
                 )),
