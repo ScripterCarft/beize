@@ -16,7 +16,7 @@ tracing = "0.1"
 # Skrifa – Parley's own version – gives the hinted outlines, zeno
 # rasterizes them.
 parley = { version = "0.13", default-features = false, features = ["std"] }
-skrifa = { version = "0.49", default-features = false, features = ["std"] }
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
 zeno = { version = "0.3", default-features = false, features = ["eval", "std"] }
 # The font files mapped, shared by all apps (`text`).
 rustix = { version = "1.1", default-features = false, features = ["fs", "mm", "std"] }
