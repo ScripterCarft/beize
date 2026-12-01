@@ -71,8 +71,19 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **Als Nächstes: 4.5 WLAN** (unten), zuerst die Rechte-Tabelle und das polkit-Muster.
-     4.4 gepusht (c6d7836, 8e14863), CI grün (46707412131); danach überarbeitet (0c585cc,
+   - **Als Nächstes: 4.4b, dann 4.5 WLAN.** 4.4b (Besitzer 1.12., Bild seines macOS-26-
+     Kontrollzentrums): **Die Geräteliste kommt aus dem Raster heraus.** Im Kontrollzentrum
+     steht nur die Bluetooth-Kachel (2 × 1: Knopf ein/aus, Name, Zustand). Ein Klick auf die
+     Kachel (nicht den Knopf) öffnet ein **Modul, das über dem Kontrollzentrum aufploppt**
+     (aus der Kachel heraus aufgezoomt, darübergelegt, wie macOS 26: „auf ein Objekt klicken,
+     um weitere Optionen zu zeigen“); darin „My Devices“/„Nearby Devices“ wie heute die Liste
+     (`bluetooth::Now::rows`, `press`, Smoke `sound` → `bluetooth()` klickt dann im Modul).
+     Ein allgemeines Modul, nicht nur für Bluetooth: WLANs Netzliste (4.5) und die
+     Ton-Ausgaben nehmen dasselbe (heute die Liste unter der Lautstärke, auch sie wandert ins
+     Modul). Dazu der Lautsprecher-Knopf am Regler: **blau (Akzent) wenn an, grau und
+     durchgestrichen wenn stumm**, wie macOS. Fürs Facelift (Besitzer: „als Prototyp reicht
+     das“): der Regler in Ruhe nur als Balken ohne Knopf, beim Ziehen erscheint der Knopf,
+     etwas breiter als hoch (Kapsel), wie macOS 26. 4.4 gepusht (c6d7836, 8e14863), CI grün (46707412131); danach überarbeitet (0c585cc,
      CI grün 46726333056; 1.12.,
      Besitzer: „alles, was unsauber ist“): Bluetooth-Modell typisiert (117 → 39 KiB, Shell
      5784 → 5665 KiB), Ton je Sink-Index statt ganzer Liste je Meldung, Namen gekürzt,
