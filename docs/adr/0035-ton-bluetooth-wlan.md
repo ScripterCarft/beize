@@ -132,8 +132,8 @@ WLAN-Teil unter NetworkManager.
 - **Kabel geht vor:** Ethernet bekommt die Routen-Metrik 100, WLAN 600, wie bei
   NetworkManager. Steckt das Kabel, läuft alles darüber, auch wenn WLAN verbunden bleibt.
 - Gespeicherte Netze legt iwd systemweit unter `/var/lib/iwd` ab, nur für root lesbar, wie
-  macOS das WLAN im System-Schlüsselbund. Das Passwort fragt die Shell als Agent von iwd ab
-  (`net.connman.iwd.Agent`).
+  macOS das WLAN im System-Schlüsselbund. Mit iwd spricht nur der Dienst `beize-wireless`,
+  der jede Handlung bei polkit prüft (§7); die Shell fragt ihn.
 - `iwd.service` startet nur, wenn es ein WLAN-Gerät gibt. Das macht eine udev-Regel, nach dem
   Vorbild von systemds Regel für `bluetooth.target`.
 
@@ -178,9 +178,10 @@ die Firmware für sie.
   (`pa_context_play_sample`, so spielt libcanberra unter GNOME): sofort hörbar, nichts wird je
   Klang neu gelesen oder dekodiert. Welche Klänge es gibt und wie sie klingen, entscheidet das
   Facelift.
-- **Bluetooth und WLAN über D-Bus** mit sd-bus aus `beize-systemd`, wie heute logind und
-  polkit: BlueZ `org.bluez` (ObjectManager, Adapter1, Device1, Agent1) und iwd
-  `net.connman.iwd`. Die Shell fragt nie ab, sie hört auf Signale.
+- **Bluetooth über D-Bus** mit sd-bus aus `beize-systemd`, wie heute logind und polkit:
+  BlueZ `org.bluez` (ObjectManager, Adapter1, Device1, Agent1). **WLAN über
+  `beize-wireless`** (Varlink, §7), der iwd `net.connman.iwd` hält. Die Shell fragt nie ab,
+  sie hört auf Signale und Abonnements.
 - **Wie jedes Modell eines Dienstes gebaut ist** (Bluetooth, WLAN, Medien, Ton):
   - Einmal ganz lesen (`GetManagedObjects`, die Sink-Liste), nachdem das Abonnement steht;
     danach nur die Meldungen, je Objekt und Feld. Nie ein ganzes Abbild neu holen, weil sich
@@ -335,6 +336,65 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
    Hardware da, aber ihr Dienst hat sie nicht (BlueZ ohne Adapter, kein Ton-Server): die Kachel
    ist ausgegraut, „Not Available“.
 
+### 7. WLAN und Funk: ein Dienst, Rechte je Handlung
+
+**Rechte** (Besitzer, 1.12.; gedacht für den echten Fall: meist ein Konto, das Administrator
+ist, ADR 0019):
+
+| Handlung | Administrator | Standardnutzer | Gast | ohne Sitzung am Platz (SSH) | Vorbild |
+| --- | --- | --- | --- | --- | --- |
+| Netze sehen, verbinden, trennen | ja | ja | ja | nein | macOS; NetworkManager `network-control` |
+| Neues Netz mit Passwort, für alle gespeichert | ja | ja | ja | nein | macOS (System-Schlüsselbund) |
+| Gespeichertes Netz vergessen | ja | Admin-Passwort | nein | nein | NetworkManager `settings.modify.system` |
+| WLAN oder Bluetooth aus, über Neustarts | ja | ja | ja | nein | NetworkManager `enable-disable-wifi`, gsd-rfkill |
+| **Gespeichertes Passwort ansehen** | **Admin-Passwort, auch für sich selbst** | Admin-Passwort | nein | nein | macOS (Schlüsselbund) |
+| Hotspot, DPP, WPS, Ad-hoc | gibt es nicht | – | – | – | keine Oberfläche dafür |
+
+Den Gast als eigene Art Konto gibt es noch nicht (ADR 0019 kennt Administrator und Standard);
+kommt er, bekommt er eine Gruppe und die polkit-Regel eine Zeile.
+
+**Warum ein Dienst:** iwd kennt keine Rechte je Handlung. Seine Bus-Regel (`iwd-dbus.conf`)
+lässt jedes Mitglied von `netdev` oder `wheel` jede Methode rufen, polkit fragt es nie. Wer
+`netdev` hätte, käme sogar ohne Admin an das gespeicherte Passwort: DPP
+(`DeviceProvisioning.StartConfigurator`) schickt die Einstellungen des verbundenen Netzes mit
+Passphrase an ein Gerät, das man mitbringt (`dpp.c` ~4536, `dpp-util.c` ~294). Darum spricht
+**nur `beize-wireless`** mit iwd, die Konten sind in keiner dieser Gruppen. Er bietet genau
+die Handlungen der Tabelle an und prüft jede bei polkit – wie NetworkManager (eine
+polkit-Aktion je Handlung) und wie macOS' Kontrollzentrum über XPC `airportd` fragt. Damit
+gilt §6.3 auch hier: die Shell ist nur Oberfläche.
+
+**Wie, ohne Brücken:**
+- **Ein Prozess je Verbindung** wie `beize-devices` (`Accept=yes`, `DynamicUser=`, Gruppe
+  `netdev` nur für ihn). `Watch` mit `more` gibt Gerät, Netze und gespeicherte Netze als
+  Abonnement; iwds Objekte typisiert wie `beize-systemd::bluez` (§5), keine Kopie je Signal.
+- **Das Passwort:** iwd fragt den Agenten, der dem Absender des `Connect` gehört
+  (`agent.c`, `get_agent(sender)`). Der Prozess, der `Connect` mit Passwort annimmt, meldet
+  seinen eigenen Agenten an, ruft `Network.Connect` und gibt iwd auf `RequestPassphrase`
+  das mitgeschickte Passwort. Fragt iwd nicht (offen, gespeichert), bleibt es ungenutzt und
+  wird gelöscht (`beize_varlink::Secret`). Kein Zwischenspeicher, kein geteilter Zustand.
+- **polkit je Handlung:** Der Dienst fragt `CheckAuthorization` für den Anrufer als
+  `unix-process` mit **pidfd** (`SO_PEERPIDFD`; polkit 128 `polkitsubject.c`): gebunden an
+  genau diesen Prozess, kein Wettlauf um eine wiederverwendete PID. Darf polkit nachfragen,
+  fragt es den Agenten der Sitzung – die Shell selbst (ADR 0031), derselbe Dialog wie bei
+  run0. Aktionen `io.beize.wireless.connect`, `.forget`, `.show-password`, `.radio` in
+  `/usr/share/polkit-1/actions`; Vorgaben: `connect` und `radio` für die aktive Sitzung
+  „yes“, sonst „no“; `forget` „auth_admin_keep“, eine Regel in
+  `/usr/share/polkit-1/rules.d` gibt `wheel` „yes“; `show-password` immer „auth_admin“.
+  **Das ist das Muster für alle späteren Rechte von Beize** (ein Modul in `beize-systemd`:
+  Anrufer → pidfd → polkit), nicht nur für WLAN.
+- **Passwort ansehen:** iwd gibt Passphrasen über D-Bus nie heraus; die Netzdatei
+  (`iwd.network(5)`, `[Security] Passphrase=`) ist zum Lesen durch den Verwalter gedacht.
+  Nur dafür hat der Dienst `CAP_DAC_READ_SEARCH`, und er sieht vom Dateisystem nur
+  `/var/lib/iwd`, lesend.
+- **Die Shell** ruft den Dienst asynchron (ein Aufruf mit polkit-Dialog dauert, solange der
+  Mensch tippt; die Bildschleife wartet nie). Das WLAN-Modul im Kontrollzentrum (§5,
+  „Module“) zeigt gespeicherte Netze oben (nach Name), gefundene in der Reihenfolge des
+  Findens, Signalstärke nur als Symbol; neu sortiert nur beim Öffnen. Ein geschütztes Netz
+  fragt das Passwort in einem Dialog der Shell, bevor `Connect` geht.
+- **Funk aus über Neustarts:** rfkill, das systemd-rfkill sich merkt, gesetzt vom selben
+  Dienst über `/dev/rfkill` (gsd-rfkill-Vorbild); auch für Bluetooth (§2). Eigener Teilschritt
+  nach WLAN.
+
 ## Konsequenzen
 
 - **Neue Rezepte:** alsa-lib, alsa-ucm-conf, lua, libsndfile (libpulse braucht es),
@@ -358,5 +418,7 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
   nur auf dem Messzweig im Image.
 - Phase D bekommt fertige Funktionen und gestaltet sie: Kacheln, Lautstärke-Rückmeldung,
   Koppel-Dialog, Geräteliste (scrollend), Klänge.
-- **Offen:** Bluetooth bleibt über einen Neustart nur aus, wenn rfkill über einen Dienst
-  kommt (§2, mit Schritt 4.5); „Gerät vergessen“ mit den Einstellungen.
+- **Neuer Dienst** `beize-wireless` (§7) in `security.toml`, sein Programm in `sizes.toml`,
+  polkit-Aktionen und -Regel im Image; Fuzz-Einstieg für seine Varlink-Aufrufe.
+- **Offen:** Bluetooth bleibt über einen Neustart nur aus, wenn rfkill über `beize-wireless`
+  kommt (§2, §7); „Gerät vergessen“ mit den Einstellungen.

@@ -83,13 +83,7 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      gestaltet (Besitzer: UX-Feinschliff dort, `docs/facelift.md`); fürs Facelift:
      Aufzoomen aus der Kachel, Schalter im Kopf des Bluetooth-Moduls, Hervorhebung unter dem
      Zeiger, Regler in Ruhe ohne Knopf (Kapsel beim Ziehen).
-   - **Als Nächstes: 4.5 WLAN**, zuerst die Rechte (unten, Punkt 5). **WLAN baut nach den Regeln in ADR 0035 §5
-     („Wie jedes Modell eines Dienstes gebaut ist“)** – iwds Objekte typisiert wie
-     `beize-systemd::bluez`, Netzliste in fester Reihenfolge (Signalstärke nur als Symbol,
-     neu sortiert nur beim Öffnen), keine Kopie je Signal. **Und zuerst das Netz:**
-     `network.rs` ruft bei jeder Änderung der Statusdateien von networkd `Describe`
-     blockierend auf (2 s Frist, in der Bildschleife) – ersetzen durch networkds D-Bus
-     (`org.freedesktop.network1`, Link-Objekte, `PropertiesChanged`), ohne inotify.
+   - **Als Nächstes: 4.5 WLAN** in Teilschritten (unten, Punkt 5).
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
@@ -172,18 +166,26 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
         „Gerät vergessen“ mit den Einstellungen; ein Gerät, das selbst koppelt (eingehend),
         prüft der Smoke nicht (die Gegenseite ist dort Standard-Agent); auf Hardware: AirPods
         im Messbau.
-     5. WLAN: iwd, Netzliste, Agent fürs Passwort (Dialog). Smoke: hwsim-Netz aus der Shell
-        wählen. **Vorher eine Rechte-Tabelle** (Besitzer 30.11.): je Handlung, wer sie darf
-        und ob gefragt wird, mit Vorbild (macOS, GNOME/NetworkManager-polkit), durchgedacht
-        für die echten Fälle: meist ein Konto, das Administrator ist (ADR 0019), dazu
-        Standardnutzer und Gäste. Grundsatz wie macOS: Verbinden, Trennen, Netz wählen nie
-        mit Admin-Passwort; **gespeichertes WLAN-Passwort ansehen** nur nach Admin-
-        Bestätigung (auch für den Admin selbst; iwd gibt Passphrasen nicht über D-Bus
-        heraus, `/var/lib/iwd` ist root-only → eigene polkit-Aktion, wiederverwendbar für
-        alle späteren Beize-Rechte). Vorschlag bisher: jedes Konto in `netdev` – prüfen, was
-        das sonst erlaubt (Netze vergessen, Zugangspunkt, SSH-Sitzungen), ggf. enger.
-        Bluetooths Tabelle steht in ADR 0035 §2. Mit dem Muster auch rfkill (Bluetooth und
-        WLAN aus über Neustarts) über einen Dienst.
+     5. **WLAN (ADR 0035 §7, Besitzer 1.12. freigegeben: Rechte-Tabelle und eigener Dienst).**
+        Belegt: iwds Bus-Regel erlaubt `netdev`/`wheel` jede Methode, ohne polkit; DPP gibt
+        die Passphrase des verbundenen Netzes heraus → nur `beize-wireless` spricht mit iwd.
+        iwd fragt den Agenten des `Connect`-Absenders (`agent.c` `get_agent`) → ein Prozess
+        je Verbindung reicht das Passwort durch. polkit 128 nimmt `unix-process` per pidfd.
+        Teilschritte, je mit Smoke und Gegenprobe:
+        a. **polkit-Muster** in `beize-systemd`: `Value` mit Deskriptor (`h`, `bus.rs` ~560
+           kann es noch nicht), `beize_varlink::peer_pidfd` (`SO_PEERPIDFD`),
+           `CheckAuthorization` für einen Anrufer; Aktionen + Regel (`wheel`) im Image.
+        b. **`beize-wireless`** (Bibliothek + `beize-wirelessd`, wie `beize-devices`):
+           `Watch` (Gerät, Netze, gespeicherte), `Scan`, `Connect` (mit Passwort per eigenem
+           Agenten), `Disconnect`, `Forget`, `ShowPassword` (`CAP_DAC_READ_SEARCH`, nur
+           `/var/lib/iwd` sichtbar). Gruppe `netdev` nur für ihn (sysusers). `security.toml`,
+           `sizes.toml`, Fuzz-Einstieg. Smoke per `varlinkctl` als Admin und Standardnutzer.
+        c. **Shell:** zuerst das Netz – `network.rs` ruft bei jeder Änderung der Statusdateien
+           `Describe` blockierend (2 s, in der Bildschleife) → networkds D-Bus
+           (`org.freedesktop.network1`, `PropertiesChanged`), ohne inotify. Dann der
+           asynchrone Client, Netz-Kachel mit WLAN, `Module::Networks`, Passwort-Dialog.
+           Smoke: hwsim-Netz aus der Shell wählen; Passwort ansehen fragt den Admin.
+        d. **rfkill** (WLAN und Bluetooth aus über Neustarts) über denselben Dienst.
      6. Medien: MPRIS auf dem Sitzungsbus (dbus-broker läuft je Nutzer), Kachel 2 × 2.
      7. Helligkeit: logind `SetBrightness`; DDC/CI vorher libddcutil gegen eigenen Weg über
         `/dev/i2c-*` vergleichen.
