@@ -141,8 +141,12 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      6. Medien: MPRIS auf dem Sitzungsbus (dbus-broker läuft je Nutzer), Kachel 2 × 2.
      7. Helligkeit: logind `SetBrightness`; DDC/CI vorher libddcutil gegen eigenen Weg über
         `/dev/i2c-*` vergleichen.
-     Danach `beize-reviewer` über Stufe 4 (Themenwechsel), dann Stufe 5: ein Messbau (btmon,
-     wpctl auf dem Messzweig).
+     **`beize-reviewer` nach 4.5** (Besitzer 1.12.: dort, wo er am meisten hilft): Dann
+     stehen alle neuen Muster der Stufe – Hardware nur über einen Systemdienst (4.2b),
+     asynchrones D-Bus mit Agent in der Shell (4.4), das polkit-Rechte-Muster (4.5) –, und
+     keines ist schon kopiert; 4.6 und 4.7 bauen auf geprüften Mustern. Kein zweites
+     Gutachten am Ende von Stufe 4. Danach Stufe 5: ein Messbau (btmon, wpctl auf dem
+     Messzweig).
    - Quellen zum Lesen in WSL `~/scratch/src` (pipewire, wireplumber, bluez, iwd,
      pulseaudio, alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR.
