@@ -19,7 +19,10 @@ nichts ist zu groß oder zu klein. Die Bilder in `D:\beize-ref\` regen an, sie s
 ## Was am Ende sichtbar anders sein muss
 
 Ein Ergebnis, das nur Werte glättet, erfüllt den Auftrag nicht. Der Besitzer will nach Phase D
-ein Produkt sehen.
+ein Produkt sehen. Bis dahin ist alles funktional, aber nicht gestaltet (Besitzer, 1.12., als
+UI-Designer). Gestalten heißt UX und Form, nicht „kräftiger“: präzise Dialoge mit weniger
+Text, andere Abstände, eher subtilere Schrift, besseres Layout, bessere Namen, sauber
+formatiert und schön fürs Auge.
 - Jedes UI-Element und jeder Zustand ist neu angesehen, in HD, 1440p und 4K gleich groß
   (Skalierung je Bildschirm aus C0).
 - Vollbild ist gelöst: Beim Zoomen sieht man heute oben und unten den Hintergrund.

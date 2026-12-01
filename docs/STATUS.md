@@ -71,32 +71,19 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
        wireplumber 7,4); eigene Härtung per Drop-in wäre ein eigener Schritt.
      - pipewire-alsa (eine reine ALSA-App) prüft der Smoke nicht: es gibt keine solche App im
        Image.
-   - **Als Nächstes: 4.4b, dann 4.5 WLAN.** 4.4b (Besitzer 1.12.; Vorlage: sein Bild des
-     macOS-26-Kontrollzentrums, `D:\beize-ref\macos26-kontrollzentrum.jpg`, so wie es dort
-     ist): **Die Geräteliste kommt aus dem Raster heraus.** Im Kontrollzentrum
-     steht nur die Bluetooth-Kachel (2 × 1: Knopf ein/aus, Name, Zustand). Ein Klick auf die
-     Kachel (nicht den Knopf) öffnet ein **Modul, das über dem Kontrollzentrum aufploppt**
-     (aus der Kachel heraus aufgezoomt, darübergelegt, wie macOS 26: „auf ein Objekt klicken,
-     um weitere Optionen zu zeigen“); darin „My Devices“/„Nearby Devices“ wie heute die Liste
-     (`bluetooth::Now::rows`, `press`, Smoke `sound` → `bluetooth()` klickt dann im Modul).
-     Ein allgemeines Modul, nicht nur für Bluetooth: WLANs Netzliste (4.5) und die
-     Ton-Ausgaben nehmen dasselbe (heute die Liste unter der Lautstärke, auch sie wandert ins
-     Modul). Dazu die Lautstärke wie macOS 26 (Bild des Besitzers): **Titel „Sound“ über dem
-     Regler, links das kleine Lautsprecher-Symbol ohne Hintergrund-Scheibe (stumm:
-     durchgestrichen; ein Klick schaltet stumm), rechts das laute, am Ende der Knopf für die
-     Ausgaben** (öffnet ihr Modul). Fürs Facelift (Besitzer: „als Prototyp reicht
-     das“): der Regler in Ruhe nur als Balken ohne Knopf, beim Ziehen erscheint der Knopf,
-     etwas breiter als hoch (Kapsel), wie macOS 26. 4.4 gepusht (c6d7836, 8e14863), CI grün (46707412131); danach überarbeitet (0c585cc,
-     CI grün 46726333056; 1.12.,
-     Besitzer: „alles, was unsauber ist“): Bluetooth-Modell typisiert (117 → 39 KiB, Shell
-     5784 → 5665 KiB), Ton je Sink-Index statt ganzer Liste je Meldung, Namen gekürzt,
-     Akkustand, Galerie 15–17 (Bluetooth). Kacheln stehen immer da, ausgegraut wenn nicht
-     nutzbar (Besitzer 1.12., ADR 0028 §5): festes Raster aus vier Spalten. Die Galerie-
-     Maschine hat Soundkarte und Bluetooth wie der PC des Besitzers. `shell.rs` → Schleife +
-     `shell/control.rs` (Kontrollzentrum); `beize-systemd::bluez` → `mod.rs` (Dienst),
-     `model.rs` (Modell, für die Einstellungen-App), `agent.rs`. Fürs Facelift: ein Klick
-     auf die Bluetooth-Kachel soll sie wie macOS 26 zum Modul aufzoomen, statt die Liste als
-     zweite Fläche darunter zu legen (Besitzer 1.12.). **WLAN baut nach den Regeln in ADR 0035 §5
+   - **4.4b erledigt** (1.12., Vorlage `D:\beize-ref\macos26-kontrollzentrum.jpg`): Module
+     über dem Kontrollzentrum (ADR 0035 §5, `control_center::Module`): Bluetooths Geräte
+     (Klick auf die Kachel neben dem Knopf) und die Ausgaben (Knopf am Ende der Ton-Kachel,
+     auch bei einer Ausgabe), Titel + Zeilen an der Stelle des Rasters; schließt mit dem
+     Kontrollzentrum. Ton-Kachel wie macOS 26: Titel „Sound“, kleiner Lautsprecher ohne
+     Scheibe (Klick = stumm, Wert bleibt, wie Windows 11; stumm durchgestrichen), lauter
+     Lautsprecher, Ausgaben-Knopf; Ecken `RADIUS_SURFACE` (konzentrisch zum Knopf). Smoke
+     `sound` prüft den Stumm-Klick gegen `pactl` (Gegenprobe rot). Galerie: „drei Apps“
+     entfällt (Besitzer), neu 17 Ausgaben-Modul. Bis zum Facelift funktional, nicht
+     gestaltet (Besitzer: UX-Feinschliff dort, `docs/facelift.md`); fürs Facelift:
+     Aufzoomen aus der Kachel, Schalter im Kopf des Bluetooth-Moduls, Hervorhebung unter dem
+     Zeiger, Regler in Ruhe ohne Knopf (Kapsel beim Ziehen).
+   - **Als Nächstes: 4.5 WLAN**, zuerst die Rechte (unten, Punkt 5). **WLAN baut nach den Regeln in ADR 0035 §5
      („Wie jedes Modell eines Dienstes gebaut ist“)** – iwds Objekte typisiert wie
      `beize-systemd::bluez`, Netzliste in fester Reihenfolge (Signalstärke nur als Symbol,
      neu sortiert nur beim Öffnen), keine Kopie je Signal. **Und zuerst das Netz:**
