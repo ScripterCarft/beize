@@ -136,7 +136,26 @@ pub fn committed(state: &mut State, surface: &WlSurface) {
     if zone_changed {
         state.arrange_windows();
     }
+    panel_shown(&output, surface);
     overlay_opened(state, &output, surface);
+}
+
+/// Marks a panel whose first picture came.
+struct PanelShown;
+
+/// A panel's first picture: from now on it is on the screen and takes
+/// clicks – a shell started anew replaces the old panels so. Said once, for
+/// the tests' waits (`panel shown <namespace>`).
+fn panel_shown(output: &Output, surface: &WlSurface) {
+    let has_picture =
+        with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false);
+    if !has_picture || !with_states(surface, |s| s.data_map.insert_if_missing(|| PanelShown)) {
+        return;
+    }
+    let map = layer_map_for_output(output);
+    if let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL) {
+        info!("panel shown {}", layer.namespace());
+    }
 }
 
 /// Marks an overlay that showed, so its first showing counts once.

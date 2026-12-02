@@ -98,10 +98,30 @@ pub(super) fn by((x, y): (i32, i32), (dx, dy): (i32, i32)) -> (i32, i32) {
     (x + dx, y + dy)
 }
 
+/// How many menus the compositor has shown so far: a menu's first picture,
+/// or its first at a new place – from then on it takes the pointer
+/// (os/beize-compositor, `shell::committed`). Waiting for the next one
+/// replaces a pause that guessed when a menu is there (A3).
+pub(super) fn menus_shown(shell: &Shell) -> Result<usize> {
+    compositor_count(shell, "menu shown")
+}
+
+/// Waits until the compositor has shown `n` menus in all.
+pub(super) fn wait_for_menu(shell: &Shell, n: usize) -> Result<()> {
+    wait_for_compositor_count(shell, "menu shown", n)
+}
+
+/// How many dialogs have finished appearing: from then on one has the
+/// keyboard and its final look.
+pub(super) fn dialogs_appeared(shell: &Shell) -> Result<usize> {
+    compositor_count(shell, "animation: dialog appeared")
+}
+
 /// Waits until `count` terminals run, each with its shell; their units.
 pub(super) fn wait_for_terminals(shell: &Shell, count: usize) -> Result<Vec<String>> {
     let mut found = Vec::new();
-    for _ in 0..50 {
+    let deadline = Instant::now() + DEADLINE;
+    while Instant::now() < deadline {
         found = terminals(shell)?;
         if found.len() == count && found.iter().all(|(_, processes)| *processes >= 2) {
             return Ok(found.into_iter().map(|(unit, _)| unit).collect());
@@ -133,7 +153,8 @@ pub(super) fn wait_for_prompt(shell: &Shell, unit: &str) -> Result<()> {
 /// waiting for it.
 pub(super) fn placed(shell: &Shell, app: &str, count: usize) -> Result<Window> {
     let mut found = Vec::new();
-    for _ in 0..50 {
+    let deadline = Instant::now() + DEADLINE;
+    while Instant::now() < deadline {
         let (_, lines) = shell.capture(PLACED)?;
         found = lines
             .iter()
@@ -192,7 +213,8 @@ pub(super) fn last_said(shell: &Shell, units: &[&str]) -> Result<Vec<String>> {
 pub(super) fn wait_for_configure(shell: &Shell, app: &str, size: (usize, usize)) -> Result<()> {
     let wanted = format!("configure {}x{}", size.0, size.1);
     let mut last = None;
-    for _ in 0..50 {
+    let deadline = Instant::now() + DEADLINE;
+    while Instant::now() < deadline {
         let (_, lines) = shell.capture(&format!(
             "journalctl --user -u {app} -o cat | grep '^configure ' | tail -n 1"
         ))?;

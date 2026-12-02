@@ -9,6 +9,8 @@
 //! active window (`State::popup_grab_ended`). A minimized window comes back through the
 //! shell (`windows`, `shell_v1`).
 
+use std::cell::Cell;
+
 use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::desktop::{
     PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, find_popup_root_surface,
@@ -24,10 +26,11 @@ use smithay::reexports::wayland_server::protocol::{
     wl_output::WlOutput, wl_seat, wl_surface::WlSurface,
 };
 use smithay::utils::Serial;
+use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::state::{ClientState, State};
 
@@ -44,6 +47,7 @@ impl XdgShellHandler for State {
         let active = surface.with_pending_state(|s| s.states.contains(XdgState::Activated));
         // Its picture while its buffers are there (`animation`).
         if let Some(window) = self.window_for(surface.wl_surface()) {
+            info!("destroyed {}", crate::windows::app_id(&window));
             self.close_picture(&window);
         }
         self.window_destroyed(surface.wl_surface());
@@ -125,6 +129,12 @@ impl XdgShellHandler for State {
         });
         unconstrain(self, &surface);
         surface.send_repositioned(token);
+        with_states(surface.wl_surface(), |s| {
+            s.data_map.insert_if_missing(|| MenuShown(Cell::new(true)));
+            if let Some(m) = s.data_map.get::<MenuShown>() {
+                m.0.set(true);
+            }
+        });
     }
 
     /// A menu that closes on a click elsewhere: the pointer and keyboard
@@ -285,13 +295,35 @@ pub fn committed(state: &mut State, surface: &WlSurface) {
         state.window_committed(&window);
         return;
     }
-    if let Some(PopupKind::Xdg(popup)) = state.popups.find_popup(surface)
-        && !popup.is_initial_configure_sent()
-        && let Err(e) = popup.send_configure()
-    {
-        warn!("configuring a popup: {e}");
+    let Some(PopupKind::Xdg(popup)) = state.popups.find_popup(surface) else {
+        return;
+    };
+    if !popup.is_initial_configure_sent() {
+        if let Err(e) = popup.send_configure() {
+            warn!("configuring a popup: {e}");
+        }
+        return;
+    }
+    // A menu's first picture, or its first at a new place: from now on it
+    // is shown there and takes the pointer. Said once each, for the tests'
+    // waits (`menu shown`), in place of a pause that guesses when a menu is
+    // there.
+    let has_picture =
+        with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false);
+    let due = with_states(surface, |s| {
+        s.data_map.insert_if_missing(|| MenuShown(Cell::new(true)));
+        s.data_map
+            .get::<MenuShown>()
+            .is_some_and(|m| has_picture && m.0.replace(false))
+    });
+    if due {
+        info!("menu shown");
     }
 }
+
+/// Whether a popup's next picture is the first at its place (`committed`);
+/// a move makes it so again (`reposition_request`).
+struct MenuShown(Cell<bool>);
 
 /// Moves the popup so it stays on the screen, as far as its positioner
 /// allows; its root is a window or a panel (the shell's menus, whose

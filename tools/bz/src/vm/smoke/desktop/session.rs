@@ -478,11 +478,14 @@ pub(super) fn still_and_signed_out(
     // session, beize-session stops the desktop and, last of all, takes the
     // environment back: waited for that, the rest is done too.
     let (beize, _) = bar_buttons(shell)?;
+    let menus = menus_shown(shell)?;
+    let dialogs = dialogs_appeared(shell)?;
     click(qmp, screen, beize, 1)?;
-    thread::sleep(Duration::from_millis(500));
+    wait_for_menu(shell, menus + 1)?;
     click(qmp, screen, beize_menu_row(beize, 3, true), 1)?;
     wait_for_shell_count(shell, "asking: LogOut", 1)?;
-    thread::sleep(Duration::from_millis(500));
+    // The confirmation has the keyboard.
+    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
     keys(qmp, &["ret"])?;
     let (_, lines) = shell.capture(
         "for i in $(seq 300); do systemctl --user show-environment | grep -q '^XDG_SESSION_ID=' \

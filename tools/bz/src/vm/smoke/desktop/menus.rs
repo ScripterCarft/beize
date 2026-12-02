@@ -7,7 +7,8 @@ use super::*;
 /// times.
 pub(super) fn wait_for_said(shell: &Shell, line: &str, count: usize) -> Result<()> {
     let mut seen = 0;
-    for _ in 0..50 {
+    let deadline = Instant::now() + DEADLINE;
+    while Instant::now() < deadline {
         let (_, lines) = shell.capture(&format!(
             "journalctl --user -b -o cat | grep -c -x '{line}' | sed 's/^/BEIZE-COUNT /'"
         ))?;
@@ -51,9 +52,11 @@ pub(super) fn confirmation(
     let brightness = |p: [u8; 3]| p.iter().map(|&c| u32::from(c)).sum::<u32>() / 3;
     let ask = |n: usize| -> Result<()> {
         let opened = shell_count(shell, "BeizeMenu open")?;
+        let menus = menus_shown(shell)?;
+        let dialogs = dialogs_appeared(shell)?;
         click(qmp, screen, beize, 1)?;
         wait_for_shell_count(shell, "BeizeMenu open", opened + 1)?;
-        thread::sleep(Duration::from_millis(300));
+        wait_for_menu(shell, menus + 1)?;
         click(qmp, screen, restart, 1)?;
         wait_for_shell_count(shell, "asking: Power(Restart)", n)?;
         wait_until_screen(machine, "confirm-open", |shown| {
@@ -63,10 +66,11 @@ pub(super) fn confirmation(
                 "no dialog on glass at {middle:?}: {p:?}, {before:?} before"
             );
             Ok(())
-        })
+        })?;
+        // Its final look, and the keyboard.
+        wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)
     };
     ask(1)?;
-    thread::sleep(Duration::from_millis(300));
     let asked = self::screen(machine, "confirm")?;
     asked.write_png(&machine.logs.join("confirm.png"))?;
     // Side by side (ADR 0031): Cancel on the left not in the accent colour,
@@ -100,8 +104,9 @@ pub(super) fn confirmation(
     ask(2)?;
     // Alt+F4 does not reach the window behind a dialog with the keyboard.
     let open_terminals = terminals(shell)?.len();
-    thread::sleep(Duration::from_millis(300));
     keys(qmp, &["alt+f4"])?;
+    // That nothing happens takes a while to show; a pause here can only let
+    // a fault pass, never fail a good run.
     thread::sleep(Duration::from_millis(500));
     ensure!(
         terminals(shell)?.len() == open_terminals,
@@ -117,7 +122,8 @@ pub(super) fn confirmation(
         (i32::try_from(x + 40)?, i32::try_from(y + TITLE_BAR + 40)?),
         1,
     )?;
-    thread::sleep(Duration::from_millis(300));
+    // The click's focus comes before the key: the compositor takes input in
+    // order. That nothing answers takes a while to show (as above).
     keys(qmp, &["ret"])?;
     thread::sleep(Duration::from_millis(500));
     ensure!(
@@ -128,7 +134,6 @@ pub(super) fn confirmation(
     // Above the buttons, on the dialog: the keyboard is its again.
     let on_dialog = (i32::try_from(middle.0)?, i32::try_from(middle.1)? - 40);
     click(qmp, screen, on_dialog, 1)?;
-    thread::sleep(Duration::from_millis(300));
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "asked: Power(Restart), no", 2)?;
     // An app's window ending, the active one, under the open dialog: Return must
@@ -140,9 +145,10 @@ pub(super) fn confirmation(
     )?;
     wait_for_shell_count(shell, "menu bar: beize-testclient", shown + 1)?;
     ask(3)?;
-    thread::sleep(Duration::from_millis(300));
+    let gone = compositor_count(shell, "destroyed beize-testclient")?;
     shell.capture("systemctl --user stop beize-testclient-under")?;
-    thread::sleep(Duration::from_millis(500));
+    // The window under the dialog is gone in the compositor before the key.
+    wait_for_compositor_count(shell, "destroyed beize-testclient", gone + 1)?;
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "asked: Power(Restart), no", 3)?;
     park(qmp, screen)?;
@@ -203,18 +209,21 @@ pub(super) fn app_menus(
     };
     let edit_open = "AppMenu(1) open";
     let n = shell_count(shell, edit_open)?;
+    let menus = menus_shown(shell)?;
     click(qmp, screen, edit, 1)?;
     wait_for_shell_count(shell, edit_open, n + 1)?;
-    thread::sleep(Duration::from_millis(300));
+    wait_for_menu(shell, menus + 1)?;
     self::screen(machine, "app-menu")?.write_png(&machine.logs.join("app-menu.png"))?;
     // Onto File's title: File opens, Edit closes.
     let fades = compositor_count(shell, "animation: menu closes")?;
     let m = shell_count(shell, "AppMenu(0) open")?;
     drag(qmp, screen, edit, file, false)?;
     wait_for_shell_count(shell, "AppMenu(0) open", m + 1)?;
+    wait_for_menu(shell, menus + 2)?;
     // The right arrow: Edit again.
     keys(qmp, &["right"])?;
     wait_for_shell_count(shell, edit_open, n + 2)?;
+    wait_for_menu(shell, menus + 3)?;
     // Along the bar the one popup moved and changed its menu (macOS): none
     // closed, so none faded out (ADR 0032 §5 is for a menu that goes).
     let faded = compositor_count(shell, "animation: menu closes")? - fades;
@@ -225,23 +234,26 @@ pub(super) fn app_menus(
     // Select All, its third row, reaches the app: the moved popup shows
     // Edit at Edit's place.
     let selected = 1 + usize::from(true);
-    thread::sleep(Duration::from_millis(300));
     click(qmp, screen, row(edit, 2), 1)?;
     wait_for_said(shell, "menu: SelectAll", selected)?;
     // New Window, then Close Window on that new window.
     let count = terminals(shell)?.len();
     let n = shell_count(shell, "AppMenu(0) open")?;
+    let menus = menus_shown(shell)?;
+    let opened = compositor_count(shell, "animation: beize-terminal opened")?;
     click(qmp, screen, file, 1)?;
     wait_for_shell_count(shell, "AppMenu(0) open", n + 1)?;
-    thread::sleep(Duration::from_millis(300));
+    wait_for_menu(shell, menus + 1)?;
     click(qmp, screen, row(file, 0), 1)?;
     wait_for_terminals(shell, count + 1)?;
-    thread::sleep(Duration::from_millis(500));
+    // The new window is there and active: its menus are the bar's.
+    wait_for_compositor_count(shell, "animation: beize-terminal opened", opened + 1)?;
     let file_now = places(5)?[2];
     let n = shell_count(shell, "AppMenu(0) open")?;
+    let menus = menus_shown(shell)?;
     click(qmp, screen, file_now, 1)?;
     wait_for_shell_count(shell, "AppMenu(0) open", n + 1)?;
-    thread::sleep(Duration::from_millis(300));
+    wait_for_menu(shell, menus + 1)?;
     click(qmp, screen, row(file_now, 1), 1)?;
     wait_for_terminals(shell, count)?;
     park(qmp, screen)?;
@@ -262,9 +274,11 @@ pub(super) fn app_menus(
     let before = said(before);
     let drawn = "ready: menu bar and dock drawn";
     let ready = shell_count(shell, drawn)?;
+    let bars = compositor_count(shell, "panel shown menu-bar")?;
     shell.capture("systemctl --user kill -s KILL beize-shell.service")?;
     let mut now = before;
-    for _ in 0..50 {
+    let deadline = Instant::now() + DEADLINE;
+    while Instant::now() < deadline {
         let (_, lines) = shell.capture(
             "journalctl --user -b -u beize-shell.service -o cat | grep '^menu bar menus: '",
         )?;
@@ -279,9 +293,10 @@ pub(super) fn app_menus(
         "a shell started anew did not show the app's menus"
     );
     say!("  ok: a shell started anew showed the terminal's menus again");
-    // Until it is ready the compositor shows the old panels, which hear no click.
+    // Until the new bar's first picture the compositor shows the old
+    // panels, which hear no click.
     wait_for_shell_count(shell, drawn, ready + 1)?;
-    thread::sleep(Duration::from_millis(300));
+    wait_for_compositor_count(shell, "panel shown menu-bar", bars + 1)?;
     system_menus(shell, machine, qmp, screen, places(5)?)
 }
 
@@ -299,10 +314,10 @@ pub(super) fn system_menus(
     let top = i32::try_from(MENU_BAR)? + 6;
     let open = |at: (i32, i32), line: &str| -> Result<()> {
         let n = shell_count(shell, line)?;
+        let menus = menus_shown(shell)?;
         click(qmp, screen, at, 1)?;
         wait_for_shell_count(shell, line, n + 1)?;
-        thread::sleep(Duration::from_millis(300));
-        Ok(())
+        wait_for_menu(shell, menus + 1)
     };
     let open_window = || open(window, "WindowMenu open");
     // Its fourth row, past the line of 14; beside it, over the menu's 225 px.
@@ -311,10 +326,10 @@ pub(super) fn system_menus(
     let open_move = || -> Result<()> {
         open_window()?;
         let n = shell_count(shell, "submenu open")?;
+        let menus = menus_shown(shell)?;
         drag(qmp, screen, window, move_row, false)?;
         wait_for_shell_count(shell, "submenu open", n + 1)?;
-        thread::sleep(Duration::from_millis(300));
-        Ok(())
+        wait_for_menu(shell, menus + 1)
     };
     let dark = |at: (usize, usize), name: &str, want: bool| -> Result<()> {
         wait_until_screen(machine, name, |shown| {
@@ -337,9 +352,10 @@ pub(super) fn system_menus(
     open_window()?;
     let n = shell_count(shell, "submenu open")?;
     let closed = shell_count(shell, "WindowMenu closed")?;
+    let menus = menus_shown(shell)?;
     keys(qmp, &["down", "down", "down", "down", "right"])?;
     wait_for_shell_count(shell, "submenu open", n + 1)?;
-    thread::sleep(Duration::from_millis(300));
+    wait_for_menu(shell, menus + 1)?;
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "WindowMenu closed", closed + 1)?;
 
@@ -382,9 +398,11 @@ pub(super) fn system_menus(
     // The app's name: About, closed with Escape.
     open(name, "AppName open")?;
     let about = shell_count(shell, "about")?;
+    let dialogs = dialogs_appeared(shell)?;
     click(qmp, screen, (name.0 + 30, top + 15), 1)?;
     wait_for_shell_count(shell, "about", about + 1)?;
-    thread::sleep(Duration::from_millis(300));
+    // It has the keyboard, for Escape.
+    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
     self::screen(machine, "about")?.write_png(&machine.logs.join("about.png"))?;
     let closed = shell_count(shell, "about closed")?;
     keys(qmp, &["esc"])?;
@@ -421,9 +439,11 @@ pub(super) fn system_menus(
     // one (the second tile: the hidden one comes first) shows the hidden
     // one too – any activation shows a hidden app (macOS).
     let count = terminals(shell)?.len();
+    let opened = compositor_count(shell, "animation: beize-terminal opened")?;
     keys(qmp, &["ctrl+alt+t"])?;
     wait_for_terminals(shell, count + 1)?;
-    thread::sleep(Duration::from_millis(500));
+    // The new window is there and active: the Window menu is its.
+    wait_for_compositor_count(shell, "animation: beize-terminal opened", opened + 1)?;
     open_window()?;
     let minimized = compositor_count(shell, "minimized beize-terminal")?;
     click(qmp, screen, (window.0, top + 15), 1)?;
@@ -484,7 +504,8 @@ pub(super) fn context_menus(
         Ok(())
     })?;
     self::screen(machine, "context-menu")?.write_png(&machine.logs.join("context-menu.png"))?;
-    // Copy with nothing selected: nothing; the menu stays.
+    // Copy with nothing selected: nothing; the menu stays. That nothing
+    // happens takes a while to show; a pause can only let a fault pass.
     click(qmp, screen, row(0), 1)?;
     thread::sleep(Duration::from_millis(300));
     ensure!(
@@ -497,13 +518,14 @@ pub(super) fn context_menus(
         Ok(())
     })?;
     // Select All, then Copy is enabled.
+    let menus = menus_shown(shell)?;
     right_click(qmp, screen, at)?;
-    thread::sleep(Duration::from_millis(300));
+    wait_for_menu(shell, menus + 1)?;
     click(qmp, screen, row(2), 1)?;
     wait_for_said(shell, "menu: SelectAll", 1)?;
     park(qmp, screen)?;
     right_click(qmp, screen, at)?;
-    thread::sleep(Duration::from_millis(300));
+    wait_for_menu(shell, menus + 2)?;
     click(qmp, screen, row(0), 1)?;
     wait_for_said(shell, "menu: Copy", 1)?;
     // With the menu open, a drag on the title bar closes it and moves the
@@ -511,8 +533,11 @@ pub(super) fn context_menus(
     // again after.
     let grip = (x + w / 2, y + i32::try_from(TITLE_BAR / 2)?);
     let moved = by(grip, (0, 60));
+    let menus = menus_shown(shell)?;
     right_click(qmp, screen, at)?;
-    thread::sleep(Duration::from_millis(300));
+    // Shown, and holding the pointer: the drag on the title bar ends its
+    // grab (`press_ends_popup_grab`) – a drag before it took nothing.
+    wait_for_menu(shell, menus + 1)?;
     let over_bar = (x + w - 40, grip.1);
     let was = self::screen(machine, "context-bar-before")?
         .pixel(usize::try_from(over_bar.0)?, usize::try_from(over_bar.1)?);
@@ -539,23 +564,41 @@ pub(super) fn context_menus(
     let apps = last_dock(shell)?;
     let tile = dock_tile(screen, apps.len(), 0)?;
     keys(qmp, &german_presses("cd /usr")?)?;
-    thread::sleep(Duration::from_millis(500));
-    right_click(qmp, screen, tile)?;
-    wait_for_shell_count(shell, "DockMenu open", 1)?;
-    let rows = wait_for_shell_line(shell, |l| l.starts_with("dock menu: "))?;
-    ensure!(
+    // The shell reads the folder as the menu opens (`/proc/<shell>/cwd`):
+    // asked until bash has run `cd`, not after a guessed pause.
+    let in_usr = |rows: &str| {
         rows.trim_start_matches("dock menu: ")
             .split(" | ")
-            .any(|row| row == "usr"),
-        "the terminal in /usr is not named after it in the dock's menu: {rows:?}"
-    );
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "DockMenu closed", 1)?;
+            .any(|row| row == "usr")
+    };
+    let deadline = Instant::now() + DEADLINE;
+    let mut asked = 0;
+    let rows = loop {
+        asked += 1;
+        right_click(qmp, screen, tile)?;
+        wait_for_shell_count(shell, "DockMenu open", asked)?;
+        let (_, lines) = shell.capture(
+            "journalctl --user -b -u beize-shell.service -o cat | grep '^dock menu: ' \
+             | tail -n 1",
+        )?;
+        let rows = lines.into_iter().find(|l| l.starts_with("dock menu: "));
+        keys(qmp, &["esc"])?;
+        wait_for_shell_count(shell, "DockMenu closed", asked)?;
+        match rows {
+            Some(rows) if in_usr(&rows) => break rows,
+            rows if Instant::now() >= deadline => {
+                bail!("the terminal in /usr is not named after it in the dock's menu: {rows:?}")
+            }
+            _ => thread::sleep(Duration::from_millis(200)),
+        }
+    };
+    ensure!(in_usr(&rows), "{rows}");
     // Home again, where the next tests' scripts lie.
     keys(qmp, &german_presses("cd")?)?;
+    let menus = menus_shown(shell)?;
     right_click(qmp, screen, tile)?;
-    wait_for_shell_count(shell, "DockMenu open", 2)?;
-    thread::sleep(Duration::from_millis(300));
+    wait_for_shell_count(shell, "DockMenu open", asked + 1)?;
+    wait_for_menu(shell, menus + 1)?;
     self::screen(machine, "dock-menu")?.write_png(&machine.logs.join("dock-menu.png"))?;
     // Above the dock, on its top edge (the tile's padding above it): its
     // window, a line, New Window, Quit. Upwards: Quit, then New Window.
@@ -564,7 +607,7 @@ pub(super) fn context_menus(
         tile.1 - i32::try_from(DOCK_PADDING)? - 28 - 6 - 30 - 15,
     );
     click(qmp, screen, new_window, 1)?;
-    wait_for_shell_count(shell, "DockMenu closed", 2)?;
+    wait_for_shell_count(shell, "DockMenu closed", asked + 1)?;
     wait_for_terminals(shell, count + 1)?;
     // Closed as the red button closes it (`xdg_toplevel.close`), the app
     // ends: it still takes its window down first, which animates (ADR 0032
@@ -664,10 +707,10 @@ pub(super) fn menus(
     click(qmp, screen, centre, 1)?;
     wait_for_shell_count(shell, "BeizeMenu closed", 3)?;
     wait_for_shell_count(shell, "ControlCenter open", 1)?;
+    wait_for_compositor_count(shell, "animation: control center appeared", 1)?;
     // The light/dark tile: the second row's first, below the bar and a gap
     // (os/beize-shell/src/control_center.rs).
     let tile = appearance_tile(screen)?;
-    thread::sleep(Duration::from_millis(500));
     self::screen(machine, "control-center")?
         .write_png(&machine.logs.join("control-center-light.png"))?;
     let light = left_mean(&self::screen(machine, "light")?);

@@ -86,7 +86,8 @@ pub(super) fn authentication(
             (i32::try_from(x + 40)?, i32::try_from(y + TITLE_BAR + 40)?),
             1,
         )?;
-        thread::sleep(Duration::from_millis(300));
+        // The click's focus comes before the keys: the compositor takes
+        // input in order.
         keys(qmp, &german_presses(&format!("bash {SCRIPT}"))?)?;
         wait_for(|| Ok(asked(shell)? >= n))
             .with_context(|| format!("the dialog did not ask for run0 the {n}. time"))

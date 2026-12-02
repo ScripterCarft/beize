@@ -119,12 +119,15 @@ pub(super) fn switcher(
     hold(qmp, "alt", false)?;
     wait_for_said(shell, &chose("beize-terminal"), chosen + 1)?;
     tap("beize-testclient")?;
-    // A click on the last tile chooses its terminal.
+    // A click on the last tile chooses its terminal: once the shell's
+    // switcher is on the screen (its first picture), not when the compositor
+    // asked for it.
     let shown = compositor_count("switcher shown")?;
+    let pictures = compositor_count("panel shown switcher")?;
     hold(qmp, "alt", true)?;
     keys(qmp, &["tab"])?;
     wait_for_said(shell, "switcher shown", shown + 1)?;
-    thread::sleep(Duration::from_millis(300));
+    wait_for_said(shell, "panel shown switcher", pictures + 1)?;
     let step = picture.2 + 16 + 10;
     let tile = (i32::try_from(cx + 2 * step)?, i32::try_from(cy)?);
     let chosen = compositor_count(&chose("beize-terminal"))?;
@@ -364,9 +367,13 @@ pub(super) fn fullscreen(
     // Super+R over it: the menu, then the pointer far from the bar: both stay
     // until the menu closes.
     let opened = shell_count(shell, "BeizeMenu open")?;
+    let menus = menus_shown(shell)?;
     keys(qmp, &["meta_l+r"])?;
     wait_for_shell_count(shell, "BeizeMenu open", opened + 1)?;
+    wait_for_menu(shell, menus + 1)?;
     drag(qmp, screen, to((middle.0, 0))?, to(middle)?, false)?;
+    // That the bar stays takes a frame to show; a pause can only let a
+    // fault pass.
     thread::sleep(Duration::from_millis(300));
     let stays = self::screen(machine, "fullscreen-menu-stays")?;
     ensure!(
@@ -637,8 +644,10 @@ pub(super) fn hidden_window(shell: &Shell, qmp: &Path) -> Result<()> {
          for i in $(seq 300); do journalctl --user -u {UNIT} -o cat | grep -q '^configure ' \
          && break; sleep 0.2; done"
     ))?;
+    // Super+Up goes to the window Alt+Tab chose, once it chose.
+    let chose = super::compositor_count(shell, "switcher chose beize-terminal")?;
     keys(qmp, &["alt+tab"])?;
-    thread::sleep(Duration::from_millis(500));
+    super::wait_for_compositor_count(shell, "switcher chose beize-terminal", chose + 1)?;
     keys(qmp, &["meta_l+up"])?;
     let (_, lines) = shell.capture(&format!(
         "for i in $(seq 300); do journalctl --user -u {UNIT} -o cat | grep -q '^frames: ' \
