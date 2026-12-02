@@ -22,11 +22,14 @@ pub(super) fn frames(shell: &Shell) -> Result<()> {
     // debugging, so there is nothing to wait for but its end.
     thread::sleep(RUN_ENDED);
     let summed = pacing_summaries(shell)?;
+    // Summed until they reach the client's 100th frame: a run that a stand
+    // split comes in parts, the later one after any guessed pause.
     let (status, lines) = shell.capture(&format!(
         "systemd-run --user --unit=beize-testclient-frames /run/t/beize-testclient --frames 120 \
-         --seconds 20 && for i in $(seq 300); do [ \"$({PACING} | wc -l)\" -gt {summed} ] \
-         && break; sleep 0.2; done; sleep 1; {PACING} | tail -n +{}",
-        summed + 1
+         --seconds 20 && for i in $(seq 300); do [ \"$({PACING} | tail -n +{first} \
+         | awk '{{n += $2}} END {{print n + 0}}')\" -ge 100 ] && break; sleep 0.2; done; \
+         {PACING} | tail -n +{first}",
+        first = summed + 1
     ))?;
     let Some(pacing) = lines.iter().find(|l| l.starts_with("pacing: ")) else {
         let said = last_said(shell, &["beize-testclient-frames", "beize-compositor"])?;

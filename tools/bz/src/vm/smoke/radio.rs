@@ -345,9 +345,15 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     shell.capture("systemctl --user stop beize-wifi-gone.service")?;
     wait_for_shell_count(shell, "authentication cancelled by polkit", 1)?;
     say!("  ok: a caller that went withdrew its question: polkit closed the dialog");
+    // The answer goes to a file the service manager writes, and the unit
+    // stays to say how varlinkctl ended: read there, not from the unit's
+    // journal, whose lines came too late under load (2.12.: none at all
+    // within 60 s, not even varlinkctl's own 45 s timeout, `sd-varlink.c`
+    // VARLINK_DEFAULT_TIMEOUT_USEC).
     let (status, _) = shell.capture(&format!(
-        "systemd-run --user --quiet --unit=beize-wifi-show varlinkctl --no-pager call {SOCKET} \
-         io.beize.Wireless.ShowPassword '{show}'"
+        "systemd-run --user --quiet --unit=beize-wifi-show -p RemainAfterExit=yes \
+         -p StandardOutput=truncate:$XDG_RUNTIME_DIR/beize-wifi-show -p StandardError=inherit \
+         varlinkctl --no-pager call {SOCKET} io.beize.Wireless.ShowPassword '{show}'"
     ))?;
     ensure!(status == 0, "could not ask for the passphrase");
     wait_for_shell_count(shell, "polkit asks: io.beize.wireless.show-password", 2)?;
@@ -358,9 +364,10 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_shell_count(shell, "authentication: allowed", 1)?;
     let (_, lines) = shell.capture(
-        "for i in $(seq 300); do journalctl --user -b -u beize-wifi-show -o cat \
-         | grep -q passphrase && break; sleep 0.2; done; \
-         journalctl --user -b -u beize-wifi-show -o cat",
+        "u=beize-wifi-show; for i in $(seq 300); do case \"$(systemctl --user show -P SubState \
+         $u)\" in exited|failed|dead) break;; esac; sleep 0.2; done; \
+         cat $XDG_RUNTIME_DIR/$u; systemctl --user show -p SubState,Result,ExecMainStatus $u; \
+         systemctl --user stop $u",
     )?;
     // The reply as JSON, however varlinkctl lays it out (compact without
     // a terminal).

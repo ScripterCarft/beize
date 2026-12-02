@@ -147,7 +147,7 @@ fn closing(shell: &Shell) -> Result<()> {
     wait_for_compositor_line(shell, "animation: beize-testclient closed")?;
     // Then still: the run of frames ends, summed up, not every 30 s.
     let (_, lines) = shell.capture(
-        "for i in $(seq 50); do journalctl --user -b -u beize-compositor.service -o cat \
+        "for i in $(seq 300); do journalctl --user -b -u beize-compositor.service -o cat \
          | sed -n '/^animation: beize-testclient closed$/,$p' | grep -q '^pacing: ' && break; \
          sleep 0.2; done; journalctl --user -b -u beize-compositor.service -o cat \
          | sed -n '/^animation: beize-testclient closed$/,$p' | grep '^pacing: ' | head -n 1",
