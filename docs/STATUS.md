@@ -226,21 +226,29 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
    Handy, kein Fremdprogramm, eigene Dienste; Hardware bis ~20 € darf gekauft werden). Nach
    C3/C4, eigenes ADR mit Belegen vorab. Vorbild: Pixel 10/9 (Nov. 2025) spricht AirDrop
    selbst, das iPhone nutzt sein normales AirDrop („Jeder für 10 Minuten“), Google in Rust.
-   - **AirPlay-Empfänger zuerst** (normales Netz, kein Spezialfunk): Dienst
-     `beize-airplay`, mDNS `_airplay._tcp`/`_raop._tcp` (resolved `.dnssd` prüfen),
-     RTSP, HomeKit-Pairing (SRP, Ed25519, X25519, ChaCha20 – Krypto aus Bibliotheken),
-     PTP-Takt, ALAC (Apples Apache-2.0-Quelle) und AAC (fdk-aac-free da) nach PipeWire.
-     Bildschirm spiegeln: H.264/HEVC über Vulkan Video, Fenster im Compositor –
-     braucht FairPlay-„fp-setup“, das es nur nachgebaut gibt: **Entscheidung des
-     Besitzers** (rechtlich prüfen; Audio geht ohne).
-   - **AirDrop danach:** BLE-Anzeige über BlueZ (`LEAdvertisingManager1`), AWDL-Funk,
-     mDNS `_airdrop._tcp` auf `awdl0`, HTTPS (`/Discover`, `/Ask`, `/Upload`, rustls),
-     Annahme als Dialog der Shell. Nur „Jeder“, nie „Nur Kontakte“ (braucht Apples
-     signierte Apple-ID-Belege). AWDL gibt es in keinem Kernel: belegen, ob der AX211
-     Monitor + Injektion neben der Verbindung kann; sonst zweiter USB-Stick (MediaTek
-     mt76, Monitor + Injektion im Kernel, ~20 €) – erst kaufen, wenn belegt. Wi-Fi
-     Aware (NAN, iOS 26 per EU-DMA; iwlwifi ab Linux 7.0 in Arbeit) beobachten: ob
-     AirDrop darüber läuft, ist unbelegt.
+   **Reihenfolge (Besitzer 2.12.): AirDrop zuerst und am wichtigsten, dann AirPlay
+   senden, AirPlay empfangen zuletzt.** **Null Last, wenn nichts genutzt wird** (wie
+   Apple): kein Prozess läuft, kein Funk ist offen; geweckt wird nur durch ein Ereignis.
+   **Arbeitsweise:** nicht Berichten glauben, nichts als „geht nicht“ abhaken – selbst
+   belegen (Quelltext, eigene Mitschnitte mit iPhone, eigene Tests) und Wege suchen, die
+   Beize-Nutzern einen Vorteil geben.
+   - **AirDrop:** BLE (BlueZ), AWDL-Funk, mDNS `_airdrop._tcp` auf `awdl0`, HTTPS
+     (`/Discover`, `/Ask`, `/Upload`, rustls), Annahme als Dialog der Shell. Zu belegen,
+     nicht anzunehmen: (1) was das iPhone in „Jeder für 10 Minuten“ wirklich prüft
+     (Mitschnitt; „Nur Kontakte“ braucht Apples Belege – ob es einen anderen Weg gibt,
+     etwa Kontakt über AirDrop-Austausch, untersuchen); (2) welcher Funk: AWDL auf dem
+     AX211 neben der Verbindung (Monitor + Injektion, Kanalwechsel) oder zweiter
+     USB-Stick (mt76, ~20 €, erst kaufen, wenn belegt) – und ob iOS 26 AirDrop auch über
+     Wi-Fi Aware (NAN, EU-DMA; iwlwifi ab Linux 7.0) führt, selbst prüfen; (3) null Last:
+     BLE-Filter im Controller (BlueZ `AdvertisementMonitor1`, Offload über Intels
+     MSFT-Erweiterung) weckt per Bus-Aktivierung `beize-airdrop`, `awdl0` nur während
+     einer Übertragung. Senden: nur, wenn der Nutzer teilt.
+   - **AirPlay senden:** mDNS-Suche nur bei offenem Ausgabe-Menü, Ziel als PipeWire-
+     Ausgabe in der Ton-Liste; Bildschirm später.
+   - **AirPlay empfangen** zuletzt: `beize-airplay` per Socket-Aktivierung, mDNS
+     `_airplay._tcp`/`_raop._tcp`, HomeKit-Pairing (Krypto aus Bibliotheken), PTP, ALAC
+     (Apache 2.0)/AAC nach PipeWire; Spiegeln braucht FairPlay-„fp-setup“ (nur
+     nachgebaut, rechtlich prüfen, Entscheidung des Besitzers).
 
 **C0 Skalierung fertig (ADR 0034, 29.11.; 5207246 … 74efde2, Hardware 0.5.136):**
 - Compositor und Beize UI zeichnen mit dem Faktor des Ausgangs (`scale.rs`,
