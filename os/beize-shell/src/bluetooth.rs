@@ -40,6 +40,8 @@ use beize_systemd::bluez::{Ask, Bluez, Device, Doing, Event, Question, Reply};
 use beize_ui::dialog::{self, Dialog, Note};
 use beize_ui::field::Field;
 use beize_ui::{App, Appearance, Events, Overlay, WindowId};
+
+use crate::control_center::{Row, heading, line};
 use tracing::{info, warn};
 
 /// The nearby devices the list shows at most, the first found: in a
@@ -60,20 +62,6 @@ pub enum Power {
     /// BlueZ does not run, or has no adapter: the hardware is there
     /// (`devices`), its service has not taken it.
     Unavailable,
-}
-
-/// A row of the list: a heading, a device, or a line.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Row {
-    /// The device a press acts on.
-    pub device: Option<String>,
-    pub label: String,
-    /// Its symbol (Phosphor), for a device; `on` while it is connected.
-    pub symbol: Option<&'static str>,
-    pub on: bool,
-    /// At the row's end: what goes on, or the battery.
-    pub state: Option<String>,
-    pub heading: bool,
 }
 
 /// Bluetooth now, as the control center shows it.
@@ -104,7 +92,7 @@ impl fmt::Display for Now {
                 mine = row.label == MY_DEVICES;
                 continue;
             }
-            match (&row.device, mine) {
+            match (&row.target, mine) {
                 (Some(_), true) => paired.push(match &row.state {
                     Some(state) => format!("{} ({state})", row.label),
                     None => row.label.clone(),
@@ -289,7 +277,7 @@ impl Bluetooth {
             (None, None) => None,
         };
         Row {
-            device: Some(d.path.clone()),
+            target: Some(d.path.clone()),
             label: d.alias.clone(),
             symbol: Some(symbol(d.icon.as_deref())),
             on: d.connected && d.paired,
@@ -313,7 +301,7 @@ impl Bluetooth {
     /// A press on a row of the list: a paired device connects or
     /// disconnects, a nearby one pairs. Nothing while one goes on.
     pub fn press(&mut self, row: &Row) {
-        let (Some(bluez), Some(path)) = (&mut self.bluez, &row.device) else {
+        let (Some(bluez), Some(path)) = (&mut self.bluez, &row.target) else {
             return;
         };
         let Some(d) = bluez.device(path) else {
@@ -554,24 +542,6 @@ impl Bluetooth {
     }
 }
 
-fn heading(label: &str) -> Row {
-    Row {
-        device: None,
-        label: label.to_owned(),
-        symbol: None,
-        on: false,
-        state: None,
-        heading: true,
-    }
-}
-
-fn line(label: &str) -> Row {
-    Row {
-        heading: false,
-        ..heading(label)
-    }
-}
-
 /// The symbol for what a device is, by BlueZ' icon name (from its class
 /// or appearance, `class_to_icon`, `gap_appearance_to_icon`).
 fn symbol(icon: Option<&str>) -> &'static str {
@@ -701,7 +671,7 @@ mod tests {
     #[test]
     fn says_paired_devices_by_name_and_nearby_ones_by_count() {
         let device = |label: &str, state: Option<&str>| Row {
-            device: Some(format!("/org/bluez/hci0/dev_{label}")),
+            target: Some(format!("/org/bluez/hci0/dev_{label}")),
             label: label.into(),
             symbol: Some("headphones"),
             on: state.is_some(),

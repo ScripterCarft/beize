@@ -22,9 +22,12 @@
 //! This library is what both sides share: the model and the protocol.
 
 use std::fmt;
+use std::io;
+use std::os::fd::BorrowedFd;
+use std::path::Path;
 
-use beize_varlink::Secret;
-use beize_varlink::json::{self, Json};
+use beize_varlink::json::{self, Json, Object};
+use beize_varlink::{Replies, Secret};
 
 /// The service's interface.
 pub const INTERFACE: &str = "io.beize.Wireless";
@@ -33,6 +36,8 @@ pub const SOCKET: &str = "/run/beize-wireless/io.beize.Wireless";
 /// The longest call read: `Connect` with an object path and a passphrase
 /// of at most 63 characters (WPA), each escaped up to six times as long.
 pub const MAX_CALL: usize = 4096;
+/// The longest reply the client takes: a crowded place's networks.
+const MAX_REPLY: usize = 256 * 1024;
 
 /// How a network is secured, as iwd names it (`Network.Type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,6 +324,237 @@ pub fn error_reply(error: &str, reason: &str) -> String {
     }
 }
 
+/// The call's message, as the client sends it; with a passphrase, a
+/// secret.
+pub fn message(call: &Call) -> Secret {
+    let id = |key: &str, id: &str| format!("\"{key}\":{}", json::string(id));
+    let parameters = match call {
+        Call::Watch { .. } => {
+            let more = matches!(call, Call::Watch { more: true, .. });
+            return Secret::new(format!(
+                "{{\"method\":\"{INTERFACE}.Watch\",\"parameters\":{{}}{}}}",
+                if more { ",\"more\":true" } else { "" }
+            ));
+        }
+        Call::Scan | Call::Disconnect => Secret::new(String::new()),
+        Call::Connect {
+            network,
+            passphrase,
+        } => {
+            let network = id("network", network);
+            match passphrase {
+                Some(p) => {
+                    let quoted = Secret::new(json::string(p.expose()));
+                    Secret::new(format!("{network},\"passphrase\":{}", quoted.expose()))
+                }
+                None => Secret::new(network),
+            }
+        }
+        Call::Forget { known } | Call::ShowPassword { known } => Secret::new(id("known", known)),
+    };
+    let method = match call {
+        Call::Watch { .. } => "Watch",
+        Call::Scan => "Scan",
+        Call::Connect { .. } => "Connect",
+        Call::Disconnect => "Disconnect",
+        Call::Forget { .. } => "Forget",
+        Call::ShowPassword { .. } => "ShowPassword",
+    };
+    beize_varlink::call_message(INTERFACE, method, parameters.expose())
+}
+
+/// A call refused or failed: the error's name in the interface
+/// (`NotAuthorized`, `NoSuchNetwork`, `Failed`; a Varlink one by its full
+/// name) and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub error: String,
+    pub reason: String,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.reason.is_empty() {
+            f.write_str(&self.error)
+        } else {
+            write!(f, "{}: {}", self.error, self.reason)
+        }
+    }
+}
+
+/// A reply's parameters, whether more follow – or how it was refused.
+fn parsed<T>(
+    text: &str,
+    read: impl FnOnce(Object) -> Option<T>,
+) -> Result<Result<(T, bool), Refused>, String> {
+    let json = Json::parse(text, true)?;
+    let reply = json.object();
+    if let Some(error) = reply.str("error") {
+        let error = error
+            .strip_prefix(INTERFACE)
+            .and_then(|e| e.strip_prefix('.'))
+            .unwrap_or(error);
+        let reason = reply
+            .object("parameters")
+            .and_then(|p| p.str("reason"))
+            .unwrap_or_default();
+        return Ok(Err(Refused {
+            error: error.to_owned(),
+            reason: reason.to_owned(),
+        }));
+    }
+    let parameters = reply
+        .object("parameters")
+        .ok_or("a reply without parameters")?;
+    // Service and shell are built together: what they do not both know is
+    // a bug.
+    let value = read(parameters).ok_or("a reply the client does not know")?;
+    Ok(Ok((value, reply.bool("continues").unwrap_or(false))))
+}
+
+/// The Wi-Fi of a `Watch` reply.
+fn wifi(p: Object) -> Option<Wifi> {
+    let networks = p
+        .objects("networks")
+        .into_iter()
+        .map(|n| {
+            Some(Network {
+                id: n.str("id")?.to_owned(),
+                name: n.str("name")?.to_owned(),
+                security: Security::of(n.str("security")?)?,
+                signal: u8::try_from(n.unsigned("signal")?).ok()?,
+                known: n.bool("known")?,
+                connected: n.bool("connected")?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let known = p
+        .objects("known")
+        .into_iter()
+        .map(|k| {
+            Some(Known {
+                id: k.str("id")?.to_owned(),
+                name: k.str("name")?.to_owned(),
+                security: Security::of(k.str("security")?)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Wifi {
+        present: p.bool("present")?,
+        powered: p.bool("powered")?,
+        connection: Connection::of(p.str("connection")?),
+        scanning: p.bool("scanning")?,
+        networks,
+        known,
+    })
+}
+
+/// The shell's subscription: `fd` becomes readable when the Wi-Fi changed
+/// (the first time with the Wi-Fi now), then [`take`](Watch::take) it.
+pub struct Watch {
+    replies: Replies,
+    delivered: bool,
+}
+
+impl Watch {
+    /// Subscribes at the service's socket.
+    pub fn new() -> io::Result<Watch> {
+        Watch::at(Path::new(SOCKET))
+    }
+
+    fn at(socket: &Path) -> io::Result<Watch> {
+        let call = message(&Call::Watch {
+            more: true,
+            oneway: false,
+        });
+        Ok(Watch {
+            replies: Replies::send(socket, call.expose(), MAX_REPLY)?,
+            delivered: false,
+        })
+    }
+
+    /// Readable when something came.
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        self.replies.fd()
+    }
+
+    /// Whether it ever gave the Wi-Fi: a service that ends before its
+    /// first is broken, one that ends later was stopped and may be asked
+    /// again.
+    pub fn delivered(&self) -> bool {
+        self.delivered
+    }
+
+    /// The newest Wi-Fi of what came, if a reply ended; an error once the
+    /// service ended the subscription or refused it.
+    pub fn take(&mut self) -> Result<Option<Wifi>, String> {
+        let (replies, mut ended) = self.replies.take().map_err(|e| e.to_string())?;
+        let mut newest = None;
+        for reply in replies {
+            let (now, continues) = parsed(reply.expose(), wifi)?.map_err(|r| r.to_string())?;
+            newest = Some(now);
+            ended |= !continues;
+        }
+        if newest.is_some() {
+            self.delivered = true;
+            // An end that came with it shows on the next turn.
+            return Ok(newest);
+        }
+        if ended {
+            return Err("the Wi-Fi service ended the subscription".into());
+        }
+        Ok(None)
+    }
+}
+
+/// A call that acts (`Scan`, `Connect`, …), on its own connection: the
+/// service answers once iwd is done, which for `Connect` may take seconds,
+/// so a client with a loop waits on `fd`, then [`take`](Request::take)s
+/// the outcome.
+pub struct Request {
+    replies: Replies,
+}
+
+impl Request {
+    pub fn send(call: &Call) -> io::Result<Request> {
+        Request::at(Path::new(SOCKET), call)
+    }
+
+    fn at(socket: &Path, call: &Call) -> io::Result<Request> {
+        let message = message(call);
+        Ok(Request {
+            replies: Replies::send(socket, message.expose(), MAX_REPLY)?,
+        })
+    }
+
+    /// Readable when the outcome came.
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        self.replies.fd()
+    }
+
+    /// The outcome, once it came: done, or refused.
+    pub fn take(&mut self) -> Option<Result<(), Refused>> {
+        let failed = |reason: String| {
+            Some(Err(Refused {
+                error: "Failed".into(),
+                reason,
+            }))
+        };
+        let (replies, closed) = match self.replies.take() {
+            Ok(taken) => taken,
+            Err(e) => return failed(e.to_string()),
+        };
+        match replies.first() {
+            Some(reply) => match parsed(reply.expose(), |_| Some(())) {
+                Ok(outcome) => Some(outcome.map(drop)),
+                Err(e) => failed(e),
+            },
+            None if closed => failed("the Wi-Fi service closed the connection".into()),
+            None => None,
+        }
+    }
+}
+
 /// What an unprivileged caller sends the service before polkit is asked:
 /// Varlink messages and the calls in them, read as `beize-wirelessd` reads
 /// them. For the fuzzer (fuzz/) and its regression test; panics only on a
@@ -417,6 +653,111 @@ mod tests {
             "org.varlink.service.InvalidParameter"
         );
         assert!(parse("not json").is_err());
+    }
+
+    #[test]
+    fn the_client_sends_what_the_service_reads() {
+        let calls = [
+            Call::Watch {
+                more: true,
+                oneway: false,
+            },
+            Call::Scan,
+            Call::Connect {
+                network: "/net/connman/iwd/0/3/4142_psk".into(),
+                passphrase: Some(Secret::new("pa\"ss\\".into())),
+            },
+            Call::Connect {
+                network: "/n".into(),
+                passphrase: None,
+            },
+            Call::Disconnect,
+            Call::Forget { known: "/k".into() },
+            Call::ShowPassword { known: "/k".into() },
+        ];
+        for sent in calls {
+            let read = call(message(&sent).expose()).unwrap();
+            assert_eq!(format!("{read:?}"), format!("{sent:?}"));
+            if let (
+                Call::Connect {
+                    passphrase: Some(a),
+                    ..
+                },
+                Call::Connect {
+                    passphrase: Some(b),
+                    ..
+                },
+            ) = (&read, &sent)
+            {
+                assert_eq!(a.expose(), b.expose());
+            }
+        }
+    }
+
+    /// The client against a service at a socket of the test's.
+    #[test]
+    fn follows_the_service_and_hears_its_answers() {
+        use std::io::Write;
+        use std::os::unix::net::UnixListener;
+        let dir = std::env::temp_dir().join(format!("beize-wireless-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("io.beize.Wireless");
+        let listener = UnixListener::bind(&socket).unwrap();
+
+        let mut watch = Watch::at(&socket).unwrap();
+        let (mut service, _) = listener.accept().unwrap();
+        let sent = beize_varlink::read_message(&mut service, MAX_CALL)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            call(sent.expose()),
+            Ok(Call::Watch { more: true, .. })
+        ));
+        assert_eq!(watch.take(), Ok(None));
+        let now = Wifi {
+            present: true,
+            powered: true,
+            connection: Connection::Connecting,
+            scanning: true,
+            networks: vec![Network {
+                id: "/n".into(),
+                name: "Café".into(),
+                security: Security::Open,
+                signal: 2,
+                known: false,
+                connected: false,
+            }],
+            known: vec![],
+        };
+        beize_varlink::write_message(&mut service, &reply(&Wifi::default(), true)).unwrap();
+        beize_varlink::write_message(&mut service, &reply(&now, true)).unwrap();
+        assert_eq!(watch.take(), Ok(Some(now)));
+        assert!(watch.delivered());
+        drop(service);
+        assert!(watch.take().is_err());
+
+        let mut request = Request::at(&socket, &Call::Disconnect).unwrap();
+        let (mut service, _) = listener.accept().unwrap();
+        beize_varlink::read_message(&mut service, MAX_CALL)
+            .unwrap()
+            .unwrap();
+        assert_eq!(request.take(), None);
+        let refused = error_reply("NotAuthorized", "not in a session");
+        service.write_all(refused.as_bytes()).unwrap();
+        service.write_all(&[0]).unwrap();
+        assert_eq!(
+            request.take(),
+            Some(Err(Refused {
+                error: "NotAuthorized".into(),
+                reason: "not in a session".into()
+            }))
+        );
+        let mut request = Request::at(&socket, &Call::Scan).unwrap();
+        let (mut service, _) = listener.accept().unwrap();
+        beize_varlink::write_message(&mut service, &done_reply()).unwrap();
+        assert_eq!(request.take(), Some(Ok(())));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

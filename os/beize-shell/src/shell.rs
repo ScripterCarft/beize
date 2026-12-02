@@ -12,13 +12,16 @@ mod control;
 /// What one dispatch brought: each window's events and the watches ready.
 struct Turn {
     ready: Vec<usize>,
-    /// Which of `ready` are networkd's and the device service's watches.
-    network_at: Option<usize>,
+    /// Which of `ready` are networkd's watches (its state files, the
+    /// answer under way) and the device service's.
+    network_at: (Option<usize>, Option<usize>),
     devices_at: Option<usize>,
     /// Where libpulse's watches begin in `ready`, and how many.
     sound_at: (usize, usize),
     /// BlueZ' connection's watches: to read, and to write while it wants.
     bluetooth_at: Vec<usize>,
+    /// The Wi-Fi service's connections.
+    wifi_at: Vec<usize>,
     desktop: bool,
     bar: beize_ui::Events,
     dock: beize_ui::Events,
@@ -28,6 +31,7 @@ struct Turn {
     switching: Option<beize_ui::Events>,
     auth: Option<beize_ui::Events>,
     bluetooth: Option<beize_ui::Events>,
+    wifi: Option<beize_ui::Events>,
 }
 
 /// A menu to open once the one open is closed: which, its anchor, its
@@ -61,8 +65,9 @@ pub(crate) struct Shell {
     dock_panel: WindowId,
     known: HashMap<String, apps::App>,
     minutes: clock::Minutes,
-    // Without it the network shows as it was at the start.
-    monitor: Option<network::Monitor>,
+    // networkd, followed on this loop; the network as last answered,
+    // offline until the first answer.
+    network_watch: network::Watch,
     network: network::Status,
     // The chain of sound, Bluetooth and Wi-Fi devices (ADR 0035 §6), as the
     // device service sends it; none until its first answer, and as it was
@@ -77,6 +82,11 @@ pub(crate) struct Shell {
     // Bluetooth (ADR 0035 §2, §5): BlueZ on this loop, as last shown.
     bluetooth: bluetooth::Bluetooth,
     bluetooth_now: bluetooth::Now,
+    // Wi-Fi (ADR 0035 §7): beize-wireless on this loop, as last shown; its
+    // list open, which scans.
+    wifi: wifi::Wifi,
+    wifi_now: wifi::Now,
+    wifi_browsing: bool,
     // The control center's list open, and where its rows were said to be.
     module_open: Option<Module>,
     rows_said: Vec<(i32, i32)>,
@@ -169,11 +179,7 @@ impl Shell {
         app.watch_desktop().map_err(|e| e.to_string())?;
         info!("menu bar and dock on {}", app.gpu_name());
         let minutes = clock::Minutes::new().map_err(|e| format!("the minute's timer: {e}"))?;
-        let monitor = network::Monitor::new()
-            .inspect_err(|e| warn!("watching the network: {e}"))
-            .ok();
-        let network = network::Status::now();
-        info!("network: {network:?}");
+        let network_watch = network::Watch::new();
         // The chain comes with the service's first answer, in a turn.
         let devices = beize_devices::Watch::new()
             .inspect_err(|e| warn!("the device service: {e}"))
@@ -182,6 +188,7 @@ impl Shell {
         let look = BarLook::from_environment();
         info!("menu bar {look:?}");
         let bluetooth = bluetooth::Bluetooth::new();
+        let wifi = wifi::Wifi::new();
         Ok(Shell {
             appearance: app.appearance(),
             backdrop: app.menu_bar_backdrop(),
@@ -190,8 +197,8 @@ impl Shell {
             dock_panel,
             known,
             minutes,
-            monitor,
-            network,
+            network_watch,
+            network: network::Status::default(),
             devices,
             control_center: ControlCenter::new(None),
             chain,
@@ -200,6 +207,9 @@ impl Shell {
             volume_drag: false,
             bluetooth_now: bluetooth.now(),
             bluetooth,
+            wifi_now: wifi.now(),
+            wifi,
+            wifi_browsing: false,
             module_open: None,
             rows_said: Vec::new(),
             browsing: false,
@@ -239,10 +249,14 @@ impl Shell {
     /// draws what changed.
     pub(crate) fn turn(&mut self) -> Result<(), String> {
         let mut watches = vec![Watch::Read(self.minutes.fd())];
-        let network_at = self.monitor.as_ref().map(|m| {
-            watches.push(Watch::Read(m.fd()));
-            watches.len() - 1
-        });
+        let (changes, answer) = self.network_watch.fds();
+        let mut network_at = (None, None);
+        for (fd, at) in [(changes, &mut network_at.0), (answer, &mut network_at.1)] {
+            if let Some(fd) = fd {
+                watches.push(Watch::Read(fd));
+                *at = Some(watches.len() - 1);
+            }
+        }
         let devices_at = self.devices.as_ref().map(|m| {
             watches.push(Watch::Read(m.fd()));
             watches.len() - 1
@@ -267,6 +281,11 @@ impl Shell {
                 watches.push(Watch::Write(fd));
                 bluetooth_at.push(watches.len() - 1);
             }
+        }
+        let mut wifi_at = Vec::new();
+        for fd in self.wifi.fds() {
+            watches.push(Watch::Read(fd));
+            wifi_at.push(watches.len() - 1);
         }
         let (auth_fds, auth_watched) = match &self.auth {
             Some(auth) => {
@@ -302,11 +321,13 @@ impl Shell {
                 .and_then(auth::Auth::window)
                 .map(|id| dispatched.take(id)),
             bluetooth: self.bluetooth.window().map(|id| dispatched.take(id)),
+            wifi: self.wifi.window().map(|id| dispatched.take(id)),
             ready: std::mem::take(&mut dispatched.ready),
             network_at,
             devices_at,
             sound_at,
             bluetooth_at,
+            wifi_at,
             desktop: dispatched.desktop,
         };
         if turn.bar.closed || turn.dock.closed {
@@ -318,6 +339,7 @@ impl Shell {
         self.devices_changed(&turn);
         self.sound_changed(&turn);
         self.bluetooth_changed(&mut turn);
+        self.wifi_changed(&mut turn);
         self.look_changes();
         let active_changed = self.desktop_changed(&turn);
         self.switcher(&turn);
@@ -340,6 +362,12 @@ impl Shell {
         if browse != self.browsing {
             self.browsing = browse;
             self.bluetooth.browse(browse);
+        }
+        // Wi-Fi's list scans as it opens.
+        let browse = self.module_open == Some(Module::Networks);
+        if browse != self.wifi_browsing {
+            self.wifi_browsing = browse;
+            self.wifi.browse(browse);
         }
         if let (Some(agent), Some(watched)) = (&mut self.auth, &auth_watched) {
             let known = &mut self.known;
@@ -406,17 +434,16 @@ impl Shell {
                 .take()
                 .map_err(|e| format!("the minute's timer: {e}"))?;
         }
-        if let Some(monitor) = &self.monitor
-            && turn.network_at.is_some_and(|i| turn.ready.contains(&i))
+        let ready = |at: Option<usize>| at.is_some_and(|i| turn.ready.contains(&i));
+        if let Some(now) = self
+            .network_watch
+            .changed(ready(turn.network_at.0), ready(turn.network_at.1))
+            && now != self.network
         {
-            monitor.take();
-            let now = network::Status::now();
-            if now != self.network {
-                info!("network: {now:?}");
-                self.network = now;
-                self.redraw_bar = true;
-                self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
-            }
+            info!("network: {now:?}");
+            self.network = now;
+            self.redraw_bar = true;
+            self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
         }
         self.redraw_bar |= turn.bar.configured || (tick && clock::now() != self.shown_time);
         self.redraw_dock |= turn.dock.configured;
@@ -436,6 +463,7 @@ impl Shell {
                 auth.appearance_changed();
             }
             self.bluetooth.appearance_changed();
+            self.wifi.appearance_changed();
         }
         if self.app.menu_bar_backdrop() != self.backdrop {
             self.backdrop = self.app.menu_bar_backdrop();
@@ -1053,7 +1081,7 @@ impl Shell {
                             self.app.text(),
                             self.network,
                             &self.chain,
-                            (self.sound_now.as_ref(), &self.bluetooth_now),
+                            (self.sound_now.as_ref(), &self.bluetooth_now, &self.wifi_now),
                             appearance,
                         ),
                     ))
@@ -1090,6 +1118,7 @@ impl Shell {
             auth.draw(&mut self.app, self.appearance)?;
         }
         self.bluetooth.draw(&mut self.app, self.appearance)?;
+        self.wifi.draw(&mut self.app, self.appearance)?;
         self.draw_switcher()?;
         self.dock_shown |= turn.dock.configured;
         if self.dock_shown && self.redraw_dock && self.app.ready(self.dock_panel) {

@@ -20,9 +20,13 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 
-use super::desktop::{shell_count, wait_for_shell_count};
+use super::desktop::{
+    BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
+    shell_count, wait_for_compositor_count, wait_for_shell_count, wait_for_shell_line,
+};
+use super::sound::{SCREEN, rows_said};
 use crate::say;
-use crate::vm::console::{SMOKE_PASSWORD, german_presses, keys};
+use crate::vm::console::{SMOKE_PASSWORD, click, german_presses, keys};
 use crate::vm::debug::Shell;
 
 /// What root does once, in the same run0 call that mounts the test medium:
@@ -128,7 +132,7 @@ pub(super) fn bluetooth(shell: &Shell) -> Result<()> {
 /// passphrase asks for an administrator in the shell's dialog, and without
 /// a dialog to ask in (the serial console) it is refused; an administrator
 /// forgets the network without being asked.
-pub(super) fn wifi(shell: &Shell, qmp: &Path) -> Result<()> {
+pub(super) fn wifi(shell: &Shell) -> Result<()> {
     let (_, lines) = shell.capture(
         "for i in $(seq 300); do journalctl -b -u beize-smoke-ap -o cat | grep -q '^BEIZE-AP ' \
          && break; sleep 0.2; done; systemctl is-active iwd.service; \
@@ -164,20 +168,80 @@ pub(super) fn wifi(shell: &Shell, qmp: &Path) -> Result<()> {
         network["known"] == false && network["security"] == "psk",
         "{SSID} should be a new WPA network: {network}"
     );
-    let id = network["id"].as_str().unwrap_or_default().to_owned();
-    wireless(
-        shell,
-        "Connect",
-        &format!("{{\"network\":\"{id}\",\"passphrase\":\"{PASSPHRASE}\"}}"),
-    )?;
+    say!("  ok: through beize-wireless the station found {SSID}, a new WPA network");
+    Ok(())
+}
+
+/// Joining {SSID} from the shell, as a person does (ADR 0035 §7): the
+/// network tile opens Wi-Fi's list, a press on the network asks for its
+/// password; a wrong one asks again – iwd says only "Failed" –, the right
+/// one joins through the service's agent. Then its link and routes, its
+/// saved password for an administrator, and forgetting it. After the
+/// Bluetooth test: the control center's and dialogs' counts go on from
+/// where they are.
+pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
+    let opened = shell_count(shell, "ControlCenter open")?;
+    let appeared = compositor_count(shell, "animation: control center appeared")?;
+    let dialogs = compositor_count(shell, "animation: dialog appeared")?;
+    let (_, button) = bar_buttons(shell)?;
+    click(qmp, SCREEN, button, 1)?;
+    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
+    // The network tile: the first row's two left cells, pressed beside its
+    // button.
+    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
+    let left = SCREEN.0 - BAR_MARGIN - width;
+    let tile = (
+        i32::try_from(left + 2 * CONTROL_CENTER_TILE)?,
+        i32::try_from(MENU_BAR + CONTROL_CENTER_GAP + CONTROL_CENTER_TILE / 2)?,
+    );
+    click(qmp, SCREEN, tile, 1)?;
+    wait_for_shell_count(shell, "control center: module Networks", 1)?;
+    let said = wifi_said(shell, "on; others 1")?;
+    ensure!(
+        !said.contains("connected") && !said.contains("known"),
+        "the list should have {SSID} among the others, nothing joined: {said}"
+    );
+    // Its rows: the heading "Other Networks", then the network.
+    let rows = rows_said(shell, 2)?;
+    let at = (
+        i32::try_from(left)? + rows[1].0,
+        i32::try_from(MENU_BAR)? + rows[1].1,
+    );
+    click(qmp, SCREEN, at, 1)?;
+    wait_for_shell_count(shell, "Wi-Fi dialog: password", 1)?;
+    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
+    keys(qmp, &german_presses("beize-wrong-password")?)?;
+    wait_for_shell_count(shell, "Wi-Fi dialog: password, again", 1)?;
+    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 2)?;
+    say!(
+        "  ok: the network tile opened Wi-Fi's list; {SSID} asked for its password, a wrong one again"
+    );
+    keys(qmp, &german_presses(PASSPHRASE)?)?;
+    let said = wifi_said(shell, "on; connected to beize-smoke")?;
+    ensure!(
+        said.contains(&format!("known {SSID} (Connected)")),
+        "after its password the shell should be joined to {SSID}, now saved: {said}"
+    );
     let wifi = wireless(shell, "Watch", "{}")?;
     let connected = networks(&wifi).find(|n| n["name"] == SSID).cloned();
     ensure!(
         wifi["connection"] == "connected"
             && connected.is_some_and(|n| n["connected"] == true && n["known"] == true),
-        "after Connect with its passphrase the station should be connected to {SSID}, \
-         saved: {wifi}"
+        "the service should say the station is connected to {SSID}, saved: {wifi}"
     );
+    say!("  ok: with the right password the shell joined {SSID} through beize-wireless: {said}");
+    let network = wait_for_shell_line(shell, |l| l.starts_with("network: "))?;
+    let (_, lines) = shell.capture(
+        "journalctl --user -b -u beize-shell.service -o cat | grep '^network: ' | tail -n 1",
+    )?;
+    ensure!(
+        lines
+            .iter()
+            .any(|l| l == "network: Status { kind: Some(Ethernet), connected: true }"),
+        "with cable and Wi-Fi both online the shell should say the cable: {network}, {lines:?}"
+    );
+
     let (_, lines) = shell.capture(
         "w=$(ip -br link | awk '/^wlan/ {print $1}' | while read l; do \
          networkctl status $l 2>/dev/null | grep -q 'carrier\\|routable' && echo $l; done \
@@ -210,9 +274,8 @@ pub(super) fn wifi(shell: &Shell, qmp: &Path) -> Result<()> {
          {routes:?}"
     );
     say!(
-        "  ok: through beize-wireless the station found {SSID} and signed in with its \
-         passphrase (the service's agent); networkd configured the link behind the cable \
-         (metric 600 against 100)"
+        "  ok: networkd configured the Wi-Fi link behind the cable (metric 600 against 100); \
+         the shell still says the cable"
     );
 
     // Its passphrase: an administrator confirms in the shell's dialog.
@@ -295,6 +358,26 @@ fn wireless(shell: &Shell, method: &str, parameters: &str) -> Result<Value> {
     let text = lines.join("\n");
     ensure!(status == 0, "beize-wireless {method}: {text}");
     serde_json::from_str(&text).with_context(|| format!("beize-wireless {method}: {text}"))
+}
+
+/// The shell's last `wifi:` line once it holds `part` (os/beize-shell,
+/// `wifi`).
+fn wifi_said(shell: &Shell, part: &str) -> Result<String> {
+    let (_, lines) = shell.capture(&format!(
+        "said() {{ journalctl --user -b -u beize-shell.service -o cat \
+         | grep '^wifi: ' | tail -n 1; }}; \
+         for i in $(seq 300); do case \"$(said)\" in *'{part}'*) break;; esac; \
+         sleep 0.2; done; said"
+    ))?;
+    let line = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("wifi: "))
+        .with_context(|| format!("the shell said nothing of Wi-Fi: {lines:?}"))?;
+    ensure!(
+        line.contains(part),
+        "the shell's Wi-Fi should hold {part:?}: {line}"
+    );
+    Ok(line.to_owned())
 }
 
 /// The networks of a `Watch` reply.

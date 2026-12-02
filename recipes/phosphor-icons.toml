@@ -23,6 +23,7 @@ unsigned = "Phosphor signs neither its npm releases nor its tags (checked 2026-1
 # ADR 0035 §6; Bluetooth slashed when switched off), the volume's speakers –
 # quiet, loud, muted slashed – and the arrow of its outputs (ADR 0035 §5),
 # what a Bluetooth device is, by BlueZ' icon names (headphones … camera),
+# Wi-Fi by its signal and slashed when it is off (ADR 0035 §7),
 # the control center's switch and light/dark (filled, as the mock-ups). The
 # menus': a command that opens a menu, Move & Resize, the mark of the active
 # window in a list. A password field's Caps Lock (ADR 0031).
@@ -30,7 +31,8 @@ script = '''
 for name in x square copy-simple globe-simple globe-simple-x bluetooth bluetooth-x speaker-high \
     speaker-x speaker-slash speaker-none caret-right square-half arrow-fat-line-up \
     bluetooth-slash headphones headset speaker-hifi device-mobile desktop keyboard mouse-simple \
-    game-controller device-tablet monitor printer camera; do
+    game-controller device-tablet monitor printer camera wifi-high wifi-medium wifi-low wifi-none \
+    wifi-slash; do
   install -Dm644 "$SRC/assets/regular/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
 for name in terminal-bold caret-right-bold check-bold; do

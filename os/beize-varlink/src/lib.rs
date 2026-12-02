@@ -62,6 +62,96 @@ pub fn write_message(stream: &mut impl Write, text: &str) -> io::Result<()> {
     stream.flush()
 }
 
+/// A call whose replies are read without waiting, for a client with its
+/// own loop (the shell): it waits on [`fd`](Replies::fd) until readable,
+/// then [`take`](Replies::take)s what came. One per call, as sd-varlink's
+/// asynchronous client; a subscription (`more`) keeps it open.
+pub struct Replies {
+    stream: std::os::unix::net::UnixStream,
+    /// What came of a reply not yet ended.
+    buffer: Vec<u8>,
+    /// The longest reply taken.
+    max: usize,
+}
+
+impl Replies {
+    /// Connects to `socket` and sends `message`. A call is short and the
+    /// socket empty: it is written at once.
+    pub fn send(socket: &std::path::Path, message: &str, max: usize) -> io::Result<Replies> {
+        Replies::on(
+            std::os::unix::net::UnixStream::connect(socket)?,
+            message,
+            max,
+        )
+    }
+
+    /// As `send`, on a connection made already.
+    pub fn on(
+        mut stream: std::os::unix::net::UnixStream,
+        message: &str,
+        max: usize,
+    ) -> io::Result<Replies> {
+        write_message(&mut stream, message)?;
+        stream.set_nonblocking(true)?;
+        Ok(Replies {
+            stream,
+            buffer: Vec::new(),
+            max,
+        })
+    }
+
+    /// Readable when something came.
+    pub fn fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        use std::os::fd::AsFd;
+        self.stream.as_fd()
+    }
+
+    /// The replies that ended since, and whether the service closed the
+    /// connection after them.
+    pub fn take(&mut self) -> io::Result<(Vec<Secret>, bool)> {
+        let mut closed = false;
+        let mut chunk = [0u8; 4096];
+        loop {
+            match self.stream.read(&mut chunk) {
+                Ok(0) => {
+                    closed = true;
+                    break;
+                }
+                Ok(n) => self.buffer.extend_from_slice(&chunk[..n]),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        wipe(&mut chunk);
+        let mut replies = Vec::new();
+        while let Some(end) = self.buffer.iter().position(|&b| b == 0) {
+            let mut message: Vec<u8> = self.buffer.drain(..=end).collect();
+            message.pop();
+            match String::from_utf8(message) {
+                Ok(text) => replies.push(Secret::new(text)),
+                Err(error) => {
+                    wipe(&mut error.into_bytes());
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "reply not UTF-8",
+                    ));
+                }
+            }
+        }
+        if self.buffer.len() > self.max {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "reply too long"));
+        }
+        Ok((replies, closed))
+    }
+}
+
+impl Drop for Replies {
+    fn drop(&mut self) {
+        wipe(&mut self.buffer);
+    }
+}
+
 /// A method call: `{"method":"<interface>.<method>","parameters":{<params>}}`,
 /// `params` already JSON (without braces).
 pub fn call_message(interface: &str, method: &str, params: &str) -> Secret {
@@ -210,6 +300,34 @@ pub fn peer_pidfd(stream: &std::os::unix::net::UnixStream) -> io::Result<std::os
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replies_come_as_they_end() {
+        use std::os::unix::net::UnixStream;
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let mut replies = Replies::on(ours, "{\"method\":\"a.B\"}", 64).unwrap();
+        assert_eq!(
+            read_message(&mut theirs, 64).unwrap().unwrap().expose(),
+            "{\"method\":\"a.B\"}"
+        );
+        // Nothing yet, then one and a half.
+        assert!(replies.take().unwrap().0.is_empty());
+        theirs.write_all(b"{\"a\":1}\0{\"b\"").unwrap();
+        let (got, closed) = replies.take().unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].expose(), "{\"a\":1}");
+        assert!(!closed);
+        theirs.write_all(b":2}\0").unwrap();
+        drop(theirs);
+        let (got, closed) = replies.take().unwrap();
+        assert_eq!(got[0].expose(), "{\"b\":2}");
+        assert!(closed);
+        // A reply longer than allowed.
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let mut replies = Replies::on(ours, "{}", 4).unwrap();
+        theirs.write_all(b"{\"long\":true").unwrap();
+        assert!(replies.take().is_err());
+    }
 
     #[test]
     fn messages_end_with_a_nul_byte() {

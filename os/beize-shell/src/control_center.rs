@@ -47,6 +47,7 @@ use beize_ui::{
 use crate::bluetooth::{self, Power};
 use crate::network::{Kind, Status};
 use crate::sound;
+use crate::wifi;
 use beize_devices::{self as devices, Chain, Stage};
 
 /// A cell of the grid.
@@ -72,6 +73,39 @@ const OUTPUTS: f32 = 8.0 * tokens::GRID;
 /// A row of a list: a menu's row (`beize_ui::menu`).
 const LIST_ROW: f32 = 7.0 * tokens::GRID;
 
+/// A row of a module's list: a heading, something a press acts on – a
+/// device, a network – or a line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    /// What a press acts on: a device's or a network's path.
+    pub target: Option<String>,
+    pub label: String,
+    /// Its symbol (Phosphor); in the accent while `on` (connected).
+    pub symbol: Option<&'static str>,
+    pub on: bool,
+    /// At the row's end: what goes on, or the battery.
+    pub state: Option<String>,
+    pub heading: bool,
+}
+
+pub fn heading(label: &str) -> Row {
+    Row {
+        target: None,
+        label: label.to_owned(),
+        symbol: None,
+        on: false,
+        state: None,
+        heading: true,
+    }
+}
+
+pub fn line(label: &str) -> Row {
+    Row {
+        heading: false,
+        ..heading(label)
+    }
+}
+
 /// The tiles there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tile {
@@ -91,6 +125,8 @@ pub enum Module {
     Outputs,
     /// Bluetooth's devices, from its tile.
     Devices,
+    /// Wi-Fi's networks, from the network tile.
+    Networks,
 }
 
 impl Module {
@@ -99,6 +135,7 @@ impl Module {
         match self {
             Module::Outputs => "Sound Output",
             Module::Devices => "Bluetooth",
+            Module::Networks => "Wi-Fi",
         }
     }
 }
@@ -133,6 +170,8 @@ pub enum Action {
     BluetoothPower,
     /// Open Bluetooth's devices.
     Devices,
+    /// Open Wi-Fi's networks.
+    Networks,
     /// A press on this row of the open module.
     Row(usize),
 }
@@ -300,13 +339,14 @@ impl ControlCenter {
     }
 
     /// What a press at `(x, y)` does, on a desktop in `appearance`, with
-    /// the `sound` and `bluetooth` as they are.
+    /// the `sound`, `bluetooth` and `wifi` as they are.
     pub fn press(
         &self,
         (x, y): (f64, f64),
         appearance: Appearance,
         sound: Option<&sound::Now>,
         bluetooth: &bluetooth::Now,
+        wifi: &wifi::Now,
     ) -> Option<Action> {
         let at = (x as f32, y as f32);
         let (tile, r, _) = *self
@@ -348,8 +388,9 @@ impl ControlCenter {
                     Some(Action::Devices)
                 }
             }
-            // Its details come with Wi-Fi (ADR 0035, step 4).
-            Tile::Network => None,
+            // Wi-Fi's networks, with a Wi-Fi device; its button too, until
+            // it switches Wi-Fi off and on (rfkill, step 4.5d).
+            Tile::Network => wifi.present.then_some(Action::Networks),
         }
     }
 
@@ -360,14 +401,14 @@ impl ControlCenter {
     }
 
     /// The tiles' content for the `network`, the devices' `chain`, the
-    /// `sound`, `bluetooth` and the `appearance`; the rest is transparent,
-    /// the glass below shows.
+    /// `sound`, `bluetooth`, `wifi` and the `appearance`; the rest is
+    /// transparent, the glass below shows.
     pub fn draw(
         &self,
         text: &mut Text,
         network: Status,
         chain: &Chain,
-        (sound, bluetooth): (Option<&sound::Now>, &bluetooth::Now),
+        (sound, bluetooth, wifi): (Option<&sound::Now>, &bluetooth::Now, &wifi::Now),
         appearance: Appearance,
     ) -> Scene {
         let p = tokens::palette(appearance);
@@ -382,24 +423,8 @@ impl ControlCenter {
         for &(tile, r, _) in &self.tiles {
             match tile {
                 Tile::Network => {
-                    // On: the accent with a white symbol, as macOS' switches.
-                    let (disc, symbol, color) = if network.connected {
-                        (p.accent, "globe-simple", ON_ACCENT)
-                    } else {
-                        (p.fill_chosen, "globe-simple-x", p.ink)
-                    };
-                    let title = match network.kind {
-                        Some(Kind::Ethernet) => "Ethernet",
-                        Some(Kind::WiFi) => "Wi-Fi",
-                        None => "Network",
-                    };
-                    let state = if network.connected {
-                        "Connected"
-                    } else {
-                        "Not Connected"
-                    };
-                    let button = (disc, symbol, color);
-                    capsule(&mut scene, text, r, button, title, Some(state), appearance);
+                    let (button, title, state) = network_tile(network, wifi, appearance);
+                    capsule(&mut scene, text, r, button, title, Some(&state), appearance);
                 }
                 // The volume, once the sound server answered with an output.
                 Tile::Sound
@@ -483,7 +508,10 @@ impl ControlCenter {
                             }
                         }
                         Module::Devices => {
-                            device_rows(&mut scene, text, rows, &bluetooth.rows, appearance);
+                            list_rows(&mut scene, text, rows, &bluetooth.rows, appearance);
+                        }
+                        Module::Networks => {
+                            list_rows(&mut scene, text, rows, &wifi.rows, appearance);
                         }
                     }
                 }
@@ -508,6 +536,50 @@ impl ControlCenter {
             }
         }
         scene
+    }
+}
+
+/// The network tile: how the computer is online – by cable, as its route
+/// comes first, or by Wi-Fi with the network's name – and, with a Wi-Fi
+/// device, whether Wi-Fi is on. On: the accent with a white symbol, as
+/// macOS' switches; Wi-Fi's by the connected network's signal.
+fn network_tile(
+    network: Status,
+    wifi: &wifi::Now,
+    appearance: Appearance,
+) -> ((Color, &'static str, Color), &'static str, String) {
+    let p = tokens::palette(appearance);
+    let wired = network.connected && network.kind == Some(Kind::Ethernet);
+    if wired || !wifi.present {
+        let button = if network.connected {
+            (p.accent, "globe-simple", ON_ACCENT)
+        } else {
+            (p.fill_chosen, "globe-simple-x", p.ink)
+        };
+        let title = match network.kind {
+            Some(Kind::Ethernet) => "Ethernet",
+            Some(Kind::WiFi) => "Wi-Fi",
+            None => "Network",
+        };
+        let state = if network.connected {
+            "Connected"
+        } else {
+            "Not Connected"
+        };
+        return (button, title, state.to_owned());
+    }
+    match &wifi.connected {
+        _ if !wifi.powered => ((p.fill_chosen, "wifi-slash", p.ink), "Wi-Fi", "Off".into()),
+        Some((name, signal)) => (
+            (p.accent, wifi::symbol(*signal), ON_ACCENT),
+            "Wi-Fi",
+            name.clone(),
+        ),
+        None => (
+            (p.accent, "wifi-high", ON_ACCENT),
+            "Wi-Fi",
+            "Not Connected".into(),
+        ),
     }
 }
 
@@ -598,16 +670,11 @@ fn outputs(
     }
 }
 
-/// Bluetooth's list: headings, each device with its symbol – the accent's
-/// while it is connected –, its name, cut to fit, and at the end what goes
-/// on with it or its battery; and lines.
-fn device_rows(
-    scene: &mut Scene,
-    text: &mut Text,
-    r: Rect,
-    rows: &[bluetooth::Row],
-    appearance: Appearance,
-) {
+/// A module's list – Bluetooth's devices, Wi-Fi's networks –: headings,
+/// each device or network with its symbol – the accent's while it is
+/// connected –, its name, cut to fit, and at the end what goes on with it
+/// or its battery; and lines.
+fn list_rows(scene: &mut Scene, text: &mut Text, r: Rect, rows: &[Row], appearance: Appearance) {
     let p = tokens::palette(appearance);
     let x = r.x + tokens::INSET;
     let half = SYMBOL as f32 / 2.0;
@@ -616,7 +683,7 @@ fn device_rows(
         let middle = y + LIST_ROW / 2.0;
         let (size, weight, ink) = if row.heading {
             (tokens::TEXT_SMALL, tokens::SEMIBOLD, p.ink_secondary)
-        } else if row.device.is_some() {
+        } else if row.target.is_some() {
             (tokens::TEXT, tokens::REGULAR, p.ink)
         } else {
             (tokens::TEXT, tokens::REGULAR, p.ink_secondary)

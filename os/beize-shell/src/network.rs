@@ -1,14 +1,20 @@
 //! The network as the menu bar and the control center show it (ADR 0028
 //! §5): networkd's links over Varlink (`io.systemd.Network.Describe`, which
-//! anyone may call), asked again whenever networkd writes its state anew –
-//! watched as sd-network's monitor watches it (inotify on its state files;
-//! sd-network itself is not in libsystemd's public API). Wi-Fi comes with
-//! iwd (#17); until then networkd knows wired links only.
+//! anyone may call), asked again whenever networkd writes its state anew.
+//!
+//! When to ask is sd-network's way, as systemd's own daemons follow
+//! networkd (resolved, timesyncd): inotify on its state files (sd-network
+//! itself is not in libsystemd's public API). networkd's D-Bus would not
+//! spare the call – its links name no kind, wired or Wi-Fi
+//! (`networkd-link-bus.c`) – and its Varlink has no subscription. The call
+//! goes without waiting: the answer comes on the shell's loop, so a slow
+//! networkd never holds up a frame. A change while one is asked asks again
+//! once the answer came, so the last state always shows.
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::os::unix::net::UnixStream;
-use std::time::Duration;
+use std::path::Path;
 
+use beize_varlink::Replies;
 use beize_varlink::json::Json;
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 
@@ -25,74 +31,120 @@ pub enum Kind {
 
 /// The network now: the link it is online through, if any – else the one
 /// that comes closest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
     pub kind: Option<Kind>,
     /// Online: the link is routable.
     pub connected: bool,
 }
 
-impl Status {
-    /// Asks networkd; offline if it cannot be asked.
-    pub fn now() -> Status {
-        match describe() {
-            Ok(status) => status,
-            Err(e) => {
-                tracing::warn!("asking networkd: {e}");
-                Status {
-                    kind: None,
-                    connected: false,
-                }
+/// Follows networkd: `fds` to wait on, then `changed` with which were
+/// ready.
+pub struct Watch {
+    /// Without it the network shows as it was last asked.
+    monitor: Option<OwnedFd>,
+    /// The call under way.
+    asking: Option<Replies>,
+    /// Something changed while asking.
+    again: bool,
+}
+
+impl Watch {
+    /// Watches networkd and asks it for the first time.
+    pub fn new() -> Watch {
+        let monitor = monitor()
+            .inspect_err(|e| tracing::warn!("watching the network: {e}"))
+            .ok();
+        let mut watch = Watch {
+            monitor,
+            asking: None,
+            again: false,
+        };
+        watch.ask();
+        watch
+    }
+
+    /// The state files' watch and the answer's connection, if under way.
+    pub fn fds(&self) -> (Option<BorrowedFd<'_>>, Option<BorrowedFd<'_>>) {
+        (
+            self.monitor.as_ref().map(AsFd::as_fd),
+            self.asking.as_ref().map(Replies::fd),
+        )
+    }
+
+    /// After a wait in which the state files (`changed`) or the answer
+    /// (`answered`) were ready: the network, once an answer ended.
+    pub fn changed(&mut self, changed: bool, answered: bool) -> Option<Status> {
+        if changed && let Some(monitor) = &self.monitor {
+            let mut buffer = [0u8; 4096];
+            while matches!(rustix::io::read(monitor, &mut buffer), Ok(n) if n > 0) {}
+            if self.asking.is_some() {
+                self.again = true;
+            } else {
+                self.ask();
             }
         }
-    }
-}
-
-/// Tells when networkd wrote its state anew: its fd becomes readable, then
-/// `take` what came.
-pub struct Monitor(OwnedFd);
-
-impl Monitor {
-    /// Watches what sd-network's monitor watches (sd-network.c): the links'
-    /// files, which networkd replaces by renaming, and its overall state.
-    pub fn new() -> Result<Monitor, String> {
-        let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)
-            .map_err(|e| e.to_string())?;
-        for (dir, flags) in [
-            (
-                "/run/systemd/netif/links/",
-                WatchFlags::MOVED_TO | WatchFlags::DELETE,
-            ),
-            ("/run/systemd/netif/", WatchFlags::MOVED_TO),
-        ] {
-            inotify::add_watch(&fd, dir, flags).map_err(|e| format!("{dir}: {e}"))?;
+        if !answered {
+            return None;
         }
-        Ok(Monitor(fd))
+        let answer = match self.read() {
+            Ok(None) => return None,
+            Ok(Some(answer)) => parse(&answer),
+            Err(e) => Err(e),
+        };
+        self.asking = None;
+        if std::mem::take(&mut self.again) {
+            self.ask();
+        }
+        Some(answer.unwrap_or_else(|e| {
+            tracing::warn!("asking networkd: {e}");
+            Status::default()
+        }))
     }
 
-    /// Readable when something changed.
-    pub fn fd(&self) -> BorrowedFd<'_> {
-        self.0.as_fd()
+    /// Sends `Describe`; a networkd that cannot be asked shows as offline.
+    fn ask(&mut self) {
+        let call = beize_varlink::call_message("io.systemd.Network", "Describe", "");
+        match Replies::send(Path::new(SOCKET), call.expose(), MAX_ANSWER) {
+            Ok(replies) => self.asking = Some(replies),
+            Err(e) => tracing::warn!("asking networkd: {SOCKET}: {e}"),
+        }
     }
 
-    /// Takes what came, so the fd waits again.
-    pub fn take(&self) {
-        let mut buffer = [0u8; 4096];
-        while matches!(rustix::io::read(&self.0, &mut buffer), Ok(n) if n > 0) {}
+    /// The answer, once it ended.
+    fn read(&mut self) -> Result<Option<String>, String> {
+        let Some(asking) = &mut self.asking else {
+            return Ok(None);
+        };
+        let (replies, closed) = asking.take().map_err(|e| e.to_string())?;
+        match replies.first() {
+            Some(answer) => Ok(Some(answer.expose().to_owned())),
+            None if closed => Err("networkd closed the connection".into()),
+            None => Ok(None),
+        }
     }
 }
 
-fn describe() -> Result<Status, String> {
-    let mut stream = UnixStream::connect(SOCKET).map_err(|e| format!("{SOCKET}: {e}"))?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .map_err(|e| e.to_string())?;
-    let call = beize_varlink::call_message("io.systemd.Network", "Describe", "");
-    beize_varlink::write_message(&mut stream, call.expose()).map_err(|e| e.to_string())?;
-    let answer = beize_varlink::read_message(&mut stream, MAX_ANSWER)
-        .map_err(|e| e.to_string())?
-        .ok_or("no answer")?;
-    let json = Json::parse(answer.expose(), false)?;
+/// Watches what sd-network's monitor watches (sd-network.c): the links'
+/// files, which networkd replaces by renaming, and its overall state.
+fn monitor() -> Result<OwnedFd, String> {
+    let fd =
+        inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).map_err(|e| e.to_string())?;
+    for (dir, flags) in [
+        (
+            "/run/systemd/netif/links/",
+            WatchFlags::MOVED_TO | WatchFlags::DELETE,
+        ),
+        ("/run/systemd/netif/", WatchFlags::MOVED_TO),
+    ] {
+        inotify::add_watch(&fd, dir, flags).map_err(|e| format!("{dir}: {e}"))?;
+    }
+    Ok(fd)
+}
+
+/// The network in `Describe`'s answer.
+fn parse(answer: &str) -> Result<Status, String> {
+    let json = Json::parse(answer, false)?;
     let reply = json.object();
     if let Some(error) = reply.str("error") {
         return Err(error.into());
@@ -118,7 +170,9 @@ fn describe() -> Result<Status, String> {
             Some("carrier" | "degraded-carrier") => 1,
             _ => 0,
         };
-        if best.is_none_or(|(r, _)| rank > r) {
+        // As far online both: the cable, as its route comes first
+        // (metric 100 against Wi-Fi's 600, 80-beize-wlan.network).
+        if best.is_none_or(|(r, k)| (rank, kind == Kind::Ethernet) > (r, k == Kind::Ethernet)) {
             best = Some((rank, kind));
         }
     }
@@ -126,4 +180,39 @@ fn describe() -> Result<Status, String> {
         kind: best.map(|(_, kind)| kind),
         connected: best.is_some_and(|(rank, _)| rank == 3),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_the_link_furthest_online() {
+        let answer = r#"{"parameters":{"Interfaces":[
+            {"Type":"loopback","OperationalState":"carrier"},
+            {"Type":"ether","Kind":"bridge","OperationalState":"routable"},
+            {"Type":"ether","OperationalState":"no-carrier"},
+            {"Type":"wlan","OperationalState":"routable"}]}}"#;
+        assert_eq!(
+            parse(answer),
+            Ok(Status {
+                kind: Some(Kind::WiFi),
+                connected: true
+            })
+        );
+        let wired = r#"{"parameters":{"Interfaces":[
+            {"Type":"ether","OperationalState":"carrier"}]}}"#;
+        assert_eq!(
+            parse(wired),
+            Ok(Status {
+                kind: Some(Kind::Ethernet),
+                connected: false
+            })
+        );
+        let both = r#"{"parameters":{"Interfaces":[
+            {"Type":"wlan","OperationalState":"routable"},
+            {"Type":"ether","OperationalState":"routable"}]}}"#;
+        assert_eq!(parse(both).map(|s| s.kind), Ok(Some(Kind::Ethernet)));
+        assert!(parse(r#"{"error":"io.systemd.System","parameters":{}}"#).is_err());
+    }
 }

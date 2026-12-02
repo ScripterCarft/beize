@@ -231,7 +231,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
 
     radio::bluetooth(shell)?;
-    radio::wifi(shell, qmp)?;
+    radio::wifi(shell)?;
     // hci_vhci's controllers and mac80211_hwsim's radios have no bus: they
     // are up, with the driver of the radio (its device's).
     let said = devices_said(shell, &["bluetooth hci1", "wifi phy1"])?;
@@ -257,6 +257,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // light/dark, volume.
     volume(shell, qmp)?;
     bluetooth(shell, qmp)?;
+    radio::wifi_join(shell, qmp)?;
 
     // All of it without a warning: no plugin missing, no request refused.
     let (_, lines) = shell.capture(&format!(
@@ -546,7 +547,7 @@ fn shell_line(shell: &Shell, start: &str) -> Result<String> {
 
 /// The centres of the control center's list's rows, in the popup, once it
 /// has `count` (os/beize-shell, `control center rows:`).
-fn rows_said(shell: &Shell, count: usize) -> Result<Vec<(i32, i32)>> {
+pub(super) fn rows_said(shell: &Shell, count: usize) -> Result<Vec<(i32, i32)>> {
     let (_, lines) = shell.capture(&format!(
         "said() {{ journalctl --user -b -u beize-shell.service -o cat \
          | grep '^control center rows: ' | tail -n 1; }}; \
@@ -572,7 +573,7 @@ fn rows_said(shell: &Shell, count: usize) -> Result<Vec<(i32, i32)>> {
 }
 
 /// The screen of the test's machine (QEMU's).
-const SCREEN: (usize, usize) = (1280, 800);
+pub(super) const SCREEN: (usize, usize) = (1280, 800);
 
 /// The shell's last `sound:` line once it holds `part` (os/beize-shell,
 /// `sound`): `<volume> %[ muted] on <output>`.

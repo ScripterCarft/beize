@@ -31,7 +31,7 @@ pub(in crate::vm::smoke) fn wait_for_shell_count(
 }
 
 /// How often the compositor said `line` (a pattern, as grep's) this boot.
-pub(super) fn compositor_count(shell: &Shell, line: &str) -> Result<usize> {
+pub(in crate::vm::smoke) fn compositor_count(shell: &Shell, line: &str) -> Result<usize> {
     let (_, lines) = shell.capture(&format!(
         "echo BEIZE-COUNT-$(journalctl --user -b -u beize-compositor.service -o cat \
          | grep -cx '{line}')"
@@ -211,7 +211,10 @@ pub(super) fn park(qmp: &Path, screen: (usize, usize)) -> Result<()> {
 }
 
 /// Waits until the shell said a line `wanted` takes, in this boot.
-pub(super) fn wait_for_shell_line(shell: &Shell, wanted: impl Fn(&str) -> bool) -> Result<String> {
+pub(in crate::vm::smoke) fn wait_for_shell_line(
+    shell: &Shell,
+    wanted: impl Fn(&str) -> bool,
+) -> Result<String> {
     let deadline = Instant::now() + SCREEN_TIMEOUT;
     loop {
         let (_, lines) = shell.capture(SHELL_SAID)?;

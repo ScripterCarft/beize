@@ -83,7 +83,8 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      gestaltet (Besitzer: UX-Feinschliff dort, `docs/facelift.md`); fürs Facelift:
      Aufzoomen aus der Kachel, Schalter im Kopf des Bluetooth-Moduls, Hervorhebung unter dem
      Zeiger, Regler in Ruhe ohne Knopf (Kapsel beim Ziehen).
-   - **Als Nächstes: 4.5c** (unten, Punkt 5). 4.5a (dbce545) und 4.5b (62bf3a2) erledigt
+   - **Als Nächstes: 4.5d** (unten, Punkt 5), dann `beize-reviewer`. 4.5c erledigt (2.12.),
+     4.5a (dbce545) und 4.5b (62bf3a2) erledigt
      (2.12.): polkit-Muster und `beize-wireless`, Smoke `sound` mit beiden Gegenproben rot
      aus ihrem Grund. Gefunden dabei: polkitd liest die uid des Subjekts nur als `i`
      (`polkitsubject.c`), Unit-Test hält den Typ. Exposition 0,8, 510 KiB.
@@ -179,12 +180,23 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
         b. **erledigt** (62bf3a2): `beize-wireless` (`Watch`, `Scan`, `Connect` mit eigenem
            Agenten, `Disconnect`, `Forget`, `ShowPassword`). Offen: Der Smoke prüft nur den
            Admin; ein Standardnutzer (Vergessen fragt den Admin) kommt mit dem Konto-Smoke.
-        c. **Shell:** zuerst das Netz – `network.rs` ruft bei jeder Änderung der Statusdateien
-           `Describe` blockierend (2 s, in der Bildschleife) → networkds D-Bus
-           (`org.freedesktop.network1`, `PropertiesChanged`), ohne inotify. Dann der
-           asynchrone Client, Netz-Kachel mit WLAN, `Module::Networks`, Passwort-Dialog.
-           Smoke: hwsim-Netz aus der Shell wählen; Passwort ansehen fragt den Admin.
-        d. **rfkill** (WLAN und Bluetooth aus über Neustarts) über denselben Dienst.
+        c. **erledigt** (2.12.): `beize_varlink::Replies` (asynchrone Antworten, für
+           `beize-devices`, networkd und WLAN). Das Netz: `Describe` asynchron statt 2 s
+           blockierend in der Bildschleife; Auslöser bleibt sd-networks inotify (der
+           geplante Umstieg auf networkds D-Bus entfiel: Links nennen dort keine Art,
+           `networkd-link-bus.c`, und es wäre die dritte Bus-Verbindung); Kabel vor WLAN
+           wie die Metrik. Shell `wifi.rs`: die Netz-Kachel zeigt Kabel oder WLAN mit Namen
+           und öffnet das Modul „Wi-Fi“ (bekannte, dann andere Netze; Scan beim Öffnen),
+           Klick verbindet/trennt, Passwort-Dialog; scheitert ein PSK-Netz, fragt er erneut
+           (iwd sagt nur „Failed“, `station.c`). Smoke `sound` (`radio::wifi_join`, nach
+           dem Bluetooth-Test): Kachel → Liste → falsches Passwort fragt erneut → richtiges
+           verbindet. Gegenproben: ohne erneutes Fragen rot; Kabel-Vorrang nur im Unit-Test
+           (in der VM steht das Kabel ohnehin zuerst). Offen: Einfügen und Caps Lock im
+           WLAN-Dialog (mit dem Einfüge-Baustein aus `auth.rs`), Schloss-Symbol und
+           Vergessen/Passwort ansehen in den Einstellungen (wie macOS), Enterprise/WEP
+           „Not Supported“, Galerie-Zustand des Moduls fürs Facelift.
+        d. **rfkill** (WLAN und Bluetooth aus über Neustarts) über denselben Dienst; dann
+           schaltet der Knopf der Netz-Kachel WLAN (heute öffnet auch er die Liste).
      6. Medien: MPRIS auf dem Sitzungsbus (dbus-broker läuft je Nutzer), Kachel 2 × 2.
      7. Helligkeit: logind `SetBrightness`; DDC/CI vorher libddcutil gegen eigenen Weg über
         `/dev/i2c-*` vergleichen.

@@ -22,9 +22,8 @@
 //! client the shell follows it with ([`Watch`]).
 
 use std::fmt;
-use std::io::{self, Read};
-use std::os::fd::{AsFd, BorrowedFd};
-use std::os::unix::net::UnixStream;
+use std::io;
+use std::os::fd::BorrowedFd;
 use std::path::Path;
 
 use beize_varlink::json::{self, Json, Object};
@@ -253,9 +252,7 @@ fn device(object: Object) -> Option<Device> {
 /// The shell's subscription: `fd` becomes readable when the chain changed
 /// (the first time with the chain now), then [`take`](Watch::take) it.
 pub struct Watch {
-    stream: UnixStream,
-    /// What came of a reply not yet ended.
-    buffer: Vec<u8>,
+    replies: beize_varlink::Replies,
     delivered: bool,
 }
 
@@ -266,23 +263,17 @@ impl Watch {
     }
 
     fn at(socket: &Path) -> io::Result<Watch> {
-        let mut stream = UnixStream::connect(socket)?;
-        // A few dozen bytes into an empty socket: written at once.
-        beize_varlink::write_message(
-            &mut stream,
-            &format!("{{\"method\":\"{INTERFACE}.Watch\",\"parameters\":{{}},\"more\":true}}"),
-        )?;
-        stream.set_nonblocking(true)?;
+        let call =
+            format!("{{\"method\":\"{INTERFACE}.Watch\",\"parameters\":{{}},\"more\":true}}");
         Ok(Watch {
-            stream,
-            buffer: Vec::new(),
+            replies: beize_varlink::Replies::send(socket, &call, MAX_REPLY)?,
             delivered: false,
         })
     }
 
     /// Readable when something came.
     pub fn fd(&self) -> BorrowedFd<'_> {
-        self.stream.as_fd()
+        self.replies.fd()
     }
 
     /// Whether it ever gave a chain: a service that ends before its first
@@ -294,30 +285,12 @@ impl Watch {
     /// The newest chain of what came, if a reply ended; an error once the
     /// service ended the subscription or refused it.
     pub fn take(&mut self) -> Result<Option<Chain>, String> {
-        let mut ended = false;
-        let mut chunk = [0u8; 4096];
-        loop {
-            match self.stream.read(&mut chunk) {
-                Ok(0) => {
-                    ended = true;
-                    break;
-                }
-                Ok(n) => self.buffer.extend_from_slice(&chunk[..n]),
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(e.to_string()),
-            }
-        }
+        let (replies, mut ended) = self.replies.take().map_err(|e| e.to_string())?;
         let mut newest = None;
-        while let Some(end) = self.buffer.iter().position(|&b| b == 0) {
-            let message: Vec<u8> = self.buffer.drain(..=end).collect();
-            let text = std::str::from_utf8(&message[..end]).map_err(|e| e.to_string())?;
-            let (chain, continues) = parse_reply(text)?;
+        for reply in replies {
+            let (chain, continues) = parse_reply(reply.expose())?;
             newest = Some(chain);
             ended |= !continues;
-        }
-        if self.buffer.len() > MAX_REPLY {
-            return Err("a reply too long".into());
         }
         if newest.is_some() {
             self.delivered = true;

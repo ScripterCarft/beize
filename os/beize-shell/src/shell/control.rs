@@ -108,8 +108,37 @@ impl Shell {
         }
     }
 
+    /// What the Wi-Fi service said and the password dialog's input: the
+    /// control center shows Wi-Fi as it is now. The dialog closes the
+    /// control center: it takes the keyboard, as polkit's.
+    pub(super) fn wifi_changed(&mut self, turn: &mut Turn) {
+        let ready = turn.wifi_at.iter().any(|i| turn.ready.contains(i));
+        let changed = self.wifi.handle(&mut self.app, ready, turn.wifi.take());
+        if self.wifi.window().is_some() && self.open.is_some_and(|(o, _)| o == Open::ControlCenter)
+        {
+            self.close_menu();
+        }
+        if !changed {
+            return;
+        }
+        let now = self.wifi.now();
+        if now == self.wifi_now {
+            return;
+        }
+        if now.to_string() != self.wifi_now.to_string() {
+            info!("wifi: {now}");
+        }
+        let module = self.shown_module();
+        self.wifi_now = now;
+        if self.shown_module() != module {
+            self.control_center_changed();
+        } else {
+            self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
+        }
+    }
+
     /// The module as shown, with its rows: none while it is closed, or the
-    /// outputs' while the sound server has none.
+    /// outputs' while the sound server has none, Wi-Fi's without a device.
     pub(super) fn shown_module(&self) -> Option<(Module, usize)> {
         match self.module_open? {
             Module::Outputs => match &self.sound_now {
@@ -117,6 +146,10 @@ impl Shell {
                 _ => None,
             },
             Module::Devices => Some((Module::Devices, self.bluetooth_now.rows.len())),
+            Module::Networks => self
+                .wifi_now
+                .present
+                .then_some((Module::Networks, self.wifi_now.rows.len())),
         }
     }
 
@@ -173,6 +206,7 @@ impl Shell {
                     self.appearance,
                     self.sound_now.as_ref(),
                     &self.bluetooth_now,
+                    &self.wifi_now,
                 );
                 match action {
                     Some(control_center::Action::Appearance(chosen)) => {
@@ -189,6 +223,7 @@ impl Shell {
                     }
                     Some(control_center::Action::Outputs) => self.open_module(Module::Outputs),
                     Some(control_center::Action::Devices) => self.open_module(Module::Devices),
+                    Some(control_center::Action::Networks) => self.open_module(Module::Networks),
                     Some(control_center::Action::BluetoothPower) => self.bluetooth.toggle(),
                     Some(control_center::Action::Row(i)) => match self.control_center.module() {
                         Some(Module::Outputs) => {
@@ -201,6 +236,11 @@ impl Shell {
                         Some(Module::Devices) => {
                             if let Some(row) = self.bluetooth_now.rows.get(i).cloned() {
                                 self.bluetooth.press(&row);
+                            }
+                        }
+                        Some(Module::Networks) => {
+                            if let Some(row) = self.wifi_now.rows.get(i).cloned() {
+                                self.wifi.press(&mut self.app, &row);
                             }
                         }
                         None => {}

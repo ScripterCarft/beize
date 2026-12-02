@@ -55,6 +55,7 @@ deny = [
   { crate = "beize-systemd", wrappers = ["beize-compositor", "beize-session", "beize-shell", "beize-terminal", "beize-devices", "beize-wireless"], reason = "the desktop's way into logind and the user's service manager; udev's events for the device service; iwd and polkit for the Wi-Fi service" },
   { crate = "beize-varlink", wrappers = ["beize-accounts", "beize-update", "beize-devices", "beize-wireless", "beize-shell"], reason = "the system services' Varlink; the shell reads networkd's state (ADR 0028 §5)" },
   { crate = "beize-devices", wrappers = ["beize-shell"], reason = "the device service's client: the control center follows the devices' chain (ADR 0035 §6.3)" },
+  { crate = "beize-wireless", wrappers = ["beize-shell"], reason = "the Wi-Fi service's client: the control center lists and joins networks (ADR 0035 §7)" },
   { crate = "beize-accounts", wrappers = ["beize-setup"], reason = "the account service's client, for the first start" },
 ]
 

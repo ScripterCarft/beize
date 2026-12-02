@@ -40,6 +40,7 @@ mod network;
 mod shell;
 mod sound;
 mod switcher;
+mod wifi;
 
 use std::collections::HashMap;
 use std::os::fd::BorrowedFd;
