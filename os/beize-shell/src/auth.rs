@@ -13,10 +13,11 @@
 //! conversation with the helper, as libpolkit-agent-1 starts one.
 
 use std::collections::VecDeque;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
 
 use beize_systemd::polkit::{self, Agent, Answer, Event, Helper, Identity, Request, Said};
+use beize_ui::Watch;
 use beize_ui::dialog::{self, Badge, Dialog, Note, Symbol};
 use beize_ui::field::Field;
 use beize_ui::{App, AppIcon, Appearance, Events, IconFiles, Overlay, WindowId};
@@ -65,7 +66,8 @@ pub struct Auth {
 
 /// What `Auth::watches` gave, by place: to find them in `ready`.
 pub struct Watched {
-    pub agent: Option<usize>,
+    /// The bus: to read, and to write while a message waits.
+    pub agent: Vec<usize>,
     pub helper: Option<usize>,
     pub paste: Option<usize>,
 }
@@ -96,24 +98,37 @@ impl Auth {
     }
 
     /// What to wait on, after `first` others: the bus, the helper, a paste.
-    pub fn watches(&self, first: usize) -> (Vec<BorrowedFd<'_>>, Watched) {
-        let mut fds: Vec<BorrowedFd<'_>> = self.agent.fd().into_iter().collect();
+    pub fn watches(&self, first: usize) -> (Vec<Watch<'_>>, Watched) {
+        let mut fds = Vec::new();
         let mut watched = Watched {
-            agent: (!fds.is_empty()).then_some(first),
+            agent: Vec::new(),
             helper: None,
             paste: None,
         };
+        if let Some(bus) = self.agent.fd() {
+            watched.agent.push(first + fds.len());
+            fds.push(Watch::Read(bus));
+            if self.agent.wants_write() {
+                watched.agent.push(first + fds.len());
+                fds.push(Watch::Write(bus));
+            }
+        }
         if let Some(asking) = &self.asking {
             if let Some(helper) = &asking.helper {
                 watched.helper = Some(first + fds.len());
-                fds.push(helper.fd());
+                fds.push(Watch::Read(helper.fd()));
             }
             if let Some((pipe, _)) = &asking.paste {
                 watched.paste = Some(first + fds.len());
-                fds.push(pipe.as_fd());
+                fds.push(Watch::Read(pipe.as_fd()));
             }
         }
         (fds, watched)
+    }
+
+    /// When the agent's bus must be looked at even if nothing arrives.
+    pub fn timeout(&self) -> Option<std::time::Duration> {
+        self.agent.timeout()
     }
 
     /// Handles what happened: polkitd's calls, the helper's lines, a paste,
@@ -128,7 +143,10 @@ impl Auth {
         events: Option<Events>,
         names: &mut impl FnMut(&str) -> apps::App,
     ) -> bool {
-        if watched.agent.is_none_or(|i| ready.contains(&i)) {
+        // A timeout that ran out wakes no fd: the agent is looked at then
+        // too (sd-bus has messages read already, or a call timed out).
+        let due = self.agent.timeout().is_some_and(|t| t.is_zero());
+        if due || watched.agent.is_empty() || watched.agent.iter().any(|i| ready.contains(i)) {
             match self.agent.process() {
                 Ok(events) => {
                     for event in events {

@@ -4,6 +4,7 @@
 //!
 //! Shared by the account service (ADR 0019) and the updater (ADR 0020).
 
+pub mod follow;
 pub mod json;
 mod secret;
 
@@ -285,7 +286,7 @@ pub fn peer_uid(stream: &std::os::unix::net::UnixStream) -> io::Result<u32> {
 /// The process at the other end of `stream` as a pidfd, from the kernel
 /// (SO_PEERPIDFD, Linux 6.5): it names that process for as long as it is
 /// held, never another that later gets its PID. polkit takes a caller so
-/// (`beize_systemd::polkit::check`).
+/// (`beize_systemd::polkit::Check`).
 pub fn peer_pidfd(stream: &std::os::unix::net::UnixStream) -> io::Result<std::os::fd::OwnedFd> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::raw::{c_int, c_void};

@@ -6,10 +6,10 @@ use super::*;
 
 impl Shell {
     /// The devices' chain as the device service sends it: the control center
-    /// gets the tiles for the hardware there. If the service
-    /// ends a subscription that worked (it was stopped), the shell asks once
-    /// more; one that ends before its first answer is broken (the journal
-    /// says why), and the chain stays as it was.
+    /// gets the tiles for the hardware there. A subscription the service
+    /// ended is asked again if it had worked (`beize_varlink::follow`); one
+    /// that never answered is broken (the journal says why), and the chain
+    /// stays as it was.
     pub(super) fn devices_changed(&mut self, turn: &Turn) {
         let Some(watch) = &mut self.devices else {
             return;
@@ -23,13 +23,9 @@ impl Shell {
             Ok(None) => return,
             Err(e) => {
                 warn!("the device service: {e}");
-                self.devices = if watch.delivered() {
-                    beize_devices::Watch::new()
-                        .inspect_err(|e| warn!("the device service: {e}"))
-                        .ok()
-                } else {
-                    None
-                };
+                if watch.fd().is_none() {
+                    self.devices = None;
+                }
                 return;
             }
         };

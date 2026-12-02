@@ -27,6 +27,7 @@ use std::io;
 use std::os::fd::BorrowedFd;
 use std::path::Path;
 
+use beize_varlink::follow::Following;
 use beize_varlink::json::{self, Json, Object};
 use beize_varlink::{Replies, Secret};
 
@@ -492,62 +493,27 @@ fn wifi(p: Object) -> Option<Wifi> {
     })
 }
 
-/// The shell's subscription: `fd` becomes readable when the Wi-Fi changed
-/// (the first time with the Wi-Fi now), then [`take`](Watch::take) it.
-pub struct Watch {
-    replies: Replies,
-    delivered: bool,
+/// The shell's subscription to the Wi-Fi: readable when it changed (the
+/// first time with the Wi-Fi now), asked again when the service was
+/// stopped (`beize_varlink::follow`).
+pub type Watch = Following<Wifi>;
+
+/// Subscribes at the service's socket.
+pub fn watch() -> io::Result<Watch> {
+    watch_at(Path::new(SOCKET))
 }
 
-impl Watch {
-    /// Subscribes at the service's socket.
-    pub fn new() -> io::Result<Watch> {
-        Watch::at(Path::new(SOCKET))
-    }
+fn watch_at(socket: &Path) -> io::Result<Watch> {
+    let call = message(&Call::Watch {
+        more: true,
+        oneway: false,
+    });
+    Following::new(socket, call.expose().to_owned(), MAX_REPLY, watched)
+}
 
-    fn at(socket: &Path) -> io::Result<Watch> {
-        let call = message(&Call::Watch {
-            more: true,
-            oneway: false,
-        });
-        Ok(Watch {
-            replies: Replies::send(socket, call.expose(), MAX_REPLY)?,
-            delivered: false,
-        })
-    }
-
-    /// Readable when something came.
-    pub fn fd(&self) -> BorrowedFd<'_> {
-        self.replies.fd()
-    }
-
-    /// Whether it ever gave the Wi-Fi: a service that ends before its
-    /// first is broken, one that ends later was stopped and may be asked
-    /// again.
-    pub fn delivered(&self) -> bool {
-        self.delivered
-    }
-
-    /// The newest Wi-Fi of what came, if a reply ended; an error once the
-    /// service ended the subscription or refused it.
-    pub fn take(&mut self) -> Result<Option<Wifi>, String> {
-        let (replies, mut ended) = self.replies.take().map_err(|e| e.to_string())?;
-        let mut newest = None;
-        for reply in replies {
-            let (now, continues) = parsed(reply.expose(), wifi)?.map_err(|r| r.to_string())?;
-            newest = Some(now);
-            ended |= !continues;
-        }
-        if newest.is_some() {
-            self.delivered = true;
-            // An end that came with it shows on the next turn.
-            return Ok(newest);
-        }
-        if ended {
-            return Err("the Wi-Fi service ended the subscription".into());
-        }
-        Ok(None)
-    }
+/// A `Watch` reply: the Wi-Fi, whether more follow – a refusal ends it.
+fn watched(text: &str) -> Result<(Wifi, bool), String> {
+    parsed(text, wifi)?.map_err(|r| r.to_string())
 }
 
 /// A call that acts (`Scan`, `Connect`, …), on its own connection: the
@@ -784,7 +750,7 @@ mod tests {
         let socket = dir.join("io.beize.Wireless");
         let listener = UnixListener::bind(&socket).unwrap();
 
-        let mut watch = Watch::at(&socket).unwrap();
+        let mut watch = watch_at(&socket).unwrap();
         let (mut service, _) = listener.accept().unwrap();
         let sent = beize_varlink::read_message(&mut service, MAX_CALL)
             .unwrap()
@@ -813,8 +779,11 @@ mod tests {
         beize_varlink::write_message(&mut service, &reply(&now, true)).unwrap();
         assert_eq!(watch.take(), Ok(Some(now)));
         assert!(watch.delivered());
+        // Stopped after it worked: it subscribes again.
         drop(service);
         assert!(watch.take().is_err());
+        let (_again, _) = listener.accept().unwrap();
+        drop(watch);
 
         let mut request = Request::at(&socket, &Call::Disconnect).unwrap();
         let (mut service, _) = listener.accept().unwrap();

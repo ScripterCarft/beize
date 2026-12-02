@@ -158,7 +158,7 @@ impl Wifi {
 
     /// The connections to wait on until readable.
     pub fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        let watch = self.watch.as_ref().map(Watch::fd);
+        let watch = self.watch.as_ref().and_then(Watch::fd);
         let doing = self.doing.as_ref().map(|(_, _, r)| r.fd());
         let scan = self.scan.as_ref().map(Request::fd);
         let switching = self.switching.as_ref().map(|(_, _, r)| r.fd());
@@ -216,9 +216,10 @@ impl Wifi {
         changed
     }
 
-    /// The subscription's news. If the service ends a subscription that
-    /// worked (it was stopped), the shell asks once more; one that ends
-    /// before its first answer is broken (the journal says why).
+    /// The subscription's news. A subscription the service ended is asked
+    /// again if it had worked (`beize_varlink::follow`); one that never
+    /// answered is broken (the journal says why). Meanwhile there is no
+    /// Wi-Fi to show.
     fn watched(&mut self) -> bool {
         let Some(watch) = &mut self.watch else {
             return false;
@@ -232,7 +233,9 @@ impl Wifi {
             Ok(None) => false,
             Err(e) => {
                 warn!("the Wi-Fi service: {e}");
-                self.watch = if watch.delivered() { subscribe() } else { None };
+                if watch.fd().is_none() {
+                    self.watch = None;
+                }
                 self.said = beize_wireless::Wifi::default();
                 true
             }
@@ -543,7 +546,7 @@ fn radio_name(radio: Radio) -> &'static str {
 }
 
 fn subscribe() -> Option<Watch> {
-    Watch::new()
+    beize_wireless::watch()
         .inspect_err(|e| warn!("the Wi-Fi service: {e}"))
         .ok()
 }

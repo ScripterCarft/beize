@@ -20,13 +20,9 @@
 //! the order BlueZ made them in, so a list never reorders under the pointer.
 //!
 //! bluetoothd starts only with an adapter (bluetooth.target), perhaps after
-//! the shell. So BlueZ is followed by its name on the bus
-//! (`NameOwnerChanged`) and never activated: the shell wakes no service for
-//! hardware that is not there. When it comes, the shell subscribes to its
-//! objects' changes and then reads them all (`GetManagedObjects`): a
-//! service's messages arrive in the order it sent them, so the reply holds
-//! every change before it and the signals every one after. When it goes,
-//! its objects go with it.
+//! the shell. So BlueZ is followed by its name, never activated, its
+//! objects read once and then kept by its signals (`follow`, as every
+//! service Beize follows); when it goes, its objects go with it.
 //!
 //! The agent registers with KeyboardDisplay – it shows codes and takes them,
 //! as gnome-bluetooth's – and becomes the default agent: only while it is
@@ -53,6 +49,7 @@ use std::os::fd::BorrowedFd;
 use std::time::Duration;
 
 use super::bus::{Bus, Error, Event as BusEvent, Value, Wait};
+use super::follow::{Followed, Follower, Handled};
 
 mod agent;
 mod model;
@@ -63,12 +60,6 @@ use model::Objects;
 pub use model::{Adapter, Device, Doing};
 
 const BLUEZ: &str = "org.bluez";
-const BROKER: (&str, &str, &str) = (
-    "org.freedesktop.DBus",
-    "/org/freedesktop/DBus",
-    "org.freedesktop.DBus",
-);
-const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const ADAPTER: &str = "org.bluez.Adapter1";
 const DEVICE: &str = "org.bluez.Device1";
@@ -80,16 +71,6 @@ const AGENT_PATH: &str = "/io/beize/Shell/BluetoothAgent";
 const CAPABILITY: &str = "KeyboardDisplay";
 const REJECTED: &str = "org.bluez.Error.Rejected";
 const CANCELED: &str = "org.bluez.Error.Canceled";
-
-/// The match rules: BlueZ' owner, its objects coming and going, their
-/// properties changing.
-const RULES: [&str; 3] = [
-    "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus',\
-     interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'",
-    "type='signal',sender='org.bluez',path='/',interface='org.freedesktop.DBus.ObjectManager'",
-    "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',\
-     member='PropertiesChanged',path_namespace='/org/bluez'",
-];
 
 /// What happened, for the caller.
 #[derive(Debug)]
@@ -111,8 +92,6 @@ pub enum Event {
 /// A call on its way, by what it is for.
 #[derive(Debug)]
 enum Call {
-    Owner,
-    Objects,
     Register,
     Default,
     /// A property set, or another call whose answer only the journal
@@ -124,12 +103,9 @@ enum Call {
 /// BlueZ, as Beize's desktop sees it.
 pub struct Bluez {
     bus: Bus,
-    /// bluetoothd's unique name while it runs.
-    owner: Option<String>,
-    /// Each owner's calls by the owner's generation: the replies of one
-    /// that went count no more.
-    generation: u64,
-    objects: Objects,
+    /// bluetoothd's name, its objects; each owner's calls by the
+    /// follower's generation: the replies of one that went count no more.
+    followed: Follower<Objects>,
     calls: Vec<(u64, u64, Call)>,
     asks: Vec<Asked>,
     next_ask: u32,
@@ -138,34 +114,24 @@ pub struct Bluez {
 }
 
 impl Bluez {
-    /// On the system bus: the agent's object, the matches, and BlueZ'
-    /// owner asked for.
+    /// On the system bus: the agent's object, and BlueZ followed.
     pub fn new() -> Result<Bluez, String> {
         let mut bus = Bus::system()?;
         bus.export(AGENT_PATH, AGENT)
             .map_err(|e| format!("the agent's object: {e}"))?;
-        for rule in RULES {
-            bus.add_match(rule)
-                .map_err(|e| format!("watching BlueZ: {e}"))?;
-        }
-        let mut bluez = Bluez {
+        let followed = Follower::new(&mut bus, BLUEZ, "/", "/org/bluez")?;
+        Ok(Bluez {
             bus,
-            owner: None,
-            generation: 0,
-            objects: Objects::default(),
+            followed,
             calls: Vec::new(),
             asks: Vec::new(),
             next_ask: 1,
             browsing: None,
-        };
-        bluez.call(
-            BROKER,
-            "GetNameOwner",
-            &[Value::str(BLUEZ)],
-            Wait::Default,
-            Call::Owner,
-        );
-        Ok(bluez)
+        })
+    }
+
+    fn objects(&self) -> &Objects {
+        self.followed.model()
     }
 
     /// The connection, to wait on until it can be read – and written,
@@ -185,16 +151,16 @@ impl Bluez {
 
     /// The default adapter: the lowest `hciN` (bluetoothctl's first).
     pub fn adapter(&self) -> Option<&Adapter> {
-        self.objects.adapters.iter().min_by_key(|a| a.index)
+        self.objects().adapters.iter().min_by_key(|a| a.index)
     }
 
     /// Every adapter's devices, in the order BlueZ made them.
     pub fn devices(&self) -> &[Device] {
-        &self.objects.devices
+        &self.objects().devices
     }
 
     pub fn device(&self, path: &str) -> Option<&Device> {
-        self.objects.device(path)
+        self.objects().device(path)
     }
 
     /// Handles what arrived; what happened, in order. An error: the
@@ -207,33 +173,39 @@ impl Bluez {
         let mut events = Vec::new();
         let mut changed = false;
         for event in arrived {
+            let event = match self.followed.handle(&mut self.bus, event) {
+                Handled::Took(Followed::Owner(owner)) => {
+                    changed |= self.owner_is(owner.is_some(), &mut events);
+                    continue;
+                }
+                Handled::Took(Followed::Loaded) => {
+                    changed = true;
+                    continue;
+                }
+                Handled::Took(Followed::Changed) => {
+                    changed = true;
+                    // The search ends with its adapter.
+                    if let Some(old) = &self.browsing
+                        && !self.objects().adapters.iter().any(|a| a.path == *old)
+                    {
+                        self.browsing = None;
+                    }
+                    continue;
+                }
+                Handled::Took(Followed::Nothing) => continue,
+                Handled::Other(event) => event,
+            };
             match event {
                 BusEvent::Reply { cookie, result } => {
                     changed |= self.replied(cookie, result, &mut events);
                 }
-                BusEvent::Signal(signal) => {
-                    if signal.member == "NameOwnerChanged" {
-                        let owner = signal.args.get(2).and_then(Value::as_str);
-                        changed |= self.owner_is(owner.filter(|o| !o.is_empty()), &mut events);
-                    } else if Some(&signal.sender) == self.owner.as_ref() {
-                        changed |= self
-                            .objects
-                            .signal(&signal.member, &signal.path, &signal.args);
-                        // The search ends with its adapter.
-                        if let Some(old) = &self.browsing
-                            && !self.objects.adapters.iter().any(|a| a.path == *old)
-                        {
-                            self.browsing = None;
-                        }
-                    }
-                }
+                BusEvent::Signal(_) => {}
                 BusEvent::Call(call) => self.asked(call, &mut events),
             }
         }
         if changed {
             events.insert(0, Event::Changed);
         }
-        self.bus.flush();
         Ok(events)
     }
 
@@ -251,7 +223,7 @@ impl Bluez {
         }
         if let Some(old) = self.browsing.take()
             && self
-                .objects
+                .objects()
                 .adapters
                 .iter()
                 .any(|a| a.path == old && a.powered)
@@ -318,13 +290,16 @@ impl Bluez {
             Reply::PinCode(pin) => call.reply(&[Value::Str(pin)]),
             Reply::Passkey(n) => call.reply(&[Value::U32(n)]),
         }
-        self.bus.flush();
     }
 
     /// Sends Pair, Connect or Disconnect; the device shows what goes on
     /// until BlueZ answers.
     fn device_call(&mut self, path: &str, member: &str, doing: Doing) {
-        if self.objects.device(path).is_none_or(|d| d.doing.is_some()) {
+        if self
+            .objects()
+            .device(path)
+            .is_none_or(|d| d.doing.is_some())
+        {
             return;
         }
         if self.call(
@@ -333,7 +308,7 @@ impl Bluez {
             &[],
             Wait::Service,
             Call::Device(path.to_owned(), doing),
-        ) && let Some(d) = self.objects.device_mut(path)
+        ) && let Some(d) = self.followed.model_mut().device_mut(path)
         {
             d.doing = Some(doing);
         }
@@ -364,7 +339,7 @@ impl Bluez {
     ) -> bool {
         match self.bus.call_async(to, member, args, wait) {
             Ok(cookie) => {
-                self.calls.push((cookie, self.generation, why));
+                self.calls.push((cookie, self.followed.generation(), why));
                 true
             }
             Err(e) => {
@@ -385,25 +360,10 @@ impl Bluez {
             return false;
         };
         let (_, generation, why) = self.calls.swap_remove(i);
-        if generation != self.generation {
+        if generation != self.followed.generation() {
             return false;
         }
         match (why, result) {
-            (Call::Owner, Ok(values)) => {
-                let owner = values.first().and_then(Value::as_str).map(str::to_owned);
-                return self.owner_is(owner.as_deref(), events);
-            }
-            // Not running: it comes with its name.
-            (Call::Owner, Err(_)) => {}
-            (Call::Objects, Ok(values)) => {
-                self.objects = Objects::default();
-                if let Some(objects) = values.first() {
-                    for (path, ifaces) in objects.entries() {
-                        self.objects.added(path.as_str().unwrap_or(""), ifaces);
-                    }
-                }
-                return true;
-            }
             (Call::Register, Ok(_)) => {
                 self.call(
                     (BLUEZ, "/org/bluez", AGENT_MANAGER),
@@ -416,7 +376,7 @@ impl Bluez {
             (Call::Default, Ok(_)) => tracing::info!("Bluetooth agent registered"),
             (Call::Device(path, doing), result) => {
                 let ok = result.is_ok();
-                if let Some(d) = self.objects.device_mut(&path) {
+                if let Some(d) = self.followed.model_mut().device_mut(&path) {
                     d.doing = None;
                 }
                 if doing == Doing::Pairing && ok {
@@ -432,7 +392,6 @@ impl Bluez {
                 return true;
             }
             (Call::Other(_), Ok(_)) => {}
-            (Call::Objects, Err(e)) => tracing::warn!("BlueZ' objects: {e}"),
             (Call::Register | Call::Default, Err(e)) => {
                 tracing::warn!("no Bluetooth agent: {e}");
             }
@@ -441,33 +400,20 @@ impl Bluez {
         false
     }
 
-    /// bluetoothd's name has `owner` now: what the old one had goes; a new
-    /// one is read and gets the agent. Whether something shown changed.
-    fn owner_is(&mut self, owner: Option<&str>, events: &mut Vec<Event>) -> bool {
-        if self.owner.as_deref() == owner {
-            return false;
-        }
-        self.owner = owner.map(str::to_owned);
-        self.generation += 1;
+    /// bluetoothd's name has a new owner, or none (`follow` emptied the
+    /// model): what was asked of the old one goes; a new one gets the agent.
+    /// Whether something shown changed: the model is empty now.
+    fn owner_is(&mut self, there: bool, events: &mut Vec<Event>) -> bool {
         self.calls.clear();
         self.browsing = None;
         for asked in self.asks.drain(..) {
             events.push(Event::Withdrawn(asked.id));
         }
-        let had = !self.objects.adapters.is_empty() || !self.objects.devices.is_empty();
-        self.objects = Objects::default();
-        if self.owner.is_none() {
+        if !there {
             tracing::info!("BlueZ gone");
-            return had;
+            return true;
         }
         tracing::info!("BlueZ there");
-        self.call(
-            (BLUEZ, "/", OBJECT_MANAGER),
-            "GetManagedObjects",
-            &[],
-            Wait::Default,
-            Call::Objects,
-        );
         self.call(
             (BLUEZ, "/org/bluez", AGENT_MANAGER),
             "RegisterAgent",
@@ -475,6 +421,6 @@ impl Bluez {
             Wait::Default,
             Call::Register,
         );
-        had
+        true
     }
 }

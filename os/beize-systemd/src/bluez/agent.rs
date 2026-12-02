@@ -65,7 +65,7 @@ pub(super) struct Asked {
 impl Bluez {
     /// A call to the agent.
     pub(super) fn asked(&mut self, call: Incoming, events: &mut Vec<Event>) {
-        if Some(&call.sender) != self.owner.as_ref() {
+        if Some(call.sender.as_str()) != self.followed.owner() {
             call.fail(REJECTED, "Only BlueZ asks the agent");
             return;
         }

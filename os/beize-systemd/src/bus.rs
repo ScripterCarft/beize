@@ -45,11 +45,12 @@ unsafe extern "C" {
         callback: MessageHandler,
         userdata: *mut c_void,
     ) -> c_int;
-    fn sd_bus_add_match(
+    fn sd_bus_add_match_async(
         bus: *mut c_void,
         slot: *mut *mut c_void,
         rule: *const c_char,
         callback: MessageHandler,
+        install_callback: Option<MessageHandler>,
         userdata: *mut c_void,
     ) -> c_int;
     fn sd_bus_match_signal(
@@ -179,7 +180,7 @@ pub enum Value {
     Variant(Box<Value>),
     /// A file descriptor ('h'), sent only: sd-bus duplicates it when the
     /// message is built, the caller keeps its own until then. polkit takes
-    /// a process as its pidfd (`polkit::check`).
+    /// a process as its pidfd (`polkit::Check`).
     Fd(RawFd),
 }
 
@@ -945,20 +946,6 @@ impl Bus {
         unsafe { call(self.bus, (destination, path, interface), member, args) }
     }
 
-    /// `call`, waiting for the reply within `wait`: for a process that has
-    /// nothing else to do meanwhile, as a service that asks polkit while
-    /// its caller's dialog is open (`polkit::check`).
-    pub fn call_within(
-        &self,
-        (destination, path, interface): (&str, &str, &str),
-        member: &str,
-        args: &[Value],
-        wait: Wait,
-    ) -> Result<Vec<Value>, Error> {
-        // SAFETY: an open bus of this thread.
-        unsafe { call_within(self.bus, (destination, path, interface), member, args, wait) }
-    }
-
     /// Calls `member` without waiting: the reply comes as an
     /// [`Event::Reply`] with the cookie this gives, within `wait`.
     pub fn call_async(
@@ -1031,16 +1018,23 @@ impl Bus {
     /// Delivers the signals a match `rule` of D-Bus' own syntax selects as
     /// [`Event::Signal`], for what `match_signal` cannot say: one name's
     /// owner (`arg0`), the objects below a path (`path_namespace`).
+    /// Without waiting for the broker (`sd_bus_add_match_async`): a caller
+    /// with a frame loop never stops for it. The broker takes the rule
+    /// before any later message of this connection – a call made after it
+    /// is answered after the rule stands –, and if it refuses the rule,
+    /// sd-bus closes the connection (no install callback,
+    /// `sd_bus_add_match_async(3)`), which `process` then reports.
     pub fn add_match(&mut self, rule: &str) -> Result<(), String> {
         let rule = c(rule)?;
         // SAFETY: an open bus; a NUL-terminated rule; a floating slot as in
         // `call_async`.
         let r = unsafe {
-            sd_bus_add_match(
+            sd_bus_add_match_async(
                 self.bus,
                 ptr::null_mut(),
                 rule.as_ptr(),
                 on_signal,
+                None,
                 self.inbox.cast(),
             )
         };
@@ -1073,7 +1067,10 @@ impl Bus {
     }
 
     /// Writes what waits now, for a service that waits for an answer: the
-    /// socket to the broker is local, it takes it at once.
+    /// socket to the broker is local, it takes it at once. Not on a frame
+    /// loop: sd-bus writes a message at once when nothing waits before it,
+    /// and what a full socket holds back goes when the loop waits on
+    /// `wants_write`.
     pub fn flush(&mut self) {
         // SAFETY: an open bus.
         let r = unsafe { sd_bus_flush(self.bus) };

@@ -12,6 +12,7 @@ pub mod bluez;
 pub mod bus;
 pub mod desktop;
 pub mod device;
+pub mod follow;
 pub mod login;
 pub mod polkit;
 

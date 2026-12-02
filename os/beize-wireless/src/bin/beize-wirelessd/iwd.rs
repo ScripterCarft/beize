@@ -1,17 +1,18 @@
 //! iwd as the service sees it: its objects, kept current by its signals –
-//! each read once (`GetManagedObjects`) and then changed field by field,
-//! never read whole again (ADR 0035 §5) –, and the calls the owner's table
-//! allows. iwd is followed by its name on the bus and never activated: it
-//! starts with the first Wi-Fi radio (`80-beize-iwd.rules`).
+//! each read once and then changed field by field, never read whole again
+//! (ADR 0035 §5) –, and the calls the owner's table allows. iwd is followed
+//! by its name on the bus and never activated (`follow`): it starts with
+//! the first Wi-Fi radio (`80-beize-iwd.rules`).
 
 use std::os::fd::BorrowedFd;
+use std::time::Duration;
 
 use beize_systemd::bus::{Bus, Error, Event, Value, Wait};
+use beize_systemd::follow::{Followed, Follower, Handled, Model};
 use beize_varlink::Secret;
 use beize_wireless::{Connection, Known, Network, Security, Wifi};
 
 const IWD: &str = "net.connman.iwd";
-const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 const DEVICE: &str = "net.connman.iwd.Device";
 const STATION: &str = "net.connman.iwd.Station";
 const NETWORK: &str = "net.connman.iwd.Network";
@@ -26,15 +27,8 @@ const AGENT_PATH: &str = "/io/beize/wireless/agent";
 /// What the agent answers when it has no passphrase (iwd's agent API).
 const CANCELED: &str = "net.connman.iwd.Agent.Error.Canceled";
 
-/// The match rules: iwd's owner, its objects coming and going, their
-/// properties changing.
-const RULES: [&str; 3] = [
-    "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus',\
-     interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='net.connman.iwd'",
-    "type='signal',sender='net.connman.iwd',path='/',interface='org.freedesktop.DBus.ObjectManager'",
-    "type='signal',sender='net.connman.iwd',interface='org.freedesktop.DBus.Properties',\
-     member='PropertiesChanged',path_namespace='/net/connman/iwd'",
-];
+/// A reply to a call: its cookie, and what came.
+pub type Reply = (u64, Result<Vec<Value>, Error>);
 
 /// Why a call did not act.
 pub enum Refused {
@@ -84,259 +78,274 @@ struct Objects {
     ranked: Vec<(String, i16)>,
 }
 
-/// iwd on the system bus.
+/// Followed as `follow` follows a service: a signal says whether the
+/// networks' ranking is due again.
+impl Model for Objects {
+    fn added(&mut self, path: &str, interfaces: &Value) -> bool {
+        Objects::added(self, path, interfaces);
+        false
+    }
+
+    fn signal(&mut self, member: &str, path: &str, args: &[Value]) -> bool {
+        Objects::signal(self, member, path, args)
+    }
+}
+
+/// iwd on the system bus, on the service's loop (`main`): nothing here
+/// waits. A call that acts goes out and gives its cookie; its reply comes
+/// back from `process` among the replies that are not iwd's own.
 pub struct Iwd {
     bus: Bus,
-    owner: Option<String>,
-    objects: Objects,
+    followed: Follower<Objects>,
+    /// `GetOrderedNetworks` under way (cookie, iwd's generation), and
+    /// whether to ask again when it answers: something changed meanwhile.
+    ranking: Option<(u64, u64)>,
+    rank_again: bool,
+    /// The network this process joins, with the passphrase it was given,
+    /// while iwd may ask its agent (`connect` until `connected`).
+    given: Option<(String, Secret)>,
+    /// Calls only the journal needs the answer of: what they were.
+    quiet: Vec<(u64, &'static str)>,
 }
 
 impl Iwd {
-    /// On the system bus: the agent's object, the matches, iwd's owner and
-    /// its objects if it runs.
+    /// On the system bus: the agent's object, and iwd followed.
     pub fn new() -> Result<Iwd, String> {
         let mut bus = Bus::system()?;
         bus.export(AGENT_PATH, AGENT)
             .map_err(|e| format!("the agent's object: {e}"))?;
-        for rule in RULES {
-            bus.add_match(rule)
-                .map_err(|e| format!("watching iwd: {e}"))?;
-        }
-        let owner = bus
-            .call(
-                "org.freedesktop.DBus",
-                "/org/freedesktop/DBus",
-                "org.freedesktop.DBus",
-                "GetNameOwner",
-                &[Value::str(IWD)],
-            )
-            .ok()
-            .and_then(|r| r.first().and_then(Value::as_str).map(str::to_owned));
-        let mut iwd = Iwd {
+        let followed = Follower::new(&mut bus, IWD, "/", "/net/connman/iwd")?;
+        Ok(Iwd {
             bus,
-            owner: None,
-            objects: Objects::default(),
-        };
-        iwd.owner_is(owner);
-        Ok(iwd)
+            followed,
+            ranking: None,
+            rank_again: false,
+            given: None,
+            quiet: Vec::new(),
+        })
     }
 
     /// The bus, for polkit.
-    pub fn bus(&self) -> &Bus {
-        &self.bus
+    pub fn bus_mut(&mut self) -> &mut Bus {
+        &mut self.bus
     }
 
-    /// Readable when something arrived.
+    /// Readable when something arrived – writable, while `wants_write`.
     pub fn fd(&self) -> Option<BorrowedFd<'_>> {
         self.bus.fd()
     }
 
-    /// Handles what arrived. An error: the connection is gone.
-    pub fn process(&mut self) -> Result<(), String> {
-        let events = self.bus.process()?;
-        for event in events {
-            match event {
-                Event::Signal(signal) if signal.member == "NameOwnerChanged" => {
-                    let owner = signal.args.get(2).and_then(Value::as_str);
-                    self.owner_is(owner.filter(|o| !o.is_empty()).map(str::to_owned));
+    pub fn wants_write(&self) -> bool {
+        self.bus.wants_write()
+    }
+
+    /// When `process` must run even if the socket shows nothing: zero while
+    /// sd-bus holds messages it read already, or a call's timeout.
+    pub fn timeout(&self) -> Option<Duration> {
+        self.bus.timeout()
+    }
+
+    /// Whether iwd's owner is known and its objects read and ranked: what
+    /// a caller is shown is iwd's.
+    pub fn ready(&self) -> bool {
+        self.followed.ready() && self.ranking.is_none()
+    }
+
+    /// Handles what arrived; the replies that are not iwd's own, for the
+    /// caller's calls. An error: the connection is gone.
+    pub fn process(&mut self) -> Result<Vec<Reply>, String> {
+        let mut theirs = Vec::new();
+        for event in self.bus.process()? {
+            let event = match self.followed.handle(&mut self.bus, event) {
+                Handled::Took(Followed::Owner(_)) => {
+                    // The old owner's ranking counts no more; the new one's
+                    // objects come, then their ranking.
+                    self.ranking = None;
+                    self.rank_again = false;
+                    continue;
                 }
-                Event::Signal(signal) if Some(&signal.sender) == self.owner.as_ref() => {
-                    if self
-                        .objects
-                        .signal(&signal.member, &signal.path, &signal.args)
-                    {
-                        self.rank();
+                Handled::Took(Followed::Loaded | Followed::Changed) => {
+                    self.rank();
+                    continue;
+                }
+                Handled::Took(Followed::Nothing) => continue,
+                Handled::Other(event) => event,
+            };
+            match event {
+                Event::Reply { cookie, result } => {
+                    if self.ranking.is_some_and(|(c, _)| c == cookie) {
+                        self.ranked(result);
+                    } else if let Some(i) = self.quiet.iter().position(|(c, _)| *c == cookie) {
+                        let (_, what) = self.quiet.swap_remove(i);
+                        if let Err(e) = result {
+                            eprintln!("beize-wirelessd: {what}: {e}");
+                        }
+                    } else {
+                        theirs.push((cookie, result));
                     }
                 }
-                // No passphrase outside a `Connect` of this process.
                 Event::Call(call) if call.interface == AGENT => {
-                    agent_answer(call, self.owner.as_deref(), None);
+                    let given = self.given.as_ref().map(|(n, p)| (n.as_str(), p));
+                    agent_answer(call, self.followed.owner(), given);
                 }
                 Event::Call(call) => call.fail("org.freedesktop.DBus.Error.UnknownMethod", ""),
-                _ => {}
+                Event::Signal(_) => {}
             }
         }
-        self.bus.flush();
-        Ok(())
+        Ok(theirs)
     }
 
     /// The Wi-Fi as shown (`Objects::wifi`).
     pub fn wifi(&self) -> Wifi {
-        self.objects.wifi()
+        self.followed.model().wifi()
     }
 
     /// The saved network `known`: its name and security.
     pub fn saved(&self, known: &str) -> Option<(String, Security)> {
-        let k = self.objects.known.iter().find(|k| k.path == known)?;
+        let k = self
+            .followed
+            .model()
+            .known
+            .iter()
+            .find(|k| k.path == known)?;
         Some((k.name.clone(), k.security?))
     }
 
-    /// Look for networks; one already under way is as good.
-    pub fn scan(&mut self) -> Result<(), Refused> {
+    /// Look for networks; the reply's cookie.
+    pub fn scan(&mut self) -> Result<u64, Refused> {
         let station = self.station()?;
-        match self.call((&station, STATION), "Scan", &[], Wait::Default) {
-            Err(Refused::Iwd(e)) if e.name == "net.connman.iwd.InProgress" => Ok(()),
-            other => other.map(drop),
-        }
+        self.send((&station, STATION), "Scan", &[], Wait::Default)
     }
 
-    pub fn disconnect(&mut self) -> Result<(), Refused> {
+    /// Leave the network: as long as iwd takes.
+    pub fn disconnect(&mut self) -> Result<u64, Refused> {
         let station = self.station()?;
-        // As long as iwd takes to leave the network.
-        self.call((&station, STATION), "Disconnect", &[], Wait::Service)
-            .map(drop)
+        self.send((&station, STATION), "Disconnect", &[], Wait::Service)
     }
 
-    pub fn forget(&mut self, known: &str) -> Result<(), Refused> {
-        if !self.objects.known.iter().any(|k| k.path == known) {
+    pub fn forget(&mut self, known: &str) -> Result<u64, Refused> {
+        if !self.followed.model().known.iter().any(|k| k.path == known) {
             return Err(Refused::NoSuch("no such saved network"));
         }
-        self.call((known, KNOWN), "Forget", &[], Wait::Default)
-            .map(drop)
+        self.send((known, KNOWN), "Forget", &[], Wait::Default)
     }
 
-    /// Connects to `network`; iwd asks this process' agent for a new
-    /// protected network's passphrase, which it then saves. Waits as long as
-    /// iwd takes: it ends a connection by its own deadlines.
-    pub fn connect(&mut self, network: &str, passphrase: Option<&Secret>) -> Result<(), Refused> {
-        if !self.objects.networks.iter().any(|n| n.path == network) {
+    /// Joins `network`: with a passphrase, this process' agent is
+    /// registered first – iwd takes the calls of one connection in order –
+    /// and answers iwd's question for this network with it, which iwd then
+    /// saves. As long as iwd takes: it ends a connection by its own
+    /// deadlines. `connected` follows the reply.
+    pub fn connect(&mut self, network: &str, passphrase: Option<Secret>) -> Result<u64, Refused> {
+        if !self
+            .followed
+            .model()
+            .networks
+            .iter()
+            .any(|n| n.path == network)
+        {
             return Err(Refused::NoSuch("no such network in range"));
         }
-        let owner = self.owner.clone();
-        if passphrase.is_some() {
-            self.call(
-                ("/net/connman/iwd", AGENT_MANAGER),
-                "RegisterAgent",
-                &[Value::path(AGENT_PATH)],
-                Wait::Default,
-            )?;
+        if let Some(passphrase) = passphrase {
+            self.quiet_call("RegisterAgent")?;
+            self.given = Some((network.to_owned(), passphrase));
         }
-        let result = self.connect_with(network, owner.as_deref(), passphrase);
-        if passphrase.is_some() {
-            // Gone with this process anyway; told, so iwd forgets it now.
-            let _ = self.call(
-                ("/net/connman/iwd", AGENT_MANAGER),
-                "UnregisterAgent",
-                &[Value::path(AGENT_PATH)],
-                Wait::Default,
-            );
-        }
-        result
+        self.send((network, NETWORK), "Connect", &[], Wait::Service)
     }
 
-    fn connect_with(
-        &mut self,
-        network: &str,
-        owner: Option<&str>,
-        passphrase: Option<&Secret>,
-    ) -> Result<(), Refused> {
-        let cookie = self
-            .bus
-            .call_async((IWD, network, NETWORK), "Connect", &[], Wait::Service)
-            .map_err(Refused::Bus)?;
-        loop {
-            self.bus.flush();
-            self.bus.wait().map_err(Refused::Bus)?;
-            for event in self.bus.process().map_err(Refused::Bus)? {
-                match event {
-                    Event::Reply { cookie: c, result } if c == cookie => {
-                        return result.map(drop).map_err(Refused::Iwd);
-                    }
-                    Event::Call(call) if call.interface == AGENT => {
-                        agent_answer(call, owner, passphrase.map(|p| (network, p)));
-                    }
-                    Event::Call(call) => {
-                        call.fail("org.freedesktop.DBus.Error.UnknownMethod", "");
-                    }
-                    Event::Signal(signal) if Some(&signal.sender) == self.owner.as_ref() => {
-                        self.objects
-                            .signal(&signal.member, &signal.path, &signal.args);
-                    }
-                    _ => {}
-                }
-            }
+    /// The join `connect` began is over: the passphrase is dropped (and
+    /// erased), and iwd forgets the agent now, not only with the process.
+    pub fn connected(&mut self) {
+        if self.given.take().is_some() {
+            let _ = self.quiet_call("UnregisterAgent");
         }
+    }
+
+    fn quiet_call(&mut self, member: &'static str) -> Result<(), Refused> {
+        let cookie = self.send(
+            ("/net/connman/iwd", AGENT_MANAGER),
+            member,
+            &[Value::path(AGENT_PATH)],
+            Wait::Default,
+        )?;
+        self.quiet.push((cookie, member));
+        Ok(())
     }
 
     fn station(&self) -> Result<String, Refused> {
-        self.objects
+        self.followed
+            .model()
             .stations
             .first()
             .map(|s| s.path.clone())
             .ok_or(Refused::NoSuch("no Wi-Fi device"))
     }
 
-    fn call(
-        &self,
+    fn send(
+        &mut self,
         (path, interface): (&str, &str),
         member: &str,
         args: &[Value],
         wait: Wait,
-    ) -> Result<Vec<Value>, Refused> {
+    ) -> Result<u64, Refused> {
         self.bus
-            .call_within((IWD, path, interface), member, args, wait)
-            .map_err(Refused::Iwd)
+            .call_async((IWD, path, interface), member, args, wait)
+            .map_err(Refused::Bus)
     }
 
-    /// iwd's name has `owner` now: what the old one had goes; a new one is
-    /// read whole, once – the matches stand already, so every change after
-    /// the reply comes as a signal.
-    fn owner_is(&mut self, owner: Option<String>) {
-        if self.owner == owner {
-            return;
-        }
-        self.owner = owner;
-        self.objects = Objects::default();
-        if self.owner.is_none() {
-            return;
-        }
-        match self.bus.call_within(
-            (IWD, "/", OBJECT_MANAGER),
-            "GetManagedObjects",
-            &[],
-            Wait::Default,
-        ) {
-            Ok(reply) => {
-                if let Some(objects) = reply.first() {
-                    for (path, interfaces) in objects.entries() {
-                        if let Some(path) = path.as_str() {
-                            self.objects.added(path, interfaces);
-                        }
-                    }
-                }
-                self.rank();
-            }
-            Err(e) => eprintln!("beize-wirelessd: iwd's objects: {e}"),
-        }
-    }
-
-    /// The networks in iwd's order after a scan, with their signal.
+    /// The networks in iwd's order, asked again after a scan or a change
+    /// of them; one ask at a time.
     fn rank(&mut self) {
-        let Some(station) = self.objects.stations.first().map(|s| s.path.clone()) else {
-            self.objects.ranked.clear();
+        if self.ranking.is_some() {
+            self.rank_again = true;
+            return;
+        }
+        let Some(station) = self
+            .followed
+            .model()
+            .stations
+            .first()
+            .map(|s| s.path.clone())
+        else {
+            self.followed.model_mut().ranked.clear();
             return;
         };
-        let ranked = self.call(
-            (&station, STATION),
+        match self.bus.call_async(
+            (IWD, &station, STATION),
             "GetOrderedNetworks",
             &[],
             Wait::Default,
-        );
-        self.objects.ranked = match ranked {
-            Ok(reply) => reply
-                .first()
-                .map(Value::items)
-                .unwrap_or(&[])
-                .iter()
-                .filter_map(|pair| {
-                    let fields = pair.items();
-                    let path = fields.first()?.as_str()?.to_owned();
-                    let signal = fields.get(1)?.as_i64()?;
-                    Some((path, i16::try_from(signal).unwrap_or(i16::MIN)))
-                })
-                .collect(),
-            Err(_) => Vec::new(),
+        ) {
+            Ok(cookie) => self.ranking = Some((cookie, self.followed.generation())),
+            Err(e) => eprintln!("beize-wirelessd: ranking the networks: {e}"),
+        }
+    }
+
+    /// iwd's order came.
+    fn ranked(&mut self, result: Result<Vec<Value>, Error>) {
+        let Some((_, generation)) = self.ranking.take() else {
+            return;
         };
+        if generation == self.followed.generation() {
+            self.followed.model_mut().ranked = match result {
+                Ok(reply) => reply
+                    .first()
+                    .map(Value::items)
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter_map(|pair| {
+                        let fields = pair.items();
+                        let path = fields.first()?.as_str()?.to_owned();
+                        let signal = fields.get(1)?.as_i64()?;
+                        Some((path, i16::try_from(signal).unwrap_or(i16::MIN)))
+                    })
+                    .collect(),
+                // A station gone meanwhile: nothing to rank.
+                Err(_) => Vec::new(),
+            };
+        }
+        if std::mem::take(&mut self.rank_again) {
+            self.rank();
+        }
     }
 }
 

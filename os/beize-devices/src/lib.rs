@@ -21,9 +21,9 @@
 //! This library is what both sides share: the chain, the protocol and the
 //! client the shell follows it with ([`Watch`]).
 
+use beize_varlink::follow::Following;
 use std::fmt;
 use std::io;
-use std::os::fd::BorrowedFd;
 use std::path::Path;
 
 use beize_varlink::json::{self, Json, Object};
@@ -249,60 +249,19 @@ fn device(object: Object) -> Option<Device> {
     })
 }
 
-/// The shell's subscription: `fd` becomes readable when the chain changed
-/// (the first time with the chain now), then [`take`](Watch::take) it.
-pub struct Watch {
-    replies: beize_varlink::Replies,
-    delivered: bool,
+/// The shell's subscription to the chain: readable when it changed (the
+/// first time with the chain now), asked again when the service was
+/// stopped (`beize_varlink::follow`).
+pub type Watch = Following<Chain>;
+
+/// Subscribes at the service's socket.
+pub fn watch() -> io::Result<Watch> {
+    watch_at(Path::new(SOCKET))
 }
 
-impl Watch {
-    /// Subscribes at the service's socket.
-    pub fn new() -> io::Result<Watch> {
-        Watch::at(Path::new(SOCKET))
-    }
-
-    fn at(socket: &Path) -> io::Result<Watch> {
-        let call =
-            format!("{{\"method\":\"{INTERFACE}.Watch\",\"parameters\":{{}},\"more\":true}}");
-        Ok(Watch {
-            replies: beize_varlink::Replies::send(socket, &call, MAX_REPLY)?,
-            delivered: false,
-        })
-    }
-
-    /// Readable when something came.
-    pub fn fd(&self) -> BorrowedFd<'_> {
-        self.replies.fd()
-    }
-
-    /// Whether it ever gave a chain: a service that ends before its first
-    /// is broken, one that ends later was stopped and may be asked again.
-    pub fn delivered(&self) -> bool {
-        self.delivered
-    }
-
-    /// The newest chain of what came, if a reply ended; an error once the
-    /// service ended the subscription or refused it.
-    pub fn take(&mut self) -> Result<Option<Chain>, String> {
-        let (replies, mut ended) = self.replies.take().map_err(|e| e.to_string())?;
-        let mut newest = None;
-        for reply in replies {
-            let (chain, continues) = parse_reply(reply.expose())?;
-            newest = Some(chain);
-            ended |= !continues;
-        }
-        if newest.is_some() {
-            self.delivered = true;
-            // An end that came with it shows on the next turn: the fd stays
-            // readable.
-            return Ok(newest);
-        }
-        if ended {
-            return Err("the device service ended the subscription".into());
-        }
-        Ok(None)
-    }
+fn watch_at(socket: &Path) -> io::Result<Watch> {
+    let call = format!("{{\"method\":\"{INTERFACE}.Watch\",\"parameters\":{{}},\"more\":true}}");
+    Following::new(socket, call, MAX_REPLY, parse_reply)
 }
 
 /// What an unprivileged caller sends the service before it answers: Varlink
@@ -421,7 +380,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("io.beize.Devices");
         let listener = UnixListener::bind(&socket).unwrap();
-        let mut watch = Watch::at(&socket).unwrap();
+        let mut watch = watch_at(&socket).unwrap();
         let (mut service, _) = listener.accept().unwrap();
         let sent = beize_varlink::read_message(&mut service, MAX_CALL)
             .unwrap()

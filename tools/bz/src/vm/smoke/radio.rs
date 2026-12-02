@@ -56,16 +56,6 @@ pub(super) const ROOT_SETUP: &str = concat!(
 /// The test devices alone, after the restart.
 const DEVICES: &str = devices!();
 
-/// What bluetoothd logs for each paired LE device when it loads its
-/// devices while the adapter is off (blocked): it asks the kernel to
-/// auto-connect them (`adapter_auto_connect_add`, MGMT_OP_ADD_DEVICE)
-/// without checking the adapter is powered, and the kernel answers
-/// "Failed" – after it kept the device's parameters already
-/// (`hci_conn_params_set` before `hci_cmd_sync_queue`, which takes nothing
-/// while the controller is down). Only the line is wrong: BlueZ #2879,
-/// open; Beize's patch is a step of its own (docs/upstream.md).
-const ADD_WHILE_OFF: (&str, &str) = ("Failed to add device ", ": Failed (0x03)");
-
 /// The radios as the kernel's rfkill has them: `BEIZE-RFKILL <type> <soft>`.
 const RFKILL: &str = "rf() { for r in /sys/class/rfkill/rfkill*; do \
      echo \"BEIZE-RFKILL $(cat $r/type) $(cat $r/soft)\"; done; }";
@@ -339,16 +329,32 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
         .with_context(|| format!("{SSID} should be saved: {wifi}"))?
         .to_owned();
     let show = format!("{{\"known\":\"{known}\"}}");
+    // A caller that goes while the dialog is open withdraws its question:
+    // the service hears it go and ends, and polkitd cancels what a vanished
+    // caller asked (its NameOwnerChanged handler) – it sets no deadline of
+    // its own. Counter-proof: a service that waits on regardless keeps the
+    // dialog open.
+    let (status, _) = shell.capture(&format!(
+        "systemd-run --user --quiet --unit=beize-wifi-gone varlinkctl --no-pager call {SOCKET} \
+         io.beize.Wireless.ShowPassword '{show}'"
+    ))?;
+    ensure!(status == 0, "could not ask for the passphrase");
+    wait_for_shell_count(shell, "polkit asks: io.beize.wireless.show-password", 1)?;
+    // After the two password dialogs, the third.
+    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 3)?;
+    shell.capture("systemctl --user stop beize-wifi-gone.service")?;
+    wait_for_shell_count(shell, "authentication cancelled by polkit", 1)?;
+    say!("  ok: a caller that went withdrew its question: polkit closed the dialog");
     let (status, _) = shell.capture(&format!(
         "systemd-run --user --quiet --unit=beize-wifi-show varlinkctl --no-pager call {SOCKET} \
          io.beize.Wireless.ShowPassword '{show}'"
     ))?;
     ensure!(status == 0, "could not ask for the passphrase");
-    wait_for_shell_count(shell, "polkit asks: io.beize.wireless.show-password", 1)?;
-    // Typed once the dialog is up and has the keyboard – after the two
-    // password dialogs, the third –: keys before it are lost, and polkit
-    // hears a wrong password (the gate on 2.12., under load).
-    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 3)?;
+    wait_for_shell_count(shell, "polkit asks: io.beize.wireless.show-password", 2)?;
+    // Typed once the dialog is up and has the keyboard – the fourth –: keys
+    // before it are lost, and polkit hears a wrong password (the gate on
+    // 2.12., under load).
+    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 4)?;
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_shell_count(shell, "authentication: allowed", 1)?;
     let (_, lines) = shell.capture(
@@ -455,7 +461,19 @@ pub(super) const DIAGNOSIS: &str = "journalctl -b --no-hostname -o short-monoton
      _SYSTEMD_UNIT=bluetooth.service + _SYSTEMD_UNIT=iwd.service \
      + _SYSTEMD_UNIT=beize-btvirt.service + _SYSTEMD_UNIT=systemd-networkd.service; \
      busctl tree org.bluez --list; busctl tree net.connman.iwd --list; ip -br addr; \
-     ip route; networkctl list --no-legend";
+     ip route; networkctl list --no-legend; \
+     journalctl -b --no-hostname -o short-monotonic SYSLOG_IDENTIFIER=beize-wirelessd \
+     + _SYSTEMD_UNIT=polkit.service; \
+     journalctl --user -b --no-hostname -o short-monotonic -u beize-wifi-show.service; \
+     journalctl --user -b --no-hostname -o short-monotonic -u beize-shell.service \
+     | grep -E 'polkit|authentication|dialog'; \
+     systemctl --user show -p ActiveState,SubState,Result,ExecMainPID beize-wifi-show; \
+     ps -eo pid,user,stat,wchan:32,etimes,cmd | grep -E 'beize-wireless|varlinkctl|polkit' \
+     | grep -v grep; ss -xp 2>/dev/null | grep -i wireless; \
+     systemctl show -p ActiveState,SubState,Result,NRestarts systemd-rfkill.service \
+     systemd-rfkill.socket; journalctl -b --no-hostname -o short-monotonic \
+     -u systemd-rfkill.service -u systemd-rfkill.socket; grep -H . /var/lib/systemd/rfkill/*; \
+     for r in /sys/class/rfkill/rfkill*; do echo \"$r $(cat $r/type) $(cat $r/soft)\"; done";
 
 /// Wi-Fi and Bluetooth switched off in the control center (ADR 0035 §2,
 /// §7): the network tile's button switches Wi-Fi off – every Wi-Fi radio
@@ -608,10 +626,6 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
     let warnings: Vec<&String> = lines
         .iter()
         .filter(|l| l.starts_with("BEIZE-WARNING "))
-        .filter(|l| {
-            let line = l.trim_start_matches("BEIZE-WARNING ");
-            !(line.starts_with(ADD_WHILE_OFF.0) && line.ends_with(ADD_WHILE_OFF.1))
-        })
         .collect();
     ensure!(
         warnings.is_empty(),

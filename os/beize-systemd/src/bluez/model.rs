@@ -4,6 +4,7 @@
 
 use super::{ADAPTER, BATTERY, DEVICE};
 use crate::bus::Value;
+use crate::follow::Model;
 
 /// An adapter: what is shown of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +55,17 @@ pub enum Doing {
 pub(super) struct Objects {
     pub(super) adapters: Vec<Adapter>,
     pub(super) devices: Vec<Device>,
+}
+
+/// Followed as `follow` follows a service: what changed is what is shown.
+impl Model for Objects {
+    fn added(&mut self, path: &str, interfaces: &Value) -> bool {
+        Objects::added(self, path, interfaces)
+    }
+
+    fn signal(&mut self, member: &str, path: &str, args: &[Value]) -> bool {
+        Objects::signal(self, member, path, args)
+    }
 }
 
 impl Objects {

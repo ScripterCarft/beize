@@ -181,7 +181,7 @@ impl Shell {
         let minutes = clock::Minutes::new().map_err(|e| format!("the minute's timer: {e}"))?;
         let network_watch = network::Watch::new();
         // The chain comes with the service's first answer, in a turn.
-        let devices = beize_devices::Watch::new()
+        let devices = beize_devices::watch()
             .inspect_err(|e| warn!("the device service: {e}"))
             .ok();
         let chain = beize_devices::Chain::default();
@@ -257,8 +257,8 @@ impl Shell {
                 *at = Some(watches.len() - 1);
             }
         }
-        let devices_at = self.devices.as_ref().map(|m| {
-            watches.push(Watch::Read(m.fd()));
+        let devices_at = self.devices.as_ref().and_then(|m| m.fd()).map(|fd| {
+            watches.push(Watch::Read(fd));
             watches.len() - 1
         });
         let sound_watches = self.sound.watches();
@@ -294,11 +294,12 @@ impl Shell {
             }
             None => (Vec::new(), None),
         };
-        watches.extend(auth_fds.into_iter().map(Watch::Read));
-        let timeout = match (self.sound.timeout(), self.bluetooth.timeout()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        watches.extend(auth_fds);
+        let auth_timeout = self.auth.as_ref().and_then(auth::Auth::timeout);
+        let timeout = [self.sound.timeout(), self.bluetooth.timeout(), auth_timeout]
+            .into_iter()
+            .flatten()
+            .min();
         let mut dispatched = self
             .app
             .dispatch(timeout, &watches)

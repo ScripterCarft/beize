@@ -163,10 +163,20 @@ impl Agent {
         &self.session
     }
 
-    /// The bus connection, to wait on until it can be read.
-    /// None once the connection is gone (`process` then fails).
+    /// The bus connection, to wait on until it can be read – and written,
+    /// while `wants_write`. None once the connection is gone (`process`
+    /// then fails).
     pub fn fd(&self) -> Option<BorrowedFd<'_>> {
         self.bus.fd()
+    }
+
+    pub fn wants_write(&self) -> bool {
+        self.bus.wants_write()
+    }
+
+    /// When `process` must run even if nothing arrives.
+    pub fn timeout(&self) -> Option<std::time::Duration> {
+        self.bus.timeout()
     }
 
     /// Handles what arrived; what polkitd asked, in order.
@@ -199,7 +209,6 @@ impl Agent {
                 _ => call.fail("org.freedesktop.DBus.Error.UnknownMethod", "No such method"),
             }
         }
-        self.bus.flush();
         Ok(events)
     }
 
@@ -213,7 +222,6 @@ impl Agent {
             Answer::Done => call.reply(&[]),
             Answer::Cancelled => call.fail(CANCELLED, "The authentication was cancelled"),
         }
-        self.bus.flush();
     }
 }
 
@@ -261,56 +269,108 @@ fn begin(args: &[Value]) -> Option<Request> {
 }
 
 /// Whether the process `pidfd` of user `uid` may do `action`, by polkit –
-/// how each of Beize's services checks its caller (ADR 0035 §7). The
-/// process goes as its pidfd (`beize_varlink::peer_pidfd`): polkit judges
-/// that very process, never one that got its PID later. With `interact`,
-/// polkit first asks the agent of the caller's session – the shell's
-/// dialog (ADR 0031), as for run0 – and this waits until the person
-/// answered: for a service process that has nothing else to do meanwhile.
-/// polkitd answers for another identity only to root or to the action's
-/// owner: each action names its service's user in
-/// `org.freedesktop.policykit.owner`
-/// (`polkitbackendinteractiveauthority.c`, `may_identity_check_authorization`).
-pub fn check(
-    bus: &Bus,
-    (pidfd, uid): (BorrowedFd<'_>, u32),
-    action: &str,
-    interact: bool,
-) -> Result<bool, String> {
-    use std::os::fd::AsRawFd;
-    /// `CheckAuthorizationFlags`: polkit may ask the person.
-    const ALLOW_USER_INTERACTION: u32 = 1;
-    let subject = unix_process(pidfd.as_raw_fd(), uid)
-        .ok_or_else(|| format!("polkit, {action}: uid {uid} out of range"))?;
-    let details = Value::Array("{ss}".into(), Vec::new());
-    let flags = if interact { ALLOW_USER_INTERACTION } else { 0 };
-    let reply = bus
-        .call_within(
+/// how each of Beize's services checks its caller (ADR 0035 §7): asked
+/// without waiting, its answer comes as the reply to [`Check::cookie`] on
+/// the service's loop. The process goes as its pidfd
+/// (`beize_varlink::peer_pidfd`): polkit judges that very process, never
+/// one that got its PID later. With `interact`, polkit first asks the agent
+/// of the caller's session – the shell's dialog (ADR 0031), as for run0 –,
+/// for as long as the person takes: polkitd sets no deadline of its own
+/// (`polkitbackendinteractiveauthority.c`, BeginAuthentication with
+/// `G_MAXINT`). So a service waits on its caller and polkit together: if
+/// the caller goes, the question goes – polkitd cancels it once the
+/// service's connection vanishes (its `NameOwnerChanged` handler), and a
+/// service that lives on withdraws it itself ([`Check::cancel`]), as
+/// libpolkit's `check_authorization` does when its GCancellable fires. polkitd answers for another identity only to root
+/// or to the action's owner: each action names its service's user in
+/// `org.freedesktop.policykit.owner` (`may_identity_check_authorization`).
+pub struct Check {
+    cookie: u64,
+    /// This check's name for `CancelCheckAuthorization`: unique for the
+    /// caller of polkitd, as polkit asks.
+    cancellation: String,
+    action: String,
+}
+
+impl Check {
+    pub fn send(
+        bus: &mut Bus,
+        (pidfd, uid): (BorrowedFd<'_>, u32),
+        action: &str,
+        interact: bool,
+    ) -> Result<Check, String> {
+        use std::os::fd::AsRawFd;
+        use std::sync::atomic::{AtomicU32, Ordering};
+        /// `CheckAuthorizationFlags`: polkit may ask the person.
+        const ALLOW_USER_INTERACTION: u32 = 1;
+        static CHECKS: AtomicU32 = AtomicU32::new(0);
+        let subject = unix_process(pidfd.as_raw_fd(), uid)
+            .ok_or_else(|| format!("polkit, {action}: uid {uid} out of range"))?;
+        let cancellation = format!(
+            "beize-{}-{}",
+            std::process::id(),
+            CHECKS.fetch_add(1, Ordering::Relaxed)
+        );
+        let details = Value::Array("{ss}".into(), Vec::new());
+        let flags = if interact { ALLOW_USER_INTERACTION } else { 0 };
+        let cookie = bus
+            .call_async(
+                (AUTHORITY, AUTHORITY_PATH, AUTHORITY_INTERFACE),
+                "CheckAuthorization",
+                &[
+                    subject,
+                    Value::str(action),
+                    details,
+                    Value::U32(flags),
+                    Value::str(&cancellation),
+                ],
+                // As long as the person takes; ended by `cancel`, or by the
+                // broker if polkitd goes.
+                if interact {
+                    Wait::Service
+                } else {
+                    Wait::Default
+                },
+            )
+            .map_err(|e| format!("polkit, {action}: {e}"))?;
+        Ok(Check {
+            cookie,
+            cancellation,
+            action: action.to_owned(),
+        })
+    }
+
+    /// The reply that answers it.
+    pub fn cookie(&self) -> u64 {
+        self.cookie
+    }
+
+    /// Whether the reply allows it.
+    pub fn answer(&self, reply: Result<Vec<Value>, crate::bus::Error>) -> Result<bool, String> {
+        let action = &self.action;
+        let reply = reply.map_err(|e| format!("polkit, {action}: {e}"))?;
+        // (bba{ss}): authorized, a challenge, details.
+        reply
+            .first()
+            .map(Value::items)
+            .and_then(|result| result.first())
+            .and_then(Value::as_bool)
+            .ok_or_else(|| format!("polkit, {action}: an odd reply {reply:?}"))
+    }
+
+    /// The caller went: polkitd ends the question – its dialog closes – and
+    /// answers the check with an error, which no one waits for any more.
+    pub fn cancel(&self, bus: &mut Bus) {
+        let sent = bus.call_async(
             (AUTHORITY, AUTHORITY_PATH, AUTHORITY_INTERFACE),
-            "CheckAuthorization",
-            &[
-                subject,
-                Value::str(action),
-                details,
-                Value::U32(flags),
-                Value::str(""),
-            ],
-            // As long as the person takes; polkitd ends a dialog nobody
-            // answers itself, and if it goes, the broker answers.
-            if interact {
-                Wait::Service
-            } else {
-                Wait::Default
-            },
-        )
-        .map_err(|e| format!("polkit, {action}: {e}"))?;
-    // (bba{ss}): authorized, a challenge, details.
-    reply
-        .first()
-        .map(Value::items)
-        .and_then(|result| result.first())
-        .and_then(Value::as_bool)
-        .ok_or_else(|| format!("polkit, {action}: an odd reply {reply:?}"))
+            "CancelCheckAuthorization",
+            &[Value::str(&self.cancellation)],
+            Wait::Default,
+        );
+        if let Err(e) = sent {
+            tracing::warn!("polkit, {}: cancelling: {e}", self.action);
+        }
+    }
 }
 
 /// polkit's subject for the process `pidfd` of user `uid`. polkitd reads

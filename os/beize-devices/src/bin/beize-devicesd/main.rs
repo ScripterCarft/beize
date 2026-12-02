@@ -14,8 +14,7 @@
 mod kmod;
 mod scan;
 
-use std::io::{self, Read};
-use std::os::fd::{AsFd, FromRawFd};
+use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 
@@ -26,9 +25,7 @@ use rustix::event::{PollFd, PollFlags, poll};
 use kmod::Modules;
 
 fn main() -> ExitCode {
-    // SAFETY: systemd passes the accepted connection as stdin
-    // (StandardInput=socket); nothing else uses fd 0.
-    let mut stream = unsafe { UnixStream::from_raw_fd(0) };
+    let mut stream = beize_varlink::follow::accepted();
     // Listening before reading: nothing that changes in between is missed.
     let monitor = Monitor::new(&scan::SUBSYSTEMS)
         .inspect_err(|e| eprintln!("beize-devicesd: watching udev: {e}"))
@@ -95,20 +92,14 @@ fn follow(stream: &mut UnixStream, monitor: &Monitor, modules: Option<&Modules>)
             (!fds[0].revents().is_empty(), !fds[1].revents().is_empty())
         };
         if caller {
-            // A subscriber sends nothing more: what comes is its going.
-            let mut byte = [0u8; 1];
-            match stream.read(&mut byte) {
-                Ok(0) => return ExitCode::SUCCESS,
-                Ok(_) => {
-                    eprintln!("beize-devicesd: a call while watching");
-                    return ExitCode::FAILURE;
-                }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            // A subscriber sends nothing more: what comes ends it.
+            return match beize_varlink::follow::subscriber_left(stream) {
+                Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("beize-devicesd: {e}");
-                    return ExitCode::FAILURE;
+                    ExitCode::FAILURE
                 }
-            }
+            };
         }
         if udev && monitor.take() {
             let now = scan::now(modules);
