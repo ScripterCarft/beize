@@ -95,7 +95,9 @@ impl Replies {
         stream.set_nonblocking(true)?;
         Ok(Replies {
             stream,
-            buffer: Vec::new(),
+            // Room for the longest reply at once: growing would leave
+            // copies of what came in freed memory (as `read_message`).
+            buffer: Vec::with_capacity(max),
             max,
         })
     }
@@ -109,23 +111,38 @@ impl Replies {
     /// The replies that ended since, and whether the service closed the
     /// connection after them.
     pub fn take(&mut self) -> io::Result<(Vec<Secret>, bool)> {
-        let mut closed = false;
         let mut chunk = [0u8; 4096];
+        let taken = self.read_into(&mut chunk);
+        wipe(&mut chunk);
+        taken
+    }
+
+    /// `take`, reading through `chunk`: never more than the buffer's room,
+    /// each reply taken out as it ends, which makes room for the next.
+    fn read_into(&mut self, chunk: &mut [u8]) -> io::Result<(Vec<Secret>, bool)> {
+        let mut replies = Vec::new();
         loop {
-            match self.stream.read(&mut chunk) {
-                Ok(0) => {
-                    closed = true;
-                    break;
+            let room = (self.max - self.buffer.len()).min(chunk.len());
+            if room == 0 {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "reply too long"));
+            }
+            match self.stream.read(&mut chunk[..room]) {
+                Ok(0) => return Ok((replies, true)),
+                Ok(n) => {
+                    self.buffer.extend_from_slice(&chunk[..n]);
+                    self.ended(&mut replies)?;
                 }
-                Ok(n) => self.buffer.extend_from_slice(&chunk[..n]),
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok((replies, false)),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => return Err(e),
             }
         }
-        wipe(&mut chunk);
-        let mut replies = Vec::new();
+    }
+
+    /// Moves the replies that ended in the buffer to `replies`.
+    fn ended(&mut self, replies: &mut Vec<Secret>) -> io::Result<()> {
         while let Some(end) = self.buffer.iter().position(|&b| b == 0) {
+            // One allocation of the reply's size (the drain knows its length).
             let mut message: Vec<u8> = self.buffer.drain(..=end).collect();
             message.pop();
             match String::from_utf8(message) {
@@ -139,15 +156,15 @@ impl Replies {
                 }
             }
         }
-        if self.buffer.len() > self.max {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "reply too long"));
-        }
-        Ok((replies, closed))
+        Ok(())
     }
 }
 
 impl Drop for Replies {
     fn drop(&mut self) {
+        // All of the room: taking replies moved what followed them forward
+        // and left its old place behind the length.
+        self.buffer.resize(self.buffer.capacity(), 0);
         wipe(&mut self.buffer);
     }
 }
@@ -155,9 +172,15 @@ impl Drop for Replies {
 /// A method call: `{"method":"<interface>.<method>","parameters":{<params>}}`,
 /// `params` already JSON (without braces).
 pub fn call_message(interface: &str, method: &str, params: &str) -> Secret {
-    Secret::new(format!(
-        "{{\"method\":\"{interface}.{method}\",\"parameters\":{{{params}}}}}"
-    ))
+    Secret::concat(&[
+        "{\"method\":\"",
+        interface,
+        ".",
+        method,
+        "\",\"parameters\":{",
+        params,
+        "}}",
+    ])
 }
 
 /// The method a request calls on `interface`, without the interface's name:

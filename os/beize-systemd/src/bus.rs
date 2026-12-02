@@ -88,6 +88,7 @@ unsafe extern "C" {
         member: *const c_char,
     ) -> c_int;
     fn sd_bus_message_new_method_return(call: *mut c_void, ret: *mut *mut c_void) -> c_int;
+    fn sd_bus_message_sensitive(m: *mut c_void) -> c_int;
     fn sd_bus_message_new_method_error(
         call: *mut c_void,
         ret: *mut *mut c_void,
@@ -718,6 +719,16 @@ impl Incoming {
         unsafe { answer(call, Ok(values)) };
     }
 
+    /// Answers with the one string `secret` (a passphrase, as iwd's agent
+    /// API asks): the reply is marked sensitive, so sd-bus erases it when
+    /// it lets it go (`sd_bus_message_sensitive`, as systemd-homed's
+    /// replies), and the copy made for it here is erased too.
+    pub fn reply_secret(mut self, secret: &str) {
+        let call = std::mem::replace(&mut self.call, ptr::null_mut());
+        // SAFETY: as in `reply`.
+        unsafe { answer_secret(call, secret) };
+    }
+
     /// Answers with the error `name`.
     pub fn fail(mut self, name: &str, message: &str) {
         let call = std::mem::replace(&mut self.call, ptr::null_mut());
@@ -785,6 +796,53 @@ unsafe fn answer(call: *mut c_void, result: Result<&[Value], (&str, &str)>) {
     if r < 0 {
         tracing::warn!("replying: {}", errno(r));
     }
+}
+
+/// `answer` for a secret string, sensitive.
+///
+/// # Safety
+/// As `answer`.
+unsafe fn answer_secret(call: *mut c_void, secret: &str) {
+    let call = Message(call);
+    // SAFETY: as the caller promises.
+    if unsafe { sd_bus_message_get_expect_reply(call.0) } <= 0 {
+        return;
+    }
+    // The C string in one allocation of its size, erased below.
+    let mut text = Vec::with_capacity(secret.len() + 1);
+    text.extend_from_slice(secret.as_bytes());
+    text.push(0);
+    let mut m = ptr::null_mut();
+    // SAFETY: a method call; the reply is ours (`Message`).
+    let r = unsafe { sd_bus_message_new_method_return(call.0, &mut m) };
+    let reply = Message(m);
+    let built = r >= 0
+        && !secret.contains('\0')
+        // SAFETY: a new reply, marked before anything secret is in it.
+        && unsafe { sd_bus_message_sensitive(m) } >= 0
+        // SAFETY: a new reply, not sealed; a NUL-terminated string, copied.
+        && unsafe { sd_bus_message_append_basic(m, b's' as c_char, text.as_ptr().cast()) } >= 0;
+    erase(&mut text);
+    if !built {
+        tracing::warn!("a reply could not be built");
+        return;
+    }
+    // SAFETY: a complete reply; a null bus sends on the message's own.
+    let r = unsafe { sd_bus_send(ptr::null_mut(), reply.0, ptr::null_mut()) };
+    if r < 0 {
+        tracing::warn!("replying: {}", errno(r));
+    }
+}
+
+/// Overwrites `bytes` with zeros the compiler keeps – `beize_varlink::wipe`,
+/// which this crate cannot use: it lies below the compositor, which takes
+/// no Varlink (deny.toml).
+fn erase(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: a valid, exclusively borrowed byte.
+        unsafe { ptr::write_volatile(byte, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
 /// What the callbacks leave for the owner of the bus: what arrived, and

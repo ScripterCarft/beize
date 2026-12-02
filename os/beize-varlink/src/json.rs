@@ -6,6 +6,8 @@ use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::marker::PhantomData;
 use std::ptr;
 
+use crate::Secret;
+
 const SD_JSON_PARSE_SENSITIVE: c_int = 1 << 0;
 
 #[link(name = "systemd")]
@@ -170,17 +172,49 @@ impl<'a> Object<'a> {
 /// `text` as a JSON string, quotes included.
 pub fn string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
+    escape(text, |part| out.push_str(part));
+    out
+}
+
+/// A secret as a JSON string, quotes included: written into room for the
+/// longest escaping (six bytes for each byte, `\u001f`), so it never grows
+/// and leaves no copy behind.
+pub fn secret_string(text: &str) -> Secret {
+    let mut out = Secret::with_capacity(6 * text.len() + 2);
+    escape(text, |part| {
+        // The room holds every escaping: a part that does not fit is a bug.
+        let fits = out.push(part);
+        debug_assert!(fits);
+    });
+    out
+}
+
+/// `text` escaped as JSON with its quotes, part by part into `out`.
+fn escape(text: &str, mut out: impl FnMut(&str)) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    out("\"");
+    let mut buf = [0u8; 4];
     for c in text.chars() {
         match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
+            '"' => out("\\\""),
+            '\\' => out("\\\\"),
+            c if c < ' ' => {
+                let b = c as u8;
+                let code = [
+                    b'\\',
+                    b'u',
+                    b'0',
+                    b'0',
+                    HEX[usize::from(b >> 4)],
+                    HEX[usize::from(b & 15)],
+                ];
+                // ASCII only: always UTF-8.
+                out(std::str::from_utf8(&code).unwrap_or_default());
+            }
+            c => out(c.encode_utf8(&mut buf)),
         }
     }
-    out.push('"');
-    out
+    out("\"");
 }
 
 #[cfg(test)]
@@ -192,6 +226,10 @@ mod tests {
         assert_eq!(string("joe"), "\"joe\"");
         assert_eq!(string("a\"b\\c\nd"), "\"a\\\"b\\\\c\\u000ad\"");
         assert_eq!(string("Jörg"), "\"Jörg\"");
+        for text in ["a\"b\\c\nd\u{1f}", "Jörg", ""] {
+            let secret = secret_string(text);
+            assert_eq!(secret.expose(), string(text));
+        }
     }
 
     #[test]

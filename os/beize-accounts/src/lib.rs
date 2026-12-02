@@ -98,26 +98,40 @@ impl Client {
     /// Creates the account; `auth` is the caller's own password (an
     /// administrator's), unless the caller is root.
     pub fn create(&mut self, account: &NewAccount, auth: Option<&str>) -> Result<(), String> {
-        let mut params = format!(
-            "\"name\":{},\"realName\":{},\"password\":{},\"administrator\":{}",
-            json::string(account.name),
-            json::string(account.real_name),
-            json::string(account.password),
-            account.administrator
-        );
-        push_auth(&mut params, auth);
-        self.call("Create", Secret::new(params))
+        let (name, real_name) = (json::string(account.name), json::string(account.real_name));
+        let password = json::secret_string(account.password);
+        let auth = auth.map(json::secret_string);
+        let mut parts = vec![
+            "\"name\":",
+            &name,
+            ",\"realName\":",
+            &real_name,
+            ",\"password\":",
+            password.expose(),
+            ",\"administrator\":",
+            if account.administrator {
+                "true"
+            } else {
+                "false"
+            },
+        ];
+        with_auth(&mut parts, auth.as_ref());
+        self.call("Create", Secret::concat(&parts))
     }
 
     /// A new password, proven with the current one.
     pub fn change_password(&mut self, name: &str, current: &str, new: &str) -> Result<(), String> {
-        let params = format!(
-            "\"name\":{},\"current\":{},\"new\":{}",
-            json::string(name),
-            json::string(current),
-            json::string(new)
-        );
-        self.call("ChangePassword", Secret::new(params))
+        let name = json::string(name);
+        let (current, new) = (json::secret_string(current), json::secret_string(new));
+        let params = Secret::concat(&[
+            "\"name\":",
+            &name,
+            ",\"current\":",
+            current.expose(),
+            ",\"new\":",
+            new.expose(),
+        ]);
+        self.call("ChangePassword", params)
     }
 
     /// A new password without the current one: by an administrator (`auth`:
@@ -128,13 +142,12 @@ impl Client {
         new: &str,
         auth: Option<&str>,
     ) -> Result<(), String> {
-        let mut params = format!(
-            "\"name\":{},\"new\":{}",
-            json::string(name),
-            json::string(new)
-        );
-        push_auth(&mut params, auth);
-        self.call("ResetPassword", Secret::new(params))
+        let name = json::string(name);
+        let new = json::secret_string(new);
+        let auth = auth.map(json::secret_string);
+        let mut parts = vec!["\"name\":", &name, ",\"new\":", new.expose()];
+        with_auth(&mut parts, auth.as_ref());
+        self.call("ResetPassword", Secret::concat(&parts))
     }
 
     /// Removes the account and its home (root only).
@@ -146,11 +159,7 @@ impl Client {
     /// Calls `method` with the parameters (the inside of a JSON object);
     /// the error as a sentence.
     fn call(&mut self, method: &str, params: Secret) -> Result<(), String> {
-        let request = Secret::new(format!(
-            "{{\"method\":\"{}.{method}\",\"parameters\":{{{}}}}}",
-            protocol::INTERFACE,
-            params.expose()
-        ));
+        let request = beize_varlink::call_message(protocol::INTERFACE, method, params.expose());
         let broken = |e: std::io::Error| format!("The account service failed ({e}).");
         protocol::write_message(&mut self.stream, request.expose()).map_err(broken)?;
         let reply = protocol::read_message(&mut self.stream)
@@ -169,9 +178,11 @@ impl Client {
     }
 }
 
-fn push_auth(params: &mut String, auth: Option<&str>) {
+/// The caller's own password, quoted already, after the parameters: the
+/// pieces of one `Secret::concat`, so no copy of it is left behind.
+fn with_auth<'a>(parts: &mut Vec<&'a str>, auth: Option<&'a Secret>) {
     if let Some(auth) = auth {
-        params.push_str(&format!(",\"auth\":{}", json::string(auth)));
+        parts.extend([",\"auth\":", auth.expose()]);
     }
 }
 

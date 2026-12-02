@@ -14,6 +14,32 @@ impl Secret {
     pub fn expose(&self) -> &str {
         &self.0
     }
+
+    /// `parts` one after another, in one allocation of exactly their
+    /// length: no copy is left in freed memory, as one would be by
+    /// `format!` growing its buffer while it writes.
+    pub fn concat(parts: &[&str]) -> Self {
+        let mut text = String::with_capacity(parts.iter().map(|p| p.len()).sum());
+        for part in parts {
+            text.push_str(part);
+        }
+        Self(text)
+    }
+
+    /// Room for `bytes`, filled with [`push`](Secret::push).
+    pub fn with_capacity(bytes: usize) -> Self {
+        Self(String::with_capacity(bytes))
+    }
+
+    /// Appends `text` within the room made: never grows, so never leaves a
+    /// copy behind; false, and nothing appended, if it does not fit.
+    pub fn push(&mut self, text: &str) -> bool {
+        if self.0.len() + text.len() > self.0.capacity() {
+            return false;
+        }
+        self.0.push_str(text);
+        true
+    }
 }
 
 impl Drop for Secret {
@@ -49,5 +75,16 @@ mod tests {
         let secret = Secret::new("hunter22".into());
         assert_eq!(secret.expose(), "hunter22");
         assert_eq!(format!("{secret:?}"), "Secret(…)");
+    }
+
+    #[test]
+    fn is_built_without_growing() {
+        let joined = Secret::concat(&["a", "bc", "ü"]);
+        assert_eq!(joined.expose(), "abcü");
+        assert_eq!(joined.0.capacity(), joined.0.len());
+        let mut pushed = Secret::with_capacity(3);
+        assert!(pushed.push("a") && pushed.push("ü"));
+        assert!(!pushed.push("b"));
+        assert_eq!(pushed.expose(), "aü");
     }
 }
