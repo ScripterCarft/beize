@@ -6,7 +6,9 @@
   Beize's Wi-Fi (ADR 0035 §7): what beize-wirelessd asks polkit for each
   caller, by the owner's table. A person at the computer (the active
   session) joins, leaves and scans without a question, as on macOS and with
-  NetworkManager's network-control; nobody else (SSH, no session) does.
+  NetworkManager's network-control, and switches Wi-Fi and Bluetooth off
+  and on (NetworkManager's enable-disable-wifi); nobody else (SSH, no
+  session) does.
   Forgetting a saved network asks for an administrator, kept for a while
   (NetworkManager's settings.modify.system); 50-beize-wireless.rules lets
   administrators forget without it. Showing a saved password asks for an
@@ -20,6 +22,17 @@
   <action id="io.beize.wireless.connect">
     <description>Join and leave Wi-Fi networks</description>
     <message>Joining a Wi-Fi network requires authentication.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:beize-wireless</annotate>
+  </action>
+
+  <action id="io.beize.wireless.radio">
+    <description>Switch Wi-Fi and Bluetooth off and on</description>
+    <message>Switching Wi-Fi or Bluetooth requires authentication.</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

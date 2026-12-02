@@ -12,10 +12,13 @@
 //! Forgetting a network or showing its passphrase may ask for an
 //! administrator: polkit asks the caller's session's agent – the shell's
 //! dialog – and this process waits until the person answered. The journal
-//! notes who did what, never a passphrase.
+//! notes who did what, never a passphrase. Switching a radio goes to the
+//! kernel's rfkill, not to iwd or BlueZ (`rfkill`): so it stays across
+//! restarts.
 
 mod iwd;
 mod profile;
+mod rfkill;
 
 use std::os::fd::{AsFd, BorrowedFd, FromRawFd};
 use std::os::unix::net::UnixStream;
@@ -95,6 +98,7 @@ fn act(iwd: &mut Iwd, caller: (BorrowedFd<'_>, u32), call: Call) -> beize_varlin
         Call::Disconnect => "Disconnect",
         Call::Forget { .. } => "Forget",
         Call::ShowPassword { .. } => "ShowPassword",
+        Call::SetRadio { .. } => "SetRadio",
     };
     if let Some((action, interact)) = call.action() {
         match polkit::check(iwd.bus(), caller, action, interact) {
@@ -124,6 +128,28 @@ fn act(iwd: &mut Iwd, caller: (BorrowedFd<'_>, u32), call: Call) -> beize_varlin
         } => iwd.connect(network, passphrase.as_ref()),
         Call::Disconnect => iwd.disconnect(),
         Call::Forget { known } => iwd.forget(known),
+        Call::SetRadio { radio, on } => {
+            let switched = rfkill::switch(*radio, *on);
+            let how = if *on { "on" } else { "off" };
+            return match switched {
+                Ok(()) => {
+                    eprintln!(
+                        "beize-wirelessd: uid {}: SetRadio {} {how}",
+                        caller.1,
+                        radio.name()
+                    );
+                    plain(beize_wireless::done_reply())
+                }
+                Err(e) => {
+                    eprintln!(
+                        "beize-wirelessd: uid {}: SetRadio {} {how} failed: {e}",
+                        caller.1,
+                        radio.name()
+                    );
+                    plain(beize_wireless::error_reply("Failed", &e.to_string()))
+                }
+            };
+        }
         Call::ShowPassword { known } => {
             let Some((ssid, security)) = iwd.saved(known) else {
                 return plain(refused(Refused::NoSuch("no such saved network")));

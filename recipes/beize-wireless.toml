@@ -26,6 +26,8 @@ install -D -m 644 "$REPO/os/beize-wireless/50-beize-wireless.rules" \
   "$PKG/usr/share/polkit-1/rules.d/50-beize-wireless.rules"
 install -D -m 644 "$REPO/os/beize-wireless/beize-wireless.sysusers" \
   "$PKG/usr/lib/sysusers.d/beize-wireless.conf"
+install -D -m 644 "$REPO/os/beize-wireless/60-beize-rfkill.rules" \
+  "$PKG/usr/lib/udev/rules.d/60-beize-rfkill.rules"
 '''
 
 [sbom]
@@ -40,4 +42,5 @@ image = [
   "usr/share/polkit-1/actions/io.beize.wireless.policy",
   "usr/share/polkit-1/rules.d/50-beize-wireless.rules",
   "usr/lib/sysusers.d/beize-wireless.conf",
+  "usr/lib/udev/rules.d/60-beize-rfkill.rules",
 ]

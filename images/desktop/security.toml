@@ -14,8 +14,9 @@
 "beize-devices@.service" = 0.8
 # The Wi-Fi service (ADR 0035 §7): a system user on the bus only; its one
 # right, reading iwd's profiles for ShowPassword, sees nothing but
-# /var/lib/iwd.
-"beize-wireless@.service" = 0.8
+# /var/lib/iwd. Of /dev it has /dev/rfkill alone, to write (SetRadio):
+# 0.8 → 0.9.
+"beize-wireless@.service" = 0.9
 
 [user-exposure]
 # The compositor, in every user's service manager: what each app talks to

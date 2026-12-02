@@ -24,7 +24,11 @@ AmbientCapabilities=CAP_DAC_READ_SEARCH
 TemporaryFileSystem=/etc:ro /var:ro /run:ro
 BindReadOnlyPaths=-/var/lib/iwd
 BindPaths=/run/dbus/system_bus_socket
-DeviceAllow=
+# Of /dev only rfkill, to write: SetRadio switches Wi-Fi and Bluetooth
+# there (the group rfkill, 60-beize-rfkill.rules).
+SupplementaryGroups=rfkill
+BindPaths=/dev/rfkill
+DeviceAllow=/dev/rfkill w
 IPAddressDeny=any
 PrivateDevices=yes
 PrivateIPC=yes

@@ -35,6 +35,9 @@
 //! whether the codes match, the other side's agent says yes to the same
 //! code –, and it is trusted and connected. The tile's button switches
 //! Bluetooth off and on.
+//!
+//! Last, Wi-Fi and Bluetooth switched off in the control center stay off
+//! across a restart (rfkill, `radio::switch_off`, `radio::restored`).
 
 use std::thread;
 use std::time::Duration;
@@ -90,12 +93,15 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
     );
-    // run0 asks for the owner's password three times: to mount the test
-    // medium and bring up Bluetooth and Wi-Fi test devices, to release the
-    // sound card's driver, and to bind it again.
+    // polkit asks for the owner's password four times: run0 to mount the
+    // test medium and bring up Bluetooth and Wi-Fi test devices, to release
+    // the sound card's driver, and to bind it again; and powering off for
+    // the restart – the serial console's session is not the seat's active
+    // one (the desktop on tty1 is), and logind's power-off asks such a
+    // session for an administrator.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 3]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 4]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -116,6 +122,25 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         for line in lines {
             say!("  | {line}");
         }
+        let (_, lines) = shell.capture(radio::DIAGNOSIS)?;
+        for line in lines {
+            say!("  | {line}");
+        }
+    }
+    result?;
+
+    // Switched off stays off: after a restart – the kernel's rfkill starts
+    // unblocked – the test devices come again, and systemd-rfkill blocks
+    // them as it saved. One run0: the test medium and the devices.
+    shell.power_off()?;
+    let shell = Shell::boot(
+        &machine,
+        &Answers::passwords(&[SMOKE_PASSWORD]),
+        &OWNER_CONSOLE_CREDENTIALS,
+        false,
+    )?;
+    let result = radio::restored(&shell);
+    if result.is_err() {
         let (_, lines) = shell.capture(radio::DIAGNOSIS)?;
         for line in lines {
             say!("  | {line}");
@@ -258,6 +283,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     volume(shell, qmp)?;
     bluetooth(shell, qmp)?;
     radio::wifi_join(shell, qmp)?;
+    radio::switch_off(shell, qmp)?;
 
     // All of it without a warning: no plugin missing, no request refused.
     let (_, lines) = shell.capture(&format!(
@@ -486,8 +512,13 @@ fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
          connected: {said}"
     );
 
-    // The button: off, and on again.
-    for (n, (want, flag)) in [("off", "false"), ("on", "true")].into_iter().enumerate() {
+    // The button: off – the radio blocked in rfkill, which BlueZ follows
+    // (ADR 0035 §2) –, and on again: unblocked, BlueZ powers the adapter by
+    // itself.
+    for (n, (want, flag, soft)) in [("blocked", "false", "1"), ("on", "true", "0")]
+        .into_iter()
+        .enumerate()
+    {
         click(qmp, SCREEN, button, 1)?;
         wait_for_shell_count(shell, "ControlCenter open", 3 + n)?;
         wait_for_compositor_count(shell, "animation: control center appeared", 3 + n)?;
@@ -498,22 +529,24 @@ fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         click(qmp, SCREEN, power, 1)?;
         let said = bluetooth_said(shell, want, "")?;
         let (_, lines) = shell.capture(&format!(
-            "busctl get-property org.bluez {OURS} org.bluez.Adapter1 Powered"
+            "busctl get-property org.bluez {OURS} org.bluez.Adapter1 Powered; \
+             cat /sys/class/bluetooth/hci0/rfkill*/soft"
         ))?;
         ensure!(
-            lines == [format!("b {flag}")] && said.starts_with(want),
-            "the tile's button should switch Bluetooth {want}: {said}, {lines:?}"
+            lines == [format!("b {flag}"), soft.to_owned()] && said.starts_with(want),
+            "the tile's button should switch Bluetooth {want} (Powered {flag}, rfkill's soft \
+             block {soft}): {said}, {lines:?}"
         );
         keys(qmp, &["esc"])?;
         wait_for_shell_count(shell, "ControlCenter closed", 3 + n)?;
     }
-    say!("  ok: the tile's button switched Bluetooth off and on again");
+    say!("  ok: the tile's button switched Bluetooth off (rfkill) and on again");
     Ok(())
 }
 
 /// The shell's last `bluetooth:` line once it begins with `start` and
 /// holds `part` (os/beize-shell, `bluetooth`).
-fn bluetooth_said(shell: &Shell, start: &str, part: &str) -> Result<String> {
+pub(super) fn bluetooth_said(shell: &Shell, start: &str, part: &str) -> Result<String> {
     let (_, lines) = shell.capture(&format!(
         "said() {{ journalctl --user -b -u beize-shell.service -o cat \
          | grep '^bluetooth: ' | tail -n 1; }}; \

@@ -1,3 +1,6 @@
 # Beize's Wi-Fi service (ADR 0035 §7): the one user Beize's bus policy lets
 # call iwd, and the owner its polkit actions name. Locked, no home.
 u! beize-wireless - "Beize Wi-Fi service" - -
+# Who may write /dev/rfkill (60-beize-rfkill.rules): the service only, by
+# its unit's SupplementaryGroups=.
+g rfkill -

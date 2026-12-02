@@ -19,9 +19,9 @@
 //! accent, its battery at the row's end if it says it (macOS).
 //!
 //! The shell takes the default adapter (`Bluez::adapter`). Switched off,
-//! Bluetooth is off until it is switched on again – for now only while the
-//! computer runs: that it stays off across a restart comes with rfkill
-//! through a system service (ADR 0035 §2).
+//! Bluetooth is off until it is switched on again, across restarts too:
+//! the button blocks the radio in rfkill through the Wi-Fi service (ADR
+//! 0035 §2, `toggle`).
 //!
 //! A pairing's questions open one at a time, as polkit's: whether the
 //! device shows the same code, whether a device may pair, its PIN or code;
@@ -286,16 +286,22 @@ impl Bluetooth {
         }
     }
 
-    /// The tile's button: on, or off.
-    pub fn toggle(&mut self) {
-        let Some(bluez) = &mut self.bluez else {
-            return;
-        };
-        let Some((path, on)) = bluez.adapter().map(|a| (a.path.clone(), a.powered)) else {
-            return;
-        };
-        info!("Bluetooth: switched {}", if on { "off" } else { "on" });
-        bluez.set_powered(&path, !on);
+    /// The tile's button, as GNOME's: off blocks the radio in rfkill, which
+    /// stays across restarts – through the Wi-Fi service, the shell never
+    /// touches rfkill (ADR 0035 §6.3); the radio to switch on, if one is to.
+    /// On unblocks it, and BlueZ powers the adapter by itself
+    /// (`btd_adapter_restore_powered`); an adapter off without a block –
+    /// BlueZ' `AutoEnable` off, or powered off elsewhere – is powered here.
+    pub fn toggle(&mut self) -> Option<bool> {
+        let bluez = self.bluez.as_mut()?;
+        let adapter = bluez.adapter()?;
+        let (path, powered, blocked) = (adapter.path.clone(), adapter.powered, adapter.blocked);
+        if powered || blocked {
+            return Some(!powered);
+        }
+        info!("Bluetooth: switched on");
+        bluez.set_powered(&path, true);
+        None
     }
 
     /// A press on a row of the list: a paired device connects or

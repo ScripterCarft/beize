@@ -13,7 +13,8 @@
 //! connection (`beize-wireless.socket`, `Accept=yes`) like the device
 //! service: `Watch` with `more` gives the Wi-Fi as it is and again whenever
 //! something shown changed; `Scan`, `Connect`, `Disconnect`, `Forget` and
-//! `ShowPassword` act. By hand:
+//! `ShowPassword` act, and `SetRadio` switches Wi-Fi or Bluetooth off and on
+//! (rfkill, which systemd-rfkill keeps across restarts). By hand:
 //!
 //! ```sh
 //! varlinkctl call --more /run/beize-wireless/io.beize.Wireless io.beize.Wireless.Watch '{}'
@@ -68,6 +69,31 @@ impl Security {
             Security::Psk => "psk",
             Security::Enterprise => "8021x",
             Security::Wep => "wep",
+        }
+    }
+}
+
+/// A kind of radio `SetRadio` switches: every radio of it, as GNOME's
+/// airplane and Bluetooth switches (gsd-rfkill, `RFKILL_OP_CHANGE_ALL`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Radio {
+    Wifi,
+    Bluetooth,
+}
+
+impl Radio {
+    pub fn of(name: &str) -> Option<Radio> {
+        match name {
+            "wifi" => Some(Radio::Wifi),
+            "bluetooth" => Some(Radio::Bluetooth),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Radio::Wifi => "wifi",
+            Radio::Bluetooth => "bluetooth",
         }
     }
 }
@@ -199,6 +225,12 @@ pub enum Call {
     ShowPassword {
         known: String,
     },
+    /// Every radio of `radio` on or off, until switched again – across
+    /// restarts too.
+    SetRadio {
+        radio: Radio,
+        on: bool,
+    },
 }
 
 impl Call {
@@ -212,6 +244,7 @@ impl Call {
             }
             Call::Forget { .. } => Some(("io.beize.wireless.forget", true)),
             Call::ShowPassword { .. } => Some(("io.beize.wireless.show-password", true)),
+            Call::SetRadio { .. } => Some(("io.beize.wireless.radio", false)),
         }
     }
 }
@@ -248,6 +281,13 @@ pub fn call(request: &str) -> Result<Call, &'static str> {
         }),
         Some("ShowPassword") => Ok(Call::ShowPassword {
             known: id("known")?,
+        }),
+        Some("SetRadio") => Ok(Call::SetRadio {
+            radio: text("radio").and_then(Radio::of).ok_or(INVALID)?,
+            on: parameters
+                .as_ref()
+                .and_then(|p| p.bool("on"))
+                .ok_or(INVALID)?,
         }),
         _ => Err("org.varlink.service.MethodNotFound"),
     }
@@ -351,6 +391,9 @@ pub fn message(call: &Call) -> Secret {
             }
         }
         Call::Forget { known } | Call::ShowPassword { known } => Secret::new(id("known", known)),
+        Call::SetRadio { radio, on } => {
+            Secret::new(format!("\"radio\":\"{}\",\"on\":{on}", radio.name()))
+        }
     };
     let method = match call {
         Call::Watch { .. } => "Watch",
@@ -359,6 +402,7 @@ pub fn message(call: &Call) -> Secret {
         Call::Disconnect => "Disconnect",
         Call::Forget { .. } => "Forget",
         Call::ShowPassword { .. } => "ShowPassword",
+        Call::SetRadio { .. } => "SetRadio",
     };
     beize_varlink::call_message(INTERFACE, method, parameters.expose())
 }
@@ -619,6 +663,19 @@ mod tests {
             show.action(),
             Some(("io.beize.wireless.show-password", true))
         );
+        let radio = parse(
+            "{\"method\":\"io.beize.Wireless.SetRadio\",\"parameters\":\
+             {\"radio\":\"bluetooth\",\"on\":false}}",
+        )
+        .unwrap();
+        assert!(matches!(
+            radio,
+            Call::SetRadio {
+                radio: Radio::Bluetooth,
+                on: false
+            }
+        ));
+        assert_eq!(radio.action(), Some(("io.beize.wireless.radio", false)));
     }
 
     /// Every input the fuzzer keeps (fuzz/corpus, and what once crashed in
@@ -646,6 +703,21 @@ mod tests {
             parse("{\"method\":\"io.beize.Devices.Watch\"}").unwrap_err(),
             "org.varlink.service.MethodNotFound"
         );
+        // A radio is one the service knows, and on or off is said.
+        for parameters in [
+            "{\"radio\":\"wwan\",\"on\":true}",
+            "{\"radio\":\"wifi\"}",
+            "{\"radio\":\"wifi\",\"on\":\"yes\"}",
+        ] {
+            assert_eq!(
+                parse(&format!(
+                    "{{\"method\":\"io.beize.Wireless.SetRadio\",\"parameters\":{parameters}}}"
+                ))
+                .unwrap_err(),
+                "org.varlink.service.InvalidParameter",
+                "{parameters}"
+            );
+        }
         // A network to connect to is named, never empty.
         assert_eq!(
             parse("{\"method\":\"io.beize.Wireless.Connect\",\"parameters\":{\"network\":\"\"}}")
@@ -674,6 +746,14 @@ mod tests {
             Call::Disconnect,
             Call::Forget { known: "/k".into() },
             Call::ShowPassword { known: "/k".into() },
+            Call::SetRadio {
+                radio: Radio::Wifi,
+                on: true,
+            },
+            Call::SetRadio {
+                radio: Radio::Bluetooth,
+                on: false,
+            },
         ];
         for sent in calls {
             let read = call(message(&sent).expose()).unwrap();

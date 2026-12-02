@@ -27,7 +27,8 @@
 //! the speaker in Windows 11's quick settings; muted, it is slashed –, the
 //! loud one at its end, and after it the button for the outputs. A press
 //! or drag on the slider sets the volume. Bluetooth's button switches it
-//! on and off, the rest of its tile opens its devices (`bluetooth`).
+//! on and off, the rest of its tile opens its devices (`bluetooth`); the
+//! network tile, with a Wi-Fi device, is Wi-Fi's the same way (`wifi`).
 //!
 //! A module (macOS 26: "click an item to show more options") opens over
 //! the control center: the outputs' or Bluetooth's devices, under a title,
@@ -170,6 +171,8 @@ pub enum Action {
     BluetoothPower,
     /// Open Bluetooth's devices.
     Devices,
+    /// Switch Wi-Fi on or off.
+    WifiPower,
     /// Open Wi-Fi's networks.
     Networks,
     /// A press on this row of the open module.
@@ -379,18 +382,15 @@ impl ControlCenter {
             }
             // Without BlueZ there is nothing to switch or list.
             Tile::Bluetooth if bluetooth.power == Power::Unavailable => None,
-            Tile::Bluetooth => {
-                let margin = ((r.h - BUTTON) / 2.0).round();
-                let button = [r.x + margin + BUTTON / 2.0, r.y + r.h / 2.0];
-                if within(button, BUTTON, at) {
-                    Some(Action::BluetoothPower)
-                } else {
-                    Some(Action::Devices)
-                }
+            Tile::Bluetooth if within(capsule_button(r), BUTTON, at) => {
+                Some(Action::BluetoothPower)
             }
-            // Wi-Fi's networks, with a Wi-Fi device; its button too, until
-            // it switches Wi-Fi off and on (rfkill, step 4.5d).
-            Tile::Network => wifi.present.then_some(Action::Networks),
+            Tile::Bluetooth => Some(Action::Devices),
+            // With a Wi-Fi device: its button switches Wi-Fi, the rest opens
+            // its networks; without, there is nothing to press.
+            Tile::Network if !wifi.present => None,
+            Tile::Network if within(capsule_button(r), BUTTON, at) => Some(Action::WifiPower),
+            Tile::Network => Some(Action::Networks),
         }
     }
 
@@ -539,10 +539,12 @@ impl ControlCenter {
     }
 }
 
-/// The network tile: how the computer is online – by cable, as its route
-/// comes first, or by Wi-Fi with the network's name – and, with a Wi-Fi
-/// device, whether Wi-Fi is on. On: the accent with a white symbol, as
-/// macOS' switches; Wi-Fi's by the connected network's signal.
+/// The network tile. With a Wi-Fi device it is Wi-Fi's, as macOS' and
+/// Windows 11's: its button the switch – on, the accent with a white
+/// symbol by the joined network's signal; off, slashed –, below its title
+/// the network joined, or, when Wi-Fi has none, how the computer is online
+/// (the cable). Without one, it says how the computer is online: by cable,
+/// or not.
 fn network_tile(
     network: Status,
     wifi: &wifi::Now,
@@ -550,7 +552,7 @@ fn network_tile(
 ) -> ((Color, &'static str, Color), &'static str, String) {
     let p = tokens::palette(appearance);
     let wired = network.connected && network.kind == Some(Kind::Ethernet);
-    if wired || !wifi.present {
+    if !wifi.present {
         let button = if network.connected {
             (p.accent, "globe-simple", ON_ACCENT)
         } else {
@@ -568,8 +570,10 @@ fn network_tile(
         };
         return (button, title, state.to_owned());
     }
+    let off = (p.fill_chosen, "wifi-slash", p.ink);
+    let elsewhere = if wired { "Ethernet" } else { "Not Connected" };
     match &wifi.connected {
-        _ if !wifi.powered => ((p.fill_chosen, "wifi-slash", p.ink), "Wi-Fi", "Off".into()),
+        _ if !wifi.powered => (off, "Wi-Fi", if wired { elsewhere } else { "Off" }.into()),
         Some((name, signal)) => (
             (p.accent, wifi::symbol(*signal), ON_ACCENT),
             "Wi-Fi",
@@ -578,9 +582,16 @@ fn network_tile(
         None => (
             (p.accent, "wifi-high", ON_ACCENT),
             "Wi-Fi",
-            "Not Connected".into(),
+            elsewhere.into(),
         ),
     }
+}
+
+/// The centre of a capsule's button: at its start, its margin the same all
+/// round.
+fn capsule_button(r: Rect) -> [f32; 2] {
+    let margin = ((r.h - BUTTON) / 2.0).round();
+    [r.x + margin + BUTTON / 2.0, r.y + r.h / 2.0]
 }
 
 /// A round button: disc and symbol.
@@ -759,8 +770,7 @@ fn capsule_in(
 ) {
     let p = tokens::palette(appearance);
     let margin = ((r.h - BUTTON) / 2.0).round();
-    let centre = [r.x + margin + BUTTON / 2.0, r.y + r.h / 2.0];
-    button(scene, centre, disc, symbol, color);
+    button(scene, capsule_button(r), disc, symbol, color);
     let x = r.x + margin + BUTTON + tokens::INSET;
     // Within the capsule, as far from its end as the button from its start.
     let room = r.x + r.w - margin - x;

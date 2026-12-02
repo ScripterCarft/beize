@@ -105,12 +105,12 @@ WLAN-Teil unter NetworkManager.
   solange sie offen sind. Geräte ohne eigenen Namen fehlen (für Menschen nur eine Adresse,
   wie bei macOS und Windows), die nächsten stehen oben (nach Signal), höchstens acht, bis das
   Facelift die Liste scrollen lässt. „Gerät vergessen“ kommt mit den Einstellungen.
-- **Ausgeschaltet bleibt ausgeschaltet** – als Ziel. GNOME schaltet Bluetooth über rfkill aus
-  (gsd-rfkill), systemd-rfkill (läuft in Beize) merkt es sich über Neustarts, und BlueZ
-  schaltet ein blockiertes Gerät nicht ein. rfkill ist Hardware; die Shell fasst sie nicht
-  an (§6.3). Bis ein Dienst das übernimmt – mit dem Rechte-Muster aus Schritt 4.5, das WLAN
-  ebenso braucht –, schaltet die Kachel über BlueZ' `Powered`, und nach einem Neustart ist
-  Bluetooth wieder an (BlueZ' `AutoEnable`).
+- **Ausgeschaltet bleibt ausgeschaltet**, auch über Neustarts, wie bei GNOME: Aus sperrt den
+  Funk in rfkill (gsd-rfkill), systemd-rfkill merkt es sich, und BlueZ schaltet ein
+  gesperrtes Gerät nicht ein (`PowerState` „off-blocked“). rfkill ist Hardware; die Shell
+  fasst sie nicht an (§6.3), sie bittet `beize-wireless` (§7, „Funk aus“). An hebt die Sperre
+  auf, und BlueZ schaltet den Adapter selbst ein (`btd_adapter_restore_powered`); einen
+  Adapter, der ohne Sperre aus ist, schaltet die Shell über `Powered` ein (GNOME ebenso).
 - **Rechte** (Besitzer, 30.11.: was die Leute wirklich tun; meist ein Konto, das Administrator
   ist, ADR 0019):
 
@@ -391,9 +391,18 @@ gilt §6.3 auch hier: die Shell ist nur Oberfläche.
   „Module“) zeigt gespeicherte Netze oben (nach Name), gefundene in der Reihenfolge des
   Findens, Signalstärke nur als Symbol; neu sortiert nur beim Öffnen. Ein geschütztes Netz
   fragt das Passwort in einem Dialog der Shell, bevor `Connect` geht.
-- **Funk aus über Neustarts:** rfkill, das systemd-rfkill sich merkt, gesetzt vom selben
-  Dienst über `/dev/rfkill` (gsd-rfkill-Vorbild); auch für Bluetooth (§2). Eigener Teilschritt
-  nach WLAN.
+- **Funk aus über Neustarts:** `SetRadio` (Aktion `.radio`) schreibt ein
+  `RFKILL_OP_CHANGE_ALL` für WLAN oder Bluetooth auf `/dev/rfkill`, wie gsd-rfkill: alle
+  Funkgeräte der Art, und der Kernel merkt es sich für die Art, so dass ein später
+  eingesteckter Stick gesperrt kommt. systemd-rfkill, über seinen Socket geweckt, speichert
+  den Zustand je Gerät und stellt ihn beim nächsten Start wieder her. iwd und BlueZ folgen
+  rfkill selbst (iwd nimmt das Gerät herunter, das Station-Objekt geht, das Gerät bleibt;
+  „WLAN da, aus“). Schreiben darf der Dienst über die Gruppe `rfkill` (udev-Regel mit
+  `static_node` wie `kvm` in systemds `50-udev-default.rules`; die Sitzung behält uaccess);
+  von `/dev` sieht er nur `/dev/rfkill`. Der Knopf der Netz-Kachel schaltet so WLAN, der der
+  Bluetooth-Kachel Bluetooth (§2). Mit einem WLAN-Gerät ist die Netz-Kachel die des WLANs,
+  wie bei macOS und Windows 11: unter dem Titel das verbundene Netz, sonst „Ethernet“, wenn
+  das Kabel trägt.
 
 ## Konsequenzen
 
@@ -419,6 +428,6 @@ gilt §6.3 auch hier: die Shell ist nur Oberfläche.
 - Phase D bekommt fertige Funktionen und gestaltet sie: Kacheln, Lautstärke-Rückmeldung,
   Koppel-Dialog, Geräteliste (scrollend), Klänge.
 - **Neuer Dienst** `beize-wireless` (§7) in `security.toml`, sein Programm in `sizes.toml`,
-  polkit-Aktionen und -Regel im Image; Fuzz-Einstieg für seine Varlink-Aufrufe.
-- **Offen:** Bluetooth bleibt über einen Neustart nur aus, wenn rfkill über `beize-wireless`
-  kommt (§2, §7); „Gerät vergessen“ mit den Einstellungen.
+  polkit-Aktionen und -Regel im Image; Fuzz-Einstieg für seine Varlink-Aufrufe; die Gruppe
+  `rfkill` und ihre udev-Regel.
+- **Offen:** „Gerät vergessen“ mit den Einstellungen.

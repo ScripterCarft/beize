@@ -24,8 +24,11 @@
 //!
 //! Forgetting a network and showing its password come with the settings,
 //! as on macOS (Wi-Fi settings, Keychain): the service has them already.
-//! Switching Wi-Fi off and on comes with rfkill through the same service
-//! (step 4.5d), so the tile's button opens the list until then.
+//!
+//! The tile's button switches Wi-Fi off and on, and Bluetooth's tile its
+//! radio (`switch`): through the same service, which blocks every radio of
+//! the kind in the kernel's rfkill – off stays off across restarts
+//! (systemd-rfkill), as GNOME's switches through gsd-rfkill.
 //!
 //! The journal: the user's own networks by name, others – the neighbours' –
 //! only how many; never a password.
@@ -37,7 +40,7 @@ use beize_ui::dialog::{self, Dialog, Note};
 use beize_ui::field::Field;
 use beize_ui::{App, Appearance, Events, Overlay, WindowId};
 use beize_varlink::Secret;
-use beize_wireless::{Call, Connection, Network, Refused, Request, Security, Watch};
+use beize_wireless::{Call, Connection, Network, Radio, Refused, Request, Security, Watch};
 use tracing::{info, warn};
 
 use crate::control_center::{Row, heading, line};
@@ -130,6 +133,8 @@ pub struct Wifi {
     /// The action under way, for its network, and the scan.
     doing: Option<(Doing, String, Request)>,
     scan: Option<Request>,
+    /// A radio being switched: which, on or off.
+    switching: Option<(Radio, bool, Request)>,
     /// The network that last failed to join, said in its row until it is
     /// tried again or the list closes.
     failed: Option<String>,
@@ -145,6 +150,7 @@ impl Wifi {
             said: beize_wireless::Wifi::default(),
             doing: None,
             scan: None,
+            switching: None,
             failed: None,
             asking: None,
         }
@@ -155,7 +161,26 @@ impl Wifi {
         let watch = self.watch.as_ref().map(Watch::fd);
         let doing = self.doing.as_ref().map(|(_, _, r)| r.fd());
         let scan = self.scan.as_ref().map(Request::fd);
-        [watch, doing, scan].into_iter().flatten().collect()
+        let switching = self.switching.as_ref().map(|(_, _, r)| r.fd());
+        [watch, doing, scan, switching]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// Switches every radio of `radio` on or off; the outcome comes as iwd
+    /// or BlueZ follow, its failure in the journal. One switch at a time:
+    /// a press while one goes on does nothing, as a press on a row.
+    pub fn switch(&mut self, radio: Radio, on: bool) {
+        if self.switching.is_some() {
+            return;
+        }
+        let how = if on { "on" } else { "off" };
+        info!("{}: switched {how}", radio_name(radio));
+        match Request::send(&Call::SetRadio { radio, on }) {
+            Ok(request) => self.switching = Some((radio, on, request)),
+            Err(e) => warn!("the Wi-Fi service: switching {how}: {e}"),
+        }
     }
 
     /// The dialog's window, while it shows.
@@ -175,6 +200,14 @@ impl Wifi {
                 if let Err(e) = outcome {
                     info!("Wi-Fi: scanning: {e}");
                 }
+            }
+            let switched = self.switching.as_mut().map(|(_, _, r)| r.take());
+            if let Some(Some(outcome)) = switched
+                && let Some((radio, on, _)) = self.switching.take()
+                && let Err(e) = outcome
+            {
+                let how = if on { "on" } else { "off" };
+                warn!("{}: switching {how}: {e}", radio_name(radio));
             }
         }
         if let Some(events) = events {
@@ -498,6 +531,14 @@ impl Wifi {
         if let Some(asking) = &mut self.asking {
             asking.redraw = true;
         }
+    }
+}
+
+/// A radio's name in the journal: the `wifi:` and `bluetooth:` lines'.
+fn radio_name(radio: Radio) -> &'static str {
+    match radio {
+        Radio::Wifi => "Wi-Fi",
+        Radio::Bluetooth => "Bluetooth",
     }
 }
 

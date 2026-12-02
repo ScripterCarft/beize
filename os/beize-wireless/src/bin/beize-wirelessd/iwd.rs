@@ -158,58 +158,9 @@ impl Iwd {
         Ok(())
     }
 
-    /// The Wi-Fi as shown: the first station's device, its networks in
-    /// iwd's order, the saved ones by name.
+    /// The Wi-Fi as shown (`Objects::wifi`).
     pub fn wifi(&self) -> Wifi {
-        let o = &self.objects;
-        let Some(station) = o.stations.first() else {
-            return Wifi::default();
-        };
-        let device = o.devices.iter().find(|d| d.path == station.path);
-        let network = |n: &Net, signal: i16| {
-            Some(Network {
-                id: n.path.clone(),
-                name: n.name.clone(),
-                security: n.security?,
-                signal: bars(signal),
-                known: n.known,
-                connected: n.connected,
-            })
-        };
-        // The ranked ones, then any the last scan did not rank yet.
-        let mut networks: Vec<Network> = o
-            .ranked
-            .iter()
-            .filter_map(|(path, signal)| {
-                let n = o.networks.iter().find(|n| n.path == *path)?;
-                network(n, *signal)
-            })
-            .collect();
-        for n in &o.networks {
-            if n.path.starts_with(&station.path) && !networks.iter().any(|m| m.id == n.path) {
-                networks.extend(network(n, i16::MIN));
-            }
-        }
-        let mut known: Vec<Known> = o
-            .known
-            .iter()
-            .filter_map(|k| {
-                Some(Known {
-                    id: k.path.clone(),
-                    name: k.name.clone(),
-                    security: k.security?,
-                })
-            })
-            .collect();
-        known.sort_by_key(|k| k.name.to_lowercase());
-        Wifi {
-            present: device.is_some_and(|d| d.station),
-            powered: device.is_some_and(|d| d.powered),
-            connection: station.state,
-            scanning: station.scanning,
-            networks,
-            known,
-        }
+        self.objects.wifi()
     }
 
     /// The saved network `known`: its name and security.
@@ -388,6 +339,68 @@ impl Iwd {
 }
 
 impl Objects {
+    /// The Wi-Fi as shown: the first device in station mode – switched off
+    /// (rfkill) it is down and has no station (`station.c`, its netdev
+    /// watch), but it is there –, its networks in iwd's order, the saved
+    /// ones by name.
+    pub fn wifi(&self) -> Wifi {
+        let o = self;
+        let Some(device) = o.devices.iter().find(|d| d.station) else {
+            return Wifi::default();
+        };
+        let known = o
+            .known
+            .iter()
+            .filter_map(|k| {
+                Some(Known {
+                    id: k.path.clone(),
+                    name: k.name.clone(),
+                    security: k.security?,
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut wifi = Wifi {
+            present: true,
+            powered: device.powered,
+            known,
+            ..Wifi::default()
+        };
+        wifi.known.sort_by_key(|k| k.name.to_lowercase());
+        let Some(station) = o.stations.iter().find(|s| s.path == device.path) else {
+            return wifi;
+        };
+        let network = |n: &Net, signal: i16| {
+            Some(Network {
+                id: n.path.clone(),
+                name: n.name.clone(),
+                security: n.security?,
+                signal: bars(signal),
+                known: n.known,
+                connected: n.connected,
+            })
+        };
+        // The ranked ones, then any the last scan did not rank yet.
+        let mut networks: Vec<Network> = o
+            .ranked
+            .iter()
+            .filter_map(|(path, signal)| {
+                let n = o.networks.iter().find(|n| n.path == *path)?;
+                network(n, *signal)
+            })
+            .collect();
+        for n in &o.networks {
+            if n.path.starts_with(&station.path) && !networks.iter().any(|m| m.id == n.path) {
+                networks.extend(network(n, i16::MIN));
+            }
+        }
+        Wifi {
+            connection: station.state,
+            scanning: station.scanning,
+            networks,
+            ..wifi
+        }
+    }
+
     /// A signal of iwd's at `path`. Whether the networks' ranking is due
     /// again: one came or went, or a scan ended.
     fn signal(&mut self, member: &str, path: &str, args: &[Value]) -> bool {
@@ -633,5 +646,48 @@ mod tests {
         ];
         assert!(o.signal("InterfacesRemoved", "/", &gone));
         assert!(o.networks.is_empty());
+    }
+
+    /// Switched off (rfkill), iwd takes the device down: its station goes,
+    /// the device stays – Wi-Fi is there, and off.
+    #[test]
+    fn a_device_switched_off_is_there_and_off() {
+        let mut o = Objects::default();
+        let device = "/net/connman/iwd/0/3";
+        let interfaces = Value::Array(
+            "{sa{sv}}".into(),
+            vec![
+                Value::Entry(
+                    Box::new(Value::str(DEVICE)),
+                    Box::new(props(vec![
+                        ("Powered", Value::Bool(true)),
+                        ("Mode", Value::str("station")),
+                    ])),
+                ),
+                Value::Entry(
+                    Box::new(Value::str(STATION)),
+                    Box::new(props(vec![("State", Value::str("disconnected"))])),
+                ),
+            ],
+        );
+        o.signal("InterfacesAdded", "/", &[Value::path(device), interfaces]);
+        assert!(o.wifi().present && o.wifi().powered);
+        let down = vec![
+            Value::str(DEVICE),
+            props(vec![("Powered", Value::Bool(false))]),
+            Value::Array("s".into(), vec![]),
+        ];
+        o.signal("PropertiesChanged", device, &down);
+        let gone = vec![
+            Value::path(device),
+            Value::Array("s".into(), vec![Value::str(STATION)]),
+        ];
+        o.signal("InterfacesRemoved", "/", &gone);
+        let wifi = o.wifi();
+        assert!(
+            wifi.present && !wifi.powered && wifi.networks.is_empty(),
+            "{wifi}"
+        );
+        assert_eq!(wifi.to_string(), "off, disconnected; 0 networks, 0 known");
     }
 }

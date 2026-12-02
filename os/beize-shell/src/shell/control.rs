@@ -224,7 +224,15 @@ impl Shell {
                     Some(control_center::Action::Outputs) => self.open_module(Module::Outputs),
                     Some(control_center::Action::Devices) => self.open_module(Module::Devices),
                     Some(control_center::Action::Networks) => self.open_module(Module::Networks),
-                    Some(control_center::Action::BluetoothPower) => self.bluetooth.toggle(),
+                    Some(control_center::Action::BluetoothPower) => {
+                        if let Some(on) = self.bluetooth.toggle() {
+                            self.wifi.switch(beize_wireless::Radio::Bluetooth, on);
+                        }
+                    }
+                    Some(control_center::Action::WifiPower) => {
+                        let on = !self.wifi_now.powered;
+                        self.wifi.switch(beize_wireless::Radio::Wifi, on);
+                    }
                     Some(control_center::Action::Row(i)) => match self.control_center.module() {
                         Some(Module::Outputs) => {
                             let output = self.sound_now.as_ref().and_then(|n| n.outputs.get(i));

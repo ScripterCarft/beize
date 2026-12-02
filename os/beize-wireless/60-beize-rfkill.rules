@@ -1,0 +1,6 @@
+# Beize's Wi-Fi service switches Wi-Fi and Bluetooth off and on through
+# rfkill (ADR 0035 §7): the group rfkill may write /dev/rfkill, as kvm's
+# group its devices (systemd's 50-udev-default.rules; that rule's mode 0664
+# stays). The person at the computer keeps uaccess (70-uaccess.rules).
+# static_node: the node has its group before the rfkill module loads.
+KERNEL=="rfkill", SUBSYSTEM=="misc", GROUP="rfkill", OPTIONS+="static_node=rfkill"

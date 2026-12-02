@@ -12,6 +12,10 @@
 //! Pairing two controllers needs an agent that stays connected to BlueZ
 //! while it discovers; the shell becomes that agent (ADR 0035 §5, step 4),
 //! and its test pairs them.
+//!
+//! Switched off in the control center, Wi-Fi and Bluetooth stay off across
+//! a restart (ADR 0035 §2, §7): `beize-wireless` blocks them in rfkill,
+//! systemd-rfkill saves it and blocks the radios again when they come.
 
 use std::path::Path;
 use std::thread;
@@ -24,17 +28,37 @@ use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
     shell_count, wait_for_compositor_count, wait_for_shell_count, wait_for_shell_line,
 };
-use super::sound::{SCREEN, rows_said};
+use super::sound::{SCREEN, bluetooth_said, rows_said};
 use crate::say;
 use crate::vm::console::{SMOKE_PASSWORD, click, german_presses, keys};
 use crate::vm::debug::Shell;
 
+/// The test devices: two Bluetooth controllers from btvirt (on the test
+/// medium) and two Wi-Fi radios.
+macro_rules! devices {
+    () => {
+        "modprobe hci_vhci && systemd-run --quiet --unit=beize-btvirt /run/t/btvirt -l2 \
+         && modprobe mac80211_hwsim radios=2"
+    };
+}
+
 /// What root does once, in the same run0 call that mounts the test medium:
-/// two Bluetooth controllers from btvirt (on the test medium), a DHCP
-/// server for whichever radio becomes an access point (in /run, only for
-/// this boot), the two radios, and the first of them made an access point
-/// (`wifi-access-point`, root's: only beize-wireless may call iwd).
-pub(super) const ROOT_SETUP: &str = r#"modprobe hci_vhci && systemd-run --quiet --unit=beize-btvirt /run/t/btvirt -l2 && mkdir -p /run/systemd/network && printf "%s\n" "[Match]" "WLANInterfaceType=ap" "[Network]" "Address=192.168.77.1/24" "DHCPServer=yes" > /run/systemd/network/10-smoke-ap.network && networkctl reload && modprobe mac80211_hwsim radios=2 && systemd-run --quiet --unit=beize-smoke-ap /run/t/wifi-access-point beize-smoke beize-smoke-wlan"#;
+/// a DHCP server for whichever radio becomes an access point (in /run, only
+/// for this boot), the test devices, and the first radio made an access
+/// point (`wifi-access-point`, root's: only beize-wireless may call iwd).
+pub(super) const ROOT_SETUP: &str = concat!(
+    r#"mkdir -p /run/systemd/network && printf "%s\n" "[Match]" "WLANInterfaceType=ap" "[Network]" "Address=192.168.77.1/24" "DHCPServer=yes" > /run/systemd/network/10-smoke-ap.network && networkctl reload && "#,
+    devices!(),
+    " && systemd-run --quiet --unit=beize-smoke-ap /run/t/wifi-access-point beize-smoke \
+     beize-smoke-wlan"
+);
+
+/// The test devices alone, after the restart.
+const DEVICES: &str = devices!();
+
+/// The radios as the kernel's rfkill has them: `BEIZE-RFKILL <type> <soft>`.
+const RFKILL: &str = "rf() { for r in /sys/class/rfkill/rfkill*; do \
+     echo \"BEIZE-RFKILL $(cat $r/type) $(cat $r/soft)\"; done; }";
 
 /// The SSID of the access point.
 const SSID: &str = "beize-smoke";
@@ -391,3 +415,161 @@ pub(super) const DIAGNOSIS: &str = "journalctl -b --no-hostname -o short-monoton
      + _SYSTEMD_UNIT=beize-btvirt.service + _SYSTEMD_UNIT=systemd-networkd.service; \
      busctl tree org.bluez --list; busctl tree net.connman.iwd --list; ip -br addr; \
      ip route; networkctl list --no-legend";
+
+/// Wi-Fi and Bluetooth switched off in the control center (ADR 0035 §2,
+/// §7): the network tile's button switches Wi-Fi off – every Wi-Fi radio
+/// blocked in rfkill, iwd takes its device down, and the service says
+/// Wi-Fi is there and off –, on again, and off; Bluetooth's button its
+/// radio off. systemd-rfkill, woken by the changes on /dev/rfkill, saves
+/// them (`restored` checks them after a restart). After `wifi_join`: the
+/// control center's counts go on from where they are.
+pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
+    let opened = shell_count(shell, "ControlCenter open")?;
+    let closed = shell_count(shell, "ControlCenter closed")?;
+    let appeared = compositor_count(shell, "animation: control center appeared")?;
+    let (_, button) = bar_buttons(shell)?;
+    click(qmp, SCREEN, button, 1)?;
+    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
+    // The buttons at the start of the network tile and of Bluetooth's,
+    // below it.
+    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
+    let x = i32::try_from(SCREEN.0 - BAR_MARGIN - width + CONTROL_CENTER_TILE / 2)?;
+    let wifi = (
+        x,
+        i32::try_from(MENU_BAR + CONTROL_CENTER_GAP + CONTROL_CENTER_TILE / 2)?,
+    );
+    let bluetooth = (
+        x,
+        i32::try_from(
+            MENU_BAR + 2 * CONTROL_CENTER_GAP + CONTROL_CENTER_TILE + CONTROL_CENTER_TILE / 2,
+        )?,
+    );
+    for (want, on) in [("off", false), ("on;", true), ("off", false)] {
+        click(qmp, SCREEN, wifi, 1)?;
+        let said = wifi_said(shell, want)?;
+        let (_, lines) = shell.capture(&format!("{RFKILL}; rf"))?;
+        let radios: Vec<&String> = lines
+            .iter()
+            .filter(|l| l.starts_with("BEIZE-RFKILL wlan "))
+            .collect();
+        let soft = if on { " 0" } else { " 1" };
+        ensure!(
+            radios.len() == 2 && radios.iter().all(|l| l.ends_with(soft)),
+            "the network tile's button should switch both Wi-Fi radios {} in rfkill: {said}, \
+             {lines:?}",
+            if on { "on" } else { "off" }
+        );
+        let watched = wireless(shell, "Watch", "{}")?;
+        ensure!(
+            watched["present"] == true && watched["powered"] == on,
+            "the service should say Wi-Fi is there and {}: {watched}",
+            if on { "on" } else { "off" }
+        );
+    }
+    say!("  ok: the network tile's button switched Wi-Fi off (rfkill), on and off again");
+    click(qmp, SCREEN, bluetooth, 1)?;
+    bluetooth_said(shell, "blocked", "")?;
+    keys(qmp, &["esc"])?;
+    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+
+    // systemd-rfkill saves when nothing more came for a while
+    // (`systemd-rfkill.c`, EXIT_USEC): each radio's state by its path, or
+    // by its type alone for one without (the test devices).
+    let (_, lines) = shell.capture(
+        "s=/var/lib/systemd/rfkill; saved() { grep -s . $s/*wlan $s/*bluetooth; }; \
+         for i in $(seq 300); do saved | grep -q ':0$' || { saved | grep -q 'wlan:1$' \
+         && saved | grep -q 'bluetooth:1$' && break; }; sleep 0.2; done; \
+         saved | sed 's/^/BEIZE-SAVED /'",
+    )?;
+    let saved: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.starts_with("BEIZE-SAVED "))
+        .collect();
+    ensure!(
+        saved.iter().any(|l| l.ends_with("wlan:1"))
+            && saved.iter().any(|l| l.ends_with("bluetooth:1"))
+            && saved.iter().all(|l| l.ends_with(":1")),
+        "systemd-rfkill should have saved Wi-Fi and Bluetooth off: {lines:?}"
+    );
+    say!("  ok: Bluetooth's button switched it off; systemd-rfkill saved both off");
+    Ok(())
+}
+
+/// After the restart: the test devices come again, unblocked as the
+/// kernel's rfkill starts (`rfkill.default_state`), and systemd-rfkill
+/// blocks each as it saved – BlueZ' adapter is "off-blocked", iwd's device
+/// down, and the service says Wi-Fi is there and off. Nothing warns.
+pub(super) fn restored(shell: &Shell) -> Result<()> {
+    let (status, lines) = shell.capture(&format!(
+        "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
+         && {DEVICES}'"
+    ))?;
+    ensure!(
+        status == 0,
+        "could not mount the test medium or bring up the Bluetooth and Wi-Fi test devices \
+         (exit status {status}): {lines:?}"
+    );
+    let (_, lines) = shell.capture(&format!(
+        "{RFKILL}; for i in $(seq 300); do [ \"$(rf | grep -c ' 1$')\" = 4 ] && break; \
+         sleep 0.2; done; rf"
+    ))?;
+    let radios: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.starts_with("BEIZE-RFKILL "))
+        .collect();
+    let blocked = |kind: &str| {
+        radios
+            .iter()
+            .filter(|l| l.as_str() == format!("BEIZE-RFKILL {kind} 1"))
+            .count()
+    };
+    ensure!(
+        radios.len() == 4 && blocked("wlan") == 2 && blocked("bluetooth") == 2,
+        "after the restart, systemd-rfkill should block both Wi-Fi radios and both Bluetooth \
+         controllers again: {lines:?}"
+    );
+    let (_, lines) = shell.capture(
+        "p() { busctl get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 $1 \
+         2>/dev/null; }; for i in $(seq 300); do [ \"$(p PowerState)\" = 's \"off-blocked\"' ] \
+         && break; sleep 0.2; done; p PowerState; p Powered",
+    )?;
+    ensure!(
+        lines == ["s \"off-blocked\"", "b false"],
+        "after the restart, BlueZ should keep the adapter off, blocked: {lines:?}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let watched = loop {
+        let watched = wireless(shell, "Watch", "{}")?;
+        if watched["present"] == true && watched["powered"] == false {
+            break watched;
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "after the restart, the service should say Wi-Fi is there and off: {watched}"
+        );
+        thread::sleep(Duration::from_millis(500));
+    };
+    let (_, lines) = shell.capture(&format!(
+        "journalctl -b -p warning -o cat --no-hostname {} | sed 's/^/BEIZE-WARNING /'",
+        UNITS
+            .iter()
+            .map(|unit| format!("_SYSTEMD_UNIT={unit}"))
+            .collect::<Vec<_>>()
+            .join(" + ")
+    ))?;
+    let warnings: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.starts_with("BEIZE-WARNING "))
+        .collect();
+    ensure!(
+        warnings.is_empty(),
+        "with the radios blocked at start, bluetoothd or iwd warned: {warnings:?}"
+    );
+    say!(
+        "  ok: after a restart systemd-rfkill blocked the radios again: BlueZ' adapter \
+         off-blocked, the service says Wi-Fi is off ({}); no warning",
+        watched["connection"]
+    );
+    Ok(())
+}
