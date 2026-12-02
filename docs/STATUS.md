@@ -83,28 +83,28 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      gestaltet (Besitzer: UX-Feinschliff dort, `docs/facelift.md`); fürs Facelift:
      Aufzoomen aus der Kachel, Schalter im Kopf des Bluetooth-Moduls, Hervorhebung unter dem
      Zeiger, Regler in Ruhe ohne Knopf (Kapsel beim Ziehen).
-   - **Als Nächstes: das Gutachten über Stufe 4 einarbeiten** (`beize-reviewer`, 2.12.), dann
-     4.6. Funde 1 und 3 selbst am Quelltext belegt, der Rest vom Gutachter belegt:
-     1. iwd fragt ohne eigenen Agenten des Absenders den ersten angemeldeten (`agent.c`
-        `get_agent`): `agent_answer` prüft den Netzpfad (`args[0]`) nicht → ein Passwort kann
-        an ein anderes Netz gehen. Fix: nur für das eigene Netz antworten; ADR §7-Satz.
+   - **Als Nächstes: Block 2 des Gutachtens über Stufe 4** (`beize-reviewer`, 2.12.), dann
+     4.6. Block 1 erledigt (7fdcee7, 2c9c37d): Fund 1 (Agent nur fürs eigene Netz), 3
+     (invalidiertes `KnownNetwork`; Smoke über das Abo der Shell, Gegenprobe rot), 4 (ells
+     Escapes), 6 (Besitzer 2.12.: Variante zwei – `Watch` unter polkit `.connect`; Smoke:
+     Aufrufer ohne Sitzung abgelehnt; nach dem Neustart meldet sich der Smoke auf tty1 an),
+     7 (`Secret::concat`/`push`, `json::secret_string`, `Replies` ohne Wachsen,
+     `reply_secret`; auch der Konten-Client). Dabei gefunden: bluetoothd „Failed to add
+     device … (0x03)“ je LE-Gerät, wenn der Adapter beim Laden aus ist – BlueZ #2879, im
+     Smoke ausgenommen, eigener BlueZ-Patch offen (`docs/upstream.md`). Block 2, je ein
+     Commit, vor 4.6:
      2. `follow` (wirelessd) pollt ohne `sd_bus_get_timeout`: Signale, die während
         `rank()` (blockierend) ankommen, bleiben in sd-bus' Puffer liegen. Muster für jede
         Dienst-Schleife; `rank()` asynchron.
-     3. Vergessenes Netz bleibt `known` (iwd meldet `KnownNetwork` als invalidiert,
-        `network.c`; `changed` liest `args[2]` nicht); Smoke prüft nur `known[]`.
-     4. ShowPassword: ells Escapes (`\`, Leerzeichen am Rand) nicht zurückgenommen
-        (`profile.rs`), `trim()` schneidet zu viel.
      5. `polkit::check` blockiert ohne Frist und ohne Abbruch, wenn der Anrufer geht
-        (polkitd hat keine Frist, `G_MAXINT`); Kommentar `polkit.rs` ~300 falsch. Vor 4.7.
-     6. `Watch` ohne Rechteprüfung, ADR-Tabelle sagt „SSH nein“: ADR oder Prüfung angleichen.
-     7. Geheimnis-Kopien: `password_reply`, `agent_answer` (`sd_bus_message_sensitive`),
-        `Replies::take` wächst per realloc.
+        (polkitd hat keine Frist, `G_MAXINT`); Kommentar `polkit.rs` ~300 falsch. Vor 4.7:
+        asynchron mit Abbruch-ID, `CancelCheckAuthorization` (libpolkit-Vorbild).
      8. Shell: `Bus::flush` und synchrones `add_match` können die Bildschleife halten
-        (ADR §5), `wants_write` reicht.
-     9. Doppelt vor 4.6/4.7: Varlink-Abo-Client + Neuverbinden (devices/wireless), Dienst-
-        Gerüst (zwei `main.rs`, schon uneins), „Busnamen folgen + ObjectManager“ (iwd
-        synchron, bluez asynchron → die asynchrone als eine Fassung).
+        (ADR §5), `wants_write` reicht; `sd_bus_add_match_async`.
+     9. Doppelt: „Busnamen folgen + ObjectManager“ (iwd synchron, bluez asynchron → die
+        asynchrone als ein Baustein in `beize-systemd`, GDBusObjectManagerClient-Vorbild;
+        iwd darauf, mit 2), Varlink-Abo-Client + Neuverbinden (devices/wireless) und
+        Dienst-Gerüst (zwei `main.rs`, schon uneins) je einmal in `beize-varlink`.
      4.5 ist fertig (a–d, unten Punkt 5); 4.5a (dbce545) und 4.5b (62bf3a2): polkit-Muster und `beize-wireless`, Smoke `sound` mit beiden Gegenproben rot
      aus ihrem Grund. Gefunden dabei: polkitd liest die uid des Subjekts nur als `i`
      (`polkitsubject.c`), Unit-Test hält den Typ. Exposition 0,8, 510 KiB.
