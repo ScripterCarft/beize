@@ -64,7 +64,14 @@ fn main() -> ExitCode {
             }
         };
         let call = match beize_wireless::call(request.expose()) {
-            Ok(Call::Watch { more: true, .. }) => return follow(&mut stream, &mut iwd),
+            // A subscription is seeing the networks too: allowed first.
+            Ok(call @ Call::Watch { more: true, .. }) => {
+                if let Err(refused) = allowed(&iwd, (caller.0.as_fd(), caller.1), &call) {
+                    let _ = beize_varlink::write_message(&mut stream, refused.expose());
+                    return ExitCode::FAILURE;
+                }
+                return follow(&mut stream, &mut iwd);
+            }
             Ok(Call::Watch { oneway: true, .. }) => continue,
             Ok(call) => call,
             Err(error) => {
@@ -91,34 +98,10 @@ fn main() -> ExitCode {
 /// Does `call` if polkit lets `caller` (pidfd, uid): the reply.
 fn act(iwd: &mut Iwd, caller: (BorrowedFd<'_>, u32), call: Call) -> beize_varlink::Secret {
     let plain = beize_varlink::Secret::new;
-    let what = match &call {
-        Call::Watch { .. } => "Watch",
-        Call::Scan => "Scan",
-        Call::Connect { .. } => "Connect",
-        Call::Disconnect => "Disconnect",
-        Call::Forget { .. } => "Forget",
-        Call::ShowPassword { .. } => "ShowPassword",
-        Call::SetRadio { .. } => "SetRadio",
-    };
-    if let Some((action, interact)) = call.action() {
-        match polkit::check(iwd.bus(), caller, action, interact) {
-            Ok(true) => {}
-            Ok(false) => {
-                eprintln!(
-                    "beize-wirelessd: uid {}: {what} not allowed ({action})",
-                    caller.1
-                );
-                return plain(beize_wireless::error_reply(
-                    "NotAuthorized",
-                    &format!("{action} is not allowed"),
-                ));
-            }
-            Err(e) => {
-                eprintln!("beize-wirelessd: {e}");
-                return plain(beize_wireless::error_reply("Failed", &e));
-            }
-        }
+    if let Err(refused) = allowed(iwd, caller, &call) {
+        return refused;
     }
+    let what = name(&call);
     let done = match &call {
         Call::Watch { .. } => return plain(beize_wireless::reply(&iwd.wifi(), false)),
         Call::Scan => iwd.scan(),
@@ -236,5 +219,50 @@ fn follow(stream: &mut UnixStream, iwd: &mut Iwd) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
+    }
+}
+
+/// Whether polkit lets `caller` (pidfd, uid) do `call`; else the reply
+/// that refuses it.
+fn allowed(
+    iwd: &Iwd,
+    caller: (BorrowedFd<'_>, u32),
+    call: &Call,
+) -> Result<(), beize_varlink::Secret> {
+    let Some((action, interact)) = call.action() else {
+        return Ok(());
+    };
+    let refused = |error: &str, reason: &str| {
+        Err(beize_varlink::Secret::new(beize_wireless::error_reply(
+            error, reason,
+        )))
+    };
+    match polkit::check(iwd.bus(), caller, action, interact) {
+        Ok(true) => Ok(()),
+        Ok(false) => {
+            eprintln!(
+                "beize-wirelessd: uid {}: {} not allowed ({action})",
+                caller.1,
+                name(call)
+            );
+            refused("NotAuthorized", &format!("{action} is not allowed"))
+        }
+        Err(e) => {
+            eprintln!("beize-wirelessd: {e}");
+            refused("Failed", &e)
+        }
+    }
+}
+
+/// The call's method, for the journal.
+fn name(call: &Call) -> &'static str {
+    match call {
+        Call::Watch { .. } => "Watch",
+        Call::Scan => "Scan",
+        Call::Connect { .. } => "Connect",
+        Call::Disconnect => "Disconnect",
+        Call::Forget { .. } => "Forget",
+        Call::ShowPassword { .. } => "ShowPassword",
+        Call::SetRadio { .. } => "SetRadio",
     }
 }

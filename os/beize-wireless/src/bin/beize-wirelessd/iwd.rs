@@ -18,8 +18,10 @@ const NETWORK: &str = "net.connman.iwd.Network";
 const KNOWN: &str = "net.connman.iwd.KnownNetwork";
 const AGENT_MANAGER: &str = "net.connman.iwd.AgentManager";
 const AGENT: &str = "net.connman.iwd.Agent";
-/// This process' agent, asked for the passphrase of its own `Connect` only
-/// (`agent.c`, `get_agent`: the agent of the call's sender).
+/// This process' agent, for the passphrase of its own `Connect`. iwd asks
+/// the agent of the call's sender – or, if the sender has none, the first
+/// agent registered (`agent.c`, `get_agent`): so the agent answers only for
+/// the network it was given, and cancels any other question.
 const AGENT_PATH: &str = "/io/beize/wireless/agent";
 /// What the agent answers when it has no passphrase (iwd's agent API).
 const CANCELED: &str = "net.connman.iwd.Agent.Error.Canceled";
@@ -241,7 +243,7 @@ impl Iwd {
                         return result.map(drop).map_err(Refused::Iwd);
                     }
                     Event::Call(call) if call.interface == AGENT => {
-                        agent_answer(call, owner, passphrase);
+                        agent_answer(call, owner, passphrase.map(|p| (network, p)));
                     }
                     Event::Call(call) => {
                         call.fail("org.freedesktop.DBus.Error.UnknownMethod", "");
@@ -441,7 +443,10 @@ impl Objects {
                 else {
                     return false;
                 };
-                self.changed(interface, path, changed)
+                // A property whose value is gone is named here, not given
+                // in `changed` (ell, as GDBus).
+                let invalidated = args.get(2).map(Value::str_list).unwrap_or_default();
+                self.changed(interface, path, changed, &invalidated)
             }
             _ => false,
         }
@@ -489,9 +494,16 @@ impl Objects {
         }
     }
 
-    /// `interface` of `path` changed its properties: the fields shown.
-    /// Whether the networks' ranking is due again (a scan ended).
-    fn changed(&mut self, interface: &str, path: &str, changed: &Value) -> bool {
+    /// `interface` of `path` changed its properties – `changed` with their
+    /// values, `invalidated` without: the fields shown. Whether the
+    /// networks' ranking is due again (a scan ended).
+    fn changed(
+        &mut self,
+        interface: &str,
+        path: &str,
+        changed: &Value,
+        invalidated: &[String],
+    ) -> bool {
         let flag = |key: &str| changed.get(key).and_then(Value::as_bool);
         match interface {
             DEVICE => {
@@ -523,8 +535,14 @@ impl Objects {
                     if let Some(connected) = flag("Connected") {
                         n.connected = connected;
                     }
+                    // Saved, or forgotten: iwd then has no value for it
+                    // (`network_property_get_known_network`) and names it
+                    // invalidated.
                     if changed.get("KnownNetwork").is_some() {
                         n.known = true;
+                    }
+                    if invalidated.iter().any(|p| p == "KnownNetwork") {
+                        n.known = false;
                     }
                 }
                 false
@@ -534,23 +552,48 @@ impl Objects {
     }
 }
 
-/// Answers a call to the agent: only iwd may ask, and only for the passphrase
-/// this process was given; anything else is cancelled.
+/// Answers a call to the agent: only iwd may ask, and only for the network
+/// this process joins, with the passphrase it was given (`given`: that
+/// network's path and passphrase); anything else is cancelled.
 fn agent_answer(
     call: beize_systemd::bus::Incoming,
     owner: Option<&str>,
-    passphrase: Option<&Secret>,
+    given: Option<(&str, &Secret)>,
 ) {
     if owner != Some(call.sender.as_str()) {
         call.fail("org.freedesktop.DBus.Error.AccessDenied", "not iwd");
         return;
     }
-    match (call.member.as_str(), passphrase) {
-        ("RequestPassphrase", Some(passphrase)) => {
-            call.reply(&[Value::str(passphrase.expose())]);
+    match agent_reply(&call.member, &call.args, given) {
+        AgentReply::Passphrase(passphrase) => call.reply_secret(passphrase.expose()),
+        AgentReply::Done => call.reply(&[]),
+        AgentReply::Cancel => call.fail(CANCELED, "no passphrase here"),
+    }
+}
+
+/// What the agent says to iwd's `member` with `args`.
+enum AgentReply<'a> {
+    Passphrase(&'a Secret),
+    Done,
+    Cancel,
+}
+
+/// `RequestPassphrase(network)` gets the passphrase only for the network
+/// it was given for: iwd may ask this agent for another caller's network
+/// (`get_agent`'s fallback), which must not get it.
+fn agent_reply<'a>(
+    member: &str,
+    args: &[Value],
+    given: Option<(&str, &'a Secret)>,
+) -> AgentReply<'a> {
+    match (member, given) {
+        ("RequestPassphrase", Some((network, passphrase)))
+            if args.first().and_then(Value::as_str) == Some(network) =>
+        {
+            AgentReply::Passphrase(passphrase)
         }
-        ("Release" | "Cancel", _) => call.reply(&[]),
-        _ => call.fail(CANCELED, "no passphrase here"),
+        ("Release" | "Cancel", _) => AgentReply::Done,
+        _ => AgentReply::Cancel,
     }
 }
 
@@ -644,8 +687,47 @@ mod tests {
             Value::path(network),
             Value::Array("s".into(), vec![Value::str(NETWORK)]),
         ];
+        // Forgotten: iwd names the property invalidated.
+        let forgotten = vec![
+            Value::str(NETWORK),
+            props(vec![]),
+            Value::Array("s".into(), vec![Value::str("KnownNetwork")]),
+        ];
+        assert!(!o.signal("PropertiesChanged", network, &forgotten));
+        assert!(!o.networks[0].known);
         assert!(o.signal("InterfacesRemoved", "/", &gone));
         assert!(o.networks.is_empty());
+    }
+
+    /// iwd asks this agent for another caller's network when that caller has
+    /// no agent (`get_agent`): it gets no passphrase.
+    #[test]
+    fn the_agent_answers_only_for_its_network() {
+        let secret = Secret::new("for X only".into());
+        let mine = "/net/connman/iwd/0/3/58_psk";
+        let other = "/net/connman/iwd/0/3/59_psk";
+        let given = Some((mine, &secret));
+        let ask = |network: &str| vec![Value::path(network)];
+        assert!(matches!(
+            agent_reply("RequestPassphrase", &ask(mine), given),
+            AgentReply::Passphrase(p) if p.expose() == "for X only"
+        ));
+        assert!(matches!(
+            agent_reply("RequestPassphrase", &ask(other), given),
+            AgentReply::Cancel
+        ));
+        assert!(matches!(
+            agent_reply("RequestPassphrase", &ask(mine), None),
+            AgentReply::Cancel
+        ));
+        assert!(matches!(
+            agent_reply("RequestPrivateKeyPassphrase", &ask(mine), given),
+            AgentReply::Cancel
+        ));
+        assert!(matches!(
+            agent_reply("Release", &[], None),
+            AgentReply::Done
+        ));
     }
 
     /// Switched off (rfkill), iwd takes the device down: its station goes,

@@ -235,11 +235,12 @@ pub enum Call {
 
 impl Call {
     /// Its polkit action (`io.beize.wireless.policy`), and whether polkit
-    /// may ask the person first; none for reading.
+    /// may ask the person first.
     pub fn action(&self) -> Option<(&'static str, bool)> {
         match self {
-            Call::Watch { .. } => None,
-            Call::Scan | Call::Connect { .. } | Call::Disconnect => {
+            // Seeing networks is the table's first row, with joining and
+            // leaving: the person at the computer, nobody over SSH.
+            Call::Watch { .. } | Call::Scan | Call::Connect { .. } | Call::Disconnect => {
                 Some(("io.beize.wireless.connect", false))
             }
             Call::Forget { .. } => Some(("io.beize.wireless.forget", true)),
@@ -343,10 +344,8 @@ pub fn done_reply() -> String {
 
 /// The reply to `ShowPassword`; it carries the secret.
 pub fn password_reply(passphrase: &str) -> Secret {
-    Secret::new(format!(
-        "{{\"parameters\":{{\"passphrase\":{}}}}}",
-        json::string(passphrase)
-    ))
+    let quoted = json::secret_string(passphrase);
+    Secret::concat(&["{\"parameters\":{\"passphrase\":", quoted.expose(), "}}"])
 }
 
 /// An error of the interface (`NotAuthorized`, `NoSuchNetwork`, `Failed`),
@@ -384,8 +383,8 @@ pub fn message(call: &Call) -> Secret {
             let network = id("network", network);
             match passphrase {
                 Some(p) => {
-                    let quoted = Secret::new(json::string(p.expose()));
-                    Secret::new(format!("{network},\"passphrase\":{}", quoted.expose()))
+                    let quoted = json::secret_string(p.expose());
+                    Secret::concat(&[&network, ",\"passphrase\":", quoted.expose()])
                 }
                 None => Secret::new(network),
             }
@@ -633,7 +632,7 @@ mod tests {
                 oneway: false
             }
         ));
-        assert_eq!(watch.action(), None);
+        assert_eq!(watch.action(), Some(("io.beize.wireless.connect", false)));
 
         let connect = parse(
             "{\"method\":\"io.beize.Wireless.Connect\",\"parameters\":\

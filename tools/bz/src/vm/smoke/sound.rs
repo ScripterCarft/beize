@@ -77,6 +77,15 @@ const TWO_PCS: [&str; 2] = [
      org.freedesktop.DBus.Error.UnknownMethod, Method \"NewConnection\" with signature \
      \"oha{sv}\" on interface \"org.bluez.Profile1\" doesn't exist",
 ];
+/// The same refusal seen by the side that connected: BlueZ on the refusing
+/// side closes the channel (`new_conn_reply` → `ext_io_destroy`), and the
+/// connecting side's callback hears it reset (`profile.c`, `ext_connect`:
+/// "<profile> failed connect to <address>: …"). Which of the lines comes
+/// depends on whether that connection had completed – timing.
+const TWO_PCS_RESET: (&str, &str) = (
+    "ext_connect() Hands-Free ",
+    ": Connection reset by peer (104)",
+);
 /// The shell's adapter, and the other.
 const OURS: &str = "/org/bluez/hci0";
 const THEIRS: &str = "/org/bluez/hci1";
@@ -93,15 +102,16 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
     );
-    // polkit asks for the owner's password four times: run0 to mount the
-    // test medium and bring up Bluetooth and Wi-Fi test devices, to release
+    // polkit asks for the owner's password five times: run0 to mount the
+    // test medium and bring up Bluetooth and Wi-Fi test devices, to call
+    // the Wi-Fi service outside any session (`radio::wifi`), to release
     // the sound card's driver, and to bind it again; and powering off for
     // the restart – the serial console's session is not the seat's active
     // one (the desktop on tty1 is), and logind's power-off asks such a
     // session for an administrator.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 4]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 5]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -139,7 +149,7 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
-    let result = radio::restored(&shell);
+    let result = radio::restored(&shell, &machine.qmp());
     if result.is_err() {
         let (_, lines) = shell.capture(radio::DIAGNOSIS)?;
         for line in lines {
@@ -299,6 +309,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         .iter()
         .filter(|l| l.starts_with("BEIZE-WARNING "))
         .filter(|l| !TWO_PCS.iter().any(|said| l.ends_with(said)))
+        .filter(|l| !(l.contains(TWO_PCS_RESET.0) && l.ends_with(TWO_PCS_RESET.1)))
         .collect();
     ensure!(
         warnings.is_empty(),
@@ -682,7 +693,7 @@ fn devices_said(shell: &Shell, parts: &[&str]) -> Result<Vec<String>> {
 /// service manager – by that session (sd_uid_get_display), and rtkit asks
 /// polkit. The serial console signed in first; logind elects tty1 once
 /// beize-session makes it a Wayland session (as in the desktop test).
-fn sign_in_on_tty1(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+pub(super) fn sign_in_on_tty1(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // Each line when the console has had time to ask: the password prompt
     // discards keys typed ahead of it (as the desktop test types).
     for (typed, pause) in [(SMOKE_USER, 1), (SMOKE_PASSWORD, 2), ("beize-session", 0)] {

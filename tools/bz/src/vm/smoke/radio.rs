@@ -28,7 +28,7 @@ use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
     shell_count, wait_for_compositor_count, wait_for_shell_count, wait_for_shell_line,
 };
-use super::sound::{SCREEN, bluetooth_said, rows_said};
+use super::sound::{SCREEN, bluetooth_said, rows_said, sign_in_on_tty1};
 use crate::say;
 use crate::vm::console::{SMOKE_PASSWORD, click, german_presses, keys};
 use crate::vm::debug::Shell;
@@ -55,6 +55,16 @@ pub(super) const ROOT_SETUP: &str = concat!(
 
 /// The test devices alone, after the restart.
 const DEVICES: &str = devices!();
+
+/// What bluetoothd logs for each paired LE device when it loads its
+/// devices while the adapter is off (blocked): it asks the kernel to
+/// auto-connect them (`adapter_auto_connect_add`, MGMT_OP_ADD_DEVICE)
+/// without checking the adapter is powered, and the kernel answers
+/// "Failed" – after it kept the device's parameters already
+/// (`hci_conn_params_set` before `hci_cmd_sync_queue`, which takes nothing
+/// while the controller is down). Only the line is wrong: BlueZ #2879,
+/// open; Beize's patch is a step of its own (docs/upstream.md).
+const ADD_WHILE_OFF: (&str, &str) = ("Failed to add device ", ": Failed (0x03)");
 
 /// The radios as the kernel's rfkill has them: `BEIZE-RFKILL <type> <soft>`.
 const RFKILL: &str = "rf() { for r in /sys/class/rfkill/rfkill*; do \
@@ -173,6 +183,24 @@ pub(super) fn wifi(shell: &Shell) -> Result<()> {
         "only beize-wireless may call iwd, not the owner: {lines:?}"
     );
     say!("  ok: iwd came with the radios; the owner cannot call it, only beize-wireless");
+
+    // Seeing the networks is for the person at the computer (ADR 0035 §7):
+    // a process in no session – as one over SSH has none at the seat – is
+    // refused. Root (run0, the owner's password) runs the call as nobody in
+    // a service of its own, outside any session; the answer comes through a
+    // file (run0 may lose the last output, CLAUDE.md §9).
+    let (_, lines) = shell.capture(&format!(
+        "run0 sh -c 'systemd-run --quiet --wait --pipe --uid=nobody varlinkctl --no-pager \
+         call {SOCKET} io.beize.Wireless.Watch {{}} > /run/beize-watch 2>&1; \
+         chmod 644 /run/beize-watch'; sed 's/^/BEIZE-WATCH /' /run/beize-watch"
+    ))?;
+    ensure!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("BEIZE-WATCH") && l.contains("io.beize.Wireless.NotAuthorized")),
+        "a caller outside any session should not see the networks: {lines:?}"
+    );
+    say!("  ok: a caller outside any session may not see the networks");
 
     // The network, once a scan found it.
     wireless(shell, "Scan", "{}")?;
@@ -366,7 +394,16 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
         shell_count(shell, "polkit asks: io.beize.wireless.forget")? == 0,
         "forgetting asked an administrator: {wifi}"
     );
-    say!("  ok: the administrator forgot {SSID} without a dialog");
+    // Still in range, the network is no longer known – in the shell's
+    // subscription, which follows iwd's signals since it began: iwd names
+    // the property invalidated (`network_set_info`). A new call reads iwd
+    // whole and would not show it.
+    let said = wifi_said(shell, "on; others 1")?;
+    ensure!(
+        !said.contains("known"),
+        "forgotten, {SSID} should be among the others, no longer known: {said}"
+    );
+    say!("  ok: the administrator forgot {SSID} without a dialog; the shell no longer knows it");
     Ok(())
 }
 
@@ -503,8 +540,11 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
 /// After the restart: the test devices come again, unblocked as the
 /// kernel's rfkill starts (`rfkill.default_state`), and systemd-rfkill
 /// blocks each as it saved – BlueZ' adapter is "off-blocked", iwd's device
-/// down, and the service says Wi-Fi is there and off. Nothing warns.
-pub(super) fn restored(shell: &Shell) -> Result<()> {
+/// down. The owner signs in on tty1 as before (seeing the networks is for
+/// the person at the computer, ADR 0035 §7): the service says Wi-Fi is
+/// there and off, the shell shows Wi-Fi off and Bluetooth blocked. Nothing
+/// warns.
+pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
     let (status, lines) = shell.capture(&format!(
         "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
          && {DEVICES}'"
@@ -542,6 +582,7 @@ pub(super) fn restored(shell: &Shell) -> Result<()> {
         lines == ["s \"off-blocked\"", "b false"],
         "after the restart, BlueZ should keep the adapter off, blocked: {lines:?}"
     );
+    sign_in_on_tty1(shell, qmp)?;
     let deadline = Instant::now() + Duration::from_secs(60);
     let watched = loop {
         let watched = wireless(shell, "Watch", "{}")?;
@@ -554,6 +595,8 @@ pub(super) fn restored(shell: &Shell) -> Result<()> {
         );
         thread::sleep(Duration::from_millis(500));
     };
+    wifi_said(shell, "off")?;
+    bluetooth_said(shell, "blocked", "")?;
     let (_, lines) = shell.capture(&format!(
         "journalctl -b -p warning -o cat --no-hostname {} | sed 's/^/BEIZE-WARNING /'",
         UNITS
@@ -565,6 +608,10 @@ pub(super) fn restored(shell: &Shell) -> Result<()> {
     let warnings: Vec<&String> = lines
         .iter()
         .filter(|l| l.starts_with("BEIZE-WARNING "))
+        .filter(|l| {
+            let line = l.trim_start_matches("BEIZE-WARNING ");
+            !(line.starts_with(ADD_WHILE_OFF.0) && line.ends_with(ADD_WHILE_OFF.1))
+        })
         .collect();
     ensure!(
         warnings.is_empty(),

@@ -39,18 +39,54 @@ pub fn passphrase(ssid: &str, security: Security) -> Result<Option<Secret>, Stri
     Ok(read(text.expose()))
 }
 
-/// `Passphrase=` of the `[Security]` group.
+/// `Passphrase=` of the `[Security]` group, read as iwd reads it – ell's
+/// `l_settings` (`settings.c`): blanks at a line's start, before the `=`
+/// and after it fall away, the rest of the line is the value as written,
+/// and that is unescaped (`unescape_value`). iwd wrote it escaped
+/// (`escape_value`): so a passphrase with a backslash or blanks at its
+/// start or end shows as it is.
 fn read(profile: &str) -> Option<Secret> {
+    let blank = [' ', '\t'];
     let mut security = false;
-    for line in profile.lines() {
-        let line = line.trim();
+    for line in profile.split('\n') {
+        let line = line.trim_start_matches(blank);
         if line.starts_with('[') {
-            security = line == "[Security]";
-        } else if security && let Some(value) = line.strip_prefix("Passphrase=") {
-            return Some(Secret::new(value.to_owned()));
+            security = line.trim_end_matches(blank) == "[Security]";
+        } else if security
+            && !line.starts_with('#')
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim_end_matches(blank) == "Passphrase"
+        {
+            return unescape(value.trim_start_matches(blank));
         }
     }
     None
+}
+
+/// ell's `unescape_value`: `\s`, `\t`, `\n`, `\r` and `\\`; any other
+/// escape makes the value unreadable, as it does for iwd. Never longer than
+/// what it reads: written into room of that size, without a copy.
+fn unescape(value: &str) -> Option<Secret> {
+    let mut out = Secret::with_capacity(value.len());
+    let mut chars = value.chars();
+    let mut buf = [0u8; 4];
+    while let Some(c) = chars.next() {
+        let c = match c {
+            '\\' => match chars.next()? {
+                's' => ' ',
+                't' => '\t',
+                'n' => '\n',
+                'r' => '\r',
+                '\\' => '\\',
+                _ => return None,
+            },
+            c => c,
+        };
+        if !out.push(c.encode_utf8(&mut buf)) {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -83,5 +119,27 @@ mod tests {
         );
         assert!(read("[Security]\nPreSharedKey=ab12\n").is_none());
         assert!(read("[Settings]\nPassphrase=elsewhere\n").is_none());
+    }
+
+    /// What ell's `escape_value` writes, read back as iwd does: a backslash,
+    /// blanks at the start, a blank at the end, a tab inside.
+    #[test]
+    fn reads_the_passphrase_as_ell_wrote_it() {
+        let cases = [
+            ("Passphrase=a\\\\b", "a\\b"),
+            ("Passphrase=\\s\\slead", "  lead"),
+            ("Passphrase=trail ", "trail "),
+            ("  Passphrase =  in\tside", "in\tside"),
+        ];
+        for (line, passphrase) in cases {
+            let profile = format!("[Security]\n{line}\n");
+            assert_eq!(
+                read(&profile).as_ref().map(Secret::expose),
+                Some(passphrase),
+                "{line}"
+            );
+        }
+        assert!(read("[Security]\nPassphrase=bad\\q\n").is_none());
+        assert!(read("[Security]\n#Passphrase=commented\n").is_none());
     }
 }

@@ -366,11 +366,14 @@ gilt §6.3 auch hier: die Shell ist nur Oberfläche.
 **Wie, ohne Brücken:**
 - **Ein Prozess je Verbindung** wie `beize-devices` (`Accept=yes`, `DynamicUser=`, Gruppe
   `netdev` nur für ihn). `Watch` mit `more` gibt Gerät, Netze und gespeicherte Netze als
-  Abonnement; iwds Objekte typisiert wie `beize-systemd::bluez` (§5), keine Kopie je Signal.
-- **Das Passwort:** iwd fragt den Agenten, der dem Absender des `Connect` gehört
-  (`agent.c`, `get_agent(sender)`). Der Prozess, der `Connect` mit Passwort annimmt, meldet
-  seinen eigenen Agenten an, ruft `Network.Connect` und gibt iwd auf `RequestPassphrase`
-  das mitgeschickte Passwort. Fragt iwd nicht (offen, gespeichert), bleibt es ungenutzt und
+  Abonnement, wie jede Handlung erst nach polkit („Netze sehen“, `.connect`: SSH nein); iwds Objekte typisiert wie `beize-systemd::bluez` (§5), keine Kopie je Signal.
+- **Das Passwort:** iwd fragt den Agenten, der dem Absender des `Connect` gehört – hat
+  der keinen, den ersten angemeldeten (`agent.c`, `get_agent`). Der Prozess, der `Connect`
+  mit Passwort annimmt, meldet seinen eigenen Agenten an, ruft `Network.Connect` und gibt
+  iwd auf `RequestPassphrase` das mitgeschickte Passwort – nur für genau dieses Netz
+  (Pfad im Aufruf), jede andere Frage bricht er ab: sonst bekäme über den Rückfall ein
+  fremdes Netz das Passwort (Gutachten 2.12.). Die Antwort ist als sensibel markiert
+  (`sd_bus_message_sensitive`, wie systemd-homed). Fragt iwd nicht (offen, gespeichert), bleibt es ungenutzt und
   wird gelöscht (`beize_varlink::Secret`). Kein Zwischenspeicher, kein geteilter Zustand.
 - **polkit je Handlung:** Der Dienst fragt `CheckAuthorization` für den Anrufer als
   `unix-process` mit **pidfd** (`SO_PEERPIDFD`; polkit 128 `polkitsubject.c`): gebunden an
