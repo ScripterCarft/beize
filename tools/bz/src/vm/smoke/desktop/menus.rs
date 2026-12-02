@@ -382,10 +382,13 @@ pub(super) fn system_menus(
     open_window()?;
     let minimized = "minimized beize-terminal";
     let n = shell_count(shell, minimized)?;
+    let in_dock = shell_count(shell, "dock minimized: beize-terminal")?;
     click(qmp, screen, (window.0, top + 15), 1)?;
     wait_for_said(shell, minimized, n + 1)?;
     park(qmp, screen)?;
     dark(right_half, "window-minimized", false)?;
+    // The shell knows it minimized: its tile brings it back (macOS, GNOME).
+    wait_for_shell_count(shell, "dock minimized: beize-terminal", in_dock + 1)?;
     let tile = dock_tile(screen, last_dock(shell)?.len(), 0)?;
     click(qmp, screen, tile, 1)?;
     park(qmp, screen)?;

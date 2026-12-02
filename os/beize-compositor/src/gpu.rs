@@ -486,6 +486,13 @@ impl Gpu {
         each!(self.on()?, o => Some(o.vblank_from(time)))
     }
 
+    /// An animation ended in the run being measured (`Pacing::notable`).
+    pub fn pacing_notable(&mut self) {
+        if let Some(screen) = self.screen.as_mut() {
+            each!(screen, o => o.pacing_notable());
+        }
+    }
+
     /// A run of frames is being measured (`Output::pacing_idle`); once
     /// things are still, what the renderer holds, if it changed.
     pub fn pacing_idle(&mut self) -> bool {

@@ -564,8 +564,14 @@ impl Animations {
         windows.chain(dialogs).chain(genies).collect()
     }
 
-    /// Ends what is done by `at`.
-    pub fn end(&mut self, at: Duration) {
+    /// Ends what is done by `at`; whether any ended.
+    pub fn end(&mut self, at: Duration) -> bool {
+        let before = self.opening.len()
+            + self.closing.len()
+            + self.dialogs.len()
+            + self.dialogs_closing.len()
+            + self.genies.len()
+            + self.reshapes.len();
         self.opening.retain_mut(|o| {
             o.shown.at(at);
             let going = !o.started || o.shown.moving();
@@ -619,6 +625,13 @@ impl Animations {
             }
             !done
         });
+        let after = self.opening.len()
+            + self.closing.len()
+            + self.dialogs.len()
+            + self.dialogs_closing.len()
+            + self.genies.len()
+            + self.reshapes.len();
+        after < before
     }
 
     /// Without a screen nothing shows them: all end at once (ADR 0032 §3).

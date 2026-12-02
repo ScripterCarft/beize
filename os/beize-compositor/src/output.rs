@@ -1049,6 +1049,11 @@ where
         self.pacing.idle(self.clock.now().into())
     }
 
+    /// An animation ended in the run being measured (`Pacing::notable`).
+    pub fn pacing_notable(&mut self) {
+        self.pacing.notable();
+    }
+
     /// What the screen shows now, read back (waiting for the GPU): its
     /// size and its rows from the top, 8-bit RGB as encoded. The pointer
     /// on its own plane is not in it, as in macOS' screenshots.

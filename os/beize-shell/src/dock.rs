@@ -163,6 +163,9 @@ impl Dock {
             } else if !self.minimized.contains_key(&window.id) {
                 self.count += 1;
                 self.minimized.insert(window.id, self.count);
+                // From now on a press on its tile brings it back: the tests
+                // press then, not after a guessed pause.
+                tracing::info!("dock minimized: {}", window.app_id);
             }
         }
         self.active = windows.iter().find(|w| w.active).map(|w| w.id);

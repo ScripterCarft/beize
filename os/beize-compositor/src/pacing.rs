@@ -46,7 +46,9 @@ const IDLE: Duration = Duration::from_millis(250);
 /// A long run is summed up in pieces of this length.
 const PIECE: Duration = Duration::from_secs(30);
 /// Runs from this long on are summed up at info level, shorter ones (a key,
-/// a click) at debug level.
+/// a click) at debug level – unless an animation ended in them (`notable`):
+/// how its frames met their vblanks is what one looks for, and the end of
+/// an animation's frames is where the screen goes still.
 const NOTABLE: Duration = Duration::from_secs(1);
 /// Late frames logged one by one with their times, per run: enough to see
 /// who held them up, without a line per frame when every frame is late.
@@ -130,6 +132,8 @@ impl Parts {
 struct Run {
     /// The vblank of its first frame.
     first: Duration,
+    /// An animation ended in it.
+    notable: bool,
     frames: u32,
     /// Shown after their vblank: committed after it began (drawing), done
     /// on the GPU after it (GPU), or ready before and still late (display).
@@ -313,6 +317,13 @@ impl Pacing {
         }
     }
 
+    /// An animation ended: the run it ends in is summed up at info level,
+    /// however short – a stand of the machine may have split the run, and
+    /// the end is what shows that the frames stopped.
+    pub fn notable(&mut self) {
+        self.run.notable = true;
+    }
+
     /// The session paused: the run ends here.
     pub fn pause(&mut self) {
         self.report();
@@ -335,7 +346,7 @@ impl Pacing {
         let length = self
             .last
             .map_or(Duration::ZERO, |l| l.saturating_sub(run.first));
-        if length >= NOTABLE {
+        if length >= NOTABLE || run.notable {
             info!("{line}");
         } else {
             debug!("{line}");

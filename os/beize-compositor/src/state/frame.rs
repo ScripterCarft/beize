@@ -426,7 +426,11 @@ impl State {
             self.schedule_render();
         }
         self.animate_cursor(began);
-        self.animations.end(shown_at);
+        if self.animations.end(shown_at)
+            && let Some(gpu) = self.gpu.as_mut()
+        {
+            gpu.pacing_notable();
+        }
     }
 
     /// An animated pointer (`cursor`): draws again when its next frame is
