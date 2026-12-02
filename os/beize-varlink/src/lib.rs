@@ -169,6 +169,44 @@ pub fn peer_uid(stream: &std::os::unix::net::UnixStream) -> io::Result<u32> {
     Ok(cred.uid)
 }
 
+/// The process at the other end of `stream` as a pidfd, from the kernel
+/// (SO_PEERPIDFD, Linux 6.5): it names that process for as long as it is
+/// held, never another that later gets its PID. polkit takes a caller so
+/// (`beize_systemd::polkit::check`).
+pub fn peer_pidfd(stream: &std::os::unix::net::UnixStream) -> io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::raw::{c_int, c_void};
+
+    const SOL_SOCKET: c_int = 1;
+    const SO_PEERPIDFD: c_int = 77;
+    unsafe extern "C" {
+        fn getsockopt(
+            fd: c_int,
+            level: c_int,
+            name: c_int,
+            value: *mut c_void,
+            len: *mut u32,
+        ) -> c_int;
+    }
+    let mut pidfd: c_int = -1;
+    let mut len = std::mem::size_of::<c_int>() as u32;
+    // SAFETY: a valid socket and an out buffer of the given length.
+    let r = unsafe {
+        getsockopt(
+            stream.as_raw_fd(),
+            SOL_SOCKET,
+            SO_PEERPIDFD,
+            (&raw mut pidfd).cast(),
+            &mut len,
+        )
+    };
+    if r != 0 || pidfd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a new descriptor the kernel just gave us, owned from here.
+    Ok(unsafe { OwnedFd::from_raw_fd(pidfd) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +229,26 @@ mod tests {
         assert!(read_message(&mut reader, 64).unwrap().is_none());
         assert!(read_message(&mut &b"{\"cut"[..], 64).is_err());
         assert!(read_message(&mut &b"{\"long\"}\0"[..], 4).is_err());
+    }
+
+    #[test]
+    fn the_peer_is_the_process_at_the_other_end() {
+        let (ours, _theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        assert_eq!(peer_uid(&ours).unwrap(), own_uid());
+        // The pidfd names this very process: its fdinfo says whose it is.
+        let pidfd = peer_pidfd(&ours).unwrap();
+        use std::os::fd::AsRawFd;
+        let info =
+            std::fs::read_to_string(format!("/proc/self/fdinfo/{}", pidfd.as_raw_fd())).unwrap();
+        let pid = format!("Pid:\t{}", std::process::id());
+        assert!(info.lines().any(|l| l == pid), "{info}");
+    }
+
+    /// This process' user, from /proc.
+    fn own_uid() -> u32 {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let line = status.lines().find(|l| l.starts_with("Uid:")).unwrap();
+        line.split_whitespace().nth(1).unwrap().parse().unwrap()
     }
 
     #[test]

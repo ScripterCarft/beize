@@ -20,7 +20,7 @@
 use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
-use std::os::fd::BorrowedFd;
+use std::os::fd::{BorrowedFd, RawFd};
 use std::ptr;
 use std::time::Duration;
 
@@ -140,6 +140,16 @@ pub enum Wait {
     /// (`NoReply`), so nothing waits forever.
     Service,
 }
+
+impl Wait {
+    /// As sd-bus takes it.
+    fn usec(self) -> u64 {
+        match self {
+            Wait::Default => DEFAULT_TIMEOUT,
+            Wait::Service => NO_TIMEOUT,
+        }
+    }
+}
 /// `POLLOUT`: sd-bus has a message only partly written.
 const POLLOUT: c_int = 4;
 
@@ -166,6 +176,10 @@ pub enum Value {
     /// A dictionary's entry: key and value.
     Entry(Box<Value>, Box<Value>),
     Variant(Box<Value>),
+    /// A file descriptor ('h'), sent only: sd-bus duplicates it when the
+    /// message is built, the caller keeps its own until then. polkit takes
+    /// a process as its pidfd (`polkit::check`).
+    Fd(RawFd),
 }
 
 impl Value {
@@ -223,6 +237,7 @@ impl Value {
             }
             Value::Entry(k, v) => format!("{{{}{}}}", k.signature(), v.signature()),
             Value::Variant(_) => "v".into(),
+            Value::Fd(_) => "h".into(),
         }
     }
 
@@ -440,6 +455,9 @@ unsafe fn append_one(m: *mut c_void, value: &Value) -> Result<(), String> {
             unsafe { append_one(m, inner) }?;
             close()
         }
+        // sd-bus duplicates the descriptor (`sd_bus_message_append_basic`,
+        // 'h'): the caller's stays its own.
+        Value::Fd(fd) => basic(b'h', (&raw const *fd).cast()),
     }
 }
 
@@ -582,6 +600,21 @@ pub(crate) unsafe fn call(
     args: &[Value],
 ) -> Result<Vec<Value>, Error> {
     // SAFETY: as the caller promises.
+    unsafe { call_within(bus, to, member, args, Wait::Default) }
+}
+
+/// `call`, waiting for the reply within `wait`.
+///
+/// # Safety
+/// As `call`.
+unsafe fn call_within(
+    bus: *mut c_void,
+    to: (&str, &str, &str),
+    member: &str,
+    args: &[Value],
+    wait: Wait,
+) -> Result<Vec<Value>, Error> {
+    // SAFETY: as the caller promises.
     let message = unsafe { method_call(bus, to, member, args) }.map_err(Error::local)?;
     let mut error = BusError {
         name: ptr::null(),
@@ -590,7 +623,7 @@ pub(crate) unsafe fn call(
     };
     let mut reply = ptr::null_mut();
     // SAFETY: a complete message; the reply is ours (`Message`).
-    let r = unsafe { sd_bus_call(bus, message.0, DEFAULT_TIMEOUT, &mut error, &mut reply) };
+    let r = unsafe { sd_bus_call(bus, message.0, wait.usec(), &mut error, &mut reply) };
     if r < 0 {
         let name = if error.name.is_null() {
             String::new()
@@ -854,6 +887,20 @@ impl Bus {
         unsafe { call(self.bus, (destination, path, interface), member, args) }
     }
 
+    /// `call`, waiting for the reply within `wait`: for a process that has
+    /// nothing else to do meanwhile, as a service that asks polkit while
+    /// its caller's dialog is open (`polkit::check`).
+    pub fn call_within(
+        &self,
+        (destination, path, interface): (&str, &str, &str),
+        member: &str,
+        args: &[Value],
+        wait: Wait,
+    ) -> Result<Vec<Value>, Error> {
+        // SAFETY: an open bus of this thread.
+        unsafe { call_within(self.bus, (destination, path, interface), member, args, wait) }
+    }
+
     /// Calls `member` without waiting: the reply comes as an
     /// [`Event::Reply`] with the cookie this gives, within `wait`.
     pub fn call_async(
@@ -875,10 +922,7 @@ impl Bus {
                 message.0,
                 on_reply,
                 self.inbox.cast(),
-                match wait {
-                    Wait::Default => DEFAULT_TIMEOUT,
-                    Wait::Service => NO_TIMEOUT,
-                },
+                wait.usec(),
             )
         };
         if r < 0 {

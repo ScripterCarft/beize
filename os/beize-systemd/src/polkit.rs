@@ -5,6 +5,9 @@
 //! to polkit's helper over its socket (`Helper`), never to polkitd or back
 //! to the agent: the helper asks PAM and tells polkitd itself.
 //!
+//! The other side, for Beize's services: [`check`] asks polkitd whether a
+//! caller may do an action (ADR 0035 §7).
+//!
 //! Without libpolkit-agent-1 (GObject): both protocols are small and
 //! stable, as polkit 128 has them (`polkitagentlistener.c`,
 //! `polkitagentsession.c`, `polkitagenthelper-pam.c`). Who may call the
@@ -25,7 +28,7 @@ use std::ptr;
 
 use tracing::warn;
 
-use super::bus::{Bus, Event as BusEvent, Incoming, Value};
+use super::bus::{Bus, Event as BusEvent, Incoming, Value, Wait};
 use super::{errno, take};
 
 const AUTHORITY: &str = "org.freedesktop.PolicyKit1";
@@ -257,6 +260,72 @@ fn begin(args: &[Value]) -> Option<Request> {
     })
 }
 
+/// Whether the process `pidfd` of user `uid` may do `action`, by polkit –
+/// how each of Beize's services checks its caller (ADR 0035 §7). The
+/// process goes as its pidfd (`beize_varlink::peer_pidfd`): polkit judges
+/// that very process, never one that got its PID later. With `interact`,
+/// polkit first asks the agent of the caller's session – the shell's
+/// dialog (ADR 0031), as for run0 – and this waits until the person
+/// answered: for a service process that has nothing else to do meanwhile.
+/// polkitd answers for another identity only to root or to the action's
+/// owner: each action names its service's user in
+/// `org.freedesktop.policykit.owner`
+/// (`polkitbackendinteractiveauthority.c`, `may_identity_check_authorization`).
+pub fn check(
+    bus: &Bus,
+    (pidfd, uid): (BorrowedFd<'_>, u32),
+    action: &str,
+    interact: bool,
+) -> Result<bool, String> {
+    use std::os::fd::AsRawFd;
+    /// `CheckAuthorizationFlags`: polkit may ask the person.
+    const ALLOW_USER_INTERACTION: u32 = 1;
+    let subject = unix_process(pidfd.as_raw_fd(), uid)
+        .ok_or_else(|| format!("polkit, {action}: uid {uid} out of range"))?;
+    let details = Value::Array("{ss}".into(), Vec::new());
+    let flags = if interact { ALLOW_USER_INTERACTION } else { 0 };
+    let reply = bus
+        .call_within(
+            (AUTHORITY, AUTHORITY_PATH, AUTHORITY_INTERFACE),
+            "CheckAuthorization",
+            &[
+                subject,
+                Value::str(action),
+                details,
+                Value::U32(flags),
+                Value::str(""),
+            ],
+            // As long as the person takes; polkitd ends a dialog nobody
+            // answers itself, and if it goes, the broker answers.
+            if interact {
+                Wait::Service
+            } else {
+                Wait::Default
+            },
+        )
+        .map_err(|e| format!("polkit, {action}: {e}"))?;
+    // (bba{ss}): authorized, a challenge, details.
+    reply
+        .first()
+        .map(Value::items)
+        .and_then(|result| result.first())
+        .and_then(Value::as_bool)
+        .ok_or_else(|| format!("polkit, {action}: an odd reply {reply:?}"))
+}
+
+/// polkit's subject for the process `pidfd` of user `uid`. polkitd reads
+/// the uid only as an `i`, as its own client sends it, and refuses a pidfd
+/// without one (`polkitsubject.c`, `polkit_subject_new_for_gvariant_invocation`).
+fn unix_process(pidfd: std::os::fd::RawFd, uid: u32) -> Option<Value> {
+    Some(Value::Struct(vec![
+        Value::str("unix-process"),
+        Value::dict(vec![
+            ("pidfd", Value::Fd(pidfd)),
+            ("uid", Value::I32(i32::try_from(uid).ok()?)),
+        ]),
+    ]))
+}
+
 /// The user's own uid.
 pub fn own_uid() -> u32 {
     // SAFETY: always succeeds.
@@ -457,6 +526,24 @@ fn parse(line: &str) -> Said {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unix_process_sends_the_uid_as_polkit_reads_it() {
+        let Some(Value::Struct(fields)) = unix_process(7, 1000) else {
+            panic!("a struct");
+        };
+        assert_eq!(fields[1].signature(), "a{sv}");
+        let Value::Array(_, entries) = &fields[1] else {
+            panic!("a dict");
+        };
+        let uid = entries.iter().find_map(|e| match e {
+            Value::Entry(k, v) if matches!(&**k, Value::Str(k) if k == "uid") => Some(v),
+            _ => None,
+        });
+        assert!(matches!(uid.map(|v| &**v), Some(Value::Variant(v)) if **v == Value::I32(1000)));
+        // polkit has no uid above i32's: refused here, not sent as -1.
+        assert!(unix_process(7, u32::MAX).is_none());
+    }
 
     #[test]
     fn reads_begin_authentication() {
