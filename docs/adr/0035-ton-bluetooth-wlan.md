@@ -383,8 +383,14 @@ gilt §6.3 auch hier: die Shell ist nur Oberfläche.
   `/usr/share/polkit-1/actions`; Vorgaben: `connect` und `radio` für die aktive Sitzung
   „yes“, sonst „no“; `forget` „auth_admin_keep“, eine Regel in
   `/usr/share/polkit-1/rules.d` gibt `wheel` „yes“; `show-password` immer „auth_admin“.
-  **Das ist das Muster für alle späteren Rechte von Beize** (ein Modul in `beize-systemd`:
-  Anrufer → pidfd → polkit), nicht nur für WLAN.
+  **Das ist das Muster für alle späteren Rechte von Beize** (`beize_systemd::polkit::Check`:
+  Anrufer → pidfd → polkit), nicht nur für WLAN. Die Frage geht asynchron, mit
+  Abbruch-ID; der Dienst wartet in **einer** Schleife auf Bus (lesbar, schreibbar, die Frist
+  von sd-bus) und Anrufer zugleich (Gutachten 2.12.). Geht der Anrufer, endet der Prozess,
+  polkitd bricht die Frage eines verschwundenen Fragenden ab, und der Dienst zieht sie
+  selbst zurück (`CancelCheckAuthorization`, wie libpolkit). polkitd setzt keine eigene
+  Frist. Dienste folgen iwd/BlueZ über `beize_systemd::follow` und ihre Clients einem Abo
+  über `beize_varlink::follow::Following` – je ein Baustein.
 - **Passwort ansehen:** iwd gibt Passphrasen über D-Bus nie heraus; die Netzdatei
   (`iwd.network(5)`, `[Security] Passphrase=`) ist zum Lesen durch den Verwalter gedacht.
   Nur dafür hat der Dienst `CAP_DAC_READ_SEARCH`, und er sieht vom Dateisystem nur

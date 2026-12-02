@@ -83,28 +83,24 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      gestaltet (Besitzer: UX-Feinschliff dort, `docs/facelift.md`); fürs Facelift:
      Aufzoomen aus der Kachel, Schalter im Kopf des Bluetooth-Moduls, Hervorhebung unter dem
      Zeiger, Regler in Ruhe ohne Knopf (Kapsel beim Ziehen).
-   - **Als Nächstes: Block 2 des Gutachtens über Stufe 4** (`beize-reviewer`, 2.12.), dann
-     4.6. Block 1 erledigt (7fdcee7, 2c9c37d): Fund 1 (Agent nur fürs eigene Netz), 3
-     (invalidiertes `KnownNetwork`; Smoke über das Abo der Shell, Gegenprobe rot), 4 (ells
-     Escapes), 6 (Besitzer 2.12.: Variante zwei – `Watch` unter polkit `.connect`; Smoke:
-     Aufrufer ohne Sitzung abgelehnt; nach dem Neustart meldet sich der Smoke auf tty1 an),
-     7 (`Secret::concat`/`push`, `json::secret_string`, `Replies` ohne Wachsen,
-     `reply_secret`; auch der Konten-Client). Dabei gefunden: bluetoothd „Failed to add
-     device … (0x03)“ je LE-Gerät, wenn der Adapter beim Laden aus ist – BlueZ #2879, im
-     Smoke ausgenommen, eigener BlueZ-Patch offen (`docs/upstream.md`). Block 2, je ein
-     Commit, vor 4.6:
-     2. `follow` (wirelessd) pollt ohne `sd_bus_get_timeout`: Signale, die während
-        `rank()` (blockierend) ankommen, bleiben in sd-bus' Puffer liegen. Muster für jede
-        Dienst-Schleife; `rank()` asynchron.
-     5. `polkit::check` blockiert ohne Frist und ohne Abbruch, wenn der Anrufer geht
-        (polkitd hat keine Frist, `G_MAXINT`); Kommentar `polkit.rs` ~300 falsch. Vor 4.7:
-        asynchron mit Abbruch-ID, `CancelCheckAuthorization` (libpolkit-Vorbild).
-     8. Shell: `Bus::flush` und synchrones `add_match` können die Bildschleife halten
-        (ADR §5), `wants_write` reicht; `sd_bus_add_match_async`.
-     9. Doppelt: „Busnamen folgen + ObjectManager“ (iwd synchron, bluez asynchron → die
-        asynchrone als ein Baustein in `beize-systemd`, GDBusObjectManagerClient-Vorbild;
-        iwd darauf, mit 2), Varlink-Abo-Client + Neuverbinden (devices/wireless) und
-        Dienst-Gerüst (zwei `main.rs`, schon uneins) je einmal in `beize-varlink`.
+   - **Pause (2.12. abends):** lokal, noch nicht gepusht: f959dd7, d5d2222, f43dd8c, e47a4e8
+     und der letzte Commit (Pacing „notable“, Dock-Marke). Beim Weitermachen: `./bz gate`
+     (lief zur Pause), bei Grün pushen und CI prüfen. Letzte Gate-Rotstellen waren Tests, die
+     unter Last rieten (je eingearbeitet); bei neuem Rot: Ursache im Code, nicht wiederholen.
+   - **Als Nächstes: 4.6 (Medien, MPRIS)** auf den geprüften Bausteinen (`follow`,
+     `Following`, `polkit::Check`). Das Gutachten über Stufe 4 (`beize-reviewer`, 2.12.) ist
+     ganz eingearbeitet: Block 1 (7fdcee7, 2c9c37d: Funde 1, 3, 4, 6, 7) und Block 2 (Funde
+     2, 5, 8, 9: eine Schleife ohne Blockieren im Dienst, `polkit::Check` mit Abbruch, Shell
+     ohne `flush`, `beize_systemd::follow`, `beize_varlink::follow`). Dabei gefunden und
+     behoben: Kernel-Patch 0003 (MGMT Add Device bei aus, BlueZ #2879), PipeWire 0005
+     (pulse-server „not ready“), A3 – Compositor-Marken „menu shown“, „panel shown“,
+     „destroyed“ statt geratener Pausen im Desktop-Smoke. Der ShowPassword-„Hänger“ unter
+     Last war der Test: das Journal der `varlinkctl`-Unit zeigte 60 s lang keine Zeile –
+     nicht die Antwort, nicht `varlinkctl`s eigenen 45-s-Timeout (sd-varlinks Vorgabe,
+     belegt) –, die Zeilen kamen spät, der Dienst hing nicht; der Test liest jetzt eine
+     Datei des Dienstmanagers. Ebenso `frames` (ein Lauf, den ein vCPU-Stand teilt) und
+     `closing` (10 s): sie warten jetzt auf die Bedingung. Offen nur: STATUS A3 –
+     Journal-Leser auf dem Host, `cargo --timings`.
      4.5 ist fertig (a–d, unten Punkt 5); 4.5a (dbce545) und 4.5b (62bf3a2): polkit-Muster und `beize-wireless`, Smoke `sound` mit beiden Gegenproben rot
      aus ihrem Grund. Gefunden dabei: polkitd liest die uid des Subjekts nur als `i`
      (`polkitsubject.c`), Unit-Test hält den Typ. Exposition 0,8, 510 KiB.
@@ -363,12 +359,12 @@ läuft Beize (`bz gate` grün). Erledigte Stufen werden hier gelöscht.
 - **A3 Tests schneller und als Galerie.**
   - Ein Journal-Leser auf dem Host, der einmal folgt, statt ~260 Abfragen, die je 200 ms das
     ganze Journal neu lesen.
-  - Positive Marken statt ~45 fester Pausen, allein 29 in `menus.rs`: „Menü offen“, „Taste an
-    App“. **Dringlicher seit 1.12.:** zwei Gates rot unter VM-Last (libinput „your system is
-    too slow“, Bilder bis 280 ms spät), je an einer solchen Stelle: `menus.rs` ~228 (Klick
-    auf eine Menüzeile 300 ms nach dem Umsetzen, „menu: SelectAll“ 0×) und ~374 (Klick auf
-    die Dock-Kachel direkt nach dem Minimieren, „window-unminimized“). Die Shell war dabei
-    gemessen ruhig (0,5 s CPU in 45 s Leerlauf).
+  - Erledigt 2.12.: positive Marken statt geratener Pausen – der Compositor sagt „menu
+    shown“ (erstes Bild eines Menüs, auch nach dem Umsetzen), „panel shown <ns>“, „destroyed
+    <app>“; der Smoke wartet darauf und auf „dialog appeared“, „opened“, „switcher chose“.
+    Pausen zwischen Klick und Tasten entfallen (der Compositor nimmt Eingaben der Reihe
+    nach); Pausen, die nur „passiert nicht“ zeigen, bleiben, so kommentiert. Übrig sind
+    Pausen vor Bildschirmfotos (Bild beruhigen) – sie können nichts falsch rot machen.
   - Erledigt 28.11.: der Desktop in zwei Szenarien (`desktop`, `desktop-menus`), `bz gate`
     324 → 229 s. Ein dritter Teil lohnt erst mit dem Journal-Leser (jeder Teil zahlt ~50 s Start).
   - Erledigt 28.11.: die **Galerie** (`bz smoke --only gallery`, ~2 min): 24 Bilder, 12 Zustände
