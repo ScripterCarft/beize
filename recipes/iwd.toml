@@ -6,7 +6,8 @@
 # Started when the first Wi-Fi device appears (the udev rule below), not at
 # every boot; its modules-load.d entry stays out (the key parser is built
 # into the kernel). Without iwctl (it needs readline; the shell is the client),
-# the monitor, the tools and the wired 802.1X daemon.
+# the monitor, the tools and the wired 802.1X daemon. Its bus policy is
+# Beize's: only the Wi-Fi service may call it (beize-wireless).
 name = "iwd"
 version = "3.12"
 stage = "target"
@@ -27,13 +28,63 @@ script = '''
   --sysconfdir=/etc --localstatedir=/var \
   --enable-external-ell --enable-daemon --disable-client --disable-monitor \
   --disable-manual-pages --disable-wired --disable-ofono --disable-tools \
-  --disable-hwsim --enable-systemd-service --enable-dbus-policy \
+  --disable-hwsim --enable-systemd-service --disable-dbus-policy \
   --with-dbus-datadir=/usr/share --with-dbus-busdir=/usr/share/dbus-1/system-services \
   --with-systemd-unitdir=/usr/lib/systemd/system \
   --with-systemd-networkdir=/usr/lib/systemd/network \
   --with-systemd-modloaddir=/usr/lib/modules-load.d
 MAKEFLAGS="$JOBSERVER" make
 make DESTDIR="$PKG" install
+# Who may talk to iwd (ADR 0035 §7): Beize's own policy instead of iwd's.
+# iwd's lets the groups netdev and wheel call every method without polkit -
+# DPP among them, which hands the connected network's passphrase to a device
+# one brings along. Here only root (iwd itself, its agents' calls) and the
+# Wi-Fi service, which checks each action with polkit.
+install -d "$PKG/usr/share/dbus-1/system.d"
+cat > "$PKG/usr/share/dbus-1/system.d/net.connman.iwd.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<!-- Beize (ADR 0035 §7): only root and beize-wireless talk to iwd. -->
+<busconfig>
+  <policy user="root">
+    <allow own="net.connman.iwd"/>
+    <allow send_destination="net.connman.iwd"/>
+    <allow send_interface="net.connman.iwd.Agent"/>
+    <allow send_interface="net.connman.iwd.SignalLevelAgent"/>
+    <allow send_interface="net.connman.iwd.SharedCodeAgent"/>
+  </policy>
+  <policy user="beize-wireless">
+    <allow send_destination="net.connman.iwd"/>
+  </policy>
+  <policy context="default">
+    <deny send_destination="net.connman.iwd"/>
+  </policy>
+</busconfig>
+EOF
+# The smoke test's access point (ADR 0035 §7): the station signs in to it
+# through beize-wireless, which alone may call iwd; setting a radio up as an
+# access point is root's, so root does it with this. On bz's test medium.
+install -d "$PKG/usr/lib/beize/test"
+cat > "$PKG/usr/lib/beize/test/wifi-access-point" <<'EOF'
+#!/bin/bash
+# wifi-access-point SSID PASSPHRASE: of mac80211_hwsim's two radios iwd
+# drives, the first becomes a WPA2 access point. bz's smoke test only.
+set -eu
+devices() {
+    busctl tree net.connman.iwd --list 2>/dev/null |
+        grep -E '^/net/connman/iwd/[0-9]+/[0-9]+$' || true
+}
+for _ in $(seq 300); do [ "$(devices | wc -l)" = 2 ] && break; sleep 0.2; done
+set -- "$1" "$2" $(devices)
+busctl set-property net.connman.iwd "$3" net.connman.iwd.Device Mode s ap
+for _ in $(seq 300); do
+    busctl introspect net.connman.iwd "$3" net.connman.iwd.AccessPoint >/dev/null 2>&1 && break
+    sleep 0.2
+done
+busctl call net.connman.iwd "$3" net.connman.iwd.AccessPoint Start ss "$1" "$2"
+echo "BEIZE-AP started on $3"
+EOF
+chmod 755 "$PKG/usr/lib/beize/test/wifi-access-point"
 # iwd starts with the first Wi-Fi radio, as systemd's own rule wakes
 # bluetooth.target with the first Bluetooth adapter (99-systemd.rules). On
 # the radio (ieee80211), not its interface: iwd replaces the interface the
@@ -82,9 +133,10 @@ image = [
   "usr/lib/systemd/network/80-iwd.link",
   "usr/lib/systemd/network/80-beize-wlan.network",
   "usr/lib/udev/rules.d/80-beize-iwd.rules",
-  "usr/share/dbus-1/system.d/iwd-dbus.conf",
+  "usr/share/dbus-1/system.d/net.connman.iwd.conf",
   "usr/share/dbus-1/system-services/net.connman.iwd.service",
 ]
 build = [
+  { path = "usr/lib/beize/test/wifi-access-point", why = "turns a mac80211_hwsim radio into the smoke test's access point, as root, on bz's test medium; not for computers" },
   { path = "usr/lib/modules-load.d/pkcs8.conf", why = "loads the PKCS#8 key parser at every boot, for kernels that build it as a module; Beize's has it built in (80-wireless.config)" },
 ]

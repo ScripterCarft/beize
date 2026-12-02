@@ -1,0 +1,3 @@
+# Beize's Wi-Fi service (ADR 0035 §7): the one user Beize's bus policy lets
+# call iwd, and the owner its polkit actions name. Locked, no home.
+u! beize-wireless - "Beize Wi-Fi service" - -

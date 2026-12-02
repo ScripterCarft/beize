@@ -13,17 +13,24 @@
 //! while it discovers; the shell becomes that agent (ADR 0035 §5, step 4),
 //! and its test pairs them.
 
-use anyhow::{Result, ensure};
+use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
 
+use anyhow::{Context, Result, ensure};
+use serde_json::Value;
+
+use super::desktop::{shell_count, wait_for_shell_count};
 use crate::say;
+use crate::vm::console::{SMOKE_PASSWORD, german_presses, keys};
 use crate::vm::debug::Shell;
 
 /// What root does once, in the same run0 call that mounts the test medium:
 /// two Bluetooth controllers from btvirt (on the test medium), a DHCP
 /// server for whichever radio becomes an access point (in /run, only for
-/// this boot), the saved network the station signs in with, and the two
-/// radios.
-pub(super) const ROOT_SETUP: &str = r#"modprobe hci_vhci && systemd-run --quiet --unit=beize-btvirt /run/t/btvirt -l2 && mkdir -p /run/systemd/network && printf "%s\n" "[Match]" "WLANInterfaceType=ap" "[Network]" "Address=192.168.77.1/24" "DHCPServer=yes" > /run/systemd/network/10-smoke-ap.network && networkctl reload && install -d -m 0700 /var/lib/iwd && printf "%s\n" "[Security]" "Passphrase=beize-smoke-wlan" > /var/lib/iwd/beize-smoke.psk && modprobe mac80211_hwsim radios=2"#;
+/// this boot), the two radios, and the first of them made an access point
+/// (`wifi-access-point`, root's: only beize-wireless may call iwd).
+pub(super) const ROOT_SETUP: &str = r#"modprobe hci_vhci && systemd-run --quiet --unit=beize-btvirt /run/t/btvirt -l2 && mkdir -p /run/systemd/network && printf "%s\n" "[Match]" "WLANInterfaceType=ap" "[Network]" "Address=192.168.77.1/24" "DHCPServer=yes" > /run/systemd/network/10-smoke-ap.network && networkctl reload && modprobe mac80211_hwsim radios=2 && systemd-run --quiet --unit=beize-smoke-ap /run/t/wifi-access-point beize-smoke beize-smoke-wlan"#;
 
 /// The SSID of the access point.
 const SSID: &str = "beize-smoke";
@@ -112,37 +119,72 @@ pub(super) fn bluetooth(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
-/// iwd comes with the radios; one becomes an access point, the other signs
-/// in with the saved network, and networkd gives it its address behind the
-/// cable.
-pub(super) fn wifi(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.capture(&format!(
-        "devices() {{ busctl tree net.connman.iwd --list 2>/dev/null \
-         | grep -E '^/net/connman/iwd/[0-9]+/[0-9]+$'; }}; \
-         for i in $(seq 300); do [ \"$(devices | wc -l)\" = 2 ] && break; sleep 0.2; done; \
-         systemctl is-active iwd.service; set -- $(devices); ap=$1; st=$2; \
-         busctl set-property net.connman.iwd $ap net.connman.iwd.Device Mode s ap; \
-         for i in $(seq 300); do busctl introspect net.connman.iwd $ap \
-         net.connman.iwd.AccessPoint >/dev/null 2>&1 && break; sleep 0.2; done; \
-         busctl call net.connman.iwd $ap net.connman.iwd.AccessPoint Start ss {SSID} \
-         beize-smoke-wlan; busctl call net.connman.iwd $st net.connman.iwd.Station Scan; \
-         for i in $(seq 300); do n=$(busctl tree net.connman.iwd --list | grep \"^$st/.*_psk$\"); \
-         [ -n \"$n\" ] && break; sleep 0.2; done; \
-         busctl call net.connman.iwd $n net.connman.iwd.Network Connect; \
-         echo \"BEIZE-STATION $(busctl get-property net.connman.iwd $st net.connman.iwd.Station State)\"; \
-         w=$(busctl get-property net.connman.iwd $st net.connman.iwd.Device Name | cut -d'\"' -f2); \
-         for i in $(seq 300); do ip -4 route show default dev $w | grep -q . && break; sleep 0.2; done; \
-         ip -4 route show default | sed 's/^/BEIZE-ROUTE /'; echo \"BEIZE-WLAN $w\"; \
-         networkctl status $w | grep 'Network File' | sed 's/^ */BEIZE-/'"
-    ))?;
+/// iwd comes with the radios; root made one an access point. Only
+/// beize-wireless may call iwd (ADR 0035 §7): the owner – an administrator
+/// – cannot. Through the service, from the user's service manager as the
+/// shell calls it, the station finds the network and signs in with its
+/// passphrase, which iwd asks the service's own agent for and saves;
+/// networkd gives the link its address behind the cable. Showing the saved
+/// passphrase asks for an administrator in the shell's dialog, and without
+/// a dialog to ask in (the serial console) it is refused; an administrator
+/// forgets the network without being asked.
+pub(super) fn wifi(shell: &Shell, qmp: &Path) -> Result<()> {
+    let (_, lines) = shell.capture(
+        "for i in $(seq 300); do journalctl -b -u beize-smoke-ap -o cat | grep -q '^BEIZE-AP ' \
+         && break; sleep 0.2; done; systemctl is-active iwd.service; \
+         journalctl -b -u beize-smoke-ap -o cat | grep '^BEIZE-AP '; \
+         busctl call net.connman.iwd / org.freedesktop.DBus.ObjectManager GetManagedObjects \
+         >/dev/null 2>&1; echo BEIZE-DIRECT $?",
+    )?;
     ensure!(
-        lines.iter().any(|l| l == "active"),
-        "the Wi-Fi radios should have started iwd: {lines:?}"
+        lines.iter().any(|l| l == "active") && lines.iter().any(|l| l.starts_with("BEIZE-AP ")),
+        "the Wi-Fi radios should have started iwd, and root made one an access point: {lines:?}"
     );
     ensure!(
-        lines.iter().any(|l| l == "BEIZE-STATION s \"connected\""),
-        "iwd did not sign in to its own access point with the saved network: {lines:?}"
+        lines.iter().any(|l| l == "BEIZE-DIRECT 1"),
+        "only beize-wireless may call iwd, not the owner: {lines:?}"
     );
+    say!("  ok: iwd came with the radios; the owner cannot call it, only beize-wireless");
+
+    // The network, once a scan found it.
+    wireless(shell, "Scan", "{}")?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let network = loop {
+        let wifi = wireless(shell, "Watch", "{}")?;
+        if let Some(n) = networks(&wifi).find(|n| n["name"] == SSID) {
+            break n.clone();
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "beize-wireless did not find {SSID}: {wifi}"
+        );
+        thread::sleep(Duration::from_millis(500));
+    };
+    ensure!(
+        network["known"] == false && network["security"] == "psk",
+        "{SSID} should be a new WPA network: {network}"
+    );
+    let id = network["id"].as_str().unwrap_or_default().to_owned();
+    wireless(
+        shell,
+        "Connect",
+        &format!("{{\"network\":\"{id}\",\"passphrase\":\"{PASSPHRASE}\"}}"),
+    )?;
+    let wifi = wireless(shell, "Watch", "{}")?;
+    let connected = networks(&wifi).find(|n| n["name"] == SSID).cloned();
+    ensure!(
+        wifi["connection"] == "connected"
+            && connected.is_some_and(|n| n["connected"] == true && n["known"] == true),
+        "after Connect with its passphrase the station should be connected to {SSID}, \
+         saved: {wifi}"
+    );
+    let (_, lines) = shell.capture(
+        "w=$(ip -br link | awk '/^wlan/ {print $1}' | while read l; do \
+         networkctl status $l 2>/dev/null | grep -q 'carrier\\|routable' && echo $l; done \
+         | head -n 1); for i in $(seq 300); do ip -4 route show default dev $w | grep -q . \
+         && break; sleep 0.2; done; ip -4 route show default | sed 's/^/BEIZE-ROUTE /'; \
+         echo \"BEIZE-WLAN $w\"; networkctl status $w | grep 'Network File' | sed 's/^ */BEIZE-/'",
+    )?;
     let wlan = lines
         .iter()
         .find_map(|l| l.strip_prefix("BEIZE-WLAN "))
@@ -168,10 +210,96 @@ pub(super) fn wifi(shell: &Shell) -> Result<()> {
          {routes:?}"
     );
     say!(
-        "  ok: iwd signed in to its own access point; networkd configured the Wi-Fi link \
-         behind the cable (metric 600 against 100)"
+        "  ok: through beize-wireless the station found {SSID} and signed in with its \
+         passphrase (the service's agent); networkd configured the link behind the cable \
+         (metric 600 against 100)"
     );
+
+    // Its passphrase: an administrator confirms in the shell's dialog.
+    let wifi = wireless(shell, "Watch", "{}")?;
+    let known = wifi["known"]
+        .as_array()
+        .and_then(|k| k.iter().find(|k| k["name"] == SSID))
+        .and_then(|k| k["id"].as_str())
+        .with_context(|| format!("{SSID} should be saved: {wifi}"))?
+        .to_owned();
+    let show = format!("{{\"known\":\"{known}\"}}");
+    let (status, _) = shell.capture(&format!(
+        "systemd-run --user --quiet --unit=beize-wifi-show varlinkctl --no-pager call {SOCKET} \
+         io.beize.Wireless.ShowPassword '{show}'"
+    ))?;
+    ensure!(status == 0, "could not ask for the passphrase");
+    wait_for_shell_count(shell, "polkit asks: io.beize.wireless.show-password", 1)?;
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    wait_for_shell_count(shell, "authentication: allowed", 1)?;
+    let (_, lines) = shell.capture(
+        "for i in $(seq 300); do journalctl --user -b -u beize-wifi-show -o cat \
+         | grep -q passphrase && break; sleep 0.2; done; \
+         journalctl --user -b -u beize-wifi-show -o cat",
+    )?;
+    // The reply as JSON, however varlinkctl lays it out (compact without
+    // a terminal).
+    ensure!(
+        lines.iter().any(|l| {
+            serde_json::from_str::<Value>(l).is_ok_and(|v| v["passphrase"] == PASSPHRASE)
+        }),
+        "after the administrator's password the service should show {SSID}'s passphrase: \
+         {lines:?}"
+    );
+    // Without a dialog to ask in – the serial console has no agent –
+    // polkit cannot ask, and the passphrase stays.
+    let (status, lines) = shell.capture(&format!(
+        "varlinkctl --no-pager call {SOCKET} io.beize.Wireless.ShowPassword '{show}' 2>&1"
+    ))?;
+    ensure!(
+        status != 0
+            && lines
+                .iter()
+                .any(|l| l.contains("io.beize.Wireless.NotAuthorized"))
+            && !lines.iter().any(|l| l.contains(PASSPHRASE)),
+        "without an administrator's confirmation the passphrase must stay: {lines:?}"
+    );
+    say!(
+        "  ok: the saved passphrase came only after an administrator's password in the \
+         shell's dialog; without a dialog it was refused"
+    );
+
+    // An administrator forgets it without being asked.
+    wireless(shell, "Forget", &show)?;
+    let wifi = wireless(shell, "Watch", "{}")?;
+    ensure!(
+        wifi["known"].as_array().is_some_and(Vec::is_empty),
+        "an administrator should forget {SSID} without a dialog: {wifi}"
+    );
+    ensure!(
+        shell_count(shell, "polkit asks: io.beize.wireless.forget")? == 0,
+        "forgetting asked an administrator: {wifi}"
+    );
+    say!("  ok: the administrator forgot {SSID} without a dialog");
     Ok(())
+}
+
+/// beize-wireless' socket.
+const SOCKET: &str = "/run/beize-wireless/io.beize.Wireless";
+/// The access point's passphrase (`ROOT_SETUP`).
+const PASSPHRASE: &str = "beize-smoke-wlan";
+
+/// Calls `method` of beize-wireless with `parameters`, from the owner's
+/// service manager as the shell does – polkit takes the display session
+/// for it –; its reply's parameters.
+fn wireless(shell: &Shell, method: &str, parameters: &str) -> Result<Value> {
+    let (status, lines) = shell.capture(&format!(
+        "systemd-run --user --wait --pipe --quiet varlinkctl --no-pager call {SOCKET} \
+         io.beize.Wireless.{method} '{parameters}' 2>&1"
+    ))?;
+    let text = lines.join("\n");
+    ensure!(status == 0, "beize-wireless {method}: {text}");
+    serde_json::from_str(&text).with_context(|| format!("beize-wireless {method}: {text}"))
+}
+
+/// The networks of a `Watch` reply.
+fn networks(wifi: &Value) -> impl Iterator<Item = &Value> {
+    wifi["networks"].as_array().into_iter().flatten()
 }
 
 /// What a red run needs to see.

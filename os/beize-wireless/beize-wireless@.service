@@ -1,0 +1,53 @@
+[Unit]
+Description=Beize's Wi-Fi service, one caller
+Documentation=file:/usr/lib/beize/beize-wirelessd
+
+[Service]
+ExecStart=/usr/lib/beize/beize-wirelessd
+StandardInput=socket
+# Not inherited from stdin: the connection carries only the protocol.
+StandardOutput=journal
+StandardError=journal
+# A fixed system user (sysusers.d/beize-wireless.conf), not a dynamic one:
+# Beize's bus policy for iwd lets only it call iwd, and the polkit actions
+# name it as their owner, so polkitd answers it for its callers
+# (`may_identity_check_authorization`).
+User=beize-wireless
+# Sandbox (images/desktop/security.toml). Its one right: reading a saved
+# network's profile for ShowPassword (iwd's profiles are root's,
+# /var/lib/iwd 0700), after polkit asked for an administrator. With it the
+# service could read any file it sees, so it sees almost none: /etc and
+# /var are empty but for /var/lib/iwd, read-only; /run but for the system
+# bus' socket; no home. It reaches the bus only (AF_UNIX, no network).
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+TemporaryFileSystem=/etc:ro /var:ro /run:ro
+BindReadOnlyPaths=-/var/lib/iwd
+BindPaths=/run/dbus/system_bus_socket
+DeviceAllow=
+IPAddressDeny=any
+PrivateDevices=yes
+PrivateIPC=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0077

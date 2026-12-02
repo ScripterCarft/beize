@@ -318,6 +318,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "beize-wireless"
+version = "0.1.0"
+dependencies = [
+ "beize-systemd",
+ "beize-varlink",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,637 @@
+//! iwd as the service sees it: its objects, kept current by its signals –
+//! each read once (`GetManagedObjects`) and then changed field by field,
+//! never read whole again (ADR 0035 §5) –, and the calls the owner's table
+//! allows. iwd is followed by its name on the bus and never activated: it
+//! starts with the first Wi-Fi radio (`80-beize-iwd.rules`).
+
+use std::os::fd::BorrowedFd;
+
+use beize_systemd::bus::{Bus, Error, Event, Value, Wait};
+use beize_varlink::Secret;
+use beize_wireless::{Connection, Known, Network, Security, Wifi};
+
+const IWD: &str = "net.connman.iwd";
+const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
+const DEVICE: &str = "net.connman.iwd.Device";
+const STATION: &str = "net.connman.iwd.Station";
+const NETWORK: &str = "net.connman.iwd.Network";
+const KNOWN: &str = "net.connman.iwd.KnownNetwork";
+const AGENT_MANAGER: &str = "net.connman.iwd.AgentManager";
+const AGENT: &str = "net.connman.iwd.Agent";
+/// This process' agent, asked for the passphrase of its own `Connect` only
+/// (`agent.c`, `get_agent`: the agent of the call's sender).
+const AGENT_PATH: &str = "/io/beize/wireless/agent";
+/// What the agent answers when it has no passphrase (iwd's agent API).
+const CANCELED: &str = "net.connman.iwd.Agent.Error.Canceled";
+
+/// The match rules: iwd's owner, its objects coming and going, their
+/// properties changing.
+const RULES: [&str; 3] = [
+    "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus',\
+     interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='net.connman.iwd'",
+    "type='signal',sender='net.connman.iwd',path='/',interface='org.freedesktop.DBus.ObjectManager'",
+    "type='signal',sender='net.connman.iwd',interface='org.freedesktop.DBus.Properties',\
+     member='PropertiesChanged',path_namespace='/net/connman/iwd'",
+];
+
+/// Why a call did not act.
+pub enum Refused {
+    /// No such network or saved network (any more).
+    NoSuch(&'static str),
+    /// iwd said no: its error.
+    Iwd(Error),
+    /// The bus failed.
+    Bus(String),
+}
+
+struct Device {
+    path: String,
+    powered: bool,
+    station: bool,
+}
+
+/// On the device's own object.
+struct Station {
+    path: String,
+    state: Connection,
+    scanning: bool,
+}
+
+struct Net {
+    path: String,
+    name: String,
+    security: Option<Security>,
+    connected: bool,
+    known: bool,
+}
+
+struct Saved {
+    path: String,
+    name: String,
+    security: Option<Security>,
+}
+
+#[derive(Default)]
+struct Objects {
+    devices: Vec<Device>,
+    stations: Vec<Station>,
+    networks: Vec<Net>,
+    known: Vec<Saved>,
+    /// The networks of the last scan in iwd's order, with their signal in
+    /// 100 × dBm (`Station.GetOrderedNetworks`).
+    ranked: Vec<(String, i16)>,
+}
+
+/// iwd on the system bus.
+pub struct Iwd {
+    bus: Bus,
+    owner: Option<String>,
+    objects: Objects,
+}
+
+impl Iwd {
+    /// On the system bus: the agent's object, the matches, iwd's owner and
+    /// its objects if it runs.
+    pub fn new() -> Result<Iwd, String> {
+        let mut bus = Bus::system()?;
+        bus.export(AGENT_PATH, AGENT)
+            .map_err(|e| format!("the agent's object: {e}"))?;
+        for rule in RULES {
+            bus.add_match(rule)
+                .map_err(|e| format!("watching iwd: {e}"))?;
+        }
+        let owner = bus
+            .call(
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "GetNameOwner",
+                &[Value::str(IWD)],
+            )
+            .ok()
+            .and_then(|r| r.first().and_then(Value::as_str).map(str::to_owned));
+        let mut iwd = Iwd {
+            bus,
+            owner: None,
+            objects: Objects::default(),
+        };
+        iwd.owner_is(owner);
+        Ok(iwd)
+    }
+
+    /// The bus, for polkit.
+    pub fn bus(&self) -> &Bus {
+        &self.bus
+    }
+
+    /// Readable when something arrived.
+    pub fn fd(&self) -> Option<BorrowedFd<'_>> {
+        self.bus.fd()
+    }
+
+    /// Handles what arrived. An error: the connection is gone.
+    pub fn process(&mut self) -> Result<(), String> {
+        let events = self.bus.process()?;
+        for event in events {
+            match event {
+                Event::Signal(signal) if signal.member == "NameOwnerChanged" => {
+                    let owner = signal.args.get(2).and_then(Value::as_str);
+                    self.owner_is(owner.filter(|o| !o.is_empty()).map(str::to_owned));
+                }
+                Event::Signal(signal) if Some(&signal.sender) == self.owner.as_ref() => {
+                    if self
+                        .objects
+                        .signal(&signal.member, &signal.path, &signal.args)
+                    {
+                        self.rank();
+                    }
+                }
+                // No passphrase outside a `Connect` of this process.
+                Event::Call(call) if call.interface == AGENT => {
+                    agent_answer(call, self.owner.as_deref(), None);
+                }
+                Event::Call(call) => call.fail("org.freedesktop.DBus.Error.UnknownMethod", ""),
+                _ => {}
+            }
+        }
+        self.bus.flush();
+        Ok(())
+    }
+
+    /// The Wi-Fi as shown: the first station's device, its networks in
+    /// iwd's order, the saved ones by name.
+    pub fn wifi(&self) -> Wifi {
+        let o = &self.objects;
+        let Some(station) = o.stations.first() else {
+            return Wifi::default();
+        };
+        let device = o.devices.iter().find(|d| d.path == station.path);
+        let network = |n: &Net, signal: i16| {
+            Some(Network {
+                id: n.path.clone(),
+                name: n.name.clone(),
+                security: n.security?,
+                signal: bars(signal),
+                known: n.known,
+                connected: n.connected,
+            })
+        };
+        // The ranked ones, then any the last scan did not rank yet.
+        let mut networks: Vec<Network> = o
+            .ranked
+            .iter()
+            .filter_map(|(path, signal)| {
+                let n = o.networks.iter().find(|n| n.path == *path)?;
+                network(n, *signal)
+            })
+            .collect();
+        for n in &o.networks {
+            if n.path.starts_with(&station.path) && !networks.iter().any(|m| m.id == n.path) {
+                networks.extend(network(n, i16::MIN));
+            }
+        }
+        let mut known: Vec<Known> = o
+            .known
+            .iter()
+            .filter_map(|k| {
+                Some(Known {
+                    id: k.path.clone(),
+                    name: k.name.clone(),
+                    security: k.security?,
+                })
+            })
+            .collect();
+        known.sort_by_key(|k| k.name.to_lowercase());
+        Wifi {
+            present: device.is_some_and(|d| d.station),
+            powered: device.is_some_and(|d| d.powered),
+            connection: station.state,
+            scanning: station.scanning,
+            networks,
+            known,
+        }
+    }
+
+    /// The saved network `known`: its name and security.
+    pub fn saved(&self, known: &str) -> Option<(String, Security)> {
+        let k = self.objects.known.iter().find(|k| k.path == known)?;
+        Some((k.name.clone(), k.security?))
+    }
+
+    /// Look for networks; one already under way is as good.
+    pub fn scan(&mut self) -> Result<(), Refused> {
+        let station = self.station()?;
+        match self.call((&station, STATION), "Scan", &[], Wait::Default) {
+            Err(Refused::Iwd(e)) if e.name == "net.connman.iwd.InProgress" => Ok(()),
+            other => other.map(drop),
+        }
+    }
+
+    pub fn disconnect(&mut self) -> Result<(), Refused> {
+        let station = self.station()?;
+        // As long as iwd takes to leave the network.
+        self.call((&station, STATION), "Disconnect", &[], Wait::Service)
+            .map(drop)
+    }
+
+    pub fn forget(&mut self, known: &str) -> Result<(), Refused> {
+        if !self.objects.known.iter().any(|k| k.path == known) {
+            return Err(Refused::NoSuch("no such saved network"));
+        }
+        self.call((known, KNOWN), "Forget", &[], Wait::Default)
+            .map(drop)
+    }
+
+    /// Connects to `network`; iwd asks this process' agent for a new
+    /// protected network's passphrase, which it then saves. Waits as long as
+    /// iwd takes: it ends a connection by its own deadlines.
+    pub fn connect(&mut self, network: &str, passphrase: Option<&Secret>) -> Result<(), Refused> {
+        if !self.objects.networks.iter().any(|n| n.path == network) {
+            return Err(Refused::NoSuch("no such network in range"));
+        }
+        let owner = self.owner.clone();
+        if passphrase.is_some() {
+            self.call(
+                ("/net/connman/iwd", AGENT_MANAGER),
+                "RegisterAgent",
+                &[Value::path(AGENT_PATH)],
+                Wait::Default,
+            )?;
+        }
+        let result = self.connect_with(network, owner.as_deref(), passphrase);
+        if passphrase.is_some() {
+            // Gone with this process anyway; told, so iwd forgets it now.
+            let _ = self.call(
+                ("/net/connman/iwd", AGENT_MANAGER),
+                "UnregisterAgent",
+                &[Value::path(AGENT_PATH)],
+                Wait::Default,
+            );
+        }
+        result
+    }
+
+    fn connect_with(
+        &mut self,
+        network: &str,
+        owner: Option<&str>,
+        passphrase: Option<&Secret>,
+    ) -> Result<(), Refused> {
+        let cookie = self
+            .bus
+            .call_async((IWD, network, NETWORK), "Connect", &[], Wait::Service)
+            .map_err(Refused::Bus)?;
+        loop {
+            self.bus.flush();
+            self.bus.wait().map_err(Refused::Bus)?;
+            for event in self.bus.process().map_err(Refused::Bus)? {
+                match event {
+                    Event::Reply { cookie: c, result } if c == cookie => {
+                        return result.map(drop).map_err(Refused::Iwd);
+                    }
+                    Event::Call(call) if call.interface == AGENT => {
+                        agent_answer(call, owner, passphrase);
+                    }
+                    Event::Call(call) => {
+                        call.fail("org.freedesktop.DBus.Error.UnknownMethod", "");
+                    }
+                    Event::Signal(signal) if Some(&signal.sender) == self.owner.as_ref() => {
+                        self.objects
+                            .signal(&signal.member, &signal.path, &signal.args);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn station(&self) -> Result<String, Refused> {
+        self.objects
+            .stations
+            .first()
+            .map(|s| s.path.clone())
+            .ok_or(Refused::NoSuch("no Wi-Fi device"))
+    }
+
+    fn call(
+        &self,
+        (path, interface): (&str, &str),
+        member: &str,
+        args: &[Value],
+        wait: Wait,
+    ) -> Result<Vec<Value>, Refused> {
+        self.bus
+            .call_within((IWD, path, interface), member, args, wait)
+            .map_err(Refused::Iwd)
+    }
+
+    /// iwd's name has `owner` now: what the old one had goes; a new one is
+    /// read whole, once – the matches stand already, so every change after
+    /// the reply comes as a signal.
+    fn owner_is(&mut self, owner: Option<String>) {
+        if self.owner == owner {
+            return;
+        }
+        self.owner = owner;
+        self.objects = Objects::default();
+        if self.owner.is_none() {
+            return;
+        }
+        match self.bus.call_within(
+            (IWD, "/", OBJECT_MANAGER),
+            "GetManagedObjects",
+            &[],
+            Wait::Default,
+        ) {
+            Ok(reply) => {
+                if let Some(objects) = reply.first() {
+                    for (path, interfaces) in objects.entries() {
+                        if let Some(path) = path.as_str() {
+                            self.objects.added(path, interfaces);
+                        }
+                    }
+                }
+                self.rank();
+            }
+            Err(e) => eprintln!("beize-wirelessd: iwd's objects: {e}"),
+        }
+    }
+
+    /// The networks in iwd's order after a scan, with their signal.
+    fn rank(&mut self) {
+        let Some(station) = self.objects.stations.first().map(|s| s.path.clone()) else {
+            self.objects.ranked.clear();
+            return;
+        };
+        let ranked = self.call(
+            (&station, STATION),
+            "GetOrderedNetworks",
+            &[],
+            Wait::Default,
+        );
+        self.objects.ranked = match ranked {
+            Ok(reply) => reply
+                .first()
+                .map(Value::items)
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(|pair| {
+                    let fields = pair.items();
+                    let path = fields.first()?.as_str()?.to_owned();
+                    let signal = fields.get(1)?.as_i64()?;
+                    Some((path, i16::try_from(signal).unwrap_or(i16::MIN)))
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+    }
+}
+
+impl Objects {
+    /// A signal of iwd's at `path`. Whether the networks' ranking is due
+    /// again: one came or went, or a scan ended.
+    fn signal(&mut self, member: &str, path: &str, args: &[Value]) -> bool {
+        match member {
+            "InterfacesAdded" => {
+                let (Some(path), Some(interfaces)) =
+                    (args.first().and_then(Value::as_str), args.get(1))
+                else {
+                    return false;
+                };
+                self.added(path, interfaces);
+                interfaces.get(NETWORK).is_some() || interfaces.get(STATION).is_some()
+            }
+            "InterfacesRemoved" => {
+                let (Some(path), Some(gone)) = (args.first().and_then(Value::as_str), args.get(1))
+                else {
+                    return false;
+                };
+                let gone = gone.str_list();
+                let has = |name: &str| gone.iter().any(|g| g == name);
+                if has(DEVICE) {
+                    self.devices.retain(|d| d.path != path);
+                }
+                if has(STATION) {
+                    self.stations.retain(|s| s.path != path);
+                }
+                if has(NETWORK) {
+                    self.networks.retain(|n| n.path != path);
+                }
+                if has(KNOWN) {
+                    self.known.retain(|k| k.path != path);
+                }
+                has(NETWORK) || has(STATION)
+            }
+            "PropertiesChanged" => {
+                let (Some(interface), Some(changed)) =
+                    (args.first().and_then(Value::as_str), args.get(1))
+                else {
+                    return false;
+                };
+                self.changed(interface, path, changed)
+            }
+            _ => false,
+        }
+    }
+
+    /// The object at `path` with `interfaces` (`a{sa{sv}}`) came.
+    fn added(&mut self, path: &str, interfaces: &Value) {
+        for (interface, properties) in interfaces.entries() {
+            let Some(interface) = interface.as_str() else {
+                continue;
+            };
+            let text = |key: &str| {
+                properties
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let flag = |key: &str| properties.get(key).and_then(Value::as_bool) == Some(true);
+            match interface {
+                DEVICE => self.devices.push(Device {
+                    path: path.to_owned(),
+                    powered: flag("Powered"),
+                    station: text("Mode") == "station",
+                }),
+                STATION => self.stations.push(Station {
+                    path: path.to_owned(),
+                    state: Connection::of(&text("State")),
+                    scanning: flag("Scanning"),
+                }),
+                NETWORK => self.networks.push(Net {
+                    path: path.to_owned(),
+                    name: text("Name"),
+                    security: Security::of(&text("Type")),
+                    connected: flag("Connected"),
+                    known: properties.get("KnownNetwork").is_some(),
+                }),
+                KNOWN => self.known.push(Saved {
+                    path: path.to_owned(),
+                    name: text("Name"),
+                    security: Security::of(&text("Type")),
+                }),
+                _ => {}
+            }
+        }
+    }
+
+    /// `interface` of `path` changed its properties: the fields shown.
+    /// Whether the networks' ranking is due again (a scan ended).
+    fn changed(&mut self, interface: &str, path: &str, changed: &Value) -> bool {
+        let flag = |key: &str| changed.get(key).and_then(Value::as_bool);
+        match interface {
+            DEVICE => {
+                if let Some(d) = self.devices.iter_mut().find(|d| d.path == path) {
+                    if let Some(on) = flag("Powered") {
+                        d.powered = on;
+                    }
+                    if let Some(mode) = changed.get("Mode").and_then(Value::as_str) {
+                        d.station = mode == "station";
+                    }
+                }
+                false
+            }
+            STATION => {
+                let Some(s) = self.stations.iter_mut().find(|s| s.path == path) else {
+                    return false;
+                };
+                if let Some(state) = changed.get("State").and_then(Value::as_str) {
+                    s.state = Connection::of(state);
+                }
+                flag("Scanning").is_some_and(|scanning| {
+                    let ended = s.scanning && !scanning;
+                    s.scanning = scanning;
+                    ended
+                })
+            }
+            NETWORK => {
+                if let Some(n) = self.networks.iter_mut().find(|n| n.path == path) {
+                    if let Some(connected) = flag("Connected") {
+                        n.connected = connected;
+                    }
+                    if changed.get("KnownNetwork").is_some() {
+                        n.known = true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Answers a call to the agent: only iwd may ask, and only for the passphrase
+/// this process was given; anything else is cancelled.
+fn agent_answer(
+    call: beize_systemd::bus::Incoming,
+    owner: Option<&str>,
+    passphrase: Option<&Secret>,
+) {
+    if owner != Some(call.sender.as_str()) {
+        call.fail("org.freedesktop.DBus.Error.AccessDenied", "not iwd");
+        return;
+    }
+    match (call.member.as_str(), passphrase) {
+        ("RequestPassphrase", Some(passphrase)) => {
+            call.reply(&[Value::str(passphrase.expose())]);
+        }
+        ("Release" | "Cancel", _) => call.reply(&[]),
+        _ => call.fail(CANCELED, "no passphrase here"),
+    }
+}
+
+/// Signal bars from 100 × dBm, by iwd's own client's steps (iwctl
+/// `station.c`, `-6000`, `-6700`, `-7500`); none for a network not yet
+/// ranked.
+fn bars(signal: i16) -> u8 {
+    match signal {
+        s if s >= -6000 => 4,
+        s if s >= -6700 => 3,
+        s if s >= -7500 => 2,
+        i16::MIN => 0,
+        _ => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signal_bars_follow_iwds_client() {
+        assert_eq!(bars(-5000), 4);
+        assert_eq!(bars(-6500), 3);
+        assert_eq!(bars(-7000), 2);
+        assert_eq!(bars(-9000), 1);
+        assert_eq!(bars(i16::MIN), 0);
+    }
+
+    fn props(entries: Vec<(&str, Value)>) -> Value {
+        Value::dict(entries)
+    }
+
+    #[test]
+    fn objects_follow_iwds_signals() {
+        let mut o = Objects::default();
+        let device = "/net/connman/iwd/0/3";
+        let network = "/net/connman/iwd/0/3/486f6d65_psk";
+        let interfaces = Value::Array(
+            "{sa{sv}}".into(),
+            vec![
+                Value::Entry(
+                    Box::new(Value::str(DEVICE)),
+                    Box::new(props(vec![
+                        ("Powered", Value::Bool(true)),
+                        ("Mode", Value::str("station")),
+                    ])),
+                ),
+                Value::Entry(
+                    Box::new(Value::str(STATION)),
+                    Box::new(props(vec![("State", Value::str("disconnected"))])),
+                ),
+            ],
+        );
+        assert!(o.signal("InterfacesAdded", "/", &[Value::path(device), interfaces]));
+        let net = Value::Array(
+            "{sa{sv}}".into(),
+            vec![Value::Entry(
+                Box::new(Value::str(NETWORK)),
+                Box::new(props(vec![
+                    ("Name", Value::str("Home")),
+                    ("Type", Value::str("psk")),
+                    ("Connected", Value::Bool(false)),
+                ])),
+            )],
+        );
+        assert!(o.signal("InterfacesAdded", "/", &[Value::path(network), net]));
+        assert_eq!(o.networks[0].name, "Home");
+        assert!(!o.networks[0].known);
+        // A scan's end asks for the ranking again; a state change does not.
+        let scanning = |on: bool| {
+            vec![
+                Value::str(STATION),
+                props(vec![("Scanning", Value::Bool(on))]),
+                Value::Array("s".into(), vec![]),
+            ]
+        };
+        assert!(!o.signal("PropertiesChanged", device, &scanning(true)));
+        assert!(o.signal("PropertiesChanged", device, &scanning(false)));
+        let connected = vec![
+            Value::str(NETWORK),
+            props(vec![
+                ("Connected", Value::Bool(true)),
+                ("KnownNetwork", Value::path("/net/connman/iwd/486f6d65_psk")),
+            ]),
+            Value::Array("s".into(), vec![]),
+        ];
+        assert!(!o.signal("PropertiesChanged", network, &connected));
+        assert!(o.networks[0].connected && o.networks[0].known);
+        let gone = vec![
+            Value::path(network),
+            Value::Array("s".into(), vec![Value::str(NETWORK)]),
+        ];
+        assert!(o.signal("InterfacesRemoved", "/", &gone));
+        assert!(o.networks.is_empty());
+    }
+}

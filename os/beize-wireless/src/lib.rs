@@ -1,0 +1,461 @@
+//! `beize-wireless`: Wi-Fi for Beize behind rights per action (ADR 0035 §7).
+//!
+//! iwd grants whoever may talk to it every method (`iwd-dbus.conf`: groups
+//! `netdev` and `wheel`, no polkit), DPP among them, which hands the
+//! connected network's passphrase to a device one brings along. So only
+//! this service talks to iwd – Beize's bus policy for iwd lets no one else
+//! – and it offers exactly what the owner's table allows, each action
+//! checked with polkit for the calling process: as NetworkManager has a
+//! polkit action per operation, and as macOS' control center asks
+//! `airportd` over XPC. The shell is only the surface (ADR 0035 §6.3).
+//!
+//! `beize-wirelessd` (`src/bin`) answers at [`SOCKET`], one process per
+//! connection (`beize-wireless.socket`, `Accept=yes`) like the device
+//! service: `Watch` with `more` gives the Wi-Fi as it is and again whenever
+//! something shown changed; `Scan`, `Connect`, `Disconnect`, `Forget` and
+//! `ShowPassword` act. By hand:
+//!
+//! ```sh
+//! varlinkctl call --more /run/beize-wireless/io.beize.Wireless io.beize.Wireless.Watch '{}'
+//! ```
+//!
+//! This library is what both sides share: the model and the protocol.
+
+use std::fmt;
+
+use beize_varlink::Secret;
+use beize_varlink::json::{self, Json};
+
+/// The service's interface.
+pub const INTERFACE: &str = "io.beize.Wireless";
+/// Where it listens: its own directory, as the device service's.
+pub const SOCKET: &str = "/run/beize-wireless/io.beize.Wireless";
+/// The longest call read: `Connect` with an object path and a passphrase
+/// of at most 63 characters (WPA), each escaped up to six times as long.
+pub const MAX_CALL: usize = 4096;
+
+/// How a network is secured, as iwd names it (`Network.Type`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Security {
+    Open,
+    /// WPA2/WPA3 Personal: a passphrase.
+    Psk,
+    /// WPA-Enterprise (eduroam), and Hotspot 2.0.
+    Enterprise,
+    Wep,
+}
+
+impl Security {
+    /// From iwd's name; one it does not know yet is none of them.
+    pub fn of(iwd: &str) -> Option<Security> {
+        match iwd {
+            "open" => Some(Security::Open),
+            "psk" => Some(Security::Psk),
+            "8021x" | "hotspot" => Some(Security::Enterprise),
+            "wep" => Some(Security::Wep),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Security::Open => "open",
+            Security::Psk => "psk",
+            Security::Enterprise => "8021x",
+            Security::Wep => "wep",
+        }
+    }
+}
+
+/// Where the station is, as iwd says it (`Station.State`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Connection {
+    #[default]
+    Disconnected,
+    Connecting,
+    Connected,
+    Roaming,
+    Disconnecting,
+}
+
+impl Connection {
+    pub fn of(iwd: &str) -> Connection {
+        match iwd {
+            "connecting" => Connection::Connecting,
+            "connected" => Connection::Connected,
+            "roaming" => Connection::Roaming,
+            "disconnecting" => Connection::Disconnecting,
+            _ => Connection::Disconnected,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Connection::Disconnected => "disconnected",
+            Connection::Connecting => "connecting",
+            Connection::Connected => "connected",
+            Connection::Roaming => "roaming",
+            Connection::Disconnecting => "disconnecting",
+        }
+    }
+}
+
+/// A network in range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Network {
+    /// What the service knows it by (iwd's object path).
+    pub id: String,
+    pub name: String,
+    pub security: Security,
+    /// 0 to 4 bars, by iwd's own client's steps (iwctl `station.c`).
+    pub signal: u8,
+    /// Saved: it connects without a passphrase.
+    pub known: bool,
+    pub connected: bool,
+}
+
+/// A saved network, in range or not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    pub id: String,
+    pub name: String,
+    pub security: Security,
+}
+
+/// The Wi-Fi as shown.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wifi {
+    /// iwd runs and has a device in station mode.
+    pub present: bool,
+    pub powered: bool,
+    pub connection: Connection,
+    pub scanning: bool,
+    /// In iwd's order (its rank: known first, then by signal); a list that
+    /// is open reorders only when it opens again (ADR 0035 §7).
+    pub networks: Vec<Network>,
+    /// By name.
+    pub known: Vec<Known>,
+}
+
+impl Wifi {
+    /// The network connected to, if any.
+    pub fn connected(&self) -> Option<&Network> {
+        self.networks.iter().find(|n| n.connected)
+    }
+}
+
+/// For the journal and the tests: `none`, or `on, connected to Home; 3
+/// networks, 1 known`.
+impl fmt::Display for Wifi {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if !self.present {
+            return f.write_str("none");
+        }
+        f.write_str(if self.powered { "on" } else { "off" })?;
+        match self.connected() {
+            Some(n) => write!(f, ", {} to {}", self.connection.name(), n.name)?,
+            None => write!(f, ", {}", self.connection.name())?,
+        }
+        if self.scanning {
+            f.write_str(", scanning")?;
+        }
+        write!(
+            f,
+            "; {} networks, {} known",
+            self.networks.len(),
+            self.known.len()
+        )
+    }
+}
+
+/// A call to the service.
+#[derive(Debug)]
+pub enum Call {
+    /// The Wi-Fi; with `more` again whenever something shown changed. A
+    /// `oneway` call wants no reply.
+    Watch {
+        more: bool,
+        oneway: bool,
+    },
+    /// Look for networks now.
+    Scan,
+    /// Connect to the network `network`; a new protected one with the
+    /// passphrase, which iwd then saves for everyone.
+    Connect {
+        network: String,
+        passphrase: Option<Secret>,
+    },
+    Disconnect,
+    /// Forget the saved network `known`.
+    Forget {
+        known: String,
+    },
+    /// The saved network `known`'s passphrase.
+    ShowPassword {
+        known: String,
+    },
+}
+
+impl Call {
+    /// Its polkit action (`io.beize.wireless.policy`), and whether polkit
+    /// may ask the person first; none for reading.
+    pub fn action(&self) -> Option<(&'static str, bool)> {
+        match self {
+            Call::Watch { .. } => None,
+            Call::Scan | Call::Connect { .. } | Call::Disconnect => {
+                Some(("io.beize.wireless.connect", false))
+            }
+            Call::Forget { .. } => Some(("io.beize.wireless.forget", true)),
+            Call::ShowPassword { .. } => Some(("io.beize.wireless.show-password", true)),
+        }
+    }
+}
+
+/// The call in `request`, or the Varlink error to answer with.
+pub fn call(request: &str) -> Result<Call, &'static str> {
+    const INVALID: &str = "org.varlink.service.InvalidParameter";
+    // It may carry a passphrase: sd-json erases its copies.
+    let Ok(json) = Json::parse(request, true) else {
+        return Err(INVALID);
+    };
+    let request = json.object();
+    let parameters = request.object("parameters");
+    let text = |key: &str| {
+        parameters
+            .as_ref()
+            .and_then(|p| p.str(key))
+            .filter(|s| !s.is_empty())
+    };
+    let id = |key: &str| text(key).map(str::to_owned).ok_or(INVALID);
+    match beize_varlink::method(request, INTERFACE) {
+        Some("Watch") => Ok(Call::Watch {
+            more: request.bool("more").unwrap_or(false),
+            oneway: request.bool("oneway").unwrap_or(false),
+        }),
+        Some("Scan") => Ok(Call::Scan),
+        Some("Connect") => Ok(Call::Connect {
+            network: id("network")?,
+            passphrase: text("passphrase").map(|p| Secret::new(p.to_owned())),
+        }),
+        Some("Disconnect") => Ok(Call::Disconnect),
+        Some("Forget") => Ok(Call::Forget {
+            known: id("known")?,
+        }),
+        Some("ShowPassword") => Ok(Call::ShowPassword {
+            known: id("known")?,
+        }),
+        _ => Err("org.varlink.service.MethodNotFound"),
+    }
+}
+
+/// The reply to `Watch`: the Wi-Fi; `continues` while more follow.
+pub fn reply(wifi: &Wifi, continues: bool) -> String {
+    let networks: Vec<String> = wifi
+        .networks
+        .iter()
+        .map(|n| {
+            format!(
+                "{{\"id\":{},\"name\":{},\"security\":\"{}\",\"signal\":{},\"known\":{},\
+                 \"connected\":{}}}",
+                json::string(&n.id),
+                json::string(&n.name),
+                n.security.name(),
+                n.signal,
+                n.known,
+                n.connected
+            )
+        })
+        .collect();
+    let known: Vec<String> = wifi
+        .known
+        .iter()
+        .map(|k| {
+            format!(
+                "{{\"id\":{},\"name\":{},\"security\":\"{}\"}}",
+                json::string(&k.id),
+                json::string(&k.name),
+                k.security.name()
+            )
+        })
+        .collect();
+    format!(
+        "{{\"parameters\":{{\"present\":{},\"powered\":{},\"connection\":\"{}\",\
+         \"scanning\":{},\"networks\":[{}],\"known\":[{}]}}{}}}",
+        wifi.present,
+        wifi.powered,
+        wifi.connection.name(),
+        wifi.scanning,
+        networks.join(","),
+        known.join(","),
+        if continues { ",\"continues\":true" } else { "" }
+    )
+}
+
+/// The reply to a call that acted.
+pub fn done_reply() -> String {
+    "{\"parameters\":{}}".into()
+}
+
+/// The reply to `ShowPassword`; it carries the secret.
+pub fn password_reply(passphrase: &str) -> Secret {
+    Secret::new(format!(
+        "{{\"parameters\":{{\"passphrase\":{}}}}}",
+        json::string(passphrase)
+    ))
+}
+
+/// An error of the interface (`NotAuthorized`, `NoSuchNetwork`, `Failed`),
+/// or a Varlink one by its full name; `reason` for the journal and the
+/// person.
+pub fn error_reply(error: &str, reason: &str) -> String {
+    if error.contains('.') {
+        format!(
+            "{{\"error\":{},\"parameters\":{{\"reason\":{}}}}}",
+            json::string(error),
+            json::string(reason)
+        )
+    } else {
+        beize_varlink::error_message(INTERFACE, error, reason)
+    }
+}
+
+/// What an unprivileged caller sends the service before polkit is asked:
+/// Varlink messages and the calls in them, read as `beize-wirelessd` reads
+/// them. For the fuzzer (fuzz/) and its regression test; panics only on a
+/// bug.
+#[doc(hidden)]
+pub fn fuzz_request(bytes: &[u8]) {
+    let mut stream = bytes;
+    while let Ok(Some(message)) = beize_varlink::read_message(&mut stream, MAX_CALL) {
+        if let Ok(call) = call(message.expose()) {
+            let _ = call.action();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> Result<Call, &'static str> {
+        call(text)
+    }
+
+    #[test]
+    fn reads_each_call_and_its_action() {
+        let watch =
+            parse("{\"method\":\"io.beize.Wireless.Watch\",\"parameters\":{},\"more\":true}")
+                .unwrap();
+        assert!(matches!(
+            watch,
+            Call::Watch {
+                more: true,
+                oneway: false
+            }
+        ));
+        assert_eq!(watch.action(), None);
+
+        let connect = parse(
+            "{\"method\":\"io.beize.Wireless.Connect\",\"parameters\":\
+             {\"network\":\"/net/connman/iwd/0/3/486f6d65_psk\",\"passphrase\":\"se\\\"cret\"}}",
+        )
+        .unwrap();
+        let Call::Connect {
+            network,
+            passphrase,
+        } = &connect
+        else {
+            panic!("{connect:?}");
+        };
+        assert_eq!(network, "/net/connman/iwd/0/3/486f6d65_psk");
+        assert_eq!(passphrase.as_ref().map(Secret::expose), Some("se\"cret"));
+        assert_eq!(connect.action(), Some(("io.beize.wireless.connect", false)));
+
+        let forget =
+            parse("{\"method\":\"io.beize.Wireless.Forget\",\"parameters\":{\"known\":\"/k\"}}")
+                .unwrap();
+        assert_eq!(forget.action(), Some(("io.beize.wireless.forget", true)));
+        let show = parse(
+            "{\"method\":\"io.beize.Wireless.ShowPassword\",\"parameters\":{\"known\":\"/k\"}}",
+        )
+        .unwrap();
+        assert_eq!(
+            show.action(),
+            Some(("io.beize.wireless.show-password", true))
+        );
+    }
+
+    /// Every input the fuzzer keeps (fuzz/corpus, and what once crashed in
+    /// fuzz/regressions) runs on every test, without a fuzzer.
+    #[test]
+    fn fuzz_inputs_still_pass() {
+        let fuzz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz");
+        let mut inputs = 0;
+        for dir in ["corpus/wireless_request", "regressions/wireless_request"] {
+            for entry in std::fs::read_dir(fuzz.join(dir)).into_iter().flatten() {
+                fuzz_request(&std::fs::read(entry.unwrap().path()).unwrap());
+                inputs += 1;
+            }
+        }
+        assert!(inputs > 0);
+    }
+
+    #[test]
+    fn refuses_what_is_not_a_call_of_it() {
+        assert_eq!(
+            parse("{\"method\":\"io.beize.Wireless.StartConfigurator\"}").unwrap_err(),
+            "org.varlink.service.MethodNotFound"
+        );
+        assert_eq!(
+            parse("{\"method\":\"io.beize.Devices.Watch\"}").unwrap_err(),
+            "org.varlink.service.MethodNotFound"
+        );
+        // A network to connect to is named, never empty.
+        assert_eq!(
+            parse("{\"method\":\"io.beize.Wireless.Connect\",\"parameters\":{\"network\":\"\"}}")
+                .unwrap_err(),
+            "org.varlink.service.InvalidParameter"
+        );
+        assert!(parse("not json").is_err());
+    }
+
+    #[test]
+    fn replies_are_varlink_json() {
+        let wifi = Wifi {
+            present: true,
+            powered: true,
+            connection: Connection::Connected,
+            scanning: false,
+            networks: vec![Network {
+                id: "/net/connman/iwd/0/3/4142_psk".into(),
+                name: "A \"B\"".into(),
+                security: Security::Psk,
+                signal: 3,
+                known: true,
+                connected: true,
+            }],
+            known: vec![Known {
+                id: "/net/connman/iwd/4142_psk".into(),
+                name: "A \"B\"".into(),
+                security: Security::Psk,
+            }],
+        };
+        assert_eq!(
+            wifi.to_string(),
+            "on, connected to A \"B\"; 1 networks, 1 known"
+        );
+        let text = reply(&wifi, true);
+        let json = Json::parse(&text, false).unwrap();
+        let p = json.object().object("parameters").unwrap();
+        assert_eq!(p.str("connection"), Some("connected"));
+        assert_eq!(p.objects("networks")[0].str("name"), Some("A \"B\""));
+        assert_eq!(p.objects("known")[0].str("security"), Some("psk"));
+        assert_eq!(json.object().bool("continues"), Some(true));
+        let secret = password_reply("pa\"ss");
+        let json = Json::parse(secret.expose(), true).unwrap();
+        let p = json.object().object("parameters").unwrap();
+        assert_eq!(p.str("passphrase"), Some("pa\"ss"));
+        let error = error_reply("NotAuthorized", "polkit said no");
+        assert!(error.contains("io.beize.Wireless.NotAuthorized"), "{error}");
+    }
+}

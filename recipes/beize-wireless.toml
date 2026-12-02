@@ -1,0 +1,43 @@
+# Beize's Wi-Fi service (os/beize-wireless, ADR 0035 §7): the only client of
+# iwd, each action checked with polkit for its caller, over Varlink to the
+# shell. Its library is the shell's client, built with Beize UI
+# (recipes/beize-ui.toml).
+name = "beize-wireless"
+version = "0.1.0"
+stage = "target"
+# libgcc_s for Rust's unwinding; libsystemd (sd-bus for iwd and polkit,
+# sd-json for the calls).
+deps = ["gcc", "glibc", "gcc-runtime", "systemd"]
+repo = ["os/beize-wireless", "os/beize-varlink", "os/beize-systemd", "Cargo.toml", "Cargo.lock"]
+
+[build]
+script = '''
+"$CARGO" fetch --locked --manifest-path "$REPO/Cargo.toml"
+MAKEFLAGS="$JOBSERVER" "$CARGO" build --offline --locked --release --manifest-path "$REPO/Cargo.toml" \
+  -p beize-wireless --target x86_64-unknown-linux-gnu
+install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-wirelessd" \
+  "$PKG/usr/lib/beize/beize-wirelessd"
+for unit in beize-wireless.socket beize-wireless@.service; do
+  install -D -m 644 "$REPO/os/beize-wireless/$unit" "$PKG/usr/lib/systemd/system/$unit"
+done
+install -D -m 644 "$REPO/os/beize-wireless/io.beize.wireless.policy" \
+  "$PKG/usr/share/polkit-1/actions/io.beize.wireless.policy"
+install -D -m 644 "$REPO/os/beize-wireless/50-beize-wireless.rules" \
+  "$PKG/usr/share/polkit-1/rules.d/50-beize-wireless.rules"
+install -D -m 644 "$REPO/os/beize-wireless/beize-wireless.sysusers" \
+  "$PKG/usr/lib/sysusers.d/beize-wireless.conf"
+'''
+
+[sbom]
+# Beize's own code (LICENSE).
+license = "MPL-2.0"
+
+[files]
+image = [
+  "usr/lib/beize/beize-wirelessd",
+  "usr/lib/systemd/system/beize-wireless.socket",
+  "usr/lib/systemd/system/beize-wireless@.service",
+  "usr/share/polkit-1/actions/io.beize.wireless.policy",
+  "usr/share/polkit-1/rules.d/50-beize-wireless.rules",
+  "usr/lib/sysusers.d/beize-wireless.conf",
+]

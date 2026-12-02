@@ -1,0 +1,21 @@
+[Unit]
+Description=Beize's Wi-Fi service (io.beize.Wireless)
+Documentation=file:/usr/lib/beize/beize-wirelessd
+
+[Socket]
+# Its own directory, as the device service's: /run/beize is root's only.
+ListenStream=/run/beize-wireless/io.beize.Wireless
+DirectoryMode=0755
+# One service process per connection, as systemd's own Varlink services: it
+# lives as long as its caller, and each call is checked for its caller.
+Accept=yes
+# Anyone may ask; polkit decides what each caller may do (ADR 0035 §7).
+SocketMode=0666
+# As systemd's Varlink sockets: no user takes all connections.
+MaxConnectionsPerSource=16
+# Found by `varlinkctl list-sockets`, as systemd's are.
+XAttrListen=user.varlink=listen
+
+[Install]
+# As every unit of the desktop: the start "(Basis)" runs without it (ADR 0025).
+WantedBy=graphical.target

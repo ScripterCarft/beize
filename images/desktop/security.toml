@@ -12,6 +12,10 @@
 # udev's events (AF_NETLINK in the main network namespace) and libkmod's
 # reading of /usr/lib/modules open its sandbox.
 "beize-devices@.service" = 0.8
+# The Wi-Fi service (ADR 0035 §7): a system user on the bus only; its one
+# right, reading iwd's profiles for ShowPassword, sees nothing but
+# /var/lib/iwd.
+"beize-wireless@.service" = 0.8
 
 [user-exposure]
 # The compositor, in every user's service manager: what each app talks to

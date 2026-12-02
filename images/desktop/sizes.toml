@@ -7,5 +7,6 @@ usr = 208212
 "usr/lib/beize/beize-compositor" = 7574
 "usr/lib/beize/beize-shell" = 5665
 "usr/lib/beize/beize-devicesd" = 400
+"usr/lib/beize/beize-wirelessd" = 510
 "usr/lib/beize/beize-terminal" = 5336
 "usr/bin/beize-session" = 388

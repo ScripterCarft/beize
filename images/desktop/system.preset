@@ -12,3 +12,5 @@ enable bluetooth.service
 # The device service (ADR 0035 §6.3): its socket; a process runs only while
 # someone – the shell – follows the devices.
 enable beize-devices.socket
+# The Wi-Fi service (ADR 0035 §7): started per caller, like the devices'.
+enable beize-wireless.socket

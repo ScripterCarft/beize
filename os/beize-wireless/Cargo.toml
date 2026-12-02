@@ -1,0 +1,19 @@
+[package]
+name = "beize-wireless"
+description = "Beize's Wi-Fi service (beize-wirelessd): iwd behind rights per action over polkit, over Varlink, and its client (ADR 0035 §7)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+beize-varlink = { path = "../beize-varlink" }
+# The service talks to iwd and polkit on the system bus; the library itself
+# needs none of it.
+beize-systemd = { path = "../beize-systemd" }
+# The service waits on its caller and the bus at once (poll).
+rustix = { version = "1.1", default-features = false, features = ["std", "event"] }
+
+[lints]
+workspace = true

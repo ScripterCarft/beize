@@ -52,8 +52,8 @@ deny = [
   { crate = "beize-draw", wrappers = ["beize-ui", "beize-compositor"], reason = "what Beize UI and the compositor draw alike (ADR 0028 §2)" },
   { crate = "beize-ui", wrappers = ["beize-shell", "beize-terminal"], reason = "the toolkit of Beize's apps; the compositor draws without it" },
   { crate = "beize-protocols", wrappers = ["beize-ui", "beize-compositor", "beize-testclient"], reason = "Beize's own protocols, between the shell and the compositor; the test client checks the compositor's side of them" },
-  { crate = "beize-systemd", wrappers = ["beize-compositor", "beize-session", "beize-shell", "beize-terminal", "beize-devices"], reason = "the desktop's way into logind and the user's service manager; udev's events for the device service" },
-  { crate = "beize-varlink", wrappers = ["beize-accounts", "beize-update", "beize-devices", "beize-shell"], reason = "the system services' Varlink; the shell reads networkd's state (ADR 0028 §5)" },
+  { crate = "beize-systemd", wrappers = ["beize-compositor", "beize-session", "beize-shell", "beize-terminal", "beize-devices", "beize-wireless"], reason = "the desktop's way into logind and the user's service manager; udev's events for the device service; iwd and polkit for the Wi-Fi service" },
+  { crate = "beize-varlink", wrappers = ["beize-accounts", "beize-update", "beize-devices", "beize-wireless", "beize-shell"], reason = "the system services' Varlink; the shell reads networkd's state (ADR 0028 §5)" },
   { crate = "beize-devices", wrappers = ["beize-shell"], reason = "the device service's client: the control center follows the devices' chain (ADR 0035 §6.3)" },
   { crate = "beize-accounts", wrappers = ["beize-setup"], reason = "the account service's client, for the first start" },
 ]

@@ -231,7 +231,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
 
     radio::bluetooth(shell)?;
-    radio::wifi(shell)?;
+    radio::wifi(shell, qmp)?;
     // hci_vhci's controllers and mac80211_hwsim's radios have no bus: they
     // are up, with the driver of the radio (its device's).
     let said = devices_said(shell, &["bluetooth hci1", "wifi phy1"])?;

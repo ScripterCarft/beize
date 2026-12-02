@@ -4,7 +4,7 @@
 use super::*;
 
 /// How often the shell said `line`.
-pub(super) fn shell_count(shell: &Shell, line: &str) -> Result<usize> {
+pub(in crate::vm::smoke) fn shell_count(shell: &Shell, line: &str) -> Result<usize> {
     let (_, lines) = shell.capture(SHELL_SAID)?;
     Ok(lines.iter().filter(|l| *l == line).count())
 }

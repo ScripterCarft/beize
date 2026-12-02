@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Beize's Wi-Fi (ADR 0035 §7): what beize-wirelessd asks polkit for each
+  caller, by the owner's table. A person at the computer (the active
+  session) joins, leaves and scans without a question, as on macOS and with
+  NetworkManager's network-control; nobody else (SSH, no session) does.
+  Forgetting a saved network asks for an administrator, kept for a while
+  (NetworkManager's settings.modify.system); 50-beize-wireless.rules lets
+  administrators forget without it. Showing a saved password asks for an
+  administrator every time, also an administrator (macOS' Keychain).
+  Each action names the service's user as its owner: polkitd answers only
+  root or an action's owner for another process.
+-->
+<policyconfig>
+  <vendor>Beize</vendor>
+
+  <action id="io.beize.wireless.connect">
+    <description>Join and leave Wi-Fi networks</description>
+    <message>Joining a Wi-Fi network requires authentication.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:beize-wireless</annotate>
+  </action>
+
+  <action id="io.beize.wireless.forget">
+    <description>Forget a saved Wi-Fi network</description>
+    <message>Forgetting a saved Wi-Fi network requires an administrator.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:beize-wireless</annotate>
+  </action>
+
+  <action id="io.beize.wireless.show-password">
+    <description>Show a saved Wi-Fi password</description>
+    <message>Showing a saved Wi-Fi password requires an administrator.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:beize-wireless</annotate>
+  </action>
+</policyconfig>
