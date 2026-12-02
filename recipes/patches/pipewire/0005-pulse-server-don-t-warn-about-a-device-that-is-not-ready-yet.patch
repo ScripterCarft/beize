@@ -1,0 +1,50 @@
+From 124a9ae127ab2c53bef904d08d805118df74b15f Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Wed, 2 Dec 2026 17:03:45 +0100
+Subject: [PATCH] pulse-server: don't warn about a device that is not ready yet
+
+fill_sink_info() and fill_source_info() skip a node whose sample
+spec, channel map or volume are not known yet: it is a device that has
+just appeared and is still negotiating its format, such as a Bluetooth
+output right after it connected. They log this as a warning.
+
+It is a normal, short state: the node is announced to subscribers once
+it is ready, and a client that lists every sink meanwhile (as
+pavucontrol and GNOME's volume control do after events) simply does
+not see it yet. Every such list on a loaded system logs a warning that
+asks for no action. Log it at debug level.
+---
+ src/modules/module-protocol-pulse/pulse-server.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/src/modules/module-protocol-pulse/pulse-server.c b/src/modules/module-protocol-pulse/pulse-server.c
+index 8321fe7..6754614 100644
+--- a/src/modules/module-protocol-pulse/pulse-server.c
++++ b/src/modules/module-protocol-pulse/pulse-server.c
+@@ -3781,7 +3781,10 @@ static int fill_sink_info(struct client *client, struct message *m,
+ 
+ 	get_device_info(o, &dev_info, PW_DIRECTION_OUTPUT, false);
+ 	if (!validate_device_info(&dev_info)) {
+-		pw_log_warn("%d: sink not ready: sample:%d map:%d volume:%d",
++		/* A node whose format and volume are not known yet: it
++		 * comes in a moment, announced to subscribers then, and a
++		 * client that lists all of them meanwhile skips it. */
++		pw_log_debug("%d: sink not ready: sample:%d map:%d volume:%d",
+ 				o->id, sample_spec_valid(&dev_info.ss),
+ 				channel_map_valid(&dev_info.map),
+ 				volume_valid(&dev_info.volume_info.volume));
+@@ -3982,7 +3985,10 @@ static int fill_source_info(struct client *client, struct message *m,
+ 
+ 	get_device_info(o, &dev_info, PW_DIRECTION_INPUT, is_monitor);
+ 	if (!validate_device_info(&dev_info)) {
+-		pw_log_warn("%d: source not ready: sample:%d map:%d volume:%d",
++		/* A node whose format and volume are not known yet: it
++		 * comes in a moment, announced to subscribers then, and a
++		 * client that lists all of them meanwhile skips it. */
++		pw_log_debug("%d: source not ready: sample:%d map:%d volume:%d",
+ 				o->id, sample_spec_valid(&dev_info.ss),
+ 				channel_map_valid(&dev_info.map),
+ 				volume_valid(&dev_info.volume_info.volume));
+-- 
+2.53.0
+

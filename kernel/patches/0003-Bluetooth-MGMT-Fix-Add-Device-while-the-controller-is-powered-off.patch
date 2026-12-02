@@ -1,0 +1,60 @@
+From ea8f165d2a53bb1c307f0b29020ff69c05709daa Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Wed, 2 Dec 2026 18:26:40 +0100
+Subject: [PATCH] Bluetooth: MGMT: Fix Add Device while the controller is
+ powered off
+
+Since commit d883a4669a1d ("Bluetooth: hci_sync: Only allow
+hci_cmd_sync_queue if running"), hci_cmd_sync_queue() fails with
+-ENETDOWN while the controller is not running. add_device() queues the
+update of passive scanning with it, so MGMT_OP_ADD_DEVICE for an LE
+device fails with MGMT_STATUS_FAILED while the controller is powered
+off - after it has already stored the connection parameters with
+hci_conn_params_set().
+
+bluetoothd adds every paired LE device it marks for auto-connect when it
+loads its devices, also with the controller powered off (rfkill-blocked
+at boot, for example), and logs one error per device:
+
+  Failed to add device 00:AA:01:00:00:00 (1): Failed (0x03)
+
+Nothing else fails: the parameters are in place, and passive scanning
+is updated when the controller is powered (hci_powered_update_sync()).
+
+Adding a device does not need the controller to run, as adding a UUID
+does not: use hci_cmd_sync_submit(), as MGMT_OP_ADD_UUID,
+MGMT_OP_REMOVE_UUID and MGMT_OP_REMOVE_ADV_MONITOR do.
+add_device_sync() then does nothing while the controller is down
+(hci_update_passive_scan_sync() returns 0 without HCI_UP), and the
+command completes with success.
+
+Link: https://github.com/bluez/bluez/issues/2879
+Fixes: d883a4669a1d ("Bluetooth: hci_sync: Only allow hci_cmd_sync_queue if running")
+Signed-off-by: Joe <joe@sudmix.de>
+---
+ net/bluetooth/mgmt.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/net/bluetooth/mgmt.c b/net/bluetooth/mgmt.c
+index 251a896babd..e82e3d428a0 100644
+--- a/net/bluetooth/mgmt.c
++++ b/net/bluetooth/mgmt.c
+@@ -7882,8 +7882,13 @@ static int add_device(struct sock *sk, struct hci_dev *hdev,
+ 		goto unlock;
+ 	}
+ 
+-	err = hci_cmd_sync_queue(hdev, add_device_sync, cmd,
+-				 add_device_complete);
++	/* MGMT_OP_ADD_DEVICE doesn't require the adapter to be UP/Running:
++	 * the parameters are kept, and passive scanning is updated once it
++	 * is powered. So use hci_cmd_sync_submit instead of
++	 * hci_cmd_sync_queue.
++	 */
++	err = hci_cmd_sync_submit(hdev, add_device_sync, cmd,
++				  add_device_complete);
+ 	if (err < 0) {
+ 		err = mgmt_cmd_complete(sk, hdev->id, MGMT_OP_ADD_DEVICE,
+ 					MGMT_STATUS_FAILED, &cp->addr,
+-- 
+2.53.0
+
