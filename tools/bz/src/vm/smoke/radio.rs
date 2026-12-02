@@ -317,6 +317,10 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     ))?;
     ensure!(status == 0, "could not ask for the passphrase");
     wait_for_shell_count(shell, "polkit asks: io.beize.wireless.show-password", 1)?;
+    // Typed once the dialog is up and has the keyboard – after the two
+    // password dialogs, the third –: keys before it are lost, and polkit
+    // hears a wrong password (the gate on 2.12., under load).
+    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 3)?;
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_shell_count(shell, "authentication: allowed", 1)?;
     let (_, lines) = shell.capture(
