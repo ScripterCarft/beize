@@ -83,7 +83,10 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      gestaltet (Besitzer: UX-Feinschliff dort, `docs/facelift.md`); fürs Facelift:
      Aufzoomen aus der Kachel, Schalter im Kopf des Bluetooth-Moduls, Hervorhebung unter dem
      Zeiger, Regler in Ruhe ohne Knopf (Kapsel beim Ziehen).
-   - **Als Nächstes: 4.5 WLAN** in Teilschritten (unten, Punkt 5).
+   - **Als Nächstes: 4.5c** (unten, Punkt 5). 4.5a (dbce545) und 4.5b (62bf3a2) erledigt
+     (2.12.): polkit-Muster und `beize-wireless`, Smoke `sound` mit beiden Gegenproben rot
+     aus ihrem Grund. Gefunden dabei: polkitd liest die uid des Subjekts nur als `i`
+     (`polkitsubject.c`), Unit-Test hält den Typ. Exposition 0,8, 510 KiB.
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
      1.1.3, BlueZ 5.88, ell 0.83, iwd 3.12 (Schlüsselbund `bluez`: Marcel Holtmann).
      PipeWire mit Bluetooth (SBC, AAC, LC3, eigenes HFP/HSP-Backend), WirePlumber mit
@@ -172,14 +175,10 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
         iwd fragt den Agenten des `Connect`-Absenders (`agent.c` `get_agent`) → ein Prozess
         je Verbindung reicht das Passwort durch. polkit 128 nimmt `unix-process` per pidfd.
         Teilschritte, je mit Smoke und Gegenprobe:
-        a. **polkit-Muster** in `beize-systemd`: `Value` mit Deskriptor (`h`, `bus.rs` ~560
-           kann es noch nicht), `beize_varlink::peer_pidfd` (`SO_PEERPIDFD`),
-           `CheckAuthorization` für einen Anrufer; Aktionen + Regel (`wheel`) im Image.
-        b. **`beize-wireless`** (Bibliothek + `beize-wirelessd`, wie `beize-devices`):
-           `Watch` (Gerät, Netze, gespeicherte), `Scan`, `Connect` (mit Passwort per eigenem
-           Agenten), `Disconnect`, `Forget`, `ShowPassword` (`CAP_DAC_READ_SEARCH`, nur
-           `/var/lib/iwd` sichtbar). Gruppe `netdev` nur für ihn (sysusers). `security.toml`,
-           `sizes.toml`, Fuzz-Einstieg. Smoke per `varlinkctl` als Admin und Standardnutzer.
+        a. **erledigt** (dbce545): polkit-Muster (`peer_pidfd`, `Value::Fd`, `polkit::check`).
+        b. **erledigt** (62bf3a2): `beize-wireless` (`Watch`, `Scan`, `Connect` mit eigenem
+           Agenten, `Disconnect`, `Forget`, `ShowPassword`). Offen: Der Smoke prüft nur den
+           Admin; ein Standardnutzer (Vergessen fragt den Admin) kommt mit dem Konto-Smoke.
         c. **Shell:** zuerst das Netz – `network.rs` ruft bei jeder Änderung der Statusdateien
            `Describe` blockierend (2 s, in der Bildschleife) → networkds D-Bus
            (`org.freedesktop.network1`, `PropertiesChanged`), ohne inotify. Dann der
@@ -211,6 +210,25 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
    Sandbox und Identität je App über die App-Unit, SBOM/CVE wie `bz cve`; Docker ist ein
    Systemdienst, kein App-Fall. Vor dem ADR Optionen mit Abwägung vorlegen.
 4. Mitteilungen bekommt das Facelift. Vor Phase D noch genau ein Messbau: Ton, Bluetooth, WLAN (Besitzer, 29.11.).
+5. **AirPlay und AirDrop nativ** (Besitzer 2.12.: im iPhone steht „Beize“, ohne App auf dem
+   Handy, kein Fremdprogramm, eigene Dienste; Hardware bis ~20 € darf gekauft werden). Nach
+   C3/C4, eigenes ADR mit Belegen vorab. Vorbild: Pixel 10/9 (Nov. 2025) spricht AirDrop
+   selbst, das iPhone nutzt sein normales AirDrop („Jeder für 10 Minuten“), Google in Rust.
+   - **AirPlay-Empfänger zuerst** (normales Netz, kein Spezialfunk): Dienst
+     `beize-airplay`, mDNS `_airplay._tcp`/`_raop._tcp` (resolved `.dnssd` prüfen),
+     RTSP, HomeKit-Pairing (SRP, Ed25519, X25519, ChaCha20 – Krypto aus Bibliotheken),
+     PTP-Takt, ALAC (Apples Apache-2.0-Quelle) und AAC (fdk-aac-free da) nach PipeWire.
+     Bildschirm spiegeln: H.264/HEVC über Vulkan Video, Fenster im Compositor –
+     braucht FairPlay-„fp-setup“, das es nur nachgebaut gibt: **Entscheidung des
+     Besitzers** (rechtlich prüfen; Audio geht ohne).
+   - **AirDrop danach:** BLE-Anzeige über BlueZ (`LEAdvertisingManager1`), AWDL-Funk,
+     mDNS `_airdrop._tcp` auf `awdl0`, HTTPS (`/Discover`, `/Ask`, `/Upload`, rustls),
+     Annahme als Dialog der Shell. Nur „Jeder“, nie „Nur Kontakte“ (braucht Apples
+     signierte Apple-ID-Belege). AWDL gibt es in keinem Kernel: belegen, ob der AX211
+     Monitor + Injektion neben der Verbindung kann; sonst zweiter USB-Stick (MediaTek
+     mt76, Monitor + Injektion im Kernel, ~20 €) – erst kaufen, wenn belegt. Wi-Fi
+     Aware (NAN, iOS 26 per EU-DMA; iwlwifi ab Linux 7.0 in Arbeit) beobachten: ob
+     AirDrop darüber läuft, ist unbelegt.
 
 **C0 Skalierung fertig (ADR 0034, 29.11.; 5207246 … 74efde2, Hardware 0.5.136):**
 - Compositor und Beize UI zeichnen mit dem Faktor des Ausgangs (`scale.rs`,
