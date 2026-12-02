@@ -83,9 +83,8 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      gestaltet (Besitzer: UX-Feinschliff dort, `docs/facelift.md`); fürs Facelift:
      Aufzoomen aus der Kachel, Schalter im Kopf des Bluetooth-Moduls, Hervorhebung unter dem
      Zeiger, Regler in Ruhe ohne Knopf (Kapsel beim Ziehen).
-   - **Als Nächstes: 4.5d** (unten, Punkt 5), dann `beize-reviewer`. 4.5c erledigt (2.12.),
-     4.5a (dbce545) und 4.5b (62bf3a2) erledigt
-     (2.12.): polkit-Muster und `beize-wireless`, Smoke `sound` mit beiden Gegenproben rot
+   - **Als Nächstes: `beize-reviewer` über Stufe 4** (läuft 2.12.), dann 4.6. 4.5 ist fertig
+     (a–d, unten Punkt 5); 4.5a (dbce545) und 4.5b (62bf3a2): polkit-Muster und `beize-wireless`, Smoke `sound` mit beiden Gegenproben rot
      aus ihrem Grund. Gefunden dabei: polkitd liest die uid des Subjekts nur als `i`
      (`polkitsubject.c`), Unit-Test hält den Typ. Exposition 0,8, 510 KiB.
    - **Stufe 3 erledigt** (3c2ee05): sbc 2.2, fdk-aac-free 2.0.3, liblc3
@@ -165,9 +164,7 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
         gezielt aus: zwei „PCs“ mit beiden Freisprech-Rollen (`TWO_PCS`, belegt in PipeWires
         `backend-native.c`), bei Headset/Handy unmöglich. btvirt gibt immer die Zahl 000000
         (`btdev.c`): der Smoke belegt, dass beide Seiten fragen, nicht den Zahlenvergleich.
-        Shell +261 KiB (`sizes.toml`). Offen: **Aus übersteht keinen Neustart** (kommt mit
-        rfkill über einen Dienst, mit dem polkit-Muster aus 4.5; GNOME-Vorbild, ADR §2);
-        „Gerät vergessen“ mit den Einstellungen; ein Gerät, das selbst koppelt (eingehend),
+        Shell +261 KiB (`sizes.toml`). Offen: „Gerät vergessen“ mit den Einstellungen; ein Gerät, das selbst koppelt (eingehend),
         prüft der Smoke nicht (die Gegenseite ist dort Standard-Agent); auf Hardware: AirPods
         im Messbau.
      5. **WLAN (ADR 0035 §7, Besitzer 1.12. freigegeben: Rechte-Tabelle und eigener Dienst).**
@@ -195,8 +192,16 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
            WLAN-Dialog (mit dem Einfüge-Baustein aus `auth.rs`), Schloss-Symbol und
            Vergessen/Passwort ansehen in den Einstellungen (wie macOS), Enterprise/WEP
            „Not Supported“, Galerie-Zustand des Moduls fürs Facelift.
-        d. **rfkill** (WLAN und Bluetooth aus über Neustarts) über denselben Dienst; dann
-           schaltet der Knopf der Netz-Kachel WLAN (heute öffnet auch er die Liste).
+        d. **erledigt** (7e620f9, 8da62eb): rfkill. `SetRadio` (`.radio`, aktive Sitzung ohne Frage)
+           schreibt `RFKILL_OP_CHANGE_ALL` auf `/dev/rfkill` (gsd-rfkill), systemd-rfkill
+           speichert, iwd und BlueZ folgen. Schreibrecht über die Gruppe `rfkill` (udev-Regel
+           wie `kvm`), Exposition 0,8 → 0,9. Ein gesperrtes Gerät hat bei iwd kein
+           Station-Objekt: der Dienst geht jetzt vom Gerät aus („da, aus“). Netz-Kachel mit
+           WLAN-Gerät = WLAN-Kachel (Knopf schaltet; darunter Netz oder „Ethernet“);
+           Bluetooth-Knopf sperrt statt `Powered`. Smoke `sound` mit echtem Neustart: Geräte
+           kommen gesperrt, „off-blocked“, „WLAN da, aus“, keine Warnung; vier Gegenproben
+           rot aus ihrem Grund. Bekannt: Aus und Neustart binnen 5 s geht verloren
+           (systemd-rfkill speichert nach 5 s Ruhe, `EXIT_USEC`; wie bei GNOME).
      6. Medien: MPRIS auf dem Sitzungsbus (dbus-broker läuft je Nutzer), Kachel 2 × 2.
      7. Helligkeit: logind `SetBrightness`; DDC/CI vorher libddcutil gegen eigenen Weg über
         `/dev/i2c-*` vergleichen.
