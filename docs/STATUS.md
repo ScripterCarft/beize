@@ -83,16 +83,11 @@ in neuer Größe, der Dock-Klick wieder wie macOS/GNOME.
      gestaltet (Besitzer: UX-Feinschliff dort, `docs/facelift.md`); fürs Facelift:
      Aufzoomen aus der Kachel, Schalter im Kopf des Bluetooth-Moduls, Hervorhebung unter dem
      Zeiger, Regler in Ruhe ohne Knopf (Kapsel beim Ziehen).
-   - **Zuerst im neuen Chat (5.12.): alle Upstream-Antworten prüfen, vor 4.6.** Alles bis
-     5315458 ist gepusht, Gate und CI grün. Der Eigentümer hat Mails von allen Stellen bekommen,
-     an die gesendet wurde: logind (#44842), Greg KH (USB-Strings v2, mei/xHCI), nouveau (EDID),
-     dazu viel Älteres. Vorgehen: Für jede Zeile in `docs/upstream.md` „Gesendet, wartet“ die
-     Antworten lesen (GitHub über `gh`, Kernel über lore.kernel.org im Thread unter
-     `~/upstream/*-thread`, `sent/`; Mails, die dort nicht stehen, legt der Eigentümer vor).
-     Jede Antwort im Quelltext prüfen, dann antworten oder nacharbeiten (#44842: v2 in
-     `~/upstream/systemd-logind-display/v2/` ist vorbereitet, offen sind Kompilieren und
-     TEST-35). Jeder Stand kommt in `docs/upstream.md`. Senden geht nur mit der Freigabe des
-     Eigentümers. Kein `op` und kein 1Password.
+   - **Upstream-Antworten (5.12.) geprüft und beantwortet:** Entwürfe in WSL
+     `~/upstream/antworten/` (Greg/USB, mei-Revert-Nachfrage, EDID-Nachfrage, statime #2539,
+     systemd #44842 v2 mit Test), der Eigentümer sendet. Beize trägt logind v2. Stand je Punkt:
+     `docs/upstream.md`. Nächster Upstream-Schritt erst, wenn Antworten kommen (lore-Suche per
+     POST, siehe dort); Greg bekam das Angebot einer Messung mit Patch auf der Hardware.
    - **Als Nächstes: 4.6 (Medien, MPRIS)** auf den geprüften Bausteinen (`follow`,
      `Following`, `polkit::Check`). Das Gutachten über Stufe 4 (`beize-reviewer`, 2.12.) ist
      ganz eingearbeitet: Block 1 (7fdcee7, 2c9c37d: Funde 1, 3, 4, 6, 7) und Block 2 (Funde

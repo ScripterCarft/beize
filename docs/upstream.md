@@ -3,45 +3,54 @@
 Was Beize an Upstream gibt, in welchem Stand. Die einzige Liste dafür; die Patch-READMEs
 (`kernel/patches/`, `recipes/patches/`) sagen nur, was getragen wird und warum. Entwürfe liegen
 in WSL `~/upstream/<name>/`; der Besitzer sendet (Kernel per b4: `~/upstream/EINREICHEN.md`;
-systemd: Text schreibt er selbst, systemds KI-Regeln). Antworten landen in seinem Postfach –
-lore.kernel.org und Patchwork sperren automatische Abrufe. Hier wird ersetzt, nicht angehängt.
+systemd: Text schreibt er selbst, systemds KI-Regeln). Antworten: lore.kernel.org-Suche geht per
+POST mit Betreff (`?x=m&t=1&q=s:"…"`, Ergebnis mbox.gz), ganze Threads mit `b4 mbox <Message-ID>`;
+GitHub über `gh`. Hier wird ersetzt, nicht angehängt.
 
-Geprüft am **27.11.2026** gegen Linux 7.3.6 und Mainline (v7.4-rc4), systemd main 39c2bf5,
-Smithay master 46643d2.
+Antworten geprüft am **5.12.2026**; Quelltext-Stand vom 27.11. (Linux 7.3.6, Mainline v7.4-rc4,
+systemd main 39c2bf5, Smithay master 46643d2).
 
 ## Angenommen
 
 | Was | Wo | Folge für Beize |
 | --- | --- | --- |
-| nouveau/gsp: nur an den Host geleitete GSP-Interrupts (`kernel/patches/0002`) | Mainline `54d3ff1b5ac0` (10.11., für 7.4), `Cc: stable` | Fällt mit dem ersten 7.3.x/7.4, der ihn hat (`bz` stoppt dann den Bau) |
+| nouveau/gsp: nur an den Host geleitete GSP-Interrupts (`kernel/patches/0002`) | Mainline `54d3ff1b5ac0` (10.11., für 7.4), `Cc: stable`; Stable-Queue 4.12.: 7.3.8-rc1 und 6.18.67-rc1; 6.12 ließ sich nicht anwenden (2.12.), Sasha Levin hat die 6.12-Fassung nachgereicht (4.12.) | Fällt mit 7.3.8 (`bz` stoppt dann den Bau) |
 | Smithay: importierte drm_syncobj-Timelines beim Drop freigeben | PR #2244, gemergt 29.10. | `[patch.crates-io]` auf unseren Fork fällt mit dem nächsten Smithay-Release (noch keins nach 0.7.0) |
 
 ## Gesendet, wartet
 
 | Was | Wo, seit | Stand | Wir tragen es |
 | --- | --- | --- | --- |
-| nouveau/gsp: EDID-Blöcke 2/3 (MOT-Startbedingung) | Mail 21.10. (b4 `sent/20261021-nouveau-edid-segment-…`) | Nicht in Mainline/7.3.6 | `kernel/patches/0001` |
-| mei: xHCI des 700er PCH-S nicht binden (5,5 s Start) | Mail 11.10. (`sent/20261011-mei-xhci-…`) | Nicht in char-misc (alle Zweige) | nein (#12) |
-| USB: Strings ohne Gerätesperre (udev 1,7 s) | Mail 11.10., v2 (`sent/…usb-string-attrs…-v2`) | Nicht in usb (alle Zweige) | nein (#12) |
-| systemd logind: Display neu wählen bei SetType/SetClass | PR [#44842](https://github.com/systemd/systemd/pull/44842), 16.11. | **Label `reviewed/needs-rework`**: Review-Bot, 3 Vorschläge + 1 Nit offen, unbeantwortet (unten) | `recipes/patches/systemd/0001` |
-| ntpd-rs: Spawner wiederholt offline jede Sekunde | Issue [#2539](https://github.com/pendulum-project/ntpd-rs/issues/2539), 10.10. | offen, keine Antwort | `[cargo.update]` in `recipes/ntpd-rs.toml` bleibt |
+| nouveau/gsp: EDID-Blöcke 2/3 (MOT-Startbedingung) | Mail 21.10. (b4 `sent/20261021-nouveau-edid-segment-…`) | Keine Antwort (lore 5.12.), passt auf drm-misc-next und Mainline; Nachfrage bereit (`~/upstream/antworten/3-…`) | `kernel/patches/0001` |
+| mei: xHCI des 700er PCH-S nicht binden (5,5 s Start) | Mail 11.10. (`sent/20261011-mei-xhci-…`) | Intel revertet stattdessen die falsche ID (Revert v2, 11.10., `20261011-remove_adl_lp-v2-…@intel.com`), seitdem ohne Antwort und in keinem Zweig (5.12.); Nachfrage bereit (`antworten/2-…`). Beize: `INTEL_MEI_ME=m`, nicht betroffen | nein (#12) |
+| USB: Strings ohne Gerätesperre (udev 1,7 s) | Mail 11.10., v2 (`sent/…usb-string-attrs…-v2`) | **Greg KH lehnt v2 ab (3.12.)**, Punkte unten; Antwort bereit (`antworten/1-…`) | nein (#12) |
+| systemd logind: Display neu wählen bei SetType/SetClass | PR [#44842](https://github.com/systemd/systemd/pull/44842), 16.11. | **Label `reviewed/needs-rework`**; v2 mit Test fertig, Push durch den Besitzer (`antworten/5-…`) | `recipes/patches/systemd/0001` |
+| ntpd-rs: Spawner wiederholt offline jede Sekunde | Issue [#2539](https://github.com/trifectatechfoundation/statime/issues/2539) (Repo umgezogen), 10.10. | offen; kein Maintainer, aber ein zweiter Nutzer bestätigt (16.11.); unser PR-Angebot (23.10.) unbeantwortet. main (2.0-alpha) hat den Backoff (1 s → 10 min, Reset nach Erfolg); Kommentar bereit (`antworten/4-…`) | `[cargo.update]` in `recipes/ntpd-rs.toml` bleibt |
 
-**#44842 – was die Nacharbeit braucht** (Bot-Review zu a635fab653, `logind-session.c`):
-1. Z. 1286: wird `s` als Display herabgestuft und gewinnt eine dritte Sitzung, muss auch die neue
-   Display-Sitzung gespeichert werden (`IS_DISPLAY=1`), sonst stellt `session_load()` keins her.
-2. Z. 1298: beim Abbau (`manager_free()` → `session_free()` → `session_drop_controller()`) keine
-   Neuwahl, sonst stehen nach einem Neustart zwei `IS_DISPLAY=1`.
-3. Z. 1310: Test fehlt – TEST-35: zweite Sitzung, `SetClass user` als root, dann
-   `loginctl show-user -P Display` und die Statusdateien.
-4. Nit Z. 1288: `session_save(s)` vor `user_save()` und dem Display-Signal.
-Die roten Fedora-rawhide-rpm-Builds sind nicht mehr zu klären (Copr-Logs abgelaufen); andere
-PRs vom selben Tag waren grün – der nächste Push zeigt es. **v2 liegt bereit** in
-`~/upstream/systemd-logind-display/v2/` (Basis: systemd main 39c2bf5): Neuwahl nur in den
-D-Bus-Methoden `SetType`/`SetClass` (nicht in `session_drop_controller()`, also nicht beim
-Abbau – Punkt 2), speichert alte und neue Display-Sitzung vor `user_save()` (Punkte 1 und 4).
-Offen vor dem Push: kompilieren, Test (Punkt 3: TEST-35, zwei Sitzungen, `loginctl show-user -P
-Display` und die Statusdateien), Beizes `recipes/patches/systemd/0001` auf die gesendete
-Fassung bringen.
+**USB-Strings – Gregs Antwort (3.12., `<2026120355-dropkick-owl-c480@gregkh>`)** und was der
+Quelltext (usb-next 90d6263e867) dazu sagt:
+1. „seconds? USB isn't that slow“ / „qemu is fake“: Die 1,7 s sind auf echter Hardware gemessen
+   (Z790), stehen aber nach QEMU-Zahlen im Text. Pro Port gilt: Entprellen mindestens 100 ms
+   (`HUB_DEBOUNCE_STABLE`), bis 2 s; `hub_event()` hält die Hub-Sperre über alle Ports
+   (hub.c 5928–6021).
+2. „They can still change“: Im Kernel nicht: geschrieben nur in `usb_enumerate_device()`
+   (hub.c 2549–2552, vor `device_add()` 2710), freigegeben nur in `usb_release_dev()`
+   (usb.c 498–500). Eine Firmware mit neuen Strings zeigt sie erst als neues Gerät.
+3. „What happens if the device goes away?“: Ein `show()` läuft unter kernfs-Aktivreferenz,
+   `device_del()` wartet darauf; freigegeben wird erst beim Release.
+4. „the sleep in usb_lock_device()“: Gibt es nicht, das ist `device_lock()` (usb.h 782); das
+   `msleep` steckt in `usb_lock_device_for_reset()`.
+5. „don't read all of the strings from userspace“ / „read them when asked for“: Er will den
+   Weg nicht. Die Alternative liegt bei udev (`usb_id`), nicht im Kernel.
+
+**#44842 – v2** (`~/upstream/systemd-logind-display/src`, Zweig `logind-reelect-display-v2` auf
+main f9f775dd15; Beize trägt dieselbe Änderung auf 262.2 als `recipes/patches/systemd/0001`): neu
+gewählt wird nur in den D-Bus-Methoden SetType/SetClass, nicht beim Abbau (Bot-Punkt 2); die alte
+und die neue Display-Sitzung werden vor dem Benutzer gespeichert (Punkte 1 und 4); Test
+`testcase_display_set_class` in TEST-35-LOGIN (Punkt 3). Der Test startet den Service-Manager des
+Nutzers vorher: Startet ihn erst SetClass, wählt dessen Sitzung ohnehin neu und verdeckt den
+Fehler. Belegt in einer Beize-VM (mit v2 grün, ohne Patch rot); TEST-35 selbst läuft lokal nicht
+(mkosi scheitert in WSL an `/etc/resolv.conf`), das prüft systemds CI nach dem Push.
 
 ## Fertig, noch nicht gesendet
 
