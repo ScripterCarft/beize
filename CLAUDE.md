@@ -73,8 +73,10 @@ QEMU ✓ · M2 echte Hardware ✓ · **M3 Compositor (läuft)** · M4 alltagstau
   … EOF` (`bash -c` wird umgeparst). **Backslashes im Heredoc kommen nicht an** und verschachtelte
   Heredocs zerreißen das Skript: Bearbeitungen mit Edit/Write über den Windows-Pfad oder als
   Python-Datei im Scratchpad (`/mnt/c/…`), jede Ersetzung mit `assert`. Edit/Write setzt Modus 644.
-- WSL-Home: `~/hw-logs` (Hardware-Ergebnisse), `~/upstream` (Kernel-Bäume, Entwürfe – behalten),
-  `~/scratch` (Wegwerf-Arbeit, am Ende des Schritts leeren).
+- WSL-Home: `~/hw-logs` (Hardware-Ergebnisse; ausgewertete als `.tar.zst`), `~/upstream`
+  (Kernel-Bäume, Entwürfe – behalten; Bauordner löschen, wenn der Punkt erledigt ist),
+  `~/scratch` (Wegwerf-Arbeit, am Ende des Schritts leeren). Platz und Löschbares zeigt
+  `powershell -File C:\Users\Joe\.claude\beize-platz.ps1` (`-Aufraeumen` räumt nur das Markierte).
 
 ## 4. Architektur
 
@@ -117,8 +119,9 @@ gut ist ein Start, wenn `beize-boot-health` alle Units aus `running-units.txt` o
 **Ablauf jeder Änderung – keine Abkürzung:**
 
 1. Ändern; Fehler: erst Mechanismus belegen, dann ändern.
-2. `./bz check` – fmt, clippy (Workspace und Compositor allein), Tests, deny; dieselbe Liste wie
-   der CI-Job. Der Commit-Hook prüft fmt.
+2. `./bz check` – fmt, clippy (Workspace und Compositor allein), Tests, deny (ohne Advisories:
+   die prüft `bz cve`, damit derselbe Baum dasselbe Ergebnis gibt); dieselbe Liste wie der
+   CI-Job. Der Commit-Hook prüft fmt.
 3. `./bz smoke [--only <szenario>]` – baut erst, dann Installation + Szenarien in VMs. `--only`
    nur zum schnellen Nachsehen (ein falscher Name listet alle).
 4. Jede neue Prüfung mit **Gegenprobe**: Fix kurz herausnehmen → muss aus dem richtigen Grund rot
@@ -159,8 +162,10 @@ gut ist ein Start, wenn `beize-boot-health` alle Units aus `running-units.txt` o
   kommt nie auf `main`.
 - **CI** (`.github/workflows/ci.yml`): Buildroot-Image in GHCR; `./bz check` je Push; auf `main`
   `ci/system.sh` mit KVM: jeder Push `SMOKE=quick`, nachts/manuell/wöchentlich voll (wöchentlich
-  von null, mit verify, CVE, Fuzzing). Nur-Doku-Pushes bauen nichts. Release nur von einem Commit
-  mit grünem vollem Lauf. Runner 4 vCPU/16 GB.
+  von null, mit verify und Fuzzing). Jede Nacht `bz cve` als eigener Job („Known
+  vulnerabilities“: NVD + RustSec; rot = aktualisieren oder bewerten, nicht kaputt).
+  Nur-Doku-Pushes bauen nichts. Release nur von einem Commit mit grünem vollem Lauf. Runner
+  4 vCPU/16 GB.
 
 ## 7. ADRs (`docs/adr/`)
 
