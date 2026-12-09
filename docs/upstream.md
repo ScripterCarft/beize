@@ -7,7 +7,7 @@ systemd: Text schreibt er selbst, systemds KI-Regeln). Antworten: lore.kernel.or
 POST mit Betreff (`?x=m&t=1&q=s:"…"`, Ergebnis mbox.gz), ganze Threads mit `b4 mbox <Message-ID>`;
 GitHub über `gh`. Hier wird ersetzt, nicht angehängt.
 
-Antworten geprüft am **5.12.2026**; Quelltext-Stand vom 27.11. (Linux 7.3.6, Mainline v7.4-rc4,
+Antworten geprüft am **7.12.2026**; Quelltext-Stand vom 27.11. (Linux 7.3.6, Mainline v7.4-rc4,
 systemd main 39c2bf5, Smithay master 46643d2).
 
 ## Angenommen
@@ -21,9 +21,9 @@ systemd main 39c2bf5, Smithay master 46643d2).
 
 | Was | Wo, seit | Stand | Wir tragen es |
 | --- | --- | --- | --- |
-| nouveau/gsp: EDID-Blöcke 2/3 (MOT-Startbedingung) | Mail 21.10. (b4 `sent/20261021-nouveau-edid-segment-…`) | Keine Antwort (lore 5.12.), passt auf drm-misc-next und Mainline; Nachfrage bereit (`~/upstream/antworten/3-…`) | `kernel/patches/0001` |
-| mei: xHCI des 700er PCH-S nicht binden (5,5 s Start) | Mail 11.10. (`sent/20261011-mei-xhci-…`) | Intel revertet stattdessen die falsche ID (Revert v2, 11.10., `20261011-remove_adl_lp-v2-…@intel.com`), seitdem ohne Antwort und in keinem Zweig (5.12.); Nachfrage bereit (`antworten/2-…`). Beize: `INTEL_MEI_ME=m`, nicht betroffen | nein (#12) |
-| USB: Strings ohne Gerätesperre (udev 1,7 s) | Mail 11.10., v2 (`sent/…usb-string-attrs…-v2`) | **Greg KH lehnt v2 ab (3.12.)**, Punkte unten; Antwort bereit (`antworten/1-…`) | nein (#12) |
+| nouveau/gsp: EDID-Blöcke 2/3 (MOT-Startbedingung) | Mail 21.10. (b4 `sent/20261021-nouveau-edid-segment-…`), Nachfrage 5.12. | **Dave Airlie (7.12.)** fragt, ob `06bb2e5c71e9` („drm/dp: keep MOT set between messages when no_zero_sized is set“, Mainline für 7.4, Stable-Queue 7.3.8) unseren Patch überflüssig macht. Allein nicht: nouveau setzt `no_zero_sized` nur ab GB202 (`nouveau_connector_create()`, auch drm-misc-next/-fixes 7.12.). Zusammen mit Daves eigenem, noch nicht gemergtem „nouveau/connector: set no zero sized all displayport on nouveau“ (27.8.) sollte es reichen; Antwort bereit (`antworten/6-…`), danach Test auf der 3070 Ti: 7.3.8 + Daves Einzeiler, ohne `0001` | `kernel/patches/0001` |
+| mei: xHCI des 700er PCH-S nicht binden (5,5 s Start) | Mail 11.10. (`sent/20261011-mei-xhci-…`) | Intel revertet stattdessen die falsche ID (Revert v2, 11.10., `20261011-remove_adl_lp-v2-…@intel.com`), in keinem Zweig. Unsere Nachfrage (5.12.) ohne Zitat: Greg „I see no context“; Alexander Usyskin hat übernommen und Greg gefragt, ob er neu senden soll (6.12.). Nichts mehr von uns. Beize: `INTEL_MEI_ME=m`, nicht betroffen | nein (#12) |
+| USB: Strings ohne Gerätesperre (udev 1,7 s) | Mail 11.10., v2 (`sent/…usb-string-attrs…-v2`) | **Greg KH lehnt v2 ab (3.12.)**, Punkte unten; beantwortet 5.12. mit Messdaten (`antworten/1-…`), seitdem still (7.12.) | nein (#12) |
 | systemd logind: Display neu wählen bei SetType/SetClass | PR [#44842](https://github.com/systemd/systemd/pull/44842), 16.11. | **Label `reviewed/needs-rework`**; v2 mit Test fertig, Push durch den Besitzer (`antworten/5-…`) | `recipes/patches/systemd/0001` |
 | ntpd-rs: Spawner wiederholt offline jede Sekunde | Issue [#2539](https://github.com/trifectatechfoundation/statime/issues/2539) (Repo umgezogen), 10.10. | offen; kein Maintainer, aber ein zweiter Nutzer bestätigt (16.11.); unser PR-Angebot (23.10.) unbeantwortet. main (2.0-alpha) hat den Backoff (1 s → 10 min, Reset nach Erfolg); Kommentar bereit (`antworten/4-…`) | `[cargo.update]` in `recipes/ntpd-rs.toml` bleibt |
 
@@ -42,6 +42,18 @@ Quelltext (usb-next 90d6263e867) dazu sagt:
    `msleep` steckt in `usb_lock_device_for_reset()`.
 5. „don't read all of the strings from userspace“ / „read them when asked for“: Er will den
    Weg nicht. Die Alternative liegt bei udev (`usb_id`), nicht im Kernel.
+
+**#44842 – Stand 7.12., v3 in Arbeit, nicht gepusht:** v2 fiel in systemds CI in allen Distros
+an unserem Test durch (`systemctl start user@1000` lief in ein Timeout). Der Claude-Bot hatte drei Hinweise,
+alle drei berechtigt: (1) Gibt der Compositor die Kontrolle ab, bleibt die wieder textuelle Sitzung Display;
+jetzt wird auch nach ReleaseControl und bei verschwundenem Controller neu gewählt
+(`session_elect_display_again()` liegt jetzt in logind-session.c). (2) SetType selbst ist ungetestet;
+neu: `TEST(set_type_display)` in test-session-properties.c und `testcase_display_set_type`. (3) Die
+Restart-Prüfung ist auch ohne Fix grün; entfernt. Den Service-Manager startet der Test jetzt über Linger.
+Die Änderungen liegen uncommittet im Worktree, die Commit-Nachricht in `../v3-commit-msg.txt`. TEST-35
+lokal per mkosi (Debian testing, `mkosi/mkosi.local.conf`, `/etc/resolv.conf` als echte Datei)
+neu laufen lassen, Gegenprobe ohne Fix machen, erst dann committen (`--amend`). Der Besitzer pusht.
+Beize `recipes/patches/systemd/0001` danach angleichen.
 
 **#44842 – v2** (`~/upstream/systemd-logind-display/src`, Zweig `logind-reelect-display-v2` auf
 main f9f775dd15; Beize trägt dieselbe Änderung auf 262.2 als `recipes/patches/systemd/0001`): neu
