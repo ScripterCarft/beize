@@ -22,7 +22,6 @@ cpe = ["cpe:2.3:o:linux:linux_kernel"]
 "CVE-2019-3016" = "fixed in 5.4.19 (Debian's security tracker)"
 "CVE-2019-3819" = "fixed in 4.19.20 (Debian's security tracker)"
 "CVE-2019-3887" = "fixed in 4.19.37 (Debian's security tracker)"
-"CVE-2020-27815" = "fixed in 5.10.4 (the NVD's own other ranges, Debian's security tracker)"
 "CVE-2021-20194" = "fixed in 5.10.19 (Debian's security tracker)"
 "CVE-2021-3564" = "fixed in 5.10.46 (Debian's security tracker)"
 "CVE-2022-38096" = "fixed in 6.9 by 517621b70600 (Debian's security tracker: 6.7.12)"

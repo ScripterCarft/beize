@@ -44,8 +44,14 @@ const CHECKS: [(&str, &[&str]); 5] = [
         ],
     ),
     ("Tests", &["test", "--workspace"]),
-    // RustSec advisories, licenses, origin, layers (deny.toml).
-    ("Dependencies", &["deny", "check"]),
+    // Licenses, origin, layers (deny.toml). Not RustSec's advisories: they
+    // change without a change here, and a tree that passed must pass again,
+    // or a new advisory overnight turns every check red and stops the
+    // nightly smoke test. `bz cve` checks them (ADR 0022).
+    (
+        "Dependencies",
+        &["deny", "check", "bans", "licenses", "sources"],
+    ),
 ];
 
 /// Formats, lints, tests and checks the dependencies.

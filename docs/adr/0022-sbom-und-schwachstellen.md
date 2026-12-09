@@ -44,13 +44,21 @@ digitalen Elementen.
   denen es nur Plattform ist (ein Apache-Modul auf OpenSSL). Bewertete Einträge stehen im
   Rezept unter `[sbom.cve-ignore]` mit Grund und Beleg (wie Yoctos `CVE_STATUS`), etwa
   „behoben in 2.44 (NEWS: Bug 34033)“, wenn der Versionsbereich der NVD kein Ende hat.
-  Der wöchentliche CI-Lauf führt es aus und scheitert bei neuen Einträgen ab CVSS 7.0.
-- **Rust-Abhängigkeiten.** cargo-deny prüft in jedem CI-Lauf RustSec-Advisories, Lizenzen
-  (Erlaubnisliste) und Herkunft (nur crates.io) der eigenen Crates (`deny.toml`). Die Crates
-  fremder Rust-Programme stehen nicht in der NVD: `bz cve` prüft das `Cargo.lock` ihrer
-  Quelle (`[sbom] cargo-lock`) mit cargo-audit gegen RustSec, wie ihre Projekte selbst.
-  Jede Lücke dort scheitert, bis sie bewertet ist (`[sbom.cve-ignore]` mit `RUSTSEC-…`);
-  nicht gepflegte, unsichere oder zurückgezogene Crates werden gezeigt.
+  Der nächtliche CI-Lauf führt es aus (Job „Known vulnerabilities“) und scheitert bei
+  neuen Einträgen ab CVSS 7.0.
+- **Rust-Abhängigkeiten.** cargo-deny prüft bei jeder Änderung (`bz check`) Lizenzen
+  (Erlaubnisliste), Herkunft (nur crates.io) und Schichten der eigenen Crates (`deny.toml`).
+  Ihre RustSec-Advisories prüft `bz cve` (`cargo deny check advisories`, dieselbe
+  `deny.toml`). Die Crates fremder Rust-Programme stehen nicht in der NVD: `bz cve` prüft das
+  `Cargo.lock` ihrer Quelle (`[sbom] cargo-lock`) mit cargo-audit gegen RustSec, wie ihre
+  Projekte selbst. Jede Lücke dort scheitert, bis sie bewertet ist (`[sbom.cve-ignore]` mit
+  `RUSTSEC-…`); nicht gepflegte, unsichere oder zurückgezogene Crates werden gezeigt.
+- **Was sich ohne Änderung ändert, prüft ein eigener Lauf.** NVD und RustSec wachsen jeden
+  Tag; ein Code-Stand, der gestern grün war, darf durch eine neue Meldung nicht im Bau-,
+  Lint- oder Testjob rot werden – sonst fällt nachts der volle Smoke aus (er braucht `check`)
+  und eine echte Regression versteckt sich hinter der Meldung. `bz check` und `bz gate`
+  hängen deshalb nur vom Baum ab; Meldungen kommen in `bz cve`. Vorbild: cargo-deny-action
+  (Advisories als eigener Job), Yoctos cve-check getrennt vom Bau.
 - **Behobene Crates vor dem Projekt.** Hat ein gelinktes Crate eine Lücke und das Projekt
   noch kein Release mit der Lösung, hebt das Rezept es auf das behobene, semver-kompatible
   Release (`[cargo.update]` mit Version und Grund) – wie Distributionen Rust-Programme gegen
@@ -59,8 +67,9 @@ digitalen Elementen.
 
 ## Konsequenzen
 
-- Zu jedem Stand gibt es eine maschinenlesbare Stückliste, und bekannte Lücken fallen
-  spätestens nach einer Woche auf, nicht erst bei `bz outdated`.
+- Zu jedem Stand gibt es eine maschinenlesbare Stückliste, und bekannte Lücken fallen am
+  nächsten Morgen auf, nicht erst bei `bz outdated`. Ein roter „Known vulnerabilities“ heißt:
+  aktualisieren oder bewerten – nicht, dass der Code kaputt ist.
 - Die NVD-Abfrage ist ein Netzdienst ohne Signatur; sie meldet nur und ändert nichts am Bau.
 - CPE-Namen sind ungenau (Produkte ohne CPE, Sammelnamen). Was die NVD nicht kennt, prüft
   die wöchentliche Upstream-Kontrolle (`bz outdated`) weiter mit.

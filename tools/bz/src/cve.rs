@@ -1,14 +1,16 @@
 //! `bz cve`: the known vulnerabilities of what the image contains (ADR 0022),
 //! as Yocto's cve-check finds them – from the NVD, by each recipe's CPE
 //! names and version. Assessed ones (`[sbom.cve-ignore]`, with the reason)
-//! are left out. Fails when one of CVSS 7.0 or more is left: the weekly CI
-//! run then turns red.
+//! are left out. Fails when one of CVSS 7.0 or more is left: the nightly CI
+//! job "Known vulnerabilities" then turns red.
 //!
 //! Rust projects' crates are not in the NVD: RustSec's advisories for the
 //! Cargo.lock of each such source (`[sbom] cargo-lock`) as Beize builds it
-//! (`[cargo.update]`), with cargo-audit as their upstreams run it. Every advisory of a vulnerability fails until it
-//! is assessed; unmaintained or unsound crates are shown. Beize's own crates
-//! are cargo-deny's (deny.toml).
+//! (`[cargo.update]`), with cargo-audit as their upstreams run it. Every
+//! advisory of a vulnerability fails until it is assessed; unmaintained or
+//! unsound crates are shown. Beize's own crates: cargo-deny's advisories
+//! check with deny.toml's assessed exceptions. Advisories are here and not
+//! in `bz check`, which must give the same answer for the same tree.
 //!
 //! Without an API key the NVD allows 5 requests in 30 seconds; with one in
 //! `NVD_API_KEY`, 50.
@@ -48,6 +50,16 @@ pub fn show(paths: &Paths) -> Result<()> {
     let mut open = 0;
     let mut serious = Vec::new();
     let mut stale = Vec::new();
+    // Beize's own crates first: seconds, and shown even if the NVD fails.
+    let own = util::run_attached(
+        Command::new("cargo")
+            .args(["deny", "check", "advisories"])
+            .current_dir(&paths.root),
+    );
+    if let Err(error) = own {
+        serious.push(format!("  Beize's own crates (deny.toml): {error:#}"));
+    }
+    let own_failed = serious.len();
     for recipe in sbom::image_recipes(paths)? {
         if sbom::builds_only(&recipe) {
             continue;
@@ -85,7 +97,7 @@ pub fn show(paths: &Paths) -> Result<()> {
             }
         }
     }
-    let nvd_serious = serious.len();
+    let nvd_serious = serious.len() - own_failed;
     let mut crates_open = 0;
     for recipe in sbom::image_recipes(paths)? {
         if let Some(lock) = &recipe.sbom.cargo_lock {
@@ -116,7 +128,12 @@ pub fn show(paths: &Paths) -> Result<()> {
     }
     println!(
         "NVD: {open} open vulnerabilities, {nvd_serious} of CVSS {FAIL_FROM} or more; \
-         RustSec: {crates_open} in crates"
+         RustSec: {crates_open} in crates of other projects, Beize's own crates {}",
+        if own_failed == 0 {
+            "ok"
+        } else {
+            "failed (above)"
+        }
     );
     if !serious.is_empty() {
         bail!(

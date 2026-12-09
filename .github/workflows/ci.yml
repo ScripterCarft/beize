@@ -11,7 +11,8 @@ on:
     paths-ignore: ["**/*.md", "docs/**", LICENSE]
   workflow_dispatch:
   schedule:
-    # Nightly: the full smoke test of what was pushed that day.
+    # Nightly: the full smoke test of what was pushed that day, and the
+    # known vulnerabilities.
     - cron: "17 3 * * *"
     # Weekly: from scratch and every source's signature again, to notice
     # when an upstream download or signature changes.
@@ -120,12 +121,15 @@ jobs:
       # The one list, as before every push (tools/bz/src/check.rs).
       - run: ./bz check
 
-  # Known vulnerabilities of what the image contains (NVD, ADR 0022): weekly
-  # and by hand. Red on an unassessed one of CVSS 7.0 or more.
+  # Known vulnerabilities of what the image contains (NVD, RustSec, ADR 0022):
+  # every night, whether or not anything was pushed – the databases change
+  # by themselves – and by hand. Red on an unassessed one of CVSS 7.0 or more
+  # or any RustSec vulnerability: update or assess, the code is not broken.
+  # Its own job, so it never stops the check or the nightly smoke test.
   cve:
     name: Known vulnerabilities
     needs: buildroot
-    if: github.event.schedule == '17 4 * * 1' || github.event_name == 'workflow_dispatch'
+    if: github.event.schedule == '17 3 * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     container:
       image: ${{ needs.buildroot.outputs.image }}

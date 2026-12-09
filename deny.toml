@@ -1,6 +1,7 @@
-# What Beize's Rust code may depend on, checked by cargo-deny in the CI's
-# check job (the buildroot has it, ADR 0021). A dependency that breaks a rule
-# fails the check; an exception goes here with its reason.
+# What Beize's Rust code may depend on, checked by cargo-deny (the buildroot
+# has it, ADR 0021): bans, licenses and sources in `bz check`, advisories in
+# `bz cve` (nightly, ADR 0022). A dependency that breaks a rule fails the
+# check; an exception goes here with its reason.
 
 [graph]
 all-features = true

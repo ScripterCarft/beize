@@ -28,6 +28,8 @@ tokio = { version = "1.54.1", why = "RUSTSEC-2026-0386" }
 anyhow = { version = "1.0.104", why = "RUSTSEC-2026-0190" }
 chacha20 = { version = "0.10.2", why = "0.10.0 yanked" }
 url = { version = "2.5.9", why = "RUSTSEC-2026-0592 (in the lock only: hickory's, built without hickory)" }
+serde_json = { version = "1.0.157", why = "RUSTSEC-2026-0649, -0650" }
+pin-project-lite = { version = "0.2.19", why = "0.2.17 yanked" }
 
 [build]
 script = '''
