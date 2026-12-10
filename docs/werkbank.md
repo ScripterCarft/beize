@@ -8,11 +8,11 @@
   gesperrt. `gh` nur unter Windows (`-R ScripterCarft/beize`), in WSL nicht anmelden.
 - WSL-Home: `~/hw-logs` (Hardware-Ergebnisse, ausgewertete als `.tar.zst`), `~/upstream` (Entwürfe,
   Quellbäume; Bauordner weg, wenn der Punkt erledigt ist), `~/scratch` (Wegwerf-Arbeit).
-- **Platz:** `powershell -File $HOME\.claude\beize-platz.ps1` zeigt, wie groß Beize und seine Chats
+- **Platz:** `tools/platz.ps1` (unter Windows, Aufruf im Kopf) zeigt, wie groß Beize und seine Chats
   sind und was weg kann; `-Aufraeumen` löscht nur das. Nach jedem großen Schritt. Alte Bildschirmfotos
   löschen, nur das aktuelle bleibt. Chats älter als 7 Tage sind entbehrlich.
-- Die WSL-Disk schrumpft nicht von selbst: `wsl --shutdown` (beendet auch Docker, also der Besitzer),
-  dann `wsl --manage Ubuntu-26.04 --set-sparse true`.
+- Die WSL-Disk schrumpft nicht von selbst: `wsl --terminate Ubuntu-26.04; wsl --manage Ubuntu-26.04
+  --compact`, nur wenn dort nichts läuft. Docker bleibt unberührt.
 - **Claude Code unter Windows:**
   - Befehle als `WSL_UTF8=1 wsl.exe -d Ubuntu-26.04 -- bash -l -s <<'EOF' … EOF`. Backslashes kommen
     nicht an, verschachtelte Heredocs zerreißen: lieber ein Skript schreiben und über `/mnt/c/…`
