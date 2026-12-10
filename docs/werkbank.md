@@ -8,6 +8,11 @@
   gesperrt. `gh` nur unter Windows (`-R ScripterCarft/beize`), in WSL nicht anmelden.
 - WSL-Home: `~/hw-logs` (Hardware-Ergebnisse, ausgewertete als `.tar.zst`), `~/upstream` (Entwürfe,
   Quellbäume; Bauordner weg, wenn der Punkt erledigt ist), `~/scratch` (Wegwerf-Arbeit).
+- **Platz:** `powershell -File $HOME\.claude\beize-platz.ps1` zeigt, wie groß Beize und seine Chats
+  sind und was weg kann; `-Aufraeumen` löscht nur das. Nach jedem großen Schritt. Alte Bildschirmfotos
+  löschen, nur das aktuelle bleibt. Chats älter als 7 Tage sind entbehrlich.
+- Die WSL-Disk schrumpft nicht von selbst: `wsl --shutdown` (beendet auch Docker, also der Besitzer),
+  dann `wsl --manage Ubuntu-26.04 --set-sparse true`.
 - **Claude Code unter Windows:**
   - Befehle als `WSL_UTF8=1 wsl.exe -d Ubuntu-26.04 -- bash -l -s <<'EOF' … EOF`. Backslashes kommen
     nicht an, verschachtelte Heredocs zerreißen: lieber ein Skript schreiben und über `/mnt/c/…`
@@ -82,3 +87,6 @@
   keine GPU-Priorität; nach Leerlauf braucht die GPU ~1,5 s bis zum vollen Takt.
 - Terminal-Fehler: erst prüfen, was bash/readline linkt (ncurses), dann das Terminal.
 - Ubuntu 26.04 hat uutils: `tail -n 3`, nicht `tail -3`.
+- Bildschirmfoto eines Zustands ohne Smoke: `~/scratch/audit-capture.sh`.
+- `hw-test.sh` in `bz debug`: Enter mit Pausen hineinleiten (`{ printf "\n"; sleep N; …; } | bash …`),
+  Ausgabe in eine Datei.

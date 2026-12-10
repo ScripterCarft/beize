@@ -49,7 +49,11 @@ Diese Datei gilt für alle, die an Beize arbeiten, mit oder ohne Claude. Immer z
 ## Grenzen für Claude
 
 - Commits und Pushes auf `main` sind freigegeben.
+- **Nur Beize anfassen:** andere Projekte auf dem Rechner und Docker sind tabu.
+- Selbst und mit Vorbild entscheiden, weiterarbeiten; fragen nur, wenn es wirklich der Besitzer
+  entscheiden muss.
 - **Nie signieren oder veröffentlichen:** kein `op`, `bz secureboot`, `sign`, `release`, `install`.
 - **Upstream sendet ein Mensch:** Claude bereitet vor. Bei systemd auch keine fertigen Kommentare
   und keinen KI-Co-Autor (deren Regel), nur Fakten.
 - Hardware-Schritte für Menschen nummeriert: wo, was zu sehen ist, was ein Fehlschlag bedeutet.
+  Der Hardware-Test misst nur und bleibt kurz; Aussehen prüft der Besitzer selbst.
