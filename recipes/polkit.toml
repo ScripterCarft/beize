@@ -43,6 +43,9 @@ rm -r "$PKG/etc"
 license = "LGPL-2.0-or-later"
 cpe = ["cpe:2.3:a:polkit_project:polkit", "cpe:2.3:a:freedesktop:polkit"]
 
+[sbom.cve-ignore]
+"CVE-2016-2568" = "in pkexec, which Beize does not ship"
+
 [files]
 image = [
   "usr/bin/pkaction",

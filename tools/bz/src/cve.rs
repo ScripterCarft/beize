@@ -1,6 +1,6 @@
 //! `bz cve`: the known vulnerabilities of what the image contains (ADR 0022),
-//! as Yocto's cve-check finds them – from the NVD, by each recipe's CPE
-//! names and version. Assessed ones (`[sbom.cve-ignore]`, with the reason)
+//! as Yocto's cve-check finds them – every entry the NVD has for a recipe's
+//! CPE names, with the version compared here. Assessed ones (`[sbom.cve-ignore]`, with the reason)
 //! are left out. Fails when one of CVSS 7.0 or more is left: the nightly CI
 //! job "Known vulnerabilities" then turns red.
 //!
@@ -66,13 +66,15 @@ pub fn show(paths: &Paths) -> Result<()> {
         }
         let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
         for cpe in recipe.sbom.cpe.iter().flatten() {
-            let name = sbom::cpe_of_version(cpe, &recipe.version);
-            let answer = query(&name, key.as_deref())
-                .with_context(|| format!("asking the NVD about {name}"))?;
-            for finding in parse(&answer, cpe, &recipe.version)? {
+            let found = pages(|start| {
+                let answer = query(cpe, start, key.as_deref());
+                thread::sleep(pause);
+                answer
+            })
+            .with_context(|| format!("asking the NVD about {cpe}"))?;
+            for finding in parse(&found, cpe, &recipe.version) {
                 findings.entry(finding.id.clone()).or_insert(finding);
             }
-            thread::sleep(pause);
         }
         for cve in recipe.sbom.cve_ignore.keys() {
             if cve.starts_with("CVE-") && !findings.contains_key(cve) {
@@ -222,10 +224,33 @@ fn parse_rustsec(json: &Value) -> Result<RustsecReport> {
     Ok(report)
 }
 
-/// The NVD's answer for the CPE name `cpe` (with version), retrying when it
-/// limits the rate.
-fn query(cpe: &str, key: Option<&str>) -> Result<Value> {
-    let url = format!("{API}?virtualMatchString={cpe}&resultsPerPage=2000");
+/// Every vulnerability of an answer of the NVD, whose pages `page` gets by
+/// the index of their first one. Only Linux has more than one.
+fn pages(mut page: impl FnMut(usize) -> Result<Value>) -> Result<Vec<Value>> {
+    let mut items = Vec::new();
+    loop {
+        let mut answer = page(items.len())?;
+        let total = answer["totalResults"].as_u64().context("no totalResults")?;
+        let Value::Array(more) = answer["vulnerabilities"].take() else {
+            bail!("no vulnerabilities");
+        };
+        let last = more.is_empty();
+        items.extend(more);
+        if items.len() as u64 >= total {
+            return Ok(items);
+        }
+        if last {
+            bail!("the NVD gave {} of {total} results", items.len());
+        }
+    }
+}
+
+/// One page of the NVD's answer for `cpe` (part, vendor, product), from the
+/// result with index `start` on, retrying when it limits the rate. Without
+/// the version: asked for one, the NVD since 10.12.2026 leaves out entries
+/// whose range has it (CVE-2019-3819, Linux from 4.18 on).
+fn query(cpe: &str, start: usize, key: Option<&str>) -> Result<Value> {
+    let url = format!("{API}?virtualMatchString={cpe}&resultsPerPage=2000&startIndex={start}");
     let mut tries = 0;
     let text = loop {
         let mut curl = Command::new("curl");
@@ -247,20 +272,13 @@ fn query(cpe: &str, key: Option<&str>) -> Result<Value> {
     serde_json::from_str(&text).context("parsing the NVD's answer")
 }
 
-/// The vulnerabilities in `answer` that make `prefix` at `version` itself
+/// The vulnerabilities in `items` that make `prefix` at `version` itself
 /// vulnerable. The NVD's search also returns CVEs that only name it as the
 /// platform of the vulnerable software (an Apache module on OpenSSL, a KDE
 /// program on Linux), and ones for another architecture; Yocto's cve-check
 /// counts only the vulnerable entries, too.
-fn parse(answer: &Value, prefix: &str, version: &str) -> Result<Vec<Finding>> {
-    let total = answer["totalResults"].as_u64().context("no totalResults")?;
-    let items = answer["vulnerabilities"]
-        .as_array()
-        .context("no vulnerabilities")?;
-    if total as usize > items.len() {
-        bail!("the NVD has {total} results, more than one page");
-    }
-    Ok(items
+fn parse(items: &[Value], prefix: &str, version: &str) -> Vec<Finding> {
+    items
         .iter()
         .filter_map(|item| {
             let cve = &item["cve"];
@@ -279,11 +297,12 @@ fn parse(answer: &Value, prefix: &str, version: &str) -> Result<Vec<Finding>> {
                 summary: shorten(summary, 100),
             })
         })
-        .collect())
+        .collect()
 }
 
 /// Whether one of the CVE's configurations names `prefix` (part, vendor,
-/// product) at `version`, on x86-64, as vulnerable.
+/// product) at `version`, on x86-64, as vulnerable. Not one that gives no
+/// version (`-`): by CPE's rules (NIST IR 7696) it matches no version.
 fn makes_vulnerable(cve: &Value, prefix: &str, version: &str) -> bool {
     let matches = cve["configurations"]
         .as_array()
@@ -303,7 +322,7 @@ fn makes_vulnerable(cve: &Value, prefix: &str, version: &str) -> bool {
         m["vulnerable"] == true
             && fields.len() == 13
             && fields[..5] == wanted[..]
-            && (any(fields[5]) || compare_versions(version, fields[5]) == Ordering::Equal)
+            && (fields[5] == "*" || compare_versions(version, fields[5]) == Ordering::Equal)
             && (any(fields[11]) || ["x86_64", "x64", "amd64"].contains(&fields[11]))
             && within(m, version)
     })
@@ -444,17 +463,38 @@ mod tests {
                 "Awaiting Analysis",
                 configured(true, &format!("{SSL}:4.0.3:*:*:*:*:*:*:*"), json!({})),
             ),
+            // Without a version: does not.
+            cve(
+                "CVE-7",
+                "Analyzed",
+                configured(true, &format!("{SSL}:-:*:*:*:*:*:*:*"), json!({})),
+            ),
             // Withdrawn: does not.
             cve("CVE-6", "Rejected", configured(true, &any, json!({}))),
         ];
-        let answer = json!({ "totalResults": items.len(), "vulnerabilities": items });
-        let found = parse(&answer, SSL, "4.0.3").unwrap();
+        let found = parse(&items, SSL, "4.0.3");
         let ids: Vec<&str> = found.iter().map(|f| f.id.as_str()).collect();
         assert_eq!(ids, ["CVE-1", "CVE-5"]);
         assert_eq!(found[0].score, Some(7.5));
         assert_eq!(found[0].summary, "A heap overflow.");
-        let more = json!({ "totalResults": 5, "vulnerabilities": [] });
-        assert!(parse(&more, SSL, "4.0.3").is_err());
         assert_eq!(shorten("abcdef", 3), "abc…");
+    }
+
+    #[test]
+    fn reads_every_page_of_an_answer() {
+        let mut asked = Vec::new();
+        let items = pages(|start| {
+            asked.push(start);
+            let more: Vec<usize> = (start..5.min(start + 2)).collect();
+            Ok(json!({ "totalResults": 5, "vulnerabilities": more }))
+        })
+        .unwrap();
+        assert_eq!(items, [0, 1, 2, 3, 4]);
+        assert_eq!(asked, [0, 2, 4]);
+        // Nothing found is an answer, a page that is missing is not.
+        let none = json!({ "totalResults": 0, "vulnerabilities": [] });
+        assert!(pages(|_| Ok(none.clone())).unwrap().is_empty());
+        let short = json!({ "totalResults": 5, "vulnerabilities": [] });
+        assert!(pages(|_| Ok(short.clone())).is_err());
     }
 }
