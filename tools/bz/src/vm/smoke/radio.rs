@@ -178,7 +178,7 @@ pub(super) fn wifi(shell: &Shell) -> Result<()> {
     // a process in no session – as one over SSH has none at the seat – is
     // refused. Root (run0, the owner's password) runs the call as nobody in
     // a service of its own, outside any session; the answer comes through a
-    // file (run0 may lose the last output, CLAUDE.md §9).
+    // file (run0 may lose the last output, docs/werkbank.md).
     let (_, lines) = shell.capture(&format!(
         "run0 sh -c 'systemd-run --quiet --wait --pipe --uid=nobody varlinkctl --no-pager \
          call {SOCKET} io.beize.Wireless.Watch {{}} > /run/beize-watch 2>&1; \

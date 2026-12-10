@@ -1,6 +1,6 @@
 # 0033 – Formensprache: wenige Grundwerte, ein Glas
 
-Status: Angenommen · 2026-11-28 (Claude als Design-Direktor, CLAUDE.md §2; der Besitzer nimmt auf
+Status: Angenommen · 2026-11-28 (Claude als Design-Direktor, CLAUDE.md; der Besitzer nimmt auf
 Hardware ab)
 
 ## Kontext

@@ -1,0 +1,84 @@
+# Werkbank: Umgebung, Befehle, Fallstricke
+
+## Umgebung
+
+- Windows 11 mit **WSL2 `Ubuntu-26.04`**, Repo in WSL unter **`~/beize`**, nicht auf NTFS (ADR 0004).
+  Von Windows aus `\\wsl.localhost\Ubuntu-26.04\home\<benutzer>\beize`.
+- Git in WSL nutzt das `ssh.exe` von Windows (1Password-SSH-Agent): Hängt ein Push, ist 1Password
+  gesperrt. `gh` nur unter Windows (`-R ScripterCarft/beize`), in WSL nicht anmelden.
+- WSL-Home: `~/hw-logs` (Hardware-Ergebnisse, ausgewertete als `.tar.zst`), `~/upstream` (Entwürfe,
+  Quellbäume; Bauordner weg, wenn der Punkt erledigt ist), `~/scratch` (Wegwerf-Arbeit).
+- **Claude Code unter Windows:**
+  - Befehle als `WSL_UTF8=1 wsl.exe -d Ubuntu-26.04 -- bash -l -s <<'EOF' … EOF`. Backslashes kommen
+    nicht an, verschachtelte Heredocs zerreißen: lieber ein Skript schreiben und über `/mnt/c/…`
+    starten (aus Git Bash mit `MSYS_NO_PATHCONV=1`). Python gibt es nur in WSL.
+  - Edit/Write über den Windows-Pfad setzt den Modus auf 644: vor dem Commit `git diff --summary`.
+  - Die Agenten des Repos sieht es dort nicht: ein allgemeiner Agent, der zuerst die Rollendatei liest.
+
+## Befehle
+
+```sh
+./bz check · ./bz gate · ./bz smoke [--quick] [--only desktop] · ./bz build
+./bz smoke --only gallery                 # jeder Zustand hell/dunkel als PNG, je Bildschirm: build/gallery/{hd,1440p,4k}/ (~5 min)
+#   (Beleg für den Design-Gutachter; nicht im Gate)
+./bz debug 'journalctl -b -p warning' …    # Root-Shell einer VM; --machine <smoke-…> nimmt die
+#   liegengelassene Maschine eines roten Laufs; '@wait N' '@screendump build/x.png'
+#   '@keys ctrl+alt+t' '@click X Y' · --screen 2560x1440
+./bz run · ./bz verify · ./bz outdated · ./bz cve · ./bz package <name> · ./bz -v …
+./bz boot-times|hw-check ~/hw-logs/journal
+./bz exec <befehl>                         # im Buildroot, z. B. cargo, ci/fuzz.sh
+```
+
+- **Echtzeit nur auf Hardware:** In der VM zeichnet lavapipe auf den vCPUs, vblank ist ein Timer,
+  vCPUs stehen bis 21 s (#41). Smoke prüft Reihenfolge und Ergebnis, nie Takt; Fristen
+  großzügig (`DEADLINE` 60 s). Takt misst der Messbau.
+- **Ratschen:** `sizes.toml` (> 3 % bricht; größer mit Grund im Commit), `security.toml` (jede
+  Abweichung bricht), `running-units.txt` (genau diese Units), `deny.toml` (Crate-Schichten).
+- Ausgabe knapp: bei Fehler die letzten 40 Zeilen; Logs `build/work/logs/<paket>.log`,
+  Konsolen `build/work/logs/boot/NN-<maschine>.log`, Journal je Start `.journal.json`. Ein roter
+  Desktop-Check gibt Warnungen ins Konsolen-Log; die Maschine bleibt liegen.
+- Zeiten: nichts geändert 0,1 s; eine Datei in einer eigenen Crate ~35 s (Cargo-Target bleibt je
+  Rezept); Smoke ~3,8 min, `bz gate` ~230 s; der Desktop in zwei Szenarien
+  (`desktop` ~150 s, `desktop-menus` ~120 s, `time:` je Teil); Bau von null ~10 min.
+- **Messbau für den Test-PC:** `ci/measure.sh start 0.5.N` (Zweig von `main` mit
+  `hw-test.sh` und `kernel/measure` des letzten) → `hw-test.sh` auf das kürzen, was dieser Bau
+  misst, Messzeilen `MEASURE 0.5.N` einbauen → `ci/measure.sh finish` (Tag, Bau, Smoke,
+  Stick-Dateien) → Besitzer: `./bz release` → `ci/measure.sh stick` (auf D:,
+  `cmp`, zurück auf `main`). Ergebnisse: `D:\beize-test\results-*` nach `~/hw-logs`. Messcode
+  kommt nie auf `main`.
+- **CI** (`.github/workflows/ci.yml`): Buildroot-Image in GHCR; `./bz check` je Push; auf `main`
+  `ci/system.sh` mit KVM: jeder Push `SMOKE=quick`, nachts/manuell/wöchentlich voll (wöchentlich
+  von null, mit verify und Fuzzing). Jede Nacht `bz cve` als eigener Job („Known
+  vulnerabilities“: NVD + RustSec; rot = aktualisieren oder bewerten, nicht kaputt).
+  Nur-Doku-Pushes bauen nichts. Release nur von einem Commit mit grünem vollem Lauf. Runner
+  4 vCPU/16 GB.
+
+## Bekannte Fallstricke
+
+- WSL: nach OOM instabil → `wsl --shutdown`; ohne angehängte `wsl.exe`-Sitzung wird die Distro
+  beendet (lange Jobs im Hintergrund mit Meldung, Logs nach `~`). `%USERPROFILE%\.wslconfig`
+  `kernelCommandLine = preempt=full` (ohne: Free Page Reporting hielt CPUs bis 141 ms; `bz smoke`
+  warnt). Der Stick D: ist in WSL nicht eingehängt: `sudo -n mount -t drvfs D: /mnt/d`.
+- `./bz build` liest stdin: in Skripten `</dev/null`. `qemu -serial stdio` ebenso.
+- Host-`cargo check` linkt nicht: fehlende C-Symbole (z. B. `sd_network_*`) erst in `bz build`.
+- CI rot, lokal grün: Runner (4 vCPU, root, ohne Service-Manager, von null).
+- Bit-gleiche Bauten: Zeiten über `SOURCE_DATE_EPOCH`/`BUILD_EPOCH`.
+- systemd-Konsolenzeilen mit ANSI-Codes mitten im Text (`strip_ansi`); der Kernel schreibt auch
+  mitten in Zeilen (`whole_line`).
+- Smoke tippt über QMP echte Tasten: vor dem Öffnen von tty1 gehen sie verloren (`PASSWORD_PAUSE`);
+  Haltezeiten mit `console::hold`, nicht `@keys`; gleiche Mausposition ist kein Ereignis.
+- `bz debug` überschreibt `logs/boot`; `--machine` bootet die Disk der liegengelassenen Maschine.
+- Rust: `fs::copy` schreibt sparse Dateien voll (`copy_sparse`); `Command::output()` setzt stdin
+  auf null; per `kill` geschicktes SIGSEGV verpufft (SIGABRT nehmen).
+- Vulkan: die `Instance` muss das Gerät überleben. Keine Validation-Layer im Image.
+- systemd: an sd-event gehängte Verbindung schließt mit der Schleife; nach `StartUnit` auf
+  `JobRemoved` warten; `ProtectHome=yes` sperrt `/run/user`; `systemctl is-active` ist bei
+  „deactivating“ ungleich 0; `StateDirectory=` und `PrivateTmp=yes` ordnen nach tmpfiles (früh
+  laufende Units: `ReadWritePaths=`, `PrivateTmp=disconnected`). run0 kann die letzte Ausgabe
+  verlieren (262.1, `ptyfwd.c` `drained()`): im Test über eine Datei lesen.
+- Smithay: `DrmCompositor` hält Client-Puffer nicht bis zum Flip; Popup-Grabs lassen erst beim
+  nächsten Ereignis los (`let_go_of`).
+- nouveau/NVK: Flip-Ereignisse wiederholen manchmal den vblank davor; ~100-ms-Stau der GSP;
+  keine GPU-Priorität; nach Leerlauf braucht die GPU ~1,5 s bis zum vollen Takt.
+- Terminal-Fehler: erst prüfen, was bash/readline linkt (ncurses), dann das Terminal.
+- Ubuntu 26.04 hat uutils: `tail -n 3`, nicht `tail -3`.

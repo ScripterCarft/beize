@@ -1,5 +1,5 @@
 #!/bin/bash
-# A measurement build for the owner's PC, in three steps (CLAUDE.md, "Messbau"):
+# A measurement build for the owner's PC, in three steps (docs/werkbank.md, "Messbau"):
 #
 #   ci/measure.sh start 0.5.128   branch measure/desktop-0.5.128 from main, with
 #                                 the last one's hw-test.sh and kernel/measure

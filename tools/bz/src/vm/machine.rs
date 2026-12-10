@@ -237,7 +237,7 @@ pub(super) fn preemption_warning() -> Option<String> {
         "warning: this machine's kernel runs without preemption: a kernel worker can stop \
          a VM for 100 ms and more, and the desktop's timing checks fail at times. Under \
          WSL: `kernelCommandLine = preempt=full` in `[wsl2]` of %UserProfile%\\.wslconfig, \
-         then `wsl --shutdown` (CLAUDE.md §9)"
+         then `wsl --shutdown` (docs/werkbank.md)"
             .to_string()
     })
 }

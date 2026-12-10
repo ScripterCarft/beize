@@ -88,7 +88,7 @@ Standard) und für schnelle VMs die Gruppe `kvm`. Pakete des Buildroots ändern:
 ./bz debug 'networkctl'     # Befehle in der VM ausführen und ihre Ausgabe zeigen
 ```
 
-Alle Befehle: [`CLAUDE.md`](CLAUDE.md) §6; `./bz --help`.
+Alle Befehle: [`docs/werkbank.md`](docs/werkbank.md); `./bz --help`.
 
 `./bz smoke` installiert das Image wie auf einem PC mit gelöschten Secure-Boot-Schlüsseln,
 startet es zweimal und prüft dabei alles, was ein Start leisten muss (Secure Boot, dm-verity,

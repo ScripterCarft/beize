@@ -38,7 +38,7 @@ multiple-versions = "warn"
 wildcards = "deny"
 # Beize's crates depend on each other by path, within this repository.
 allow-wildcard-paths = true
-# Beize's layers (CLAUDE.md §5): each crate may be used only by those named
+# Beize's layers (docs/regeln.md): each crate may be used only by those named
 # (`wrappers`) – a new user is a decision, made here. Graphics: beize-vulkan
 # below beize-draw below Beize UI and the compositor; Wayland's client side
 # only in Beize UI and the test client, Smithay only in the compositor.

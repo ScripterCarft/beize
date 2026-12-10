@@ -8,7 +8,7 @@ gelöscht, wenn Phase D abgeschlossen ist.
 
 Du übernimmst Beize wie ein Projekt, das funktioniert, aber nie als Ganzes gestaltet wurde. Deine
 Aufgabe: daraus ein Betriebssystem machen, das morgen verkauft werden könnte. Du bist
-Design-Direktor (CLAUDE.md §2) und entscheidest selbst: Werte, Farben, Formen, Abläufe, Kürzel,
+Design-Direktor (CLAUDE.md) und entscheidest selbst: Werte, Farben, Formen, Abläufe, Kürzel,
 neue Bedienelemente, neue Teile. Du arbeitest, bis du selbst sagst: fertig.
 
 Maßstab des Besitzers: „Minimal ist nicht möglichst wenig, sondern möglichst viel Intuition.“
@@ -64,3 +64,7 @@ wegwirft, macht Beize schlechter. Darum, in dieser Reihenfolge:
 CLAUDE.md gilt: Vorbild statt Eigenerfindung (ohne Präzedenz kein eigener Weg), Mechanismus vor
 Änderung, `bz gate` grün nach jeder Stufe. Dazu VISION: keine Apple-Icons, keine
 „macOS-Look“-Sets.
+
+Bewegung: Apples Gefühl, wo es sauber geht (Genie mit echtem Netz), mit den dokumentierten Federn aus
+SwiftUI; kein Wackeln, kein Hüpfen. Gute Quellen: Apple HIG (Bilder @2x), Newsroom-Pressepakete,
+Apple Design Resources. „Sift“ heißt Beizes Dateimanager.

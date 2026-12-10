@@ -3,7 +3,7 @@
 # devices through libseat. Vulkan comes at run time from the loader (dlopen),
 # with NVK or lavapipe from Mesa.
 #
-# Build scripts of its crates, checked (CLAUDE.md §8): drm-sys and input-sys
+# Build scripts of its crates, checked (docs/regeln.md): drm-sys and input-sys
 # ship their bindings, libseat-sys and libudev-sys ask pkg-config (the
 # target's, set for every recipe), wayland-sys does nothing (Wayland in pure
 # Rust), wayland-client (of the test client) only declares cfg names.

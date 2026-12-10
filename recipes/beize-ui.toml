@@ -12,7 +12,7 @@
 # desktop's packages; libxkbcommon (keys) is linked, as in the compositor,
 # and libsystemd for the shell, whose dock starts apps, and libpulse, with
 # which it sets the volume (ADR 0035 §5). Build scripts of its
-# crates, checked (CLAUDE.md §8): wayland-sys does nothing with dlopen, wayland-client only declares cfg
+# crates, checked (docs/regeln.md): wayland-sys does nothing with dlopen, wayland-client only declares cfg
 # names; beize-vulkan's compiles its shaders (recipes/beize-compositor.toml);
 # the terminal's: parking_lot_core's only sets a cfg for thread sanitizers,
 # signal-hook's compiles C only with a feature that stays off.

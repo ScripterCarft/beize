@@ -5,16 +5,20 @@ Was Beize an Upstream gibt, in welchem Stand. Die einzige Liste dafür; die Patc
 in WSL `~/upstream/<name>/`; der Besitzer sendet (Kernel per b4: `~/upstream/EINREICHEN.md`;
 systemd: Text schreibt er selbst, systemds KI-Regeln). Antworten: lore.kernel.org-Suche geht per
 POST mit Betreff (`?x=m&t=1&q=s:"…"`, Ergebnis mbox.gz), ganze Threads mit `b4 mbox <Message-ID>`;
-GitHub über `gh`. Hier wird ersetzt, nicht angehängt.
+GitHub über das `gh` von Windows (`-R <repo>`). Hier wird ersetzt, nicht angehängt.
 
-Antworten geprüft am **7.12.2026**; Quelltext-Stand vom 27.11. (Linux 7.3.6, Mainline v7.4-rc4,
+Antworten: nur auf Fragen, sonst frühestens nach 4–6 Wochen höflich nachfragen, mit Betreff und
+lore-Link; kein Dank, nichts an Bots oder Stable-Rundmails. Messdaten statt Meinung, die Entscheidung
+bleibt beim Maintainer. Vor einem Bericht prüfen, ob unser eigener Bau die Ursache ist.
+
+Antworten geprüft am **10.12.2026**; Quelltext-Stand vom 27.11. (Linux 7.3.6, Mainline v7.4-rc4,
 systemd main 39c2bf5, Smithay master 46643d2).
 
 ## Angenommen
 
 | Was | Wo | Folge für Beize |
 | --- | --- | --- |
-| nouveau/gsp: nur an den Host geleitete GSP-Interrupts (`kernel/patches/0002`) | Mainline `54d3ff1b5ac0` (10.11., für 7.4), `Cc: stable`; Stable-Queue 4.12.: 7.3.8-rc1 und 6.18.67-rc1; 6.12 ließ sich nicht anwenden (2.12.), Sasha Levin hat die 6.12-Fassung nachgereicht (4.12.) | Fällt mit 7.3.8 (`bz` stoppt dann den Bau) |
+| nouveau/gsp: nur an den Host geleitete GSP-Interrupts (`kernel/patches/0002`) | Mainline `54d3ff1b5ac0` (10.11., für 7.4), `Cc: stable`; Stable-Queue 4.12.: 7.3.8-rc1 und 6.18.67-rc1; 6.12 ließ sich nicht anwenden (2.12.), Sasha Levins Fassung steht in 6.12.122-rc1 (10.12.) | Fällt mit 7.3.8 (`bz` stoppt dann den Bau) |
 | Smithay: importierte drm_syncobj-Timelines beim Drop freigeben | PR #2244, gemergt 29.10. | `[patch.crates-io]` auf unseren Fork fällt mit dem nächsten Smithay-Release (noch keins nach 0.7.0) |
 
 ## Gesendet, wartet
@@ -23,9 +27,9 @@ systemd main 39c2bf5, Smithay master 46643d2).
 | --- | --- | --- | --- |
 | nouveau/gsp: EDID-Blöcke 2/3 (MOT-Startbedingung) | Mail 21.10. (b4 `sent/20261021-nouveau-edid-segment-…`), Nachfrage 5.12. | **Dave Airlie (7.12.)** fragt, ob `06bb2e5c71e9` („drm/dp: keep MOT set between messages when no_zero_sized is set“, Mainline für 7.4, Stable-Queue 7.3.8) unseren Patch überflüssig macht. Allein nicht: nouveau setzt `no_zero_sized` nur ab GB202 (`nouveau_connector_create()`, auch drm-misc-next/-fixes 7.12.). Zusammen mit Daves eigenem, noch nicht gemergtem „nouveau/connector: set no zero sized all displayport on nouveau“ (27.8.) sollte es reichen; Antwort bereit (`antworten/6-…`), danach Test auf der 3070 Ti: 7.3.8 + Daves Einzeiler, ohne `0001` | `kernel/patches/0001` |
 | mei: xHCI des 700er PCH-S nicht binden (5,5 s Start) | Mail 11.10. (`sent/20261011-mei-xhci-…`) | Intel revertet stattdessen die falsche ID (Revert v2, 11.10., `20261011-remove_adl_lp-v2-…@intel.com`), in keinem Zweig. Unsere Nachfrage (5.12.) ohne Zitat: Greg „I see no context“; Alexander Usyskin hat übernommen und Greg gefragt, ob er neu senden soll (6.12.). Nichts mehr von uns. Beize: `INTEL_MEI_ME=m`, nicht betroffen | nein (#12) |
-| USB: Strings ohne Gerätesperre (udev 1,7 s) | Mail 11.10., v2 (`sent/…usb-string-attrs…-v2`) | **Greg KH lehnt v2 ab (3.12.)**, Punkte unten; beantwortet 5.12. mit Messdaten (`antworten/1-…`), seitdem still (7.12.) | nein (#12) |
+| USB: Strings ohne Gerätesperre (udev 1,7 s) | Mail 11.10., v2 (`sent/…usb-string-attrs…-v2`) | **Greg KH lehnt v2 ab (3.12.)**, Punkte unten; beantwortet 5.12. mit Messdaten, seitdem still (10.12.) | nein (#12) |
 | systemd logind: Display neu wählen bei SetType/SetClass | PR [#44842](https://github.com/systemd/systemd/pull/44842), 16.11. | Labels `ci-fails/needs-rework`, `good-to-merge/with-minor-suggestions`; **v3 fertig und lokal geprüft (10.12.), Push durch den Besitzer** (unten) | `recipes/patches/systemd/0001` |
-| ntpd-rs: Spawner wiederholt offline jede Sekunde | Issue [#2539](https://github.com/trifectatechfoundation/statime/issues/2539) (Repo umgezogen), 10.10. | offen; kein Maintainer, aber ein zweiter Nutzer bestätigt (16.11.); unser PR-Angebot (23.10.) unbeantwortet. main (2.0-alpha) hat den Backoff (1 s → 10 min, Reset nach Erfolg); Kommentar bereit (`antworten/4-…`) | `[cargo.update]` in `recipes/ntpd-rs.toml` bleibt |
+| ntpd-rs: Spawner wiederholt offline jede Sekunde | Issue [#2539](https://github.com/trifectatechfoundation/statime/issues/2539) (Repo umgezogen), 10.10. | offen; kein Maintainer, aber ein zweiter Nutzer bestätigt (16.11.); unser PR-Angebot (23.10.) unbeantwortet. main (2.0-alpha) hat den Backoff (1 s → 10 min, Reset nach Erfolg); das steht seit dem 5.12. als Kommentar im Issue, Backport angeboten; nichts mehr von uns | `[cargo.update]` in `recipes/ntpd-rs.toml` bleibt |
 
 **USB-Strings – Gregs Antwort (3.12., `<2026120355-dropkick-owl-c480@gregkh>`)** und was der
 Quelltext (usb-next 90d6263e867) dazu sagt:
@@ -61,6 +65,8 @@ Lokal geprüft wie systemds CI (Debian stable, `sudo mkosi`, `mkosi/mkosi.local.
 
 Beize trägt den C-Teil auf 262.2 als `recipes/patches/systemd/0001`. Push (`--force-with-lease`) und
 PR-Kommentar macht der Besitzer.
+Danach weg: `~/upstream/systemd-logind-display/src` (`build/` gehört root, `mkosi/mkosi.tools`) und in
+WSL das Paket `systemd-container` (unnötig: wir bauen wie systemds CI mit `sudo mkosi`).
 
 ## Fertig, noch nicht gesendet
 

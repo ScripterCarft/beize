@@ -1,5 +1,5 @@
 //! Beize's own fixes to upstream's code, sent upstream by the owner and
-//! carried until upstream has them (CLAUDE.md §2): the kernel's in
+//! carried until upstream has them (docs/upstream.md): the kernel's in
 //! `kernel/patches`, every other package's in `recipes/patches/<name>`
 //! (`recipes/patches/README.md`). Nothing from third parties.
 //!

@@ -1,6 +1,6 @@
 //! What bz keeps on disk: a working tree holds what the current state
 //! needs, so it does not grow with every upgrade (WSL's disk never shrinks
-//! by itself; CLAUDE.md §3). At each build, sources no recipe names leave
+//! by itself; docs/werkbank.md). At each build, sources no recipe names leave
 //! the cache, releases but each variant's newest leave `build/out`, and
 //! Cargo's target directory starts over when the Rust toolchain changed or
 //! it outgrew `TARGET_BUDGET` – Cargo itself never lets go of what earlier
