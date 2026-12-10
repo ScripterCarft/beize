@@ -2,12 +2,12 @@
 # Bump version and sha256 together; the hash comes from
 # https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc
 name = "linux"
-version = "7.3.6"
+version = "7.3.8"
 
 [source]
 latest = { kernel-org = "stable" }
 url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-{version}.tar.xz"
-sha256 = "8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723"
+sha256 = "92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec"
 signature = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-{version}.tar.sign"
 signed = "uncompressed"
 keyring = "linux"

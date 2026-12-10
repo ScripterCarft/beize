@@ -14,5 +14,4 @@ Where each one stands upstream: `docs/upstream.md`.
 | Patch | What |
 | --- | --- |
 | 0001 | nouveau/gsp: EDID blocks 2 and 3 were read as 0 and 1 on GSP-RM; without it no 2560x1440@240Hz on the owner's monitor |
-| 0002 | nouveau/gsp: only interrupts routed to the host are the host's (IRQDEST); in mainline for 7.4, goes with the first stable kernel that has it |
 | 0003 | Bluetooth/MGMT: Add Device while the controller is powered off succeeds (hci_cmd_sync_submit, as Add UUID); without it bluetoothd logs "Failed to add device … (0x03)" for every paired LE device when Bluetooth starts switched off (BlueZ #2879) |

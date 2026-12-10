@@ -18,7 +18,7 @@ systemd main 39c2bf5, Smithay master 46643d2).
 
 | Was | Wo | Folge für Beize |
 | --- | --- | --- |
-| nouveau/gsp: nur an den Host geleitete GSP-Interrupts (`kernel/patches/0002`) | Mainline `54d3ff1b5ac0` (10.11., für 7.4), `Cc: stable`; Stable-Queue 4.12.: 7.3.8-rc1 und 6.18.67-rc1; 6.12 ließ sich nicht anwenden (2.12.), Sasha Levins Fassung steht in 6.12.122-rc1 (10.12.) | Fällt mit 7.3.8 (`bz` stoppt dann den Bau) |
+| nouveau/gsp: nur an den Host geleitete GSP-Interrupts | Mainline `54d3ff1b5ac0` (für 7.4); in 7.3.8 und 6.18.67, 6.12.122-rc1 (10.12.) | erledigt: Beize hat 7.3.8, unser Patch ist weg |
 | Smithay: importierte drm_syncobj-Timelines beim Drop freigeben | PR #2244, gemergt 29.10. | `[patch.crates-io]` auf unseren Fork fällt mit dem nächsten Smithay-Release (noch keins nach 0.7.0) |
 
 ## Gesendet, wartet
