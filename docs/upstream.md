@@ -24,7 +24,7 @@ systemd main 39c2bf5, Smithay master 46643d2).
 | nouveau/gsp: EDID-Blöcke 2/3 (MOT-Startbedingung) | Mail 21.10. (b4 `sent/20261021-nouveau-edid-segment-…`), Nachfrage 5.12. | **Dave Airlie (7.12.)** fragt, ob `06bb2e5c71e9` („drm/dp: keep MOT set between messages when no_zero_sized is set“, Mainline für 7.4, Stable-Queue 7.3.8) unseren Patch überflüssig macht. Allein nicht: nouveau setzt `no_zero_sized` nur ab GB202 (`nouveau_connector_create()`, auch drm-misc-next/-fixes 7.12.). Zusammen mit Daves eigenem, noch nicht gemergtem „nouveau/connector: set no zero sized all displayport on nouveau“ (27.8.) sollte es reichen; Antwort bereit (`antworten/6-…`), danach Test auf der 3070 Ti: 7.3.8 + Daves Einzeiler, ohne `0001` | `kernel/patches/0001` |
 | mei: xHCI des 700er PCH-S nicht binden (5,5 s Start) | Mail 11.10. (`sent/20261011-mei-xhci-…`) | Intel revertet stattdessen die falsche ID (Revert v2, 11.10., `20261011-remove_adl_lp-v2-…@intel.com`), in keinem Zweig. Unsere Nachfrage (5.12.) ohne Zitat: Greg „I see no context“; Alexander Usyskin hat übernommen und Greg gefragt, ob er neu senden soll (6.12.). Nichts mehr von uns. Beize: `INTEL_MEI_ME=m`, nicht betroffen | nein (#12) |
 | USB: Strings ohne Gerätesperre (udev 1,7 s) | Mail 11.10., v2 (`sent/…usb-string-attrs…-v2`) | **Greg KH lehnt v2 ab (3.12.)**, Punkte unten; beantwortet 5.12. mit Messdaten (`antworten/1-…`), seitdem still (7.12.) | nein (#12) |
-| systemd logind: Display neu wählen bei SetType/SetClass | PR [#44842](https://github.com/systemd/systemd/pull/44842), 16.11. | **Label `reviewed/needs-rework`**; v2 mit Test fertig, Push durch den Besitzer (`antworten/5-…`) | `recipes/patches/systemd/0001` |
+| systemd logind: Display neu wählen bei SetType/SetClass | PR [#44842](https://github.com/systemd/systemd/pull/44842), 16.11. | Labels `ci-fails/needs-rework`, `good-to-merge/with-minor-suggestions`; **v3 fertig und lokal geprüft (10.12.), Push durch den Besitzer** (unten) | `recipes/patches/systemd/0001` |
 | ntpd-rs: Spawner wiederholt offline jede Sekunde | Issue [#2539](https://github.com/trifectatechfoundation/statime/issues/2539) (Repo umgezogen), 10.10. | offen; kein Maintainer, aber ein zweiter Nutzer bestätigt (16.11.); unser PR-Angebot (23.10.) unbeantwortet. main (2.0-alpha) hat den Backoff (1 s → 10 min, Reset nach Erfolg); Kommentar bereit (`antworten/4-…`) | `[cargo.update]` in `recipes/ntpd-rs.toml` bleibt |
 
 **USB-Strings – Gregs Antwort (3.12., `<2026120355-dropkick-owl-c480@gregkh>`)** und was der
@@ -43,26 +43,24 @@ Quelltext (usb-next 90d6263e867) dazu sagt:
 5. „don't read all of the strings from userspace“ / „read them when asked for“: Er will den
    Weg nicht. Die Alternative liegt bei udev (`usb_id`), nicht im Kernel.
 
-**#44842 – Stand 7.12., v3 in Arbeit, nicht gepusht:** v2 fiel in systemds CI in allen Distros
-an unserem Test durch (`systemctl start user@1000` lief in ein Timeout). Der Claude-Bot hatte drei Hinweise,
-alle drei berechtigt: (1) Gibt der Compositor die Kontrolle ab, bleibt die wieder textuelle Sitzung Display;
-jetzt wird auch nach ReleaseControl und bei verschwundenem Controller neu gewählt
-(`session_elect_display_again()` liegt jetzt in logind-session.c). (2) SetType selbst ist ungetestet;
-neu: `TEST(set_type_display)` in test-session-properties.c und `testcase_display_set_type`. (3) Die
-Restart-Prüfung ist auch ohne Fix grün; entfernt. Den Service-Manager startet der Test jetzt über Linger.
-Die Änderungen liegen uncommittet im Worktree, die Commit-Nachricht in `../v3-commit-msg.txt`. TEST-35
-lokal per mkosi (Debian testing, `mkosi/mkosi.local.conf`, `/etc/resolv.conf` als echte Datei)
-neu laufen lassen, Gegenprobe ohne Fix machen, erst dann committen (`--amend`). Der Besitzer pusht.
-Beize `recipes/patches/systemd/0001` danach angleichen.
+**#44842 – v3, Stand 10.12., fertig, Push durch den Besitzer:** Commit b004f7fde8 auf Zweig
+`logind-reelect-display-v3` (`~/upstream/systemd-logind-display/src`, Basis main 8886dab7ff; die 34
+neueren main-Commits berühren `src/login` und TEST-35 nicht). v2 fiel in systemds CI in allen Distros
+an unserem Test durch (`systemctl start user@1000` lief in ein Timeout); der Test startet den
+Service-Manager jetzt über Linger. Die drei Bot-Hinweise waren berechtigt: (1) Nach ReleaseControl und
+bei verschwundenem Controller wird jetzt auch neu gewählt (`session_elect_display_again()` in
+logind-session.c). (2) SetType ist getestet: `TEST(set_type_display)` und `testcase_display_set_type`.
+Dieser prüft danach nur, dass die Zustandsdateien zu logind passen, denn `TEST(set_type)` läuft im
+selben Programm danach, endet auf `web` und gibt das Display korrekt an die Textsitzung zurück. (3) Die
+Restart-Prüfung (auch ohne Fix grün) ist entfernt.
+Lokal geprüft wie systemds CI (Debian stable, `sudo mkosi`, `mkosi/mkosi.local.conf`):
+- Paketbau mit 2216 Unit-Tests grün.
+- TEST-35 in nspawn und in der VM (`TEST_PREFER_QEMU=1`, nur dort gibt es tty2) grün.
+- Gegenprobe ohne C-Fix: `set_class` rot (`expected c11, actual c10`), `set_type` allein rot (`2 != c1`).
+- clang-tidy für login 53/53, ShellCheck 0 Befunde, `git diff --check` sauber.
 
-**#44842 – v2** (`~/upstream/systemd-logind-display/src`, Zweig `logind-reelect-display-v2` auf
-main f9f775dd15; Beize trägt dieselbe Änderung auf 262.2 als `recipes/patches/systemd/0001`): neu
-gewählt wird nur in den D-Bus-Methoden SetType/SetClass, nicht beim Abbau (Bot-Punkt 2); die alte
-und die neue Display-Sitzung werden vor dem Benutzer gespeichert (Punkte 1 und 4); Test
-`testcase_display_set_class` in TEST-35-LOGIN (Punkt 3). Der Test startet den Service-Manager des
-Nutzers vorher: Startet ihn erst SetClass, wählt dessen Sitzung ohnehin neu und verdeckt den
-Fehler. Belegt in einer Beize-VM (mit v2 grün, ohne Patch rot); TEST-35 selbst läuft lokal nicht
-(mkosi scheitert in WSL an `/etc/resolv.conf`), das prüft systemds CI nach dem Push.
+Beize trägt den C-Teil auf 262.2 als `recipes/patches/systemd/0001`. Push (`--force-with-lease`) und
+PR-Kommentar macht der Besitzer.
 
 ## Fertig, noch nicht gesendet
 

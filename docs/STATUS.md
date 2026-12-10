@@ -14,9 +14,9 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   Skalierung je Bildschirm (C0, ADR 0034). Fertig: Phase A, Phase B (B1, B3, B4), ADR 0035
   Stufen 1–3 und 4.1–4.5 (Treiber, Ton, Bluetooth, Geräte-Kette `beize-devices`, WLAN
   `beize-wireless`, rfkill).
-- **Upstream:** `docs/upstream.md` (7.12. geprüft). Offen dort u. a. #44842 v3 (auf main
-  rebased, Zweig `logind-reelect-display-v3`; TEST-35 lokal wartet auf `systemd-container` in
-  WSL für mkosis User-Namespace) und Dave Airlies Frage zum EDID-Patch.
+- **Upstream:** `docs/upstream.md` (7.12. geprüft). Offen dort u. a. #44842 v3 (fertig,
+  lokal wie systemds CI geprüft, mit Gegenprobe, 10.12.; Push durch den Besitzer) und Dave
+  Airlies Frage zum EDID-Patch.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
 - **CI (9.12.):** Die roten Nachtläufe waren neue RustSec-Meldungen, die `bz check` rot machten
   und damit den Nacht-Smoke ausfallen ließen. Jetzt hängt `bz check` nur vom Baum ab;
@@ -72,8 +72,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      HomeKit-Pairing, PTP, ALAC/AAC nach PipeWire; Spiegeln braucht FairPlay „fp-setup“
      (rechtlich prüfen, Entscheidung des Besitzers).
 
-**Nebenher, in Wartezeiten:** #44842 v3 fertig machen (`docs/upstream.md`), systemd-Entwürfe
-kompilieren; Journal-Leser auf dem Host (folgt einmal statt ~260 Abfragen, je 200 ms das ganze
+**Nebenher, in Wartezeiten:** systemd-Entwürfe kompilieren; Journal-Leser auf dem Host (folgt einmal statt ~260 Abfragen, je 200 ms das ganze
 Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features, lld.
 
 ## Offen aus erledigten Stufen
