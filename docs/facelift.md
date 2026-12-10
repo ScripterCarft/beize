@@ -43,9 +43,8 @@ wegwirft, macht Beize schlechter. Darum, in dieser Reihenfolge:
 2. **Entwurf:** dein Gesamtsystem. Ersetzen ist erlaubt. Für jede ersetzte abgenommene
    Entscheidung stehen alt und neu nebeneinander in der Galerie, mit einem Satz, warum neu
    besser ist.
-3. **Gegenprobe, erst nach dem Entwurf:** Lies jetzt die Erinnerung `beize-facelift.md`. Sie
-   nennt, was dem Besitzer heute schon besonders gefällt. Hast du davon etwas geändert, begründe
-   es dort ausdrücklich. Vorher nicht lesen: Du sollst das Gute selbst erkennen.
+3. **Gegenprobe, erst nach dem Entwurf:** Hast du etwas geändert, das der Besitzer abgenommen hat
+   (STATUS, ADR 0028 bis 0033), begründe es ausdrücklich.
 
 ## Wie der Besitzer urteilt (und warum ihm das nicht schadet)
 

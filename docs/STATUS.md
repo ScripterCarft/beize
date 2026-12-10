@@ -4,7 +4,7 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs/results-*` (ältere als `.tar.zst`). Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (9.12.2026)
+## Stand (10.12.2026)
 
 - **M3 Compositor:** Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
   2560×1440 @ 240 Hz). `main` ist 0.6. Letzter Messbau **0.5.136** (29.11., ausgewertet:
@@ -18,10 +18,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   lokal wie systemds CI geprüft, mit Gegenprobe, 10.12.; Push durch den Besitzer) und Dave
   Airlies Frage zum EDID-Patch.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
-- **CI (9.12.):** Die roten Nachtläufe waren neue RustSec-Meldungen, die `bz check` rot machten
-  und damit den Nacht-Smoke ausfallen ließen. Jetzt hängt `bz check` nur vom Baum ab;
-  Meldungen prüft `bz cve` jede Nacht als eigener Job (ADR 0022). serde_json 1.0.157 (auch in
-  ntpd-rs) behebt RUSTSEC-2026-0649/-0650/-0659.
+- **CI:** `bz check` hängt nur vom Baum ab; Meldungen prüft `bz cve` jede Nacht als eigener Job
+  (ADR 0022). `bz cve` vergleicht Versionen seit 10.12. selbst (NVD änderte seine Suche).
 
 ## Als Nächstes (Plan 28.11., Facelift 29.11.)
 
@@ -42,6 +40,10 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Frage erscheint
    als Mitteilung.
+   Danach, vor den Apps: erst der **Sperrbildschirm**, sicher und funktionierend (schön wird er im
+   Facelift; vorher „abgestürzter Compositor“ unten lösen), dann **eine unabhängige Prüfung**:
+   `beize-reviewer` den Code, ein zweiter Agent die Oberfläche in der VM wie ein Benutzer; jeden
+   Fund nachprüfen, beheben, wiederholen, bis keiner offen ist; Bilder danach löschen.
 3. **Apps installieren** (C3) – vor dem Bau Optionen mit Abwägung vorlegen, dann ADR. Der
    Besitzer will kein Store-UI, sondern ein verlässliches System: saubere Deinstallation,
    überwachte Updates, erkannte Lücken, schnell; Beize sieht jede App genau. **Nur offizielle
@@ -107,6 +109,9 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   des WLAN-Moduls.
 - Zur Entscheidung des Besitzers: Tinte der transparenten Menüleiste (weiß auf hellem Grund
   2,3 : 1, bewusst wie macOS, ADR 0028 §3).
+- **Liquid Glass im Dock** (Besitzer 10.12.): echt, mit Brechung, Spiegelung und Einfärbung, kein
+  bloßer Blur, ohne viel Last (messen). Das frühere (156f655, entfernt in dda690c) wirkte nicht
+  aus einem Guss. Wird es nicht richtig gut, bleibt das Glas von heute. Menüs bleiben, wie sie sind.
 - Die Bilder in `D:\beize-ref\` sind Anregung, keine Vorlage.
 
 ## Offen, mit Ort
