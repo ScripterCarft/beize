@@ -484,7 +484,14 @@ impl Tablet {
     fn button(&mut self, down: bool) -> Result<()> {
         self.send(&format!(
             r#"{{"type": "btn", "data": {{"down": {down}, "button": "left"}}}}"#
-        ))
+        ))?;
+        // After a stall of the compositor libinput holds the release back
+        // for 25 ms (button debouncing). Away from the button before that,
+        // the pointer would let it go elsewhere: no click (10.12.2026).
+        if !down {
+            thread::sleep(Duration::from_millis(30));
+        }
+        Ok(())
     }
 }
 
