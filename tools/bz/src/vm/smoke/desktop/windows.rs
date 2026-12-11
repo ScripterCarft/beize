@@ -201,8 +201,20 @@ pub(super) fn snap(
     let by_green = (window_right + 14, moved.1 + 60);
     let before = self::screen(machine, "snap-before")?;
     let edge = (0, grip.1);
+    // The client is held meanwhile: it asks for the move only after the
+    // pointer's last motion, as one does whose press waited behind a slow
+    // frame. The window goes where the pointer is all the same.
+    let client = |signal: &str| -> Result<()> {
+        let (status, lines) = shell.capture(&format!(
+            "systemctl --user kill --signal={signal} beize-testclient.service"
+        ))?;
+        ensure!(status == 0, "could not send the client {signal}: {lines:?}");
+        Ok(())
+    };
+    client("STOP")?;
     button(qmp, screen, grip, true)?;
     drag(qmp, screen, grip, edge, false)?;
+    client("CONT")?;
     wait_until_screen(machine, "snap-preview", |shown| {
         let (lit, was) = (
             shown.pixel(inside.0, inside.1),

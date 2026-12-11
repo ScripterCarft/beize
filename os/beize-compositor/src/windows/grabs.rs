@@ -302,6 +302,15 @@ pub(super) fn holds_its_place(toplevel: &ToplevelSurface) -> bool {
 }
 
 impl State {
+    /// A drag an app asked for goes where the pointer has got to since its
+    /// press (at `start`): the app may answer only after the last motion,
+    /// and no other need come. A pointer still on the press drags nothing.
+    fn catch_up(&mut self, start: Point<f64, Logical>) {
+        if self.pointer != start {
+            crate::input::refresh_pointer(self);
+        }
+    }
+
     /// The app asks to move its window with the pointer button it holds
     /// (`serial`, its press).
     pub fn start_move(&mut self, toplevel: &ToplevelSurface, serial: Serial) {
@@ -322,6 +331,7 @@ impl State {
         if !holds {
             self.animations.stop_reshape(&window);
         }
+        let from = start.location;
         let grab = MoveGrab {
             start,
             window,
@@ -330,6 +340,7 @@ impl State {
             zone: None,
         };
         self.set_grab(grab, serial);
+        self.catch_up(from);
     }
 
     /// The app asks to resize its window from `edges`, with the pointer
@@ -338,7 +349,9 @@ impl State {
         let Some((window, start)) = self.grab_for(toplevel, serial) else {
             return;
         };
+        let from = start.location;
         self.begin_resize(window, start, edges, serial);
+        self.catch_up(from);
     }
 
     /// A press on the compositor's title bar of `window` (`decorations`):
