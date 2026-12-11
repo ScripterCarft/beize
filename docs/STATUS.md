@@ -14,8 +14,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   Skalierung je Bildschirm (C0, ADR 0034). Fertig: Phase A, Phase B (B1, B3, B4), ADR 0035
   Stufen 1–3 und 4.1–4.5 (Treiber, Ton, Bluetooth, Geräte-Kette `beize-devices`, WLAN
   `beize-wireless`, rfkill).
-- **Upstream:** `docs/upstream.md` (7.12. geprüft). Offen dort u. a. #44842 v3 (gesendet 11.12.) und Dave
-  Airlies Frage zum EDID-Patch.
+- **Upstream:** `docs/upstream.md` (7.12. geprüft). Offen dort u. a. #44842 v3 (gesendet 11.12.) und der Dave
+  Airlie zugesagte EDID-Test.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
 - **CI:** `bz check` hängt nur vom Baum ab; Meldungen prüft `bz cve` jede Nacht als eigener Job
   (ADR 0022). `bz cve` vergleicht Versionen seit 10.12. selbst (NVD änderte seine Suche).
