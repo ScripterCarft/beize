@@ -167,6 +167,7 @@ struct Options {
     inhibit: bool,
     syncobj: bool,
     grabs: bool,
+    move_twice: bool,
     protocol_errors: bool,
 }
 
@@ -192,6 +193,7 @@ fn options() -> Result<Options> {
         inhibit: false,
         syncobj: false,
         grabs: false,
+        move_twice: false,
         protocol_errors: false,
     };
     let mut args = std::env::args().skip(1);
@@ -216,6 +218,7 @@ fn options() -> Result<Options> {
             "--activation" => options.activation = true,
             "--inhibit" => options.inhibit = true,
             "--syncobj" => options.syncobj = true,
+            "--move-twice" => options.move_twice = true,
             "--grabs" => options.grabs = true,
             "--protocol-errors" => options.protocol_errors = true,
             other => return Err(format!("unknown argument {other}")),
@@ -247,6 +250,9 @@ struct App {
     maximized: bool,
     /// The compositor draws the window's frame (`--server-side`).
     framed: bool,
+    /// A press on the top strip asks for the move twice, as an app that
+    /// asks at each motion (`--move-twice`).
+    move_twice: bool,
     /// Where the pointer is on the window, down.
     pointer_y: f64,
     /// The size the compositor asked for; 0 means "choose".
@@ -501,6 +507,7 @@ fn run() -> Result<()> {
         seat,
         maximized: false,
         framed: false,
+        move_twice: options.move_twice,
         pointer_y: 0.0,
         size: (0, 0),
         full: true,
@@ -1367,6 +1374,9 @@ impl Dispatch<WlPointer, ()> for App {
                 );
                 if pressed && button == BTN_LEFT && app.pointer_y < TITLE && !app.framed {
                     app.toplevel._move(&app.seat, serial);
+                    if app.move_twice {
+                        app.toplevel._move(&app.seat, serial);
+                    }
                 }
             }
             _ => {}

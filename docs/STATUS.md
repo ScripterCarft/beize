@@ -16,6 +16,11 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   `beize-wireless`, rfkill, Medien über MPRIS).
 - **Upstream:** `docs/upstream.md` (10.12. geprüft). Offen dort u. a. #44842 v3 (gesendet 11.12.) und
   der Dave Airlie zugesagte EDID-Test.
+- **Beizes eigene Apps ohne KI-Assistenten** (Besitzer 11.12., für Mail, Übersetzer usw.): klassische
+  Werkzeuge, die der Nutzer selbst beherrscht und deren Bedienung man sieht (etwa, dass *so* fett
+  schreibt). Stille, kleine, örtliche Helfer wie Code-Vervollständigung sind gut; KI-Agenten im
+  Terminal auch. Nichts, was gegen den Nutzer arbeitet: keine Werbung, keine Popups (Vorbild Brave,
+  nicht Chrome).
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
 - **CI:** `bz check` hängt nur vom Baum ab; Meldungen prüft `bz cve` jede Nacht als eigener Job
   (ADR 0022). `bz cve` vergleicht Versionen seit 10.12. selbst (NVD änderte seine
@@ -33,6 +38,11 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    eingearbeitet, kein zweites am Ende der Stufe).
    - **4.7 Helligkeit (als Nächstes):** logind `SetBrightness`; für DDC/CI vorher libddcutil gegen eigenen Weg
      über `/dev/i2c-*` vergleichen.
+   - **Vor dem Messbau: Untersuchung durch Agenten** (Besitzer 11.12., wie die des Fensterzugs, die den
+     4-KiB-Puffer fand): je Bereich einer (Eingabe und Fenster, Shell, Zeichnen, Ton/Funk/Medien, Start und
+     Updates). Nur lesen, unabhängig; Ursache statt Symptom, „VM langsam“ gilt nicht als Ursache; Vergleich
+     mit dem echten Quelltext von KWin, Mutter, Sway, niri und mit macOS/Windows; jeder Befund mit
+     Ablauf, Codestelle, belegt/erschlossen/geraten und Gegenprobe. Befunde vor dem Beheben nachprüfen.
    - **Stufe 5:** genau ein Messbau vor Phase D: Ton, Bluetooth, WLAN (btmon, wpctl auf dem
      Messzweig); AirPods (auch ihre Medientasten: AVRCP → uinput, ungeprüft); ob `intel/ibt-0040-0041` lädt.
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
@@ -133,9 +143,9 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
 - **NVK:** Tabelle im Shader las Unsinn (Index belegt im Bereich) – Treiberfehler erschlossen,
   Reproduzierer auf Hardware fehlt; Kommentare in `quad.frag`, `backdrop.frag`, `quad.vert`.
 - **Tests:** der Dialog-Test wartet 26 s (prüft polkits Timeout echt).
-- **VM / Smoke, je einmal:** #41 vCPU steht bis 21 s; 17.11. erster Start wartete auf
+- **VM / Smoke, je einmal:** 17.11. erster Start wartete auf
   `/dev/gpt-auto-root-luks`; 11.12. ein Zug war los, ehe der Client
-  um ihn bat; 18.11. Terminal zeigte
+  um ihn bat (geht überall verloren: KWin, Sway, Mutter, niri lehnen ihn ab); 18.11. Terminal zeigte
   nur „/r“ (der Smoke zählt jetzt die IRQ-1-Bytes). Bei Rot zuerst `build/work/logs/boot` sichern.
 - **Anmeldedialog:** Auswahl zwischen mehreren Admins per Menü fehlt (ADR 0031); der Cursor im
   Feld blinkt nicht. Im Smoke nicht abgedeckt: `CancelAuthentication` und die Warteschlange; das

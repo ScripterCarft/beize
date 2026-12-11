@@ -243,6 +243,9 @@ pub struct State {
     output_global: Option<GlobalId>,
     /// Where the pointer is, on the screen.
     pub pointer: Point<f64, Logical>,
+    /// The surface under it and where that lies, as the seat was told last
+    /// (`input::follow_pointer`).
+    pub pointer_under: Option<(WlSurface, Point<f64, Logical>)>,
     /// The panels shown over a fullscreen window in front, and whether one
     /// was in front when last looked (`layers`, `reveal`).
     pub revealed: Option<Side>,
@@ -433,6 +436,7 @@ impl State {
             output: None,
             output_global: None,
             pointer: Point::default(),
+            pointer_under: None,
             revealed: None,
             fullscreen_front: false,
             cursor: Cursor::new(),

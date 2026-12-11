@@ -43,8 +43,8 @@
 ./bz exec <befehl>                         # im Buildroot, z. B. cargo, ci/fuzz.sh
 ```
 
-- **Echtzeit nur auf Hardware:** In der VM zeichnet lavapipe auf den vCPUs, vblank ist ein Timer,
-  vCPUs stehen bis 21 s (#41). Smoke prüft Reihenfolge und Ergebnis, nie Takt; Fristen
+- **Echtzeit nur auf Hardware:** In der VM zeichnet lavapipe auf den vCPUs, vblank ist ein Timer.
+  Nichts Großes über die serielle Konsole: ihre Interrupts hielten eine vCPU 21 s (#41; `serve::receive`). Smoke prüft Reihenfolge und Ergebnis, nie Takt; Fristen
   großzügig (`DEADLINE` 60 s). Takt misst der Messbau.
 - **Ratschen:** `sizes.toml` (> 3 % bricht; größer mit Grund im Commit), `security.toml` (jede
   Abweichung bricht), `running-units.txt` (genau diese Units), `deny.toml` (Crate-Schichten).

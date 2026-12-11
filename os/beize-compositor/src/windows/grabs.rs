@@ -17,12 +17,14 @@ impl MoveGrab {
             return;
         }
         let delta = location - self.start.location;
-        if self.holds {
+        if !self.drags {
             if delta.x.hypot(delta.y) < DRAG_THRESHOLD {
                 return;
             }
-            self.holds = false;
-            self.leave_maximized(state);
+            self.drags = true;
+            if self.holds {
+                self.leave_maximized(state);
+            }
         }
         let area = state.window_area();
         self.zone = zone(state.screen_area(), area, location);
@@ -89,6 +91,11 @@ impl ResizeGrab {
         let Some(toplevel) = self.window.toplevel() else {
             return;
         };
+        // Maximized or fullscreen meanwhile (a key): its size is not the
+        // pointer's.
+        if fills(&self.window) || fullscreen(&self.window) {
+            return;
+        }
         let (min, max) = with_states(toplevel.wl_surface(), |states| {
             let mut cached = states.cached_state.get::<SurfaceCachedState>();
             let current = cached.current();
@@ -337,6 +344,7 @@ impl State {
             window,
             initial: geometry,
             holds,
+            drags: false,
             zone: None,
         };
         self.set_grab(grab, serial);
@@ -375,6 +383,7 @@ impl State {
             window,
             initial: geometry,
             holds,
+            drags: false,
             zone: None,
         };
         self.set_grab(grab, serial);
@@ -472,7 +481,12 @@ impl State {
         serial: Serial,
     ) -> Option<(Window, GrabStartData<State>)> {
         let pointer = self.seat.get_pointer()?;
-        if !pointer.has_grab(serial) {
+        // The plain press: a drag of ours under way (an app that asks again at
+        // each motion) goes on from where it began, a menu's or a file's is
+        // none of the window's.
+        let held = pointer
+            .with_grab(|held, grab| held == serial && grab.as_any().is::<ClickGrab<State>>());
+        if held != Some(true) {
             return None;
         }
         let start = pointer.grab_start_data()?;

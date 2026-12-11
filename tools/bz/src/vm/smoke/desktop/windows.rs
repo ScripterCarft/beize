@@ -144,6 +144,108 @@ pub(super) fn switcher(
     Ok(())
 }
 
+/// Stops or continues the test client's process.
+fn signal_client(shell: &Shell, signal: &str) -> Result<()> {
+    let (status, lines) = shell.capture(&format!(
+        "systemctl --user kill --signal={signal} beize-testclient.service"
+    ))?;
+    ensure!(status == 0, "could not send the client {signal}: {lines:?}");
+    Ok(())
+}
+
+/// The client's window at `moved`, `grown`, while its process is stopped, as
+/// an app that hangs: the compositor keeps it, and its drag and its resize
+/// end where the pointer took them once it goes on.
+pub(super) fn hung(
+    shell: &Shell,
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+    moved: (usize, usize),
+    grown: (usize, usize),
+) -> Result<()> {
+    let grip = (
+        i32::try_from(moved.0 + grown.0 / 2)?,
+        i32::try_from(moved.1 + CLIENT_TITLE / 2)?,
+    );
+    // Hung for seconds under a fast mouse it is not cut off: what it has not
+    // read waits for it (the compositor's buffer per client).
+    signal_client(shell, "STOP")?;
+    let (from, to) = (point(moved, (50, 200))?, point(moved, (650, 200))?);
+    swipe(
+        qmp,
+        screen,
+        &[from, to, from, to, from, to, from],
+        Duration::from_millis(1),
+    )?;
+    signal_client(shell, "CONT")?;
+    // What ends it shows a moment later; a pause can only let a fault pass.
+    thread::sleep(Duration::from_secs(1));
+    let (_, lines) = shell.capture("systemctl --user is-active beize-testclient.service")?;
+    ensure!(
+        lines == ["active"],
+        "the client that hung under the moving pointer is gone: {lines:?}"
+    );
+    // A whole drag while it is held: it asks for the move late, and twice.
+    // The window lies where the pointer took it, once, and the pointer is
+    // on the window where it holds it, without another motion.
+    let away = (-60, -40);
+    let beside = (moved.0 - 30, moved.1 + 100);
+    let before = self::screen(machine, "late-before")?.pixel(beside.0, beside.1);
+    signal_client(shell, "STOP")?;
+    button(qmp, screen, grip, true)?;
+    drag(qmp, screen, grip, by(grip, away), false)?;
+    signal_client(shell, "CONT")?;
+    wait_until_screen(machine, "late", |shown| {
+        let now = shown.pixel(beside.0, beside.1);
+        ensure!(
+            !same(now, before),
+            "the window did not move: {now:?} at {beside:?}"
+        );
+        Ok(())
+    })?;
+    button(qmp, screen, by(grip, away), false)?;
+    let held = format!("{},{}", grown.0 / 2, CLIENT_TITLE / 2);
+    let (_, lines) = shell.capture(&format!(
+        "p() {{ journalctl --user -b -u beize-testclient -o cat \
+         | grep -E '^pointer (enter|at) ' | tail -n 1; }}; \
+         for i in $(seq 50); do p | grep -q ' {held}$' && break; sleep 0.2; done; p"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l.ends_with(&format!(" {held}"))),
+        "after the drag the pointer is not where it holds the window, {held}: {lines:?}"
+    );
+    park(qmp, screen)?;
+    let late = (moved.0 - 60, moved.1 - 40);
+    wait_for_pattern(shell, machine, late, grown, "late-moved")?;
+    drag(qmp, screen, by(grip, away), grip, true)?;
+    park(qmp, screen)?;
+    wait_for_pattern(shell, machine, moved, grown, "late-back")?;
+    // Resized while it is held, the pointer passes over the window, which
+    // stays as it is: it keeps the resize arrow all the way.
+    let corner = point((moved.0 + grown.0, moved.1 + grown.1), (2, 2))?;
+    let inside = by(corner, (-80, -80));
+    signal_client(shell, "STOP")?;
+    button(qmp, screen, corner, true)?;
+    drag(qmp, screen, corner, inside, false)?;
+    let body = arrow_body(machine, qmp, screen, inside, "resize-pointer")?;
+    drag(qmp, screen, inside, corner, false)?;
+    button(qmp, screen, corner, false)?;
+    signal_client(shell, "CONT")?;
+    ensure!(
+        body < ARROW_SHOWS,
+        "resizing, the pointer over the window is the plain arrow (its body differs in \
+         {body} of 30 pixels); the screen is in the logs as resize-pointer"
+    );
+    park(qmp, screen)?;
+    wait_for_pattern(shell, machine, moved, grown, "late-resized")?;
+    say!(
+        "  ok: a client that hung was not cut off; its drag, asked for late and twice, took \
+         the window along once, the pointer on it where it held it; resizing kept its arrow"
+    );
+    Ok(())
+}
+
 /// Snap (ADR 0028 §2, §7), on the client's window at `moved`, `grown`:
 /// Super+arrows take the halves from anywhere and maximize, and only down goes
 /// back to where it was. Held on the screen's edge in
@@ -204,17 +306,10 @@ pub(super) fn snap(
     // The client is held meanwhile: it asks for the move only after the
     // pointer's last motion, as one does whose press waited behind a slow
     // frame. The window goes where the pointer is all the same.
-    let client = |signal: &str| -> Result<()> {
-        let (status, lines) = shell.capture(&format!(
-            "systemctl --user kill --signal={signal} beize-testclient.service"
-        ))?;
-        ensure!(status == 0, "could not send the client {signal}: {lines:?}");
-        Ok(())
-    };
-    client("STOP")?;
+    signal_client(shell, "STOP")?;
     button(qmp, screen, grip, true)?;
     drag(qmp, screen, grip, edge, false)?;
-    client("CONT")?;
+    signal_client(shell, "CONT")?;
     wait_until_screen(machine, "snap-preview", |shown| {
         let (lit, was) = (
             shown.pixel(inside.0, inside.1),

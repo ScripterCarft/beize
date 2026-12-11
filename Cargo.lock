@@ -178,6 +178,7 @@ dependencies = [
  "smithay",
  "tracing",
  "tracing-subscriber",
+ "wayland-server",
  "xcursor",
 ]
 

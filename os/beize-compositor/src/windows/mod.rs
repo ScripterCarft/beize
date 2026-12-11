@@ -49,7 +49,7 @@ use std::time::Instant;
 use smithay::desktop::Window;
 use smithay::input::SeatHandler;
 use smithay::input::pointer::{
-    AxisFrame, ButtonEvent, Focus, GestureHoldBeginEvent, GestureHoldEndEvent,
+    AxisFrame, ButtonEvent, ClickGrab, Focus, GestureHoldBeginEvent, GestureHoldEndEvent,
     GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent,
     GestureSwipeEndEvent, GestureSwipeUpdateEvent, GrabStartData, MotionEvent, PointerGrab,
     PointerInnerHandle, RelativeMotionEvent,
@@ -183,16 +183,17 @@ struct MoveGrab {
     start: GrabStartData<State>,
     window: Window,
     initial: Rectangle<i32, Logical>,
-    /// The window is maximized or on a half and stays so until the pointer
-    /// has moved `DRAG_THRESHOLD`: a click (the first of a double click)
-    /// moves nothing.
+    /// The window is maximized or on a half: the drag takes it off.
     holds: bool,
+    /// The pointer has moved `DRAG_THRESHOLD` from the press: until then a
+    /// click (the first of a double click) moves and snaps nothing.
+    drags: bool,
     /// Where it goes when the button is released now.
     zone: Option<Zone>,
 }
 
-/// How far the pointer moves before a press on a maximized window's title
-/// bar becomes a drag (Windows' SM_CXDRAG).
+/// How far the pointer moves before a press on a window's title bar becomes
+/// a drag (Windows' SM_CXDRAG).
 const DRAG_THRESHOLD: f64 = 4.0;
 
 /// Resizes a window with the pointer until its button is released.

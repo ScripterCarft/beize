@@ -447,7 +447,8 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
         "could not write the test client's desktop file and icon: {lines:?}"
     );
     let (status, lines) = shell.capture(
-        "systemd-run --user --unit=beize-testclient /run/t/beize-testclient --seconds 60",
+        "systemd-run --user --unit=beize-testclient /run/t/beize-testclient --move-twice \
+         --seconds 90",
     )?;
     ensure!(
         status == 0,
@@ -600,6 +601,8 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
 
     screen_comes_back(&shell, &machine, moved, grown)?;
     phases.done("client windows");
+    hung(&shell, &machine, &qmp, screen, moved, grown)?;
+    phases.done("hung client");
     snap(&shell, &machine, &qmp, screen, moved, grown)?;
     phases.done("snap");
     switcher(&shell, &machine, &qmp, screen)?;

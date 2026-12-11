@@ -29,6 +29,8 @@ smithay = { version = "0.7.0", default-features = false, features = [
   "desktop",
   "wayland_frontend",
 ] }
+# The size of a client's buffer (`main.rs`), which Smithay does not ask for.
+wayland-server = { version = "0.31", default-features = false, features = ["libwayland_1_23"] }
 # sync_file in and out of dmabufs (ioctls) and polling it; inotify for the
 # keyboard layout.
 rustix = { version = "1.1", default-features = false, features = ["event", "fs", "std"] }

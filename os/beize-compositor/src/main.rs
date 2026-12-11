@@ -133,6 +133,10 @@ fn run() -> Result<()> {
         .map_err(|e| error(format!("input events: {}", e.error)))?;
 
     let display: Display<State> = Display::new().context("Wayland display")?;
+    // What a client has not read yet, before it is cut off: the default,
+    // 4 KiB, is half a second of a fast mouse over an app that hangs, which
+    // then was gone with its work. 1 MiB, as KWin, Mutter and Sway.
+    display.handle().set_default_max_buffer_size(1 << 20);
     let mut state = State::new(
         display.handle(),
         handle.clone(),
@@ -204,6 +208,7 @@ fn run() -> Result<()> {
     event_loop
         .run(None, &mut state, |state| {
             state.popup_grab_ended();
+            input::follow_pointer(state);
             // Changes are drawn at their vblank's deadline (`State::changed`);
             // the clients hear everything before we sleep.
             if let Err(e) = state.display.flush_clients() {

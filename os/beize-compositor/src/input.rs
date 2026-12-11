@@ -20,6 +20,7 @@ use smithay::input::keyboard::{FilterResult, Keysym, ModifiersState};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
 use smithay::reexports::input::DeviceCapability;
 use smithay::reexports::wayland_server::Resource;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
 use tracing::warn;
 
@@ -260,6 +261,27 @@ pub fn refresh_pointer(state: &mut State) {
     move_to(state, at, time);
 }
 
+/// What a client's surface has the pointer, and where that lies; none on a
+/// window's edge strip in front.
+fn under_pointer(state: &State) -> Option<(WlSurface, Point<f64, Logical>)> {
+    if state.edge_under(state.pointer).is_some() {
+        return None;
+    }
+    state.surface_under(state.pointer)
+}
+
+/// After events: the pointer over what is under it now, if that changed
+/// without it moving – a window that moved, came or went, the end of a drag
+/// (Smithay gives back what lay there before the drag's last step) –, as
+/// niri's `refresh_pointer_contents`. While a button or a menu holds the
+/// pointer, that keeps it.
+pub fn follow_pointer(state: &mut State) {
+    let held = state.seat.get_pointer().is_some_and(|p| p.is_grabbed());
+    if !held && under_pointer(state) != state.pointer_under {
+        refresh_pointer(state);
+    }
+}
+
 /// `to` kept on the screen: the last pixel is the limit, the cursor never
 /// leaves it. Without a screen (`area` empty) the pointer is nowhere, which a
 /// clamp to an empty range would make a panic.
@@ -283,17 +305,15 @@ fn move_to(state: &mut State, to: Point<f64, Logical>, time: u32) {
     state.pointer = to;
     state.reveal();
     state.bar_hover(to);
-    // A window's edge strip in front: no client has the pointer there.
-    let under = if state.edge_under(to).is_some() {
-        None
-    } else {
-        state.surface_under(to)
-    };
+    let under = under_pointer(state);
+    state.pointer_under.clone_from(&under);
     let own = under.is_none();
     let entered = under.as_ref().map(|(surface, _)| surface.clone());
     let mut new_surface = false;
     if let Some(pointer) = state.seat.get_pointer() {
-        new_surface = entered.is_some() && pointer.current_focus() != entered;
+        // Held by a drag, the cursor is the drag's, whatever it passes over.
+        new_surface =
+            entered.is_some() && pointer.current_focus() != entered && !pointer.is_grabbed();
         pointer.motion(
             state,
             under,
