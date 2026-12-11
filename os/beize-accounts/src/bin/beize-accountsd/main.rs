@@ -191,7 +191,7 @@ fn remove(store: &Store, caller: &Caller, params: Object) -> Result<(), Refused>
     if caller.uid != 0 {
         return Err(refused(error::NOT_ALLOWED));
     }
-    if !store.has(name) {
+    if !store.has_part(name) {
         return Err(refused(error::NO_SUCH_ACCOUNT));
     }
     let lock = store.lock().map_err(|e| Refused(error::FAILED, e))?;

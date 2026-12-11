@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 
@@ -306,6 +306,18 @@ pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Pa
     boot_healthy(&machine, 3, &Answers::none())?;
     check_blessed(&machine.disk, &version)?;
     say!("  ok: power lost while writing a slot; the same update installed then and started");
+    // QEMU ends where a computer would restart (`-no-reboot`).
+    let shell = Shell::boot(
+        &machine,
+        &Answers::none(),
+        &DEBUG_CONSOLE_CREDENTIALS,
+        false,
+    )?;
+    ensure!(
+        shell.ends("echo c > /proc/sysrq-trigger", Duration::from_secs(40))?,
+        "after a kernel panic the computer did not restart"
+    );
+    say!("  ok: a kernel panic restarted the computer");
     machine.remove()
 }
 

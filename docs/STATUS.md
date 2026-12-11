@@ -38,10 +38,9 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    eingearbeitet, kein zweites am Ende der Stufe).
    - **Vor dem Messbau: die Befunde der Untersuchung beheben** (fünf Agenten, 11.12., abgeschlossen; künftig einer
      nach dem anderen, fünf zugleich verbrauchen das Nutzungslimit). Offen, erst am Code nachprüfen, dann beheben:
-     1. **Start (als Nächstes):** Panik oder Hänger startet nicht neu (`panic=`, `systemd.crash_action=`, Watchdog; ADR 0020);
-        Stromausfall zwischen `joe.group` und `joe.user` blockiert die Einrichtung (`Remove` idempotent);
-        scheitert `boot-health`, sagt es niemand; Recovery-Key ohne Striche geht beim Start nicht.
-     2. **Shell:** „Connecting…“/„Joining…“ erscheint nicht sofort (`press`, `send`, `browse` melden keine Änderung);
+     1. **Start**, offen: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
+        ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
+     2. **Shell (als Nächstes):** „Connecting…“/„Joining…“ erscheint nicht sofort (`press`, `send`, `browse` melden keine Änderung);
         ein Dienst, dessen Neuverbinden einmal scheitert, bleibt weg (beim Öffnen neu fragen); endloses Einfügen ins
         Passwortfeld friert die Shell ein (`auth.rs`, `receive_paste`); scheitert ein `Set` der Helligkeit, neu lesen.
      3. **Zwischenablage** leer, sobald die App endet (Mutter behält Text bis 4 MB; als sensibel Markiertes auslassen).

@@ -98,7 +98,10 @@ pub enum Target {
 /// kernel verify every block read. The root partition is discovered on the
 /// boot disk (and created there on first boot). Both are mounted `nosuid`
 /// and `nodev`: no file on them grants privileges or opens a device, not
-/// even one placed there later (ADR 0018). The last `console=` becomes
+/// even one placed there later (ADR 0018). A kernel panic, or PID 1's
+/// crash, restarts after 10 s – systemd's wait after a crash – instead of
+/// standing still: a new version on trial gets to the previous one that way
+/// (ADR 0020). The last `console=` becomes
 /// /dev/console; kernel messages go to every one named.
 ///
 /// In the VM the console is a serial port, which cannot tell its size: PID 1
@@ -110,7 +113,8 @@ pub enum Target {
 fn kernel_cmdline(root_hash: &str, target: Target) -> String {
     let common = format!(
         "usrhash={root_hash} mount.usr=/dev/mapper/usr mount.usrfstype=erofs \
-         mount.usrflags=ro,nosuid,nodev rw rootflags=nosuid,nodev loglevel=4"
+         mount.usrflags=ro,nosuid,nodev rw rootflags=nosuid,nodev loglevel=4 \
+         panic=10 systemd.crash_action=reboot"
     );
     match target {
         Target::Vm => format!(

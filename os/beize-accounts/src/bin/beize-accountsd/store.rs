@@ -79,6 +79,13 @@ impl Store {
         is_name(name) && self.path(&format!("{name}.user")).is_file()
     }
 
+    /// Whether something of `name`'s is left, the account itself or what a
+    /// power cut left of one half made or half removed: its group, the first
+    /// seen of it (NSS) and the last removed.
+    pub fn has_part(&self, name: &str) -> bool {
+        self.has(name) || is_name(name) && self.path(&format!("{name}.group")).is_file()
+    }
+
     /// The account's user ID.
     pub fn uid(&self, name: &str) -> Option<u32> {
         if !is_name(name) {
@@ -181,7 +188,8 @@ impl Store {
         sync_dir(&self.dir)
     }
 
-    /// Removes the account, its group and its home with everything in it.
+    /// Removes the account, its group and its home with everything in it –
+    /// also what is left of one (`has_part`).
     pub fn remove(&self, _lock: &Lock, name: &str) -> Result<(), String> {
         checked(name)?;
         let id = self.uid(name);
@@ -189,7 +197,6 @@ impl Store {
         let mut files = vec![
             format!("{name}.user"),
             format!("{name}.user-privileged"),
-            format!("{name}.group"),
             format!("{name}:{ADMIN_GROUP}.membership"),
         ];
         if let Some(id) = id {
@@ -211,9 +218,16 @@ impl Store {
         let home = self.homes.join(name);
         match fs::remove_dir_all(&home) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(format!("removing {}: {e}", home.display()))
+                return Err(format!("removing {}: {e}", home.display()));
             }
-            _ => Ok(()),
+            _ => {}
+        }
+        // Last: until then the removal can be asked for again.
+        match fs::remove_file(self.path(&format!("{name}.group"))) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("removing the group {name}: {e}"))
+            }
+            _ => sync_dir(&self.dir),
         }
     }
 
@@ -283,6 +297,28 @@ mod tests {
             std::env::temp_dir().join(format!("beize-accounts-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         (Store::new(root.join("userdb"), root.join("home")), root)
+    }
+
+    #[test]
+    fn removes_what_a_power_cut_left_of_an_account() {
+        let (store, root) = store("half");
+        let home = root.join("home/joe");
+        let dir = root.join("userdb");
+        // Half made: the group, not yet the record. Half removed: the
+        // record gone, the home not yet.
+        for with_home in [false, true] {
+            fs::create_dir_all(root.join("home")).unwrap();
+            if with_home {
+                fs::create_dir_all(home.join("Documents")).unwrap();
+            }
+            let lock = store.lock().unwrap();
+            write(&dir.join("joe.group"), "{}", 0o644).unwrap();
+            assert!(!store.has("joe") && store.has_part("joe"));
+            store.remove(&lock, "joe").unwrap();
+            assert!(!store.has_part("joe") && !home.exists());
+        }
+        assert!(!store.has_part("nobody-here"));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

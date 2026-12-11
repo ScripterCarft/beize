@@ -103,7 +103,8 @@ pub(super) fn foreign_db(paths: &Paths, installed: &Installed) -> Result<()> {
 pub(super) fn other_tpm(paths: &Paths, installed: &Installed) -> Result<()> {
     let machine = installed.machine.copy_as(paths, "smoke-newtpm")?;
     new_tpm(&machine.tpm)?;
-    let with_key = Answers::recovery_key(&installed.recovery_key);
+    // Typed without its dashes and in upper case, the key is the same.
+    let with_key = Answers::recovery_key(&installed.recovery_key.replace('-', "").to_uppercase());
     expect_refused(
         &machine,
         3,

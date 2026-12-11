@@ -199,8 +199,10 @@ fn reseal() -> Result<(), String> {
     // opened the data. Before anything is wiped – wiping a slot needs no key.
     let mut recovery_key = None;
     for passphrase in typed {
-        if luks::opens(&device, &passphrase)? {
-            recovery_key = Some(passphrase);
+        // As typed: without its dashes it opened the data all the same.
+        let key = emergency::normalized(&passphrase);
+        if luks::opens(&device, &key)? {
+            recovery_key = Some(key);
             break;
         }
     }

@@ -1,0 +1,45 @@
+From 56d286158a62dca8e2ea7d909ef8bdce9cb2e0cc Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Fri, 11 Dec 2026 19:39:03 +0100
+Subject: [PATCH] cryptsetup: accept a recovery key without dashes or in upper
+ case
+
+systemd-cryptenroll enrolls a recovery key in its formatted form, lower
+case with a dash every eight characters, and systemd-cryptsetup compares
+what is typed byte for byte. systemd-homed passes it through
+normalize_recovery_key() first and so takes it without dashes and in
+upper case, too. Do the same once the passphrase as typed opened nothing.
+---
+ src/cryptsetup/cryptsetup.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/src/cryptsetup/cryptsetup.c b/src/cryptsetup/cryptsetup.c
+index 425fc7b..6ab5d86 100644
+--- a/src/cryptsetup/cryptsetup.c
++++ b/src/cryptsetup/cryptsetup.c
+@@ -40,6 +40,7 @@
+ #include "pkcs11-util.h"
+ #include "process-util.h"
+ #include "random-util.h"
++#include "recovery-key.h"
+ #include "string-table.h"
+ #include "string-util.h"
+ #include "strv.h"
+@@ -2288,6 +2289,14 @@ static int attach_luks_or_plain_or_bitlk_by_passphrase(
+                         r = measured_crypt_activate_by_volume_key(cd, name, /* mechanism= */ NULL, /* keyslot= */ -1, *p, arg_key_size, flags);
+                 else
+                         r = measured_crypt_activate_by_passphrase(cd, name, /* mechanism= */ NULL, arg_key_slot, *p, strlen(*p), flags);
++                if (r == -EPERM && !pass_volume_key) {
++                        _cleanup_(erase_and_freep) char *mangled = NULL;
++
++                        /* A recovery key is enrolled in its formatted form, but may be typed without
++                         * dashes or in upper case. */
++                        if (normalize_recovery_key(*p, &mangled) >= 0 && !streq(*p, mangled))
++                                r = measured_crypt_activate_by_passphrase(cd, name, /* mechanism= */ NULL, arg_key_slot, mangled, strlen(mangled), flags);
++                }
+                 if (r >= 0)
+                         break;
+         }
+-- 
+2.53.0
+

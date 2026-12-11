@@ -192,7 +192,7 @@ fn ask_key() -> Result<String, String> {
 /// The recovery key as systemd-cryptenroll formatted it – 8 groups of 8
 /// modhex letters, joined by dashes – if `typed` holds exactly its 64 letters,
 /// whatever else is between them; otherwise `typed` as it is.
-fn normalized(typed: &str) -> String {
+pub fn normalized(typed: &str) -> String {
     const MODHEX: &str = "cbdefghijklnrtuv";
     let letters: Vec<char> = typed
         .chars()

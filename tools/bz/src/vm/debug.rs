@@ -218,6 +218,13 @@ impl Shell {
         Ok(())
     }
 
+    /// Types `command`, which ends the machine by itself; returns whether
+    /// it did within `grace`.
+    pub(super) fn ends(self, command: &str, grace: Duration) -> Result<bool> {
+        self.session.type_line(command);
+        self.session.power_off_within(grace)
+    }
+
     /// Powers the machine off cleanly, so everything written reaches the disk.
     pub(super) fn power_off(self) -> Result<()> {
         // `exec`: see `debug`.

@@ -62,6 +62,11 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
   Version, und ein Eintrag, den systemd-boot ohne verbliebene Versuche wählte (`+0-4`: alle
   Versionen scheiterten) – so kann keine Neustart-Schleife entstehen. Gilt in initrd und
   System gleichermaßen.
+- **Panik und Absturz von PID 1 starten neu** (`panic=10 systemd.crash_action=reboot` in der
+  Kernelzeile): Sonst stünde ein Start auf Probe still, und systemd-boot käme nie zur vorigen
+  Version. 10 s wie systemds Wartezeit nach einem Absturz; die Meldung steht so lange auf dem
+  Schirm (`DRM_PANIC`). Ein Hänger ohne Panik braucht einen Hardware-Watchdog
+  (`RuntimeWatchdogSec=`, `iTCO_wdt`): erst nach dem Messbau, ob der Chipsatz ihn zulässt.
 - **Ein kaputtes `/usr` scheitert sofort:** Für `usrhash=` verknüpft systemds
   veritysetup-Generator `/dev/mapper/usr` nicht mit seinem Dienst (anders als für
   veritytab-Einträge); scheiterte das Einrichten, wartete die initrd trotzdem 90 s. Ein
