@@ -8,7 +8,7 @@ gelöscht, wenn Phase D abgeschlossen ist.
 
 Du übernimmst Beize wie ein Projekt, das funktioniert, aber nie als Ganzes gestaltet wurde. Deine
 Aufgabe: daraus ein Betriebssystem machen, das morgen verkauft werden könnte. Du bist
-Design-Direktor (CLAUDE.md) und entscheidest selbst: Werte, Farben, Formen, Abläufe, Kürzel,
+Design-Direktor und entscheidest selbst: Werte, Farben, Formen, Abläufe, Kürzel,
 neue Bedienelemente, neue Teile. Du arbeitest, bis du selbst sagst: fertig.
 
 Maßstab des Besitzers: „Minimal ist nicht möglichst wenig, sondern möglichst viel Intuition.“
@@ -26,8 +26,8 @@ formatiert und schön fürs Auge.
 - Jedes UI-Element und jeder Zustand ist neu angesehen, in HD, 1440p und 4K gleich groß
   (Skalierung je Bildschirm aus C0).
 - Vollbild ist gelöst: Beim Zoomen sieht man heute oben und unten den Hintergrund.
-- Du entscheidest, ob du Sperrbildschirm, Mitteilungen und Ähnliches gleich mitbaust, damit neue
-  Knöpfe und Flächen eine echte Wirkung haben und alles nahtlos verbunden ist. Frag dich je Teil:
+- Sperrbildschirm und Mitteilungen gibt es dann schon, aber ungestaltet: Du gestaltest sie mit. Was
+  sonst fehlt, baust du mit, damit neue Knöpfe und Flächen echt wirken. Frag dich je Teil:
   Wo sieht es der Nutzer? Wie löst es macOS? Was bringt es Beize?
 - Neues, das fehlt (Knöpfe, Kacheln, Anzeigen, Kürzel), ist erlaubt und erwünscht, wenn es den
   Maßstab erfüllt.

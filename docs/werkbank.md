@@ -4,8 +4,10 @@
 
 - Windows 11 mit **WSL2 `Ubuntu-26.04`**, Repo in WSL unter **`~/beize`**, nicht auf NTFS (ADR 0004).
   Von Windows aus `\\wsl.localhost\Ubuntu-26.04\home\<benutzer>\beize`.
-- Git in WSL nutzt das `ssh.exe` von Windows (1Password-SSH-Agent): Hängt ein Push, ist 1Password
-  gesperrt. `gh` nur unter Windows (`-R ScripterCarft/beize`), in WSL nicht anmelden.
+- Git in WSL nutzt das `ssh.exe` von Windows (1Password-SSH-Agent): Scheitert oder hängt ein
+  Push, ist 1Password gesperrt. Es fragt je Terminal neu, und nur wer am PC sitzt, kann zustimmen;
+  die App vorher zu entsperren hilft nicht. Also nicht wiederholen: lokal committen, weiterarbeiten,
+  am Ende einmal fragen und dann alles zusammen pushen. `gh` nur unter Windows (`-R ScripterCarft/beize`), in WSL nicht anmelden.
 - **WSL-Home, nur diese vier Ordner**, keine losen Dateien:
   - `~/beize`
   - `~/hw-logs`: Hardware-Ergebnisse; ausgewertete gepackt in `archiv/`.
@@ -20,8 +22,8 @@
 - Die WSL-Disk schrumpft nicht von selbst: `wsl --terminate Ubuntu-26.04; wsl --manage Ubuntu-26.04
   --compact`, nur wenn dort nichts läuft. Docker bleibt unberührt.
 - **Claude Code unter Windows:**
-  - Befehle als `WSL_UTF8=1 wsl.exe -d Ubuntu-26.04 -- bash -l -s <<'EOF' … EOF`. Backslashes kommen
-    nicht an, verschachtelte Heredocs zerreißen: lieber ein Skript schreiben und über `/mnt/c/…`
+  - Befehle als `WSL_UTF8=1 wsl.exe -d Ubuntu-26.04 -- bash -l -s <<'EOF' … EOF`. In `bash -lc '…'`
+    gehen Backslashes und `$` verloren, verschachtelte Heredocs zerreißen: lieber ein Skript schreiben und über `/mnt/c/…`
     starten (aus Git Bash mit `MSYS_NO_PATHCONV=1`). Python gibt es nur in WSL.
   - Edit/Write über den Windows-Pfad setzt den Modus auf 644: vor dem Commit `git diff --summary`.
   - Die Agenten des Repos sieht es dort nicht: ein allgemeiner Agent, der zuerst die Rollendatei liest.
@@ -93,6 +95,5 @@
   keine GPU-Priorität; nach Leerlauf braucht die GPU ~1,5 s bis zum vollen Takt.
 - Terminal-Fehler: erst prüfen, was bash/readline linkt (ncurses), dann das Terminal.
 - Ubuntu 26.04 hat uutils: `tail -n 3`, nicht `tail -3`.
-- Bildschirmfoto eines Zustands ohne Smoke: `~/scratch/audit-capture.sh`.
 - `hw-test.sh` in `bz debug`: Enter mit Pausen hineinleiten (`{ printf "\n"; sleep N; …; } | bash …`),
   Ausgabe in eine Datei.

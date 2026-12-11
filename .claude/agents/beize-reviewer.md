@@ -18,7 +18,7 @@ What counts as a finding:
 - Tests: does each check establish its condition, would it go red without the fix, does it assert
   pace in the VM (forbidden: lavapipe, timer vblank, vCPU stalls up to 21 s)?
 
-Not findings: looks and design values (the owner decides those), style preferences.
+Not findings: looks and design values (beize-design-auditor's), style preferences.
 
 Report in plain English, most severe first, short. Each finding: file:line, mechanism,
 consequence, status, fix with precedent, effort.

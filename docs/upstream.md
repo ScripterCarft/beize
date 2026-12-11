@@ -73,5 +73,5 @@ und ShellCheck sauber. Beize trägt den C-Teil auf 262.2 als `recipes/patches/sy
 | systemd gpt-auto: verschlüsseltes Root scheitert nach 90 s an der Passwortabfrage | `systemd-gpt-auto-timeout/ISSUE.md` | gegen main neu belegen |
 | systemd 99-systemd.rules: verity-Gerät mit kaputten Daten wird nie „ready“ | `systemd-verity-not-ready/ISSUE.md` | gegen main neu belegen |
 | systemd run0 verliert die letzte Ausgabe (`ptyfwd.c` `drained()`) | `systemd-ptyfwd-drain/ERKLAERUNG.md` | ptyfwd und run0 auf main stark umgebaut (ptybroker, 20.–23.11.): erst prüfen, ob es dort noch auftritt |
-| sbsigntools: `sbvarsign` datiert Signaturen einen Monat zu früh | `sbsigntools-month-patch/` | an die Liste sbsigntools (James Bottomley) |
+| sbsigntools: `sbvarsign` datiert Signaturen einen Monat zu früh | `sbsigntools-month/` | an die Liste sbsigntools (James Bottomley) |
 | Smithay: 4 Berichte (drm-master-Warnung unter logind, Mode-Blob 0, Cursor-Hotspot virtueller Treiber, Blob-Warnung auf abgeschaltetem CRTC) | `smithay/ISSUES.md` | Alle vier noch in master 46643d2; als Issues einreichen |

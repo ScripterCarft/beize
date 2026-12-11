@@ -61,8 +61,7 @@ Prüfung 30.10. ohne Fund: Beize steuert Lüfter, Takt und Spannung nicht (GSP-F
 nicht auf BIOS, VBIOS oder SSD-Firmware; 0 MCE/AER in 28 Messläufen. Nicht gemessen: GPU-Temperatur
 und -Lüfter unter nouveau (nicht lesbar). Der einmalige Lüfterausfall (erst nach Stromtrennung
 weg) gilt dem Besitzer als sporadisch; käme er wieder: LEDs fotografieren, zuerst Netzteil prüfen.
-Vor 0.6 muss der IRQ-Fix `kernel/measure/0002-*` auf `main`, und ohne `0001-*` (EDID) hat `main` keine 240 Hz:
-beide warten auf upstream, Besitzer entscheidet zu 0.6.
+Der IRQ-Fix steckt in Linux 7.3.8; ohne `kernel/patches/0001` (EDID) hat `main` keine 240 Hz.
 
 ## Desktop testen (Messbau)
 
@@ -73,8 +72,7 @@ Zweig `measure/desktop`: `main` + `kernel/measure/*.patch` (nouveau-Patches, die
 noch fehlen) + `measure/hw-test.sh`, Version `0.5.<n>` (`OS_VERSION` auf dem Zweig); 0.6
 von `main` ersetzt ihn. Claude baut und prüft ihn (Smoke, Skript in der VM) und taggt ihn
 als `measure/desktop-0.5.<n>`; der Besitzer signiert nur. Ergebnisse: ADR 0027 §6, Logs in
-`~/hw-logs/results-*`. Zuletzt 0.5.103 (25.10.): Testfenster 3 von 4803 Bildern spät, Lasttest
-223 von 9381; Befund (Terminal stirbt beim Resizen), behoben in 0.5.104.
+`~/hw-logs/results-*`. Der letzte steht in `docs/STATUS.md`.
 
 **A. Vorbereiten (WSL, dein eigenes Terminal, 1Password entsperrt)**
 

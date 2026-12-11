@@ -1,10 +1,10 @@
 # Stand und offene Punkte
 
 Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den ADRs,
-Messwerte der Hardware-Tests in `~/hw-logs/results-*` (ältere als `.tar.zst`). Hier wird
+Messwerte der Hardware-Tests in `~/hw-logs` (ausgewertete in `archiv/`). Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (10.12.2026)
+## Stand (11.12.2026)
 
 - **M3 Compositor:** Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
   2560×1440 @ 240 Hz). `main` ist 0.6. Letzter Messbau **0.5.136** (29.11., ausgewertet:
@@ -14,11 +14,12 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   Skalierung je Bildschirm (C0, ADR 0034). Fertig: Phase A, Phase B (B1, B3, B4), ADR 0035
   Stufen 1–3 und 4.1–4.5 (Treiber, Ton, Bluetooth, Geräte-Kette `beize-devices`, WLAN
   `beize-wireless`, rfkill).
-- **Upstream:** `docs/upstream.md` (7.12. geprüft). Offen dort u. a. #44842 v3 (gesendet 11.12.) und der Dave
-  Airlie zugesagte EDID-Test.
+- **Upstream:** `docs/upstream.md` (10.12. geprüft). Offen dort u. a. #44842 v3 (gesendet 11.12.) und
+  der Dave Airlie zugesagte EDID-Test.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
 - **CI:** `bz check` hängt nur vom Baum ab; Meldungen prüft `bz cve` jede Nacht als eigener Job
-  (ADR 0022). `bz cve` vergleicht Versionen seit 10.12. selbst (NVD änderte seine Suche).
+  (ADR 0022). `bz cve` vergleicht Versionen seit 10.12. selbst (NVD änderte seine
+  Suche); das behebt die roten Nachtläufe bis 10.12., also dort nichts mehr suchen.
 
 ## Als Nächstes (Plan 28.11., Facelift 29.11.)
 
@@ -30,15 +31,15 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
 1. **ADR 0035 Stufe 4 zu Ende** (Board des Besitzers: ASUS ROG Strix Z790-F, ALC4080 per USB,
    AX211). Bausteine sind geprüft (`follow`, `Following`, `polkit::Check`; Gutachten 2.12. ganz
    eingearbeitet, kein zweites am Ende der Stufe).
-   - **4.6 Medien (als Nächstes):** MPRIS auf dem Sitzungsbus (dbus-broker je Nutzer), Kachel 2 × 2.
+   - **4.6 Medien (in Arbeit):** ADR 0035 §5; MPRIS auf dem Sitzungsbus (dbus-broker je Nutzer), Kachel 2 × 2.
    - **4.7 Helligkeit:** logind `SetBrightness`; für DDC/CI vorher libddcutil gegen eigenen Weg
      über `/dev/i2c-*` vergleichen.
    - **Stufe 5:** genau ein Messbau vor Phase D: Ton, Bluetooth, WLAN (btmon, wpctl auf dem
      Messzweig); AirPods; ob `intel/ibt-0040-0041` lädt.
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
-2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Frage erscheint
-   als Mitteilung.
+2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Bedienung erst
+   im Terminal (`beize-update`), die Frage als Mitteilung kommt mit Schritt 4.
    Danach, vor den Apps: erst der **Sperrbildschirm**, sicher und funktionierend (schön wird er im
    Facelift; vorher „abgestürzter Compositor“ unten lösen), dann **eine unabhängige Prüfung**:
    `beize-reviewer` den Code, ein zweiter Agent die Oberfläche in der VM wie ein Benutzer; jeden
@@ -56,7 +57,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    plasmashell), auf Beize-Glas; der allgemeine Weg „eine Fläche geht mit ihrem Bild“ (A2) kommt
    damit. Gestaltung im Facelift.
 5. **AirDrop und AirPlay nativ** (Besitzer 2.12.): im iPhone steht „Beize“, ohne App, ohne
-   Fremdprogramm, eigene Dienste; Hardware bis ~20 € darf gekauft werden. Nach C3/C4, eigenes ADR
+   Fremdprogramm, eigene Dienste; Hardware bis ~20 € darf gekauft werden. Nach C3/C4, vor dem Facelift; eigenes ADR
    mit Belegen vorab. **Reihenfolge: AirDrop zuerst, dann AirPlay senden, AirPlay empfangen
    zuletzt. Null Last ohne Nutzung** (kein Prozess, kein Funk offen, nur ein Ereignis weckt).
    Nichts als „geht nicht“ abhaken: selbst belegen (Quelltext, eigene Mitschnitte mit iPhone).

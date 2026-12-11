@@ -26,7 +26,7 @@ gut ist ein Start, wenn `beize-boot-health` alle Units aus `running-units.txt` o
 | `os/` | eigener Rust-Code; je Crate die Moduldoku in `src/main.rs`/`lib.rs` |
 | `os/beize-compositor` | Smithay, eigene Bildschleife und Vulkan-Renderer (ADR 0027, 0029) |
 | `os/beize-shell`, `beize-ui`, `beize-draw`, `beize-vulkan`, `beize-terminal` | Shell, Toolkit, Zeichnen, GPU, Terminal (ADR 0027 §9, 0028) |
-| `os/beize-tpm`, `beize-setup`, `beize-accounts`, `beize-update`, `beize-devices`, `beize-varlink`, `beize-systemd`, `beize-session` | Start, Konten, Updates, Geräte-Kette (ADR 0035 §6.3), Systemanbindung |
+| `os/beize-tpm`, `beize-setup`, `beize-accounts`, `beize-update`, `beize-devices`, `beize-wireless`, `beize-varlink`, `beize-systemd`, `beize-session` | Start, Konten, Updates, Geräte-Kette (ADR 0035 §6.3), Systemanbindung |
 | `os/beize-protocols`, `beize-testclient` | eigene Wayland-Protokolle; Testclient (nur Test-Medium) |
 | `tools/bz/src/` | Build-Werkzeug; `vm/smoke/` der Abnahmetest, `desktop/` in Teilen |
 | `recipes/*.toml` | ein Rezept pro Paket: Quelle (gepinnt, signiert), `deps`, `[build]`, `[sbom]`, `[files]`; `recipes/patches/<paket>/` eigene Upstream-Fixes bis Upstream sie hat |

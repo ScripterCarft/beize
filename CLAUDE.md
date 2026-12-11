@@ -41,7 +41,7 @@ Diese Datei gilt für alle, die an Beize arbeiten, mit oder ohne Claude. Immer z
 2. Jede neue Prüfung mit **Gegenprobe**: ohne den Fix muss sie aus dem richtigen Grund rot werden.
 3. Commit (englisch, mit Begründung; `Fixes #N`, wenn er ein Issue erledigt).
 4. **`./bz gate`** vor jedem Push auf `main`; der Push-Hook verlangt es (außer bei Doku).
-5. Push erst, wenn kein CI-Lauf auf `main` läuft (er würde abgebrochen). Danach CI prüfen, zu
+5. Push erst, wenn kein Push-Lauf der CI auf `main` läuft (er würde abgebrochen; reine Doku darf). Danach CI prüfen, zu
    Beginn der Arbeit den Nachtlauf.
 
 **Rot heißt: Ursache lesen, dann erst neu starten.** Nichts ist „bekannt“ oder „einmal rot“.
