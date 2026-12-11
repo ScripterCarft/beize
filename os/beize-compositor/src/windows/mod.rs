@@ -96,6 +96,8 @@ struct Place {
     restore: Option<Rectangle<i32, Logical>>,
     /// Where it was before it went fullscreen.
     before_fullscreen: Option<Rectangle<i32, Logical>>,
+    /// It opened fullscreen: no place of its own yet.
+    unplaced: bool,
     /// Where it goes once it commits its size without being maximized or
     /// fullscreen.
     unmaximized_at: Option<Point<i32, Logical>>,

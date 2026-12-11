@@ -192,6 +192,7 @@ pub struct State {
     /// The serial of the last key and button event and whose it was: what
     /// entitles a client to a menu that grabs (`shell::grab`).
     pub last_key: Option<(Serial, ClientId)>,
+    pub last_release: Option<(Serial, ClientId)>,
     pub last_button: Option<(Serial, ClientId)>,
     /// Frames that failed in a row (`retry_frame`).
     frames_failed: u32,
@@ -408,6 +409,7 @@ impl State {
             switcher: None,
             overlay_keyboard: None,
             last_key: None,
+            last_release: None,
             last_button: None,
             frames_failed: 0,
             glass_managers: Vec::new(),

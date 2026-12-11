@@ -2,9 +2,14 @@
 //! send. One line each:
 //! - `grabs without input:` a menu asked for with the keyboard but no input
 //!   behind it (the serial of the keyboard's enter) must be refused;
-//! - `grabs with a key:` one answering a key press (the test presses it) opens;
+//! - `grabs with a key:` one answering a key press (the test presses it)
+//!   opens, asked for once the key is up, as a menu that opens on release;
 //! - `grabs minimized:` its window minimized, it must close, or the keys would
 //!   go to a menu of a window no longer there;
+//! - `grabs fullscreen:` a window that opens fullscreen and leaves it (where
+//!   to, the compositor says);
+//! - `grabs hidden:` a surface below an opaque one draws for 300 frames: that
+//!   must not fill the compositor's memory (the test looks);
 //! - `grabs flood:` many long titles, sent as fast as the socket takes them;
 //!   the shell must survive that (the test looks).
 
@@ -23,6 +28,8 @@ use wayland_client::protocol::{
     wl_seat::{self, WlSeat},
     wl_shm::{self, WlShm},
     wl_shm_pool::WlShmPool,
+    wl_subcompositor::WlSubcompositor,
+    wl_subsurface::WlSubsurface,
     wl_surface::WlSurface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop};
@@ -41,6 +48,10 @@ const FLOOD: (usize, usize) = (3000, 3900);
 /// The window, the menu's size.
 const SIZE: i32 = 200;
 
+/// The hidden surface's size: 0.6 MB a frame. Clear of the menu bar and the
+/// dock: their glass draws what lies below anew.
+const HIDDEN: i32 = 400;
+
 /// Whose xdg_surface.
 enum Which {
     Window,
@@ -55,6 +66,7 @@ struct App {
     /// The serial of the keyboard's enter, of a key press.
     entered: Option<u32>,
     pressed: Option<u32>,
+    released: bool,
     enters: u32,
     leaves: u32,
 }
@@ -83,15 +95,15 @@ fn wait(
 }
 
 /// A white buffer.
-fn buffer(shm: &WlShm, qh: &QueueHandle<App>) -> Result<WlBuffer, String> {
+fn buffer(shm: &WlShm, qh: &QueueHandle<App>, size: i32) -> Result<WlBuffer, String> {
     let fd = rustix::fs::memfd_create("beize-testclient", rustix::fs::MemfdFlags::CLOEXEC)
         .map_err(|e| format!("memfd: {e}"))?;
     let file = File::from(fd);
-    let pixels = vec![0xffu8; (SIZE * SIZE * 4) as usize];
+    let pixels = vec![0xffu8; (size * size * 4) as usize];
     file.write_all_at(&pixels, 0)
         .map_err(|e| format!("writing the buffer: {e}"))?;
-    let pool: WlShmPool = shm.create_pool(file.as_fd(), SIZE * SIZE * 4, qh, ());
-    let buffer = pool.create_buffer(0, SIZE, SIZE, SIZE * 4, wl_shm::Format::Xrgb8888, qh, ());
+    let pool: WlShmPool = shm.create_pool(file.as_fd(), size * size * 4, qh, ());
+    let buffer = pool.create_buffer(0, size, size, size * 4, wl_shm::Format::Xrgb8888, qh, ());
     pool.destroy();
     Ok(buffer)
 }
@@ -168,7 +180,7 @@ pub fn run() -> Result<(), String> {
     toplevel.set_app_id("beize-testclient".into());
     surface.commit();
     wait(&mut queue, &mut app, |a| a.window_configured)?;
-    let window_buffer = buffer(&shm, &qh)?;
+    let window_buffer = buffer(&shm, &qh, SIZE)?;
     surface.attach(Some(&window_buffer), 0, 0);
     surface.commit();
     wait(&mut queue, &mut app, |a| a.entered.is_some())?;
@@ -184,11 +196,11 @@ pub fn run() -> Result<(), String> {
     app.menu_done = false;
     app.menu_configured = false;
 
-    wait(&mut queue, &mut app, |a| a.pressed.is_some())?;
+    wait(&mut queue, &mut app, |a| a.released)?;
     let pressed = app.pressed.unwrap_or(0);
     let menu = Menu::open(&compositor, &wm_base, &xdg_surface, &seat, pressed, &qh);
     wait(&mut queue, &mut app, |a| a.menu_configured || a.menu_done)?;
-    let menu_buffer = buffer(&shm, &qh)?;
+    let menu_buffer = buffer(&shm, &qh, SIZE)?;
     menu.surface.attach(Some(&menu_buffer), 0, 0);
     menu.surface.commit();
     queue
@@ -214,7 +226,7 @@ pub fn run() -> Result<(), String> {
     second.commit();
     wait(&mut queue, &mut app, |a| a.window_configured)?;
     let enters = app.enters;
-    let second_buffer = buffer(&shm, &qh)?;
+    let second_buffer = buffer(&shm, &qh, SIZE)?;
     second.attach(Some(&second_buffer), 0, 0);
     second.commit();
     wait(&mut queue, &mut app, |a| a.enters > enters)?;
@@ -233,6 +245,48 @@ pub fn run() -> Result<(), String> {
         "kept"
     };
     println!("grabs unmapped: {answer}");
+
+    // Fullscreen from the start, then not.
+    let full = compositor.create_surface(&qh, ());
+    let full_xdg = wm_base.get_xdg_surface(&full, &qh, Which::Window);
+    let full_toplevel = full_xdg.get_toplevel(&qh, ());
+    full_toplevel.set_app_id("beize-testclient-full".into());
+    full_toplevel.set_fullscreen(None);
+    for leave in [false, true] {
+        app.window_configured = false;
+        if leave {
+            full_toplevel.unset_fullscreen();
+        } else {
+            full.commit();
+        }
+        wait(&mut queue, &mut app, |a| a.window_configured)?;
+        full.attach(Some(&buffer(&shm, &qh, HIDDEN + 2 * SIZE)?), 0, 0);
+        full.commit();
+        queue
+            .roundtrip(&mut app)
+            .map_err(|e| format!("roundtrip: {e}"))?;
+    }
+    println!("grabs fullscreen: left");
+
+    // Below that window's surface, which is opaque and covers it.
+    let subcompositor: WlSubcompositor = bind(&globals, &qh, 1)?;
+    let hidden = compositor.create_surface(&qh, ());
+    let subsurface = subcompositor.get_subsurface(&hidden, &full, &qh, ());
+    subsurface.set_position(SIZE, SIZE / 2);
+    subsurface.place_below(&full);
+    subsurface.set_desync();
+    let hidden_buffer = buffer(&shm, &qh, HIDDEN)?;
+    full.commit();
+    for _ in 0..300 {
+        hidden.attach(Some(&hidden_buffer), 0, 0);
+        hidden.damage_buffer(0, 0, HIDDEN, HIDDEN);
+        hidden.commit();
+        queue
+            .roundtrip(&mut app)
+            .map_err(|e| format!("roundtrip: {e}"))?;
+        std::thread::sleep(std::time::Duration::from_millis(17));
+    }
+    println!("grabs hidden: drawn");
 
     let (titles, length) = FLOOD;
     for i in 0..titles {
@@ -362,6 +416,10 @@ impl Dispatch<WlKeyboard, ()> for App {
             } => {
                 app.pressed.get_or_insert(serial);
             }
+            wl_keyboard::Event::Key {
+                state: WEnum::Value(wl_keyboard::KeyState::Released),
+                ..
+            } => app.released |= app.pressed.is_some(),
             _ => {}
         }
     }
@@ -373,3 +431,5 @@ delegate_noop!(App: ignore WlShm);
 delegate_noop!(App: ignore WlShmPool);
 delegate_noop!(App: ignore WlBuffer);
 delegate_noop!(App: ignore XdgPositioner);
+delegate_noop!(App: ignore WlSubcompositor);
+delegate_noop!(App: ignore WlSubsurface);

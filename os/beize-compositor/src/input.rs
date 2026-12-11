@@ -93,7 +93,12 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
     let client = keyboard
         .current_focus()
         .and_then(|surface| surface.client());
-    state.last_key = client.as_ref().map(|client| (serial, client.id()));
+    let input = client.as_ref().map(|client| (serial, client.id()));
+    if pressed {
+        state.last_key = input;
+    } else {
+        state.last_release = input;
+    }
     let action = keyboard.input(
         state,
         code,
@@ -365,7 +370,10 @@ fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {
     }
     if let Some(pointer) = state.seat.get_pointer() {
         let client = pointer.current_focus().and_then(|surface| surface.client());
-        state.last_button = client.as_ref().map(|client| (serial, client.id()));
+        // The press: a menu opening on its release names it, too.
+        if pressed {
+            state.last_button = client.as_ref().map(|client| (serial, client.id()));
+        }
         pointer.button(
             state,
             &ButtonEvent {

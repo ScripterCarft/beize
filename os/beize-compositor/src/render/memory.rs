@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// What one frame uploads stays below: three screens of 4K.
+const PILE: u64 = 100 << 20;
+
 impl VkRenderer {
     /// A host-visible buffer, mapped; cached for the CPU to read back.
     pub(super) fn host_buffer(
@@ -35,6 +38,9 @@ impl VkRenderer {
             // HOST_ACCESS_SEQUENTIAL_WRITE without DEVICE_LOCAL): growing
             // copies what is staged from the old buffer, which read from
             // write-combined VRAM would crawl.
+            if needed > PILE {
+                warn!("uploads pile up: {} MiB", needed >> 20);
+            }
             let new = self.host_buffer_full(
                 needed.next_power_of_two().max(1 << 20),
                 vk::BufferUsageFlags::TRANSFER_SRC,

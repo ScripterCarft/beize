@@ -163,7 +163,7 @@ impl XdgShellHandler for State {
             .and_then(|c| c.get_data::<ClientState>().map(|d| d.shell))
             .unwrap_or(false);
         let client = root.client().map(|c| c.id());
-        let answers = [&self.last_key, &self.last_button]
+        let answers = [&self.last_key, &self.last_release, &self.last_button]
             .into_iter()
             .flatten()
             .any(|(input, whose)| *input == serial && Some(whose) == client.as_ref());

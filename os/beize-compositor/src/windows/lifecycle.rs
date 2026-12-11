@@ -44,18 +44,12 @@ impl State {
                 return;
             }
             let window = self.unmapped.remove(i);
-            let area = self.window_area();
-            let taken: Vec<_> = self
-                .space
-                .elements()
-                .filter_map(|w| Some(frame(w, self.space.element_geometry(w)?).loc))
-                .collect();
-            let bar = bar_height(&window);
             // A game or player may ask for fullscreen before its first frame.
             let at = if fullscreen(&window) {
+                with_place(&window, |place| place.unplaced = true);
                 self.screen_area().loc
             } else {
-                initial_place(area, (size.w, size.h + bar).into(), &taken) + Point::from((0, bar))
+                self.place_anew(&window, size)
             };
             info!(
                 "window {} {}x{} at {},{}",
@@ -115,7 +109,13 @@ impl State {
             if let Some(half) = snapped(toplevel) {
                 return Some(half_place(self.window_area(), half, size, bar));
             }
+            let unplaced = std::mem::take(&mut place.unplaced);
             if let Some(at) = place.unmaximized_at.take() {
+                return Some(at);
+            }
+            if unplaced {
+                let at = self.place_anew(window, size);
+                info!("window {} placed at {},{}", app_id(window), at.x, at.y);
                 return Some(at);
             }
             let resize = place.resize?;
@@ -162,6 +162,19 @@ impl State {
             let frame = crate::decorations::frame_on(window, geometry, self.scale());
             self.animations.placed(window, frame, acked);
         }
+    }
+
+    /// Where a window of `size` opens among the others.
+    fn place_anew(&self, window: &Window, size: Size<i32, Logical>) -> Point<i32, Logical> {
+        let taken: Vec<_> = self
+            .space
+            .elements()
+            .filter(|w| *w != window)
+            .filter_map(|w| Some(frame(w, self.space.element_geometry(w)?).loc))
+            .collect();
+        let bar = bar_height(window);
+        let size = (size.w, size.h + bar).into();
+        initial_place(self.window_area(), size, &taken) + Point::from((0, bar))
     }
 
     /// A window that is gone, placed, minimized or not yet placed.

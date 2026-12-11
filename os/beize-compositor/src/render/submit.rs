@@ -78,6 +78,16 @@ impl VkRenderer {
         }
     }
 
+    /// Submits the pending uploads, if any, without a frame: a window that
+    /// draws where another hides it makes none, and its pixels would pile
+    /// up in the staging buffer.
+    pub fn flush_uploads(&mut self) -> Result<()> {
+        if !self.uploads.is_empty() {
+            self.submit(None, None)?;
+        }
+        Ok(())
+    }
+
     /// Submits what is recorded: pending uploads, then a frame or a read
     /// back. Returns the submission's number.
     pub(super) fn submit(

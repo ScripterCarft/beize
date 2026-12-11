@@ -818,6 +818,24 @@ where
         cursor: Option<(&cursor::Image, Point<i32, Physical>)>,
         requested: Duration,
         began: Duration,
+        parts: Parts,
+    ) -> Result<Frame> {
+        let frame = self.try_render(renderer, elements, cursor, requested, began, parts);
+        if frame.is_err() {
+            // The tracker took the frame for shown, but KMS refused it: the
+            // next is drawn in full (niri resets the buffers' ages).
+            self.damage = self.tracker();
+        }
+        frame
+    }
+
+    fn try_render<E: RenderElement<VkRenderer>>(
+        &mut self,
+        renderer: &mut VkRenderer,
+        elements: &[E],
+        cursor: Option<(&cursor::Image, Point<i32, Physical>)>,
+        requested: Duration,
+        began: Duration,
         mut parts: Parts,
     ) -> Result<Frame> {
         if self.flipping {
@@ -872,6 +890,10 @@ where
             Some(plane) => plane.update(cursor)?,
             None => None,
         };
+        if !damaged {
+            // What a hidden window drew: no frame takes it along.
+            renderer.flush_uploads()?;
+        }
         if !damaged && cursor.is_none() {
             // Nothing changed: no frame, no commit; the slot goes back.
             renderer.free_finished();

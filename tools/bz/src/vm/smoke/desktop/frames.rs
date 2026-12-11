@@ -416,6 +416,8 @@ pub(super) fn grabs(shell: &Shell, qmp: &Path) -> Result<()> {
         "grabs with a key: open",
         "grabs minimized: closed",
         "grabs unmapped: keyboard gone",
+        "grabs fullscreen: left",
+        "grabs hidden: drawn",
         "grabs flood: sent",
         "active",
     ] {
@@ -427,6 +429,23 @@ pub(super) fn grabs(shell: &Shell, qmp: &Path) -> Result<()> {
     ensure!(
         count(&before).is_some() && count(&before) == count(&lines),
         "the flood of titles restarted the shell: {before:?} before, {lines:?}"
+    );
+    // Out of fullscreen it has a place below the menu bar.
+    let placed = "window beize-testclient-full placed at [0-9-]*,[0-9-]*";
+    let line = wait_for_compositor_line(shell, placed)?;
+    let y: Option<u32> = line.rsplit(',').next().and_then(|y| y.trim().parse().ok());
+    ensure!(
+        y.is_some_and(|y| y >= MENU_BAR as u32),
+        "a window that opened fullscreen should leave it below the menu bar: {line:?}"
+    );
+    // 190 MB drawn where nobody sees them, not kept.
+    let (_, lines) = shell.capture(
+        "journalctl --user -b -u beize-compositor.service -o cat | grep '^uploads pile up' \
+         | sed 's/^/BEIZE-PILE /'",
+    )?;
+    ensure!(
+        !lines.iter().any(|l| l.starts_with("BEIZE-PILE ")),
+        "a hidden window's frames pile up in the compositor's memory: {lines:?}"
     );
     say!(
         "  ok: no menu grabbed without input, one answering a key closed with its window, and a \
