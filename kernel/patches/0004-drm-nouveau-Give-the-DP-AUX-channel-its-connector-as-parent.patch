@@ -1,0 +1,44 @@
+From 145fb3a80bec5d65d419356d1f6fa583dee689dd Mon Sep 17 00:00:00 2001
+From: Joe Finzel <joe@sudmix.de>
+Date: Fri, 11 Dec 2026 15:53:38 +0100
+Subject: [PATCH] drm/nouveau: Give the DP AUX channel its connector as parent
+
+nouveau_connector_create() sets aux.dev to connector->kdev, but a
+connector only gets its device when it is registered:
+drm_connector_register() calls drm_sysfs_connector_add() right before
+.late_register. When the connector is created, kdev is still NULL, so
+drm_dp_aux_register() adds the I2C adapter and the AUX device without a
+parent. They appear in /sys outside the connector and the card, and user
+space cannot tell which connector an I2C bus belongs to, for example to
+set a monitor's brightness over DDC/CI.
+
+Set aux.dev in nouveau_connector_late_register() instead, as the other
+drivers whose AUX channels belong to a connector do.
+---
+ drivers/gpu/drm/nouveau/nouveau_connector.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/nouveau/nouveau_connector.c b/drivers/gpu/drm/nouveau/nouveau_connector.c
+index 4cfc9c7c2ae..bd3e2033a51 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_connector.c
++++ b/drivers/gpu/drm/nouveau/nouveau_connector.c
+@@ -938,6 +938,8 @@ nouveau_connector_late_register(struct drm_connector *connector)
+ 
+ 	if (connector->connector_type == DRM_MODE_CONNECTOR_eDP ||
+ 	    connector->connector_type == DRM_MODE_CONNECTOR_DisplayPort) {
++		/* Only now: the connector has no device before it is registered */
++		nouveau_connector(connector)->aux.dev = connector->kdev;
+ 		ret = drm_dp_aux_register(&nouveau_connector(connector)->aux);
+ 		if (ret)
+ 			goto backlight_fini;
+@@ -1403,7 +1405,6 @@ nouveau_connector_create(struct drm_device *dev, int index)
+ 		break;
+ 	case DRM_MODE_CONNECTOR_DisplayPort:
+ 	case DRM_MODE_CONNECTOR_eDP:
+-		nv_connector->aux.dev = connector->kdev;
+ 		nv_connector->aux.drm_dev = dev;
+ 		nv_connector->aux.transfer = nouveau_connector_aux_xfer;
+ 		nv_connector->aux.name = connector->name;
+-- 
+2.53.0
+

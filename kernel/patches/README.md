@@ -15,3 +15,4 @@ Where each one stands upstream: `docs/upstream.md`.
 | --- | --- |
 | 0001 | nouveau/gsp: EDID blocks 2 and 3 were read as 0 and 1 on GSP-RM; without it no 2560x1440@240Hz on the owner's monitor |
 | 0003 | Bluetooth/MGMT: Add Device while the controller is powered off succeeds (hci_cmd_sync_submit, as Add UUID); without it bluetoothd logs "Failed to add device … (0x03)" for every paired LE device when Bluetooth starts switched off (BlueZ #2879) |
+| 0004 | nouveau: the I2C bus of a DisplayPort connector lies under that connector in /sys; without it nothing tells which bus is the monitor's, and its brightness cannot be set (ADR 0035 §5) |
