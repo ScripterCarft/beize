@@ -30,6 +30,25 @@ pub(in crate::vm::smoke) fn wait_for_shell_count(
     }
 }
 
+/// Drags a window by its title bar from `from` to `to` and lets go once it
+/// follows, as a hand does that watches it: an app with its own title bar
+/// asks for the move itself, and one that was let go before is asked for in
+/// vain, here as elsewhere.
+pub(super) fn drag_window(
+    shell: &Shell,
+    qmp: &Path,
+    screen: (usize, usize),
+    from: (i32, i32),
+    to: (i32, i32),
+) -> Result<()> {
+    const DRAGS: &str = "drag: .*";
+    let drags = compositor_count(shell, DRAGS)?;
+    button(qmp, screen, from, true)?;
+    drag(qmp, screen, from, to, false)?;
+    wait_for_compositor_count(shell, DRAGS, drags + 1)?;
+    button(qmp, screen, to, false)
+}
+
 /// How often the compositor said `line` (a pattern, as grep's) this boot.
 pub(in crate::vm::smoke) fn compositor_count(shell: &Shell, line: &str) -> Result<usize> {
     let (_, lines) = shell.capture(&format!(

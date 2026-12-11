@@ -199,8 +199,7 @@ const INK_FROM: u8 = 0x40;
 /// Both reported to Smithay (~/upstream/smithay/ISSUES.md). Every other
 /// warning fails.
 /// Of the compositor's warnings, those that say something here. A page flip
-/// later than its watch, 1 s, that did arrive is the VM's vCPUs standing (#41;
-/// 1079 ms on 1.11.), no driver's fault; one that never arrives stays red.
+/// later than its watch, 1 s, that did arrive is a slow VM (1079 ms on 1.11.), no driver's fault; one that never arrives stays red.
 fn unexpected_warnings(lines: &[String]) -> Vec<&String> {
     let arrived = lines
         .iter()
@@ -323,7 +322,7 @@ const SCREEN_OFF_AFTER: Duration = Duration::from_secs(3);
 const SCREEN_FADE: Duration = Duration::from_secs(3);
 const SCREEN_OFF_SLACK: Duration = Duration::from_secs(5);
 /// How long anything awaited may take, at most: long, as a wait that comes
-/// costs nothing, and the VM's vCPUs can stand still for 21 s (#41). No check
+/// costs nothing, and a VM beside others can be slow. No check
 /// here asserts a pace (`beize-no-vm-timing`): that is measured on hardware.
 const DEADLINE: Duration = Duration::from_secs(60);
 /// By how much the middle of the desktop (the background: no window) gets
@@ -340,8 +339,8 @@ const OFF_FRAMES_MOST: usize = 6;
 
 /// The load test's scene (os/beize-ui, `beize-load-test`): its windows, how
 /// long it runs, and how many frames each window must have drawn at least –
-/// one: it draws at all; how fast is measured on hardware, as a stand of the
-/// VM's vCPUs (#41) makes any pace here a guess. Long enough for the drag behind the dock
+/// one: it draws at all; how fast is measured on hardware, as the
+/// VMs beside this one make any pace here a guess. Long enough for the drag behind the dock
 /// and the glass's check; what it measures counts on hardware only, which
 /// runs it longer (`measure/hw-test.sh`).
 const LOAD_WINDOWS: usize = 12;
@@ -552,7 +551,7 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
         at,
         (i32::try_from(size.0 / 2)?, i32::try_from(CLIENT_TITLE / 2)?),
     )?;
-    drag(&qmp, screen, grip, by(grip, MOVE_BY), true)?;
+    drag_window(&shell, &qmp, screen, grip, by(grip, MOVE_BY))?;
     park(&qmp, screen)?;
     let moved = point(at, MOVE_BY)?;
     let moved = (usize::try_from(moved.0)?, usize::try_from(moved.1)?);
@@ -642,7 +641,7 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     let ((x, y), (w, h)) = ui;
     let grip = (i32::try_from(x + w / 2)?, i32::try_from(y + TITLE_BAR / 2)?);
     let to = (grip.0 + UI_MOVE_BY.0, grip.1 + UI_MOVE_BY.1);
-    drag(&qmp, screen, grip, to, true)?;
+    drag_window(&shell, &qmp, screen, grip, to)?;
     park(&qmp, screen)?;
     let moved = (
         usize::try_from(i32::try_from(x)? + UI_MOVE_BY.0)?,

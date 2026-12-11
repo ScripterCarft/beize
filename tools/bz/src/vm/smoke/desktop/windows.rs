@@ -218,7 +218,7 @@ pub(super) fn hung(
     park(qmp, screen)?;
     let late = (moved.0 - 60, moved.1 - 40);
     wait_for_pattern(shell, machine, late, grown, "late-moved")?;
-    drag(qmp, screen, by(grip, away), grip, true)?;
+    drag_window(shell, qmp, screen, by(grip, away), grip)?;
     park(qmp, screen)?;
     wait_for_pattern(shell, machine, moved, grown, "late-back")?;
     // Resized while it is held, the pointer passes over the window, which
@@ -367,7 +367,7 @@ pub(super) fn snap(
     );
     // Where all of it stays clear of the dock.
     let middle = (i32::try_from(screen.0 / 2)?, i32::try_from(MENU_BAR + 100)?);
-    drag(qmp, screen, grip, middle, true)?;
+    drag_window(shell, qmp, screen, grip, middle)?;
     park(qmp, screen)?;
     // As far across it as the pointer was across the half (`leave_maximized`).
     let across = f64::from(grip.0 - i32::try_from(left.0.0)?) / left.1.0 as f64;
@@ -378,7 +378,7 @@ pub(super) fn snap(
     );
     wait_for_pattern(shell, machine, centred, grown, "snap-off")?;
     // Into the menu bar's strip: maximized; down, back to where that drag began.
-    drag(qmp, screen, middle, (middle.0, 4), true)?;
+    drag_window(shell, qmp, screen, middle, (middle.0, 4))?;
     park(qmp, screen)?;
     wait_for_pattern(shell, machine, whole.0, whole.1, "snap-top")?;
     keys(qmp, &["meta_l+down"])?;
@@ -388,7 +388,7 @@ pub(super) fn snap(
         middle.0 + i32::try_from(moved.0)? - i32::try_from(centred.0)?,
         i32::try_from(moved.1 + CLIENT_TITLE / 2)?,
     );
-    drag(qmp, screen, middle, home, true)?;
+    drag_window(shell, qmp, screen, middle, home)?;
     park(qmp, screen)?;
     wait_for_pattern(shell, machine, moved, grown, "snap-end")?;
     say!(
@@ -608,7 +608,7 @@ pub(super) fn framed(
     };
     let grip = on_bar(at)?;
     let to = (grip.0 + FRAMED_MOVE_BY.0, grip.1 + FRAMED_MOVE_BY.1);
-    drag(qmp, screen, grip, to, true)?;
+    drag_window(shell, qmp, screen, grip, to)?;
     park(qmp, screen)?;
     let moved = (
         usize::try_from(i32::try_from(at.0)? + FRAMED_MOVE_BY.0)?,
@@ -770,7 +770,7 @@ pub(super) fn hidden_window(shell: &Shell, qmp: &Path) -> Result<()> {
         .next()
         .and_then(|t| t.trim_end_matches(" ms").parse().ok())
         .with_context(|| format!("no longest wait in {line:?}"))?;
-    // A second each; 10 s leaves room for the VM's vCPUs standing (#41). Without a
+    // A second each; 10 s leaves room for a slow VM. Without a
     // timer it waits for the next change on the screen, here none for the run.
     // Shown, it would draw at the screen's pace: then nothing was tested.
     ensure!(

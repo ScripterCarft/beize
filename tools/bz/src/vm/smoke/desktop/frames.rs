@@ -38,7 +38,7 @@ pub(super) fn frames(shell: &Shell) -> Result<()> {
              last said: {said:?}"
         );
     };
-    // A stand of the VM's vCPUs (#41) ends a run and starts another: all of
+    // A pause of the VM's ends a run and starts another: all of
     // them since, summed.
     let frames: u32 = lines
         .iter()
@@ -281,7 +281,7 @@ pub(super) fn load(
         i32::try_from(screen.0 / 2)?,
         i32::try_from(screen.1 - DOCK_ZONE - LOAD_ABOVE_DOCK)?,
     );
-    drag(qmp, screen, grip, to, true)?;
+    drag_window(shell, qmp, screen, grip, to)?;
     park(qmp, screen)?;
     // Settled behind the dock, then compared with itself a moment later.
     thread::sleep(Duration::from_secs(1));

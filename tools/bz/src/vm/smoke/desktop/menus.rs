@@ -544,7 +544,7 @@ pub(super) fn context_menus(
     let over_bar = (x + w - 40, grip.1);
     let was = self::screen(machine, "context-bar-before")?
         .pixel(usize::try_from(over_bar.0)?, usize::try_from(over_bar.1)?);
-    drag(qmp, screen, grip, moved, true)?;
+    drag_window(shell, qmp, screen, grip, moved)?;
     park(qmp, screen)?;
     wait_until_screen(machine, "context-dragged", |shown| {
         let p = shown.pixel(usize::try_from(over_bar.0)?, usize::try_from(over_bar.1)?);
@@ -773,7 +773,7 @@ pub(super) fn menus(
     );
     click(qmp, screen, beize, 1)?;
     wait_for_shell_count(shell, "BeizeMenu open", 4)?;
-    drag(qmp, screen, grip, by(grip, MENU_DRAG_BY), true)?;
+    drag_window(shell, qmp, screen, grip, by(grip, MENU_DRAG_BY))?;
     park(qmp, screen)?;
     wait_for_shell_count(shell, "BeizeMenu closed", 4)?;
     wait_until_screen(machine, "dragged-from-menu", |shown| {

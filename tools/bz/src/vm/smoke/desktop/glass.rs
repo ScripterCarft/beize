@@ -36,7 +36,7 @@ pub(super) fn dock_glass(
         i32::try_from(screen.0 / 2)? - i32::try_from(grown.0 / 2)? - i32::try_from(moved.0)?,
         i32::try_from(screen.1)? - i32::try_from(grown.1)? - i32::try_from(moved.1)?,
     );
-    drag(qmp, screen, grip, by(grip, behind), true)?;
+    drag_window(shell, qmp, screen, grip, by(grip, behind))?;
     park(qmp, screen)?;
     wait_for_live_glass(machine, glass_at, before)?;
     // For the owner: the dock over the window's blue and white quarters.
@@ -52,13 +52,13 @@ pub(super) fn dock_glass(
             by(grip, behind).0 + i32::try_from(80 + past + grown.0 / 2)?,
             there.1,
         );
-        drag(qmp, screen, there, next, true)?;
+        drag_window(shell, qmp, screen, there, next)?;
         there = next;
         park(qmp, screen)?;
         thread::sleep(Duration::from_secs(1));
         self::screen(machine, name)?.write_png(&machine.logs.join(format!("{name}.png")))?;
     }
-    drag(qmp, screen, there, grip, true)?;
+    drag_window(shell, qmp, screen, there, grip)?;
     park(qmp, screen)?;
     wait_for_pattern(shell, machine, moved, grown, "back from the dock")?;
     // With the window gone again it shows what it showed before: it blurs

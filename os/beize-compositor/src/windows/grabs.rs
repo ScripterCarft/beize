@@ -22,6 +22,7 @@ impl MoveGrab {
                 return;
             }
             self.drags = true;
+            info!("drag: {}", app_id(&self.window));
             if self.holds {
                 self.leave_maximized(state);
             }
