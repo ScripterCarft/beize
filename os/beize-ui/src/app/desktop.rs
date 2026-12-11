@@ -46,6 +46,16 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// The media keys pressed since the last asked, in order
+    /// (`watch_desktop`).
+    pub fn take_media_keys(&mut self) -> Vec<crate::MediaKey> {
+        self.state
+            .desktop
+            .as_mut()
+            .map(|d| std::mem::take(&mut d.media_keys))
+            .unwrap_or_default()
+    }
+
     /// How light it is behind the menu bar (`watch_desktop`): light wants
     /// dark ink. The appearance's until the compositor has measured it.
     pub fn menu_bar_backdrop(&self) -> Appearance {

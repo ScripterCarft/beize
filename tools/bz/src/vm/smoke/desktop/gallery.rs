@@ -290,11 +290,13 @@ fn bluetooth(
          busctl set-property org.bluez /org/bluez/hci1 org.bluez.Adapter1 Alias s \
          'Wireless Studio Headphones (Living Room)' && \
          systemd-run --user --quiet --unit=beize-bluetooth-peer \
-         /run/t/beize-bluetooth-peer /org/bluez/hci1 && echo STARTED",
+         /run/t/beize-bluetooth-peer /org/bluez/hci1 && \
+         systemd-run --user --quiet --unit=beize-media-player /run/t/beize-media-player && \
+         echo STARTED",
     )?;
     ensure!(
         lines.iter().any(|l| l == "STARTED"),
-        "the other side of the pairing did not start: {lines:?}"
+        "the other side of the pairing or the media player did not start: {lines:?}"
     );
     let (left, top) = control_center_at(screen);
     // The Bluetooth tile beside its button, the second row.

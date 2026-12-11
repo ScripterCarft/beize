@@ -5,7 +5,8 @@
 //! the desktop with it, the compositor and the shell the apps (`apps`,
 //! ADR 0027 §9). For the shell also logind on the system bus (`login`), and
 //! polkit's authentication agent (`polkit`, ADR 0031); udev's events for
-//! the devices it shows (`device`, ADR 0035 §6).
+//! the devices it shows (`device`, ADR 0035 §6); the media players on the
+//! session bus (`mpris`, ADR 0035 §5).
 
 pub mod apps;
 pub mod bluez;
@@ -14,6 +15,7 @@ pub mod desktop;
 pub mod device;
 pub mod follow;
 pub mod login;
+pub mod mpris;
 pub mod polkit;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};

@@ -104,6 +104,30 @@ impl Shell {
         }
     }
 
+    /// What the media players said, and the media keys: the control center
+    /// shows what plays now.
+    pub(super) fn media_changed(&mut self, turn: &Turn) {
+        for key in self.app.take_media_keys() {
+            info!("media key {key:?}");
+            self.media.key(key);
+        }
+        let ready = turn.media_at.iter().any(|i| turn.ready.contains(i));
+        if !self.media.handle(ready) {
+            return;
+        }
+        let known = &mut self.known;
+        let now = self.media.now(|id| names(known, id).icon);
+        if now == self.media_now {
+            return;
+        }
+        let said = |now: &Option<media::Now>| now.as_ref().map(ToString::to_string);
+        if said(&now) != said(&self.media_now) {
+            info!("media: {}", said(&now).as_deref().unwrap_or("none"));
+        }
+        self.media_now = now;
+        self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
+    }
+
     /// What the Wi-Fi service said and the password dialog's input: the
     /// control center shows Wi-Fi as it is now. The dialog closes the
     /// control center: it takes the keyboard, as polkit's.
@@ -200,9 +224,12 @@ impl Shell {
                 let action = self.control_center.press(
                     at,
                     self.appearance,
-                    self.sound_now.as_ref(),
-                    &self.bluetooth_now,
-                    &self.wifi_now,
+                    control_center::Shown {
+                        sound: self.sound_now.as_ref(),
+                        bluetooth: &self.bluetooth_now,
+                        wifi: &self.wifi_now,
+                        media: self.media_now.as_ref(),
+                    },
                 );
                 match action {
                     Some(control_center::Action::Appearance(chosen)) => {
@@ -217,6 +244,7 @@ impl Shell {
                         self.volume_drag = true;
                         self.set_volume(volume);
                     }
+                    Some(control_center::Action::Media(press)) => self.media.press(press),
                     Some(control_center::Action::Outputs) => self.open_module(Module::Outputs),
                     Some(control_center::Action::Devices) => self.open_module(Module::Devices),
                     Some(control_center::Action::Networks) => self.open_module(Module::Networks),

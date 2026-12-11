@@ -88,6 +88,13 @@ unsafe extern "C" {
         interface: *const c_char,
         member: *const c_char,
     ) -> c_int;
+    fn sd_bus_message_new_signal(
+        bus: *mut c_void,
+        ret: *mut *mut c_void,
+        path: *const c_char,
+        interface: *const c_char,
+        member: *const c_char,
+    ) -> c_int;
     fn sd_bus_message_new_method_return(call: *mut c_void, ret: *mut *mut c_void) -> c_int;
     fn sd_bus_message_sensitive(m: *mut c_void) -> c_int;
     fn sd_bus_message_new_method_error(
@@ -1066,6 +1073,38 @@ impl Bus {
         Ok(())
     }
 
+    /// Sends a signal from the object at `path`.
+    pub fn emit(
+        &mut self,
+        path: &str,
+        interface: &str,
+        member: &str,
+        args: &[Value],
+    ) -> Result<(), String> {
+        let (path, interface, member) = (c(path)?, c(interface)?, c(member)?);
+        let mut m = ptr::null_mut();
+        // SAFETY: an open bus, NUL-terminated names, valid out pointer; the
+        // message is ours (`Message`).
+        let r = unsafe {
+            sd_bus_message_new_signal(
+                self.bus,
+                &mut m,
+                path.as_ptr(),
+                interface.as_ptr(),
+                member.as_ptr(),
+            )
+        };
+        if r < 0 {
+            return Err(errno(r));
+        }
+        let message = Message(m);
+        // SAFETY: a new message.
+        unsafe { append(m, args) }?;
+        // SAFETY: a complete message.
+        let r = unsafe { sd_bus_send(self.bus, message.0, ptr::null_mut()) };
+        if r < 0 { Err(errno(r)) } else { Ok(()) }
+    }
+
     /// Writes what waits now, for a service that waits for an answer: the
     /// socket to the broker is local, it takes it at once. Not on a frame
     /// loop: sd-bus writes a message at once when nothing waits before it,
@@ -1227,13 +1266,6 @@ mod tests {
         fn sd_bus_new(ret: *mut *mut c_void) -> c_int;
         fn sd_bus_set_fd(bus: *mut c_void, input: c_int, output: c_int) -> c_int;
         fn sd_bus_start(bus: *mut c_void) -> c_int;
-        fn sd_bus_message_new_signal(
-            bus: *mut c_void,
-            ret: *mut *mut c_void,
-            path: *const c_char,
-            interface: *const c_char,
-            member: *const c_char,
-        ) -> c_int;
         fn sd_bus_message_seal(m: *mut c_void, cookie: u64, timeout: u64) -> c_int;
         fn sd_bus_close_unref(bus: *mut c_void) -> *mut c_void;
     }

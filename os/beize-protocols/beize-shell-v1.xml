@@ -140,6 +140,23 @@
       <arg name="key" type="uint" enum="volume_key"/>
     </event>
 
+    <enum name="media_key">
+      <entry name="play" value="0" summary="XF86AudioPlay"/>
+      <entry name="pause" value="1" summary="XF86AudioPause"/>
+      <entry name="stop" value="2" summary="XF86AudioStop"/>
+      <entry name="next" value="3" summary="XF86AudioNext"/>
+      <entry name="previous" value="4" summary="XF86AudioPrev"/>
+    </enum>
+
+    <event name="media_key">
+      <description summary="a media key was pressed">
+        The shell tells the media player it shows. The compositor takes
+        these keys as the volume's; a headset's come here too, BlueZ makes
+        them keys (ADR 0035 §5).
+      </description>
+      <arg name="key" type="uint" enum="media_key"/>
+    </event>
+
     <request name="dialog">
       <description summary="a surface of the shell's is a dialog">
         It appears and goes as one (ADR 0032): growing in from 94 % as it

@@ -35,6 +35,7 @@ mod bluetooth;
 mod clock;
 mod control_center;
 mod dock;
+mod media;
 mod menus;
 mod network;
 mod shell;

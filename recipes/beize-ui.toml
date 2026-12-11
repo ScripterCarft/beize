@@ -3,7 +3,8 @@
 # what goes into the image are the programs built with it, in the same
 # cargo build: the shell (os/beize-shell, ADR 0028), the terminal
 # (os/beize-terminal), and the test programs for the VM – among them the
-# other side of a Bluetooth pairing (os/beize-systemd, ADR 0035 §6).
+# other side of a Bluetooth pairing and a media player (os/beize-systemd,
+# ADR 0035).
 #
 # Built apart from the compositor: its wayland-client goes through
 # libwayland (Mesa's WSI takes the display), the compositor's test client
@@ -48,6 +49,8 @@ install -D -m 755 "$REPO/os/beize-terminal/tests/sample.sh" \
   "$PKG/usr/lib/beize/test/beize-terminal-sample"
 install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-bluetooth-peer" \
   "$PKG/usr/lib/beize/test/beize-bluetooth-peer"
+install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-media-player" \
+  "$PKG/usr/lib/beize/test/beize-media-player"
 '''
 
 [sbom]
@@ -66,4 +69,5 @@ build = [
   { path = "usr/lib/beize/test/beize-load-test", why = "the load test's scene (ADR 0028 §9), on bz's test medium; not for computers" },
   { path = "usr/lib/beize/test/beize-terminal-sample", why = "what the smoke test shows in a terminal, on bz's test medium; not for computers" },
   { path = "usr/lib/beize/test/beize-bluetooth-peer", why = "the other side of the smoke test's Bluetooth pairing, as BlueZ' functional test has it, on bz's test medium; not for computers" },
+  { path = "usr/lib/beize/test/beize-media-player", why = "a media player for the smoke test (ADR 0035 §5), on bz's test medium; not for computers" },
 ]

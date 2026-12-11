@@ -1,6 +1,6 @@
 //! The shell's state and one turn of its event loop (`Shell::turn`): what
 //! the compositor, the minute's timer, networkd, the device service, the
-//! sound server, BlueZ and polkit said, handled source by source in a fixed
+//! sound server, BlueZ, the media players and polkit said, handled source by source in a fixed
 //! order, then what changed drawn. Each panel and popup is drawn once the compositor has configured
 //! it and it is ready for a frame.
 
@@ -20,6 +20,8 @@ struct Turn {
     sound_at: (usize, usize),
     /// BlueZ' connection's watches: to read, and to write while it wants.
     bluetooth_at: Vec<usize>,
+    /// The session bus' watches, as BlueZ'.
+    media_at: Vec<usize>,
     /// The Wi-Fi service's connections.
     wifi_at: Vec<usize>,
     desktop: bool,
@@ -82,6 +84,9 @@ pub(crate) struct Shell {
     // Bluetooth (ADR 0035 §2, §5): BlueZ on this loop, as last shown.
     bluetooth: bluetooth::Bluetooth,
     bluetooth_now: bluetooth::Now,
+    // The media player (ADR 0035 §5), as last shown; none when nothing plays.
+    media: media::Media,
+    media_now: Option<media::Now>,
     // Wi-Fi (ADR 0035 §7): beize-wireless on this loop, as last shown; its
     // list open, which scans.
     wifi: wifi::Wifi,
@@ -207,6 +212,8 @@ impl Shell {
             volume_drag: false,
             bluetooth_now: bluetooth.now(),
             bluetooth,
+            media: media::Media::new(),
+            media_now: None,
             wifi_now: wifi.now(),
             wifi,
             wifi_browsing: false,
@@ -282,6 +289,15 @@ impl Shell {
                 bluetooth_at.push(watches.len() - 1);
             }
         }
+        let mut media_at = Vec::new();
+        if let Some((fd, write)) = self.media.fd() {
+            watches.push(Watch::Read(fd));
+            media_at.push(watches.len() - 1);
+            if write {
+                watches.push(Watch::Write(fd));
+                media_at.push(watches.len() - 1);
+            }
+        }
         let mut wifi_at = Vec::new();
         for fd in self.wifi.fds() {
             watches.push(Watch::Read(fd));
@@ -296,10 +312,15 @@ impl Shell {
         };
         watches.extend(auth_fds);
         let auth_timeout = self.auth.as_ref().and_then(auth::Auth::timeout);
-        let timeout = [self.sound.timeout(), self.bluetooth.timeout(), auth_timeout]
-            .into_iter()
-            .flatten()
-            .min();
+        let timeout = [
+            self.sound.timeout(),
+            self.bluetooth.timeout(),
+            self.media.timeout(),
+            auth_timeout,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         let mut dispatched = self
             .app
             .dispatch(timeout, &watches)
@@ -328,6 +349,7 @@ impl Shell {
             devices_at,
             sound_at,
             bluetooth_at,
+            media_at,
             wifi_at,
             desktop: dispatched.desktop,
         };
@@ -340,6 +362,7 @@ impl Shell {
         self.devices_changed(&turn);
         self.sound_changed(&turn);
         self.bluetooth_changed(&mut turn);
+        self.media_changed(&turn);
         self.wifi_changed(&mut turn);
         self.look_changes();
         let active_changed = self.desktop_changed(&turn);
@@ -1082,7 +1105,12 @@ impl Shell {
                             self.app.text(),
                             self.network,
                             &self.chain,
-                            (self.sound_now.as_ref(), &self.bluetooth_now, &self.wifi_now),
+                            control_center::Shown {
+                                sound: self.sound_now.as_ref(),
+                                bluetooth: &self.bluetooth_now,
+                                wifi: &self.wifi_now,
+                                media: self.media_now.as_ref(),
+                            },
                             appearance,
                         ),
                     ))

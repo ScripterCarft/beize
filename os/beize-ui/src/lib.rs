@@ -23,8 +23,8 @@ pub use beize_draw::{
     draw, icon, measures, text, tokens,
 };
 pub use desktop::{
-    Density, DesktopPlace, DesktopWindow, DesktopWindowId, Glass, GlassShape, Shadow, SwitcherNews,
-    VolumeKey,
+    Density, DesktopPlace, DesktopWindow, DesktopWindowId, Glass, GlassShape, MediaKey, Shadow,
+    SwitcherNews, VolumeKey,
 };
 pub use input::{Input, Key, KeyState, Keysym, Modifiers};
 pub use offscreen::Offscreen;

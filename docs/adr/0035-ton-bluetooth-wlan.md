@@ -227,6 +227,19 @@ die Firmware für sie.
   macOS. Ein Druck ist ein Sechzehntel, wie die 16 Stufen von macOS; lauter hebt Stumm auf.
   Gehaltene Tasten wiederholen noch nicht (der Compositor wiederholt keine Tasten; kommt mit
   der Rückmeldung). Die Rückmeldung auf dem Bildschirm gestaltet das Facelift.
+- **Medien über MPRIS** (`beize-systemd::mpris`, Sitzungsbus): Die Shell folgt den Namen
+  `org.mpris.MediaPlayer2.*` und liest je Spieler einmal alles, danach nur `PropertiesChanged`;
+  einen ObjectManager wie bei BlueZ kennt MPRIS nicht. Gezeigt wird, wer zuletzt zu spielen
+  begann, auch pausiert, wie „Jetzt läuft“ von macOS: die Knöpfe wechseln nie unter dem
+  Zeiger den Spieler. Gestoppt gilt als „Not Playing“. Die Kachel (2 × 2) zeigt App-Symbol,
+  Titel, Interpret und zurück, Start/Pause, weiter; was der Spieler nicht kann, ist
+  ausgegraut. **Kein Cover:** das ist ein Bild von beliebigen Webseiten, und die Shell
+  dekodiert keins (§6.3); GNOME nimmt dafür einen abgeschotteten Dienst (glycin). Titel sind
+  fremder Text: eine Zeile, höchstens 200 Zeichen, nie im Journal. Rechte braucht nichts
+  davon: der Sitzungsbus gehört dem Nutzer.
+- **Medientasten** (`XF86AudioPlay`, Pause, Stop, Next, Prev) gehen wie die Lautstärke über den
+  Compositor (`beize_shell_v1.media_key`) an den gezeigten Spieler. Kopfhörer kommen denselben
+  Weg: BlueZ macht aus AVRCP Tastendrücke (uinput).
 - **Der Regler** im Kontrollzentrum, wie die Ton-Kachel von macOS 26 (Besitzer, 1.12.): Titel
   „Sound“ über dem Regler, links das kleine Lautsprecher-Symbol ohne Scheibe, rechts das
   laute, am Ende der Knopf für die Ausgaben (öffnet ihr Modul, auch bei nur einer Ausgabe,

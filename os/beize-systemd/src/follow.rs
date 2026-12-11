@@ -1,6 +1,6 @@
 //! A service's objects on the bus, followed – as GLib's
 //! GDBusObjectManagerClient follows them, and the one way Beize does it
-//! (BlueZ for the shell, iwd for the Wi-Fi service, later MPRIS).
+//! (BlueZ for the shell, iwd for the Wi-Fi service).
 //!
 //! The service is followed by its name (`NameOwnerChanged`) and never
 //! activated: a client wakes no service for hardware that is not there.

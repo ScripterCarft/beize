@@ -119,6 +119,16 @@ pub enum VolumeKey {
     Mute,
 }
 
+/// A media key the compositor took for the shell (`App::take_media_keys`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaKey {
+    Play,
+    Pause,
+    Stop,
+    Next,
+    Previous,
+}
+
 /// The switcher (Alt+Tab) as the compositor last said (`App::desktop_switcher`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SwitcherNews {
@@ -144,6 +154,8 @@ pub(crate) struct Desktop {
     pub(crate) beize_menu_key: bool,
     /// The volume keys pressed since the app last heard, in order.
     pub(crate) volume_keys: Vec<VolumeKey>,
+    /// The media keys, the same way.
+    pub(crate) media_keys: Vec<MediaKey>,
 }
 
 /// The glass asked for below the app's windows.
@@ -167,6 +179,7 @@ impl Desktop {
             menu_bar_backdrop: None,
             beize_menu_key: false,
             volume_keys: Vec::new(),
+            media_keys: Vec::new(),
         }
     }
 
@@ -442,6 +455,19 @@ impl Dispatch<BeizeShellV1, ()> for State {
                         beize_shell_v1::VolumeKey::Up => VolumeKey::Up,
                         beize_shell_v1::VolumeKey::Down => VolumeKey::Down,
                         beize_shell_v1::VolumeKey::Mute => VolumeKey::Mute,
+                        _ => return,
+                    });
+                }
+                return;
+            }
+            beize_shell_v1::Event::MediaKey { key } => {
+                if let WEnum::Value(key) = key {
+                    desktop.media_keys.push(match key {
+                        beize_shell_v1::MediaKey::Play => MediaKey::Play,
+                        beize_shell_v1::MediaKey::Pause => MediaKey::Pause,
+                        beize_shell_v1::MediaKey::Stop => MediaKey::Stop,
+                        beize_shell_v1::MediaKey::Next => MediaKey::Next,
+                        beize_shell_v1::MediaKey::Previous => MediaKey::Previous,
                         _ => return,
                     });
                 }

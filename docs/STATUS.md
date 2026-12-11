@@ -12,8 +12,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 - **Fertig und auf Hardware abgenommen:** Animationen (ADR 0032, Werte von 0.5.131),
   Anmeldedialog (ADR 0031), Fokus (ADR 0030), Einrasten (0.5.134), Glas (B3.1, 0.5.133),
   Skalierung je Bildschirm (C0, ADR 0034). Fertig: Phase A, Phase B (B1, B3, B4), ADR 0035
-  Stufen 1–3 und 4.1–4.5 (Treiber, Ton, Bluetooth, Geräte-Kette `beize-devices`, WLAN
-  `beize-wireless`, rfkill).
+  Stufen 1–3 und 4.1–4.6 (Treiber, Ton, Bluetooth, Geräte-Kette `beize-devices`, WLAN
+  `beize-wireless`, rfkill, Medien über MPRIS).
 - **Upstream:** `docs/upstream.md` (10.12. geprüft). Offen dort u. a. #44842 v3 (gesendet 11.12.) und
   der Dave Airlie zugesagte EDID-Test.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
@@ -35,7 +35,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    - **4.7 Helligkeit:** logind `SetBrightness`; für DDC/CI vorher libddcutil gegen eigenen Weg
      über `/dev/i2c-*` vergleichen.
    - **Stufe 5:** genau ein Messbau vor Phase D: Ton, Bluetooth, WLAN (btmon, wpctl auf dem
-     Messzweig); AirPods; ob `intel/ibt-0040-0041` lädt.
+     Messzweig); AirPods (auch ihre Medientasten: AVRCP → uinput, ungeprüft); ob `intel/ibt-0040-0041` lädt.
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Bedienung erst
@@ -91,6 +91,9 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   und Caps Lock im Dialog (Baustein aus `auth.rs`); Schloss-Symbol, Vergessen und Passwort
   ansehen in den Einstellungen; Enterprise/WEP „Not Supported“. Aus und Neustart binnen 5 s geht
   verloren (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).
+- **Medien:** kein Cover (braucht einen abgeschotteten Bild-Dienst, ADR 0035 §5); ein Druck auf
+  die Kachel neben den Knöpfen holt die App noch nicht nach vorn (macOS); mit den ersten Apps (C3)
+  echte Spieler prüfen.
 - **Treiber:** die Gegenprobe für die Firmware-Regel `runtime` ist nur ein Unit-Test.
 - **Skalierung:** kein Gate-Szenario bei Faktor ≠ 1 (1,5 nur in der Galerie); erst, wenn das
   Facelift Skalierungsfehler zeigt (~2 min je Gate). Benannte Größen in den Einstellungen.

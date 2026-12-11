@@ -36,6 +36,10 @@
 //! code –, and it is trusted and connected. The tile's button switches
 //! Bluetooth off and on.
 //!
+//! The shell's media player (ADR 0035 §5): it sees a player come on the
+//! session bus, its tile's button and the media keys reach that player –
+//! not a button the player cannot –, and the tile is empty once it goes.
+//!
 //! Last, Wi-Fi and Bluetooth switched off in the control center stay off
 //! across a restart (rfkill, `radio::switch_off`, `radio::restored`).
 
@@ -45,8 +49,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 
 use super::desktop::{
-    BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons,
-    wait_for_compositor_count, wait_for_compositor_line, wait_for_shell_count,
+    BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
+    shell_count, wait_for_compositor_count, wait_for_compositor_line, wait_for_shell_count,
 };
 use super::{Installed, radio};
 use crate::paths::Paths;
@@ -293,6 +297,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     volume(shell, qmp)?;
     bluetooth(shell, qmp)?;
     radio::wifi_join(shell, qmp)?;
+    media(shell, qmp)?;
     radio::switch_off(shell, qmp)?;
 
     // All of it without a warning: no plugin missing, no request refused.
@@ -552,6 +557,62 @@ fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         wait_for_shell_count(shell, "ControlCenter closed", 3 + n)?;
     }
     say!("  ok: the tile's button switched Bluetooth off (rfkill) and on again");
+    Ok(())
+}
+
+/// The media player in the shell: seen, paused by the tile's button, played
+/// by its key, and gone with its app.
+fn media(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    const UNIT: &str = "beize-media-player.service";
+    let opened = shell_count(shell, "ControlCenter open")?;
+    let closed = shell_count(shell, "ControlCenter closed")?;
+    let appeared = compositor_count(shell, "animation: control center appeared")?;
+    let (status, lines) = shell.capture(&format!(
+        "systemd-run --user --quiet --unit={UNIT} /run/t/beize-media-player"
+    ))?;
+    ensure!(status == 0, "the media player did not start: {lines:?}");
+    wait_for_shell_count(shell, "media: playing in Smoke Player", 1)?;
+
+    let (_, button) = bar_buttons(shell)?;
+    click(qmp, SCREEN, button, 1)?;
+    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
+    // The player's tile: the two right columns, two rows high; its buttons
+    // 28 above its bottom, 44 apart (os/beize-shell/src/control_center.rs:
+    // `media_buttons`). It has no song before: that press does nothing.
+    let size = 2 * CONTROL_CENTER_TILE + CONTROL_CENTER_GAP;
+    let middle = i32::try_from(SCREEN.0 - BAR_MARGIN - size / 2)?;
+    let y = i32::try_from(MENU_BAR + CONTROL_CENTER_GAP + size - 28)?;
+    click(qmp, SCREEN, (middle - 44, y), 1)?;
+    click(qmp, SCREEN, (middle, y), 1)?;
+    wait_for_shell_count(shell, "media: paused in Smoke Player", 1)?;
+    keys(qmp, &["esc"])?;
+    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+    keys(qmp, &["audioplay"])?;
+    wait_for_shell_count(shell, "media: playing in Smoke Player", 2)?;
+    keys(qmp, &["audionext"])?;
+    let (_, lines) = shell.capture(&format!(
+        "said() {{ journalctl --user -b -u {UNIT} -o cat | grep '^BEIZE-MEDIA '; }}; \
+         for i in $(seq 300); do said | grep -q Next && break; sleep 0.2; done; said"
+    ))?;
+    ensure!(
+        lines
+            == [
+                "BEIZE-MEDIA ready",
+                "BEIZE-MEDIA PlayPause",
+                "BEIZE-MEDIA PlayPause",
+                "BEIZE-MEDIA Next"
+            ],
+        "the player should have been paused by the tile, played and sent on by the keys, and \
+         nothing else: {lines:?}"
+    );
+    let (status, lines) = shell.capture(&format!("systemctl --user stop {UNIT}"))?;
+    ensure!(status == 0, "could not stop the media player: {lines:?}");
+    wait_for_shell_count(shell, "media: none", 1)?;
+    say!(
+        "  ok: the shell saw a media player come; its tile's button paused it, the media keys \
+         played it and sent it on; it went with its app"
+    );
     Ok(())
 }
 

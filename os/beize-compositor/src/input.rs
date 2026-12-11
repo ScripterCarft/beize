@@ -25,7 +25,7 @@ use tracing::warn;
 
 use crate::apps;
 use crate::decorations::Hit;
-use crate::shell_v1::VolumeKey;
+use crate::shell_v1::{MediaKey, VolumeKey};
 use crate::state::State;
 use crate::switcher::SwitcherKey;
 use crate::windows::Arrow;
@@ -81,6 +81,7 @@ enum Action {
     SwitcherStart(isize),
     Switcher(SwitcherKey),
     Volume(VolumeKey),
+    Media(MediaKey),
 }
 
 fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
@@ -165,6 +166,7 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
         Some(Action::Switcher(key)) => state.switcher_key(key),
         // Past fullscreen windows and dialogs, as macOS' volume keys.
         Some(Action::Volume(key)) => state.tell_volume_key(key),
+        Some(Action::Media(key)) => state.tell_media_key(key),
         None => {}
     }
     // Alt let go, which went to the window whole: the choice.
@@ -190,7 +192,7 @@ fn switcher_key(sym: Keysym) -> Option<SwitcherKey> {
 /// owner's, 31.10.), Super+Shift+3 for a screenshot
 /// (macOS' ⌘⇧3; the key's own level, whatever Shift makes of it) and Print
 /// alone (Windows, GNOME), Alt+F4 to close the active window and Super+arrows
-/// to snap it (Windows, ADR 0028 §7), and the volume keys with any
+/// to snap it (Windows, ADR 0028 §7), and the volume and media keys with any
 /// modifiers, for the shell (ADR 0035 §5). The letter counts as a Latin
 /// layout among the loaded ones has it (Smithay), so with Russian next to
 /// US the key stays where it is, as in GNOME.
@@ -203,6 +205,11 @@ fn action(modifiers: &ModifiersState, sym: Keysym, latin: Option<Keysym>) -> Opt
         Keysym::XF86_AudioRaiseVolume => return Some(Action::Volume(VolumeKey::Up)),
         Keysym::XF86_AudioLowerVolume => return Some(Action::Volume(VolumeKey::Down)),
         Keysym::XF86_AudioMute => return Some(Action::Volume(VolumeKey::Mute)),
+        Keysym::XF86_AudioPlay => return Some(Action::Media(MediaKey::Play)),
+        Keysym::XF86_AudioPause => return Some(Action::Media(MediaKey::Pause)),
+        Keysym::XF86_AudioStop => return Some(Action::Media(MediaKey::Stop)),
+        Keysym::XF86_AudioNext => return Some(Action::Media(MediaKey::Next)),
+        Keysym::XF86_AudioPrev => return Some(Action::Media(MediaKey::Previous)),
         _ => {}
     }
     let only_ctrl_alt = modifiers.ctrl && modifiers.alt && !modifiers.shift && !modifiers.logo;

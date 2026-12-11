@@ -18,8 +18,15 @@
 //! is greyed and says why – not available (no hardware, or its service
 //! has not taken it), no driver, cannot start (`devices`, ADR 0035 §6) –,
 //! one switched off is grey, one on has the accent. So the grid never
-//! moves when a device comes or goes. Media and brightness come with MPRIS
-//! and logind; until then their rows close up.
+//! moves when a device comes or goes. Brightness comes
+//! with logind; until then its row closes up.
+//!
+//! The media player (ADR 0035 §5), as macOS' Now Playing: the symbol of the
+//! app that plays, the title and the artist, and the buttons for the song
+//! before, play or pause, and the next – greyed when the app cannot; with
+//! nothing playing it is greyed whole, "Not Playing". The app's symbol
+//! stands for a cover: that is a picture from any web page, and the shell
+//! decodes none.
 //!
 //! The volume (ADR 0035 §5) is macOS 26's sound tile once the sound server
 //! answers: its title "Sound" above the slider, the small speaker at its
@@ -46,10 +53,12 @@ use beize_ui::{
 };
 
 use crate::bluetooth::{self, Power};
+use crate::media;
 use crate::network::{Kind, Status};
 use crate::sound;
 use crate::wifi;
 use beize_devices::{self as devices, Chain, Stage};
+use beize_systemd::mpris::Press;
 
 /// A cell of the grid.
 const CELL: f32 = 19.0 * tokens::GRID;
@@ -111,6 +120,7 @@ pub fn line(label: &str) -> Row {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tile {
     Network,
+    Media,
     Bluetooth,
     Appearance,
     /// The volume's row.
@@ -149,7 +159,7 @@ const ROWS: u32 = 5;
 /// center is as wide as the columns used, right under its button.
 const LAYOUT: [(Option<Tile>, u32, u32, u32, u32); 6] = [
     (Some(Tile::Network), 0, 0, 2, 1),
-    (None, 2, 0, 2, 2), // the media player
+    (Some(Tile::Media), 2, 0, 2, 2),
     (Some(Tile::Bluetooth), 0, 1, 2, 1),
     (Some(Tile::Appearance), 0, 2, 1, 1),
     (None, 0, 3, 4, 1), // brightness
@@ -165,6 +175,8 @@ pub enum Action {
     Mute(bool),
     /// Set the volume, 0 to 1; a drag follows (`volume_at`).
     Volume(f32),
+    /// Press a button of the media player.
+    Media(Press),
     /// Open the outputs' module.
     Outputs,
     /// Switch Bluetooth on or off.
@@ -222,6 +234,24 @@ impl Slider {
 fn within(centre: [f32; 2], size: f32, (x, y): (f32, f32)) -> bool {
     let (dx, dy) = (x - centre[0], y - centre[1]);
     dx * dx + dy * dy <= (size / 2.0) * (size / 2.0)
+}
+
+/// What the tiles show and a press depends on, as it is now.
+#[derive(Clone, Copy)]
+pub struct Shown<'a> {
+    pub sound: Option<&'a sound::Now>,
+    pub bluetooth: &'a bluetooth::Now,
+    pub wifi: &'a wifi::Now,
+    pub media: Option<&'a media::Now>,
+}
+
+/// The centres of the media player's buttons – the song before, play or
+/// pause, the next –, along the tile's bottom.
+fn media_buttons(r: Rect) -> [[f32; 2]; 3] {
+    let y = r.y + r.h - tokens::INSET - OUTPUTS / 2.0;
+    let middle = r.x + r.w / 2.0;
+    let apart = OUTPUTS + tokens::INSET;
+    [[middle - apart, y], [middle, y], [middle + apart, y]]
 }
 
 pub struct ControlCenter {
@@ -342,14 +372,17 @@ impl ControlCenter {
     }
 
     /// What a press at `(x, y)` does, on a desktop in `appearance`, with
-    /// the `sound`, `bluetooth` and `wifi` as they are.
+    /// what is `shown`.
     pub fn press(
         &self,
         (x, y): (f64, f64),
         appearance: Appearance,
-        sound: Option<&sound::Now>,
-        bluetooth: &bluetooth::Now,
-        wifi: &wifi::Now,
+        Shown {
+            sound,
+            bluetooth,
+            wifi,
+            media,
+        }: Shown<'_>,
     ) -> Option<Action> {
         let at = (x as f32, y as f32);
         let (tile, r, _) = *self
@@ -374,6 +407,19 @@ impl ControlCenter {
                 } else {
                     Some(Action::Volume(slider.volume_at(at.0)))
                 }
+            }
+            Tile::Media => {
+                let media = media?;
+                let buttons = [
+                    (Press::Previous, media.can_previous),
+                    (Press::PlayPause, media.can_play_pause),
+                    (Press::Next, media.can_next),
+                ];
+                buttons
+                    .into_iter()
+                    .zip(media_buttons(r))
+                    .find(|&((_, can), centre)| can && within(centre, OUTPUTS, at))
+                    .map(|((press, _), _)| Action::Media(press))
             }
             // Below the title, a row.
             Tile::Module => {
@@ -400,15 +446,20 @@ impl ControlCenter {
         Some(Slider::of(r).volume_at(x as f32))
     }
 
-    /// The tiles' content for the `network`, the devices' `chain`, the
-    /// `sound`, `bluetooth`, `wifi` and the `appearance`; the rest is
-    /// transparent, the glass below shows.
+    /// The tiles' content for the `network`, the devices' `chain`, what
+    /// else is `Shown` and the `appearance`; the rest is transparent, the
+    /// glass below shows.
     pub fn draw(
         &self,
         text: &mut Text,
         network: Status,
         chain: &Chain,
-        (sound, bluetooth, wifi): (Option<&sound::Now>, &bluetooth::Now, &wifi::Now),
+        Shown {
+            sound,
+            bluetooth,
+            wifi,
+            media,
+        }: Shown<'_>,
         appearance: Appearance,
     ) -> Scene {
         let p = tokens::palette(appearance);
@@ -426,6 +477,7 @@ impl ControlCenter {
                     let (button, title, state) = network_tile(network, wifi, appearance);
                     capsule(&mut scene, text, r, button, title, Some(&state), appearance);
                 }
+                Tile::Media => player(&mut scene, text, r, media, appearance),
                 // The volume, once the sound server answered with an output.
                 Tile::Sound
                     if chain.stage(devices::Kind::Sound) == Some(Stage::Up) && sound.is_some() =>
@@ -648,6 +700,62 @@ fn slider(scene: &mut Scene, text: &mut Text, r: Rect, sound: &sound::Now, appea
     scene.circle(s.outputs, OUTPUTS / 2.0, p.fill_chosen);
     let (x, y) = ((s.outputs[0] - half).round(), (s.outputs[1] - half).round());
     scene.symbol("caret-right", x, y, SYMBOL, p.ink);
+}
+
+/// The media player: the app's symbol, what plays, and the buttons.
+fn player(
+    scene: &mut Scene,
+    text: &mut Text,
+    r: Rect,
+    media: Option<&media::Now>,
+    appearance: Appearance,
+) {
+    let p = tokens::palette(appearance);
+    let (title, artist, ink) = match media {
+        Some(m) => (m.title.as_str(), m.artist.as_str(), p.ink),
+        None => ("Not Playing", "", p.ink_secondary),
+    };
+    let (x, top) = (r.x + SIDE, r.y + SIDE);
+    match media.and_then(|m| m.icon.as_ref()) {
+        Some(icon) => scene.image(icon, x, top, BUTTON as u32),
+        None => {
+            let centre = [x + BUTTON / 2.0, top + BUTTON / 2.0];
+            button(scene, centre, p.fill_chosen, "music-note", ink);
+        }
+    }
+    let room = r.w - 2.0 * SIDE;
+    let mut y = top + BUTTON + tokens::INSET / 2.0;
+    for (line, style) in [
+        (title, style(tokens::TEXT, tokens::SEMIBOLD, ink)),
+        (
+            artist,
+            style(tokens::TEXT_SMALL, tokens::REGULAR, p.ink_secondary),
+        ),
+    ] {
+        if line.is_empty() {
+            continue;
+        }
+        let line = fitted(text, line, &style, room);
+        let line = text.layout(&line, &style, None);
+        scene.text(&line, x, y.round());
+        y += line.height() + LINE_GAP;
+    }
+    let play = if media.is_some_and(|m| m.playing) {
+        "pause-fill"
+    } else {
+        "play-fill"
+    };
+    let buttons = [
+        ("skip-back-fill", media.is_some_and(|m| m.can_previous)),
+        (play, media.is_some_and(|m| m.can_play_pause)),
+        ("skip-forward-fill", media.is_some_and(|m| m.can_next)),
+    ];
+    let half = SYMBOL as f32 / 2.0;
+    for ((symbol, can), at) in buttons.into_iter().zip(media_buttons(r)) {
+        let ink = if can { p.ink } else { p.ink_disabled };
+        let (x, y) = ((at[0] - half).round(), (at[1] - half).round());
+        scene.symbol(symbol, x, y, SYMBOL, ink);
+    }
 }
 
 /// The outputs' list: each output, cut to fit, the one playing checked.

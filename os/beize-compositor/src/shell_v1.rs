@@ -15,8 +15,8 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
-pub use beize_protocols::shell::server::beize_shell_v1::VolumeKey;
 use beize_protocols::shell::server::beize_shell_v1::{self, BeizeShellV1};
+pub use beize_protocols::shell::server::beize_shell_v1::{MediaKey, VolumeKey};
 use beize_protocols::shell::server::beize_window_v1::{self, BeizeWindowV1};
 use smithay::desktop::Window;
 use smithay::reexports::calloop::RegistrationToken;
@@ -387,6 +387,13 @@ impl State {
     pub fn tell_volume_key(&mut self, key: VolumeKey) {
         for instance in &self.shell_windows.instances {
             instance.volume_key(key);
+        }
+    }
+
+    /// A media key: the shell tells the player (ADR 0035 §5).
+    pub fn tell_media_key(&mut self, key: MediaKey) {
+        for instance in &self.shell_windows.instances {
+            instance.media_key(key);
         }
     }
 
