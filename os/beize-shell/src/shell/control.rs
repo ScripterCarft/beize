@@ -323,7 +323,13 @@ impl Shell {
     /// The level a press or drag on a slider chose.
     fn slide(&mut self, level: Level, to: f32) {
         match level {
-            Level::Volume => self.set_volume(to),
+            // Heard again, as macOS' and GNOME's slider.
+            Level::Volume => {
+                if to > 0.0 && self.sound_now.as_ref().is_some_and(|n| n.muted) {
+                    self.sound.set_muted(false);
+                }
+                self.set_volume(to);
+            }
             Level::Brightness => self.redraw_open |= self.brightness.set(to),
         }
     }

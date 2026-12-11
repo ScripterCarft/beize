@@ -82,6 +82,8 @@ struct Sink {
     /// Its ports with something plugged in, by name and description.
     ports: Vec<(String, String)>,
     active_port: Option<String>,
+    /// It has ports, and nothing is plugged into any.
+    unplugged: bool,
 }
 
 /// What libpulse's callbacks change; they get its address.
@@ -214,33 +216,8 @@ impl Sound {
     }
 
     fn now(&self) -> Option<Now> {
-        let shared = &*self.shared;
         let default = self.default()?;
-        let mut outputs = Vec::new();
-        let mut chosen = None;
-        for sink in &shared.sinks {
-            if sink.ports.len() <= 1 {
-                if sink.name == default.name {
-                    chosen = Some(outputs.len());
-                }
-                outputs.push(Output {
-                    label: sink.description.clone(),
-                    sink: sink.name.clone(),
-                    port: None,
-                });
-                continue;
-            }
-            for (port, description) in &sink.ports {
-                if sink.name == default.name && sink.active_port.as_ref() == Some(port) {
-                    chosen = Some(outputs.len());
-                }
-                outputs.push(Output {
-                    label: format!("{description} – {}", sink.description),
-                    sink: sink.name.clone(),
-                    port: Some(port.clone()),
-                });
-            }
-        }
+        let (outputs, chosen) = listed(&self.shared.sinks, default);
         // SAFETY: a valid volume.
         let max = unsafe { ffi::pa_cvolume_max(&default.volume) };
         Some(Now {
@@ -529,10 +506,17 @@ unsafe extern "C" fn sink_changed(
         if eol != 0 || info.is_null() {
             return;
         }
-        let Some(sink) = sink_of(&*info) else {
+        let Some(mut sink) = sink_of(&*info) else {
             return;
         };
+        // While the shell's own volume is on its way, what the server says
+        // of it is older: the slider follows the finger.
+        let own = ((*shared).sending || (*shared).waiting.is_some())
+            && (*shared).default_sink.as_ref() == Some(&sink.name);
         let sinks = &mut (*shared).sinks;
+        if own && let Some(known) = sinks.iter().find(|s| s.index == sink.index) {
+            sink.volume = known.volume;
+        }
         match sinks.iter_mut().find(|s| s.index == sink.index) {
             Some(known) if *known == sink => {}
             Some(known) => {
@@ -545,6 +529,37 @@ unsafe extern "C" fn sink_changed(
             }
         }
     }
+}
+
+/// The outputs to choose from, and which plays: a sink, or each of its
+/// ports if it has several; nothing plugged in, none (ADR 0035 §5).
+fn listed(sinks: &[Sink], default: &Sink) -> (Vec<Output>, Option<usize>) {
+    let mut outputs = Vec::new();
+    let mut chosen = None;
+    for sink in sinks.iter().filter(|s| !s.unplugged) {
+        if sink.ports.len() <= 1 {
+            if sink.name == default.name {
+                chosen = Some(outputs.len());
+            }
+            outputs.push(Output {
+                label: sink.description.clone(),
+                sink: sink.name.clone(),
+                port: None,
+            });
+            continue;
+        }
+        for (port, description) in &sink.ports {
+            if sink.name == default.name && sink.active_port.as_ref() == Some(port) {
+                chosen = Some(outputs.len());
+            }
+            outputs.push(Output {
+                label: format!("{description} – {}", sink.description),
+                sink: sink.name.clone(),
+                port: Some(port.clone()),
+            });
+        }
+    }
+    (outputs, chosen)
 }
 
 /// Asks for the default sink, then all sinks; once more after the answer
@@ -640,6 +655,7 @@ unsafe fn sink_of(info: &ffi::SinkInfo) -> Option<Sink> {
             }
         }
     }
+    let unplugged = info.n_ports > 0 && ports.is_empty();
     let active_port = (!info.active_port.is_null())
         // SAFETY: the sink's active port, valid with it.
         .then(|| text(unsafe { (*info.active_port).name }))
@@ -652,6 +668,7 @@ unsafe fn sink_of(info: &ffi::SinkInfo) -> Option<Sink> {
         muted: info.mute != 0,
         ports,
         active_port,
+        unplugged,
     })
 }
 
@@ -682,5 +699,88 @@ mod tests {
             ..now
         };
         assert_eq!(muted.to_string(), "75 % muted on nothing");
+    }
+
+    /// A sink of `name` as libpulse says it, with a port for each of
+    /// `plugged`.
+    fn said(name: &CStr, plugged: &[bool], volume: u32) -> Sink {
+        with_info(name, plugged, volume, |info| {
+            // SAFETY: a sink as libpulse gives it.
+            unsafe { sink_of(info) }.unwrap()
+        })
+    }
+
+    fn with_info<T>(
+        name: &CStr,
+        plugged: &[bool],
+        volume: u32,
+        with: impl FnOnce(&ffi::SinkInfo) -> T,
+    ) -> T {
+        let mut ports: Vec<ffi::SinkPortInfo> = plugged
+            .iter()
+            .map(|&is| {
+                // SAFETY: plain numbers and pointers; zero is a value of each.
+                let mut port: ffi::SinkPortInfo = unsafe { std::mem::zeroed() };
+                port.name = c"port".as_ptr();
+                port.description = c"Port".as_ptr();
+                if !is {
+                    port.available = ffi::PORT_AVAILABLE_NO;
+                }
+                port
+            })
+            .collect();
+        let mut pointers: Vec<*mut ffi::SinkPortInfo> =
+            ports.iter_mut().map(ptr::from_mut).collect();
+        // SAFETY: as above.
+        let mut info: ffi::SinkInfo = unsafe { std::mem::zeroed() };
+        info.name = name.as_ptr();
+        info.description = name.as_ptr();
+        info.volume.channels = 1;
+        info.volume.values[0] = volume;
+        info.n_ports = pointers.len() as u32;
+        info.ports = pointers.as_mut_ptr();
+        with(&info)
+    }
+
+    /// The server's answer to an older volume does not move the slider back
+    /// under the finger; one set elsewhere moves it.
+    #[test]
+    fn the_shells_own_volume_is_newer_than_the_servers() {
+        for (sending, shown) in [(true, 80), (false, 60)] {
+            let mut shared = Shared {
+                sending,
+                default_sink: Some("speakers".into()),
+                sinks: vec![said(c"speakers", &[true], 80)],
+                context: ptr::null_mut(),
+                ready: true,
+                failed: false,
+                gathering: None,
+                again: false,
+                changed: false,
+                waiting: None,
+            };
+            with_info(c"speakers", &[true], 60, |info| {
+                // SAFETY: as libpulse calls it.
+                unsafe {
+                    sink_changed(ptr::null_mut(), info, 0, (&raw mut shared).cast());
+                }
+            });
+            assert_eq!(shared.sinks[0].volume.values[0], shown, "{sending}");
+        }
+    }
+
+    #[test]
+    fn an_empty_jack_is_no_output() {
+        let speakers = said(c"speakers", &[true], 1);
+        let sinks = [
+            speakers.clone(),
+            said(c"headphones", &[false], 1),
+            said(c"both", &[false, false], 1),
+            said(c"network", &[], 1),
+        ];
+        let (outputs, chosen) = listed(&sinks, &speakers);
+        let labels: Vec<_> = outputs.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels, ["speakers", "network"]);
+        assert_eq!(chosen, Some(0));
     }
 }

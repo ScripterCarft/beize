@@ -446,9 +446,18 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
              {said}"
         );
     }
+    // Muted, a press on the slider is heard again.
+    click(qmp, SCREEN, speaker, 1)?;
+    sound_said(shell, &format!("{shown} % muted on "))?;
+    click(qmp, SCREEN, (i32::try_from(left + 58 + 180 * 3 / 4)?, y), 1)?;
+    let said = sound_said(shell, &format!("{shown} % on "))?;
+    ensure!(
+        server(shell)? == (shown, false),
+        "a press on the slider should unmute: {said}"
+    );
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "ControlCenter closed", 1)?;
-    say!("  ok: a press on the speaker muted at {shown} %, a second one unmuted");
+    say!("  ok: a press on the speaker muted at {shown} %, a second one or the slider unmuted");
     Ok(())
 }
 
