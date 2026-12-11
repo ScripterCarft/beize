@@ -52,9 +52,12 @@
 //!
 //! `--syncobj` checks explicit sync instead of all that (`syncobj`).
 //!
+//! `--copy TEXT` and `--paste` copy and paste instead (`clipboard`).
+//!
 //! `--polkit-helper COOKIE` talks to polkit's helper as an agent does
 //! instead (`helper`, ADR 0031).
 
+mod clipboard;
 mod grabs;
 mod helper;
 mod protocol;
@@ -377,9 +380,14 @@ struct Shown {
 
 fn run() -> Result<()> {
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("--polkit-helper") {
-        let cookie = args.next().ok_or("--polkit-helper needs a cookie")?;
-        return helper::run(&cookie);
+    match args.next().as_deref() {
+        Some("--polkit-helper") => {
+            let cookie = args.next().ok_or("--polkit-helper needs a cookie")?;
+            return helper::run(&cookie);
+        }
+        Some("--copy") => return clipboard::copy(&args.next().ok_or("--copy needs a text")?),
+        Some("--paste") => return clipboard::paste(),
+        _ => {}
     }
     let options = options()?;
     if options.syncobj {

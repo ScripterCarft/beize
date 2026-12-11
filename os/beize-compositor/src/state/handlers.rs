@@ -1,6 +1,10 @@
 //! Smithay's handler traits for `State` and their delegates: what the
 //! protocols call into (commits, buffers, seat, selection, idle inhibit).
 
+use std::os::fd::OwnedFd;
+
+use smithay::wayland::selection::{SelectionSource, SelectionTarget};
+
 use super::*;
 
 impl ClientData for ClientState {
@@ -152,6 +156,28 @@ impl SeatHandler for State {
 
 impl SelectionHandler for State {
     type SelectionUserData = ();
+
+    fn new_selection(
+        &mut self,
+        ty: SelectionTarget,
+        source: Option<SelectionSource>,
+        seat: Seat<State>,
+    ) {
+        if ty == SelectionTarget::Clipboard {
+            self.clipboard_set(source.as_ref(), &seat);
+        }
+    }
+
+    fn send_selection(
+        &mut self,
+        ty: SelectionTarget,
+        _mime_type: String,
+        fd: OwnedFd,
+        _seat: Seat<State>,
+        _user_data: &(),
+    ) {
+        self.clipboard_send(ty, fd);
+    }
 }
 
 impl DataDeviceHandler for State {

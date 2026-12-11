@@ -454,6 +454,24 @@ pub(super) fn grabs(shell: &Shell, qmp: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The clipboard outlives the app that copied: the test client copies and
+/// ends, another pastes it (the compositor kept it).
+pub(super) fn clipboard(shell: &Shell) -> Result<()> {
+    let (_, lines) = shell.capture(
+        "systemd-run --user --wait --pipe --quiet /run/t/beize-testclient --copy 'kept ✓' \
+         | sed 's/^/BEIZE-/'; \
+         systemd-run --user --wait --pipe --quiet /run/t/beize-testclient --paste \
+         | sed 's/^/BEIZE-/'",
+    )?;
+    let said: Vec<&String> = lines.iter().filter(|l| l.starts_with("BEIZE-")).collect();
+    ensure!(
+        said == ["BEIZE-copy: read", "BEIZE-paste: kept ✓"],
+        "what an app copied should be there to paste once it ended: {lines:?}"
+    );
+    say!("  ok: what an app copied could be pasted after it ended");
+    Ok(())
+}
+
 /// How many runs of frames the compositor has summed up in this boot.
 pub(super) fn pacing_summaries(shell: &Shell) -> Result<usize> {
     let (_, lines) = shell.capture(&format!("echo BEIZE-SUMMED-$({PACING} | wc -l)"))?;

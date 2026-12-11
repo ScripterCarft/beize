@@ -750,6 +750,7 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     new_window(&shell, &qmp)?;
     protocol_errors(&shell)?;
     grabs(&shell, &qmp)?;
+    clipboard(&shell)?;
     load(&shell, &machine, &qmp, screen)?;
     phases.done("Beize UI and load");
 

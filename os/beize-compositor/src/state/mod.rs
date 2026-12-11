@@ -113,6 +113,7 @@ use crate::pacing::Parts;
 use crate::scene::{self, Element};
 use crate::syncobj::{self, Holds};
 
+mod clipboard;
 mod focus;
 mod frame;
 mod handlers;
@@ -155,6 +156,8 @@ pub struct State {
     _outputs: OutputManagerState,
     seat_state: SeatState<State>,
     data_device: DataDeviceState,
+    /// What the clipboard keeps of an app that ended (`clipboard`).
+    clipboard: clipboard::Clipboard,
     _cursor_shape: CursorShapeManagerState,
     _presentation: PresentationState,
     _fifo: FifoManagerState,
@@ -376,6 +379,7 @@ impl State {
             }),
             _outputs: OutputManagerState::new_with_xdg_output::<State>(&display),
             data_device: DataDeviceState::new::<State>(&display),
+            clipboard: clipboard::Clipboard::default(),
             // Apps name their pointer's image (`cursor`).
             _cursor_shape: CursorShapeManagerState::new::<State>(&display),
             // When a frame showed, for video and games (Mesa's Vulkan

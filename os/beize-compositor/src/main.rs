@@ -153,6 +153,7 @@ fn run() -> Result<()> {
                 unsafe { display.get_mut() }
                     .dispatch_clients(state)
                     .map_err(std::io::Error::other)?;
+                state.keep_clipboard();
                 Ok(PostAction::Continue)
             },
         )

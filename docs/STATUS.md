@@ -40,13 +40,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      nach dem anderen, fünf zugleich verbrauchen das Nutzungslimit). Offen, erst am Code nachprüfen, dann beheben:
      1. **Start**, offen: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
         ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
-     2. **Zwischenablage (als Nächstes)** leer, sobald die App endet (Mutter behält Text bis 4 MB; als sensibel Markiertes auslassen).
-        Weg: `SelectionHandler::new_selection` (heute leer, `state/handlers.rs`) liest Text-MIME-Typen über
-        `request_data_device_client_selection` in eine Pipe (calloop, ohne Blockieren, bis 4 MB); ist die Quelle tot,
-        `set_data_device_selection` mit dem Gelesenen und `send_selection` schreibt es. Smithay meldet das Ende der
-        Quelle nicht (räumt nur beim nächsten Senden auf, `seat_data.rs`), und `SelectionSource` hat kein `alive()`:
-        kleiner Patch im Fork (ScripterCarft/smithay), nach jedem `dispatch_clients` (`main.rs`) prüfen.
-     3. **WPA3** mit geändertem Router-Passwort: iwd fragt nach einem SAE-Fehlschlag nicht neu (`station.c`) und
+     2. **WPA3** mit geändertem Router-Passwort: iwd fragt nach einem SAE-Fehlschlag nicht neu (`station.c`) und
         nimmt das gespeicherte. Nicht im Dienst mit `Forget` vor `Connect`: das umginge polkits
         `io.beize.wireless.forget`. Eher ein iwd-Patch, der bei ausgelastetem Router das Selbstverbinden lässt.
      Einmal unerklärt rot (11.12., Smoke `sound`, nicht wiederholt): `beize-wireless Watch` las eine verstümmelte
