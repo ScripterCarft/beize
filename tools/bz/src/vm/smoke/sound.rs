@@ -118,16 +118,17 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
     );
-    // polkit asks for the owner's password six times: run0 to mount the
+    // polkit asks for the owner's password seven times: run0 to mount the
     // test medium and bring up Bluetooth and Wi-Fi test devices, to call
-    // the Wi-Fi service outside any session (`radio::wifi`), to release
+    // the Wi-Fi service outside any session (`radio::wifi`), to slow udev
+    // down for systemd-rfkill (`radio::switch_off`), to release
     // the sound card's driver, and to bind it again; and powering off for
     // the file system's error, the restart – the serial console's session is not the seat's active
     // one (the desktop on tty1 is), and logind's power-off asks such a
     // session for an administrator.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 6]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 7]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;

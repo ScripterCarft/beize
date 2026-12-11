@@ -1,0 +1,63 @@
+From f2bd541037b6bd880fe831fbd48641c3a2fbb412 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Fri, 11 Dec 2026 21:45:30 +0100
+Subject: [PATCH] udev-util: re-read the database before waiting for a device
+
+device_wait_for_initialization() checks whether the device is processed,
+starts a monitor, and checks again before it waits. Both checks read the
+database through the same sd_device object, which loads it only once: if
+the first read happened while udevd was processing the device, udevd
+having written ID_PROCESSING=1 for an existing database entry
+(update_clone()), the second check sees that again even when udevd has
+since finished, and the broadcast it sent before the monitor was started
+is lost. With an infinite timeout the caller then waits until the next
+uevent of that device, which may never come.
+
+systemd-rfkill runs into this: the kernel sends the change uevent of an
+rfkill device right before the event on /dev/rfkill, so systemd-rfkill
+handles the event while udevd processes the uevent. It then never saves
+the new state, or, when restoring a state at boot changed it, never
+becomes ready and its start times out after 90s.
+
+Check again with a fresh object, which reads the database anew.
+---
+ src/shared/udev-util.c | 23 +++++++++++++++++++----
+ 1 file changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/src/shared/udev-util.c b/src/shared/udev-util.c
+index a54720d..7674950 100644
+--- a/src/shared/udev-util.c
++++ b/src/shared/udev-util.c
+@@ -205,10 +205,25 @@ static int device_wait_for_initialization_internal(
+                 if (r < 0 && !ERRNO_IS_DEVICE_ABSENT(r))
+                         return log_error_errno(r, "Failed to create sd-device object from %s: %m", devlink);
+         }
+-        if (device && device_is_processed(device) > 0) {
+-                if (ret)
+-                        *ret = sd_device_ref(device);
+-                return 0;
++        if (device) {
++                _cleanup_(sd_device_unrefp) sd_device *fresh = NULL;
++                const char *syspath;
++
++                /* Not 'device' itself: it keeps the database as first read, which may be from while udevd
++                 * was still processing the device (ID_PROCESSING=1). If udevd finished before the monitor
++                 * was started, its broadcast is lost, and only a fresh read sees that. */
++                r = sd_device_get_syspath(device, &syspath);
++                if (r < 0)
++                        return log_device_error_errno(device, r, "Failed to get syspath: %m");
++
++                r = sd_device_new_from_syspath(&fresh, syspath);
++                if (r < 0 && !ERRNO_IS_DEVICE_ABSENT(r))
++                        return log_device_error_errno(device, r, "Failed to create sd-device object from %s: %m", syspath);
++                if (fresh && device_is_processed(fresh) > 0) {
++                        if (ret)
++                                *ret = TAKE_PTR(fresh);
++                        return 0;
++                }
+         }
+ 
+         r = sd_event_loop(event);
+-- 
+2.53.0
+

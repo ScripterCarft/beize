@@ -34,6 +34,8 @@ install -D -m 644 "$REPO/os/beize-compositor/beize-compositor-check.service" \
   "$PKG/usr/lib/systemd/system/beize-compositor-check.service"
 install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-testclient" \
   "$PKG/usr/lib/beize/test/beize-testclient"
+install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/libbeize_slow_monitor.so" \
+  "$PKG/usr/lib/beize/test/libbeize_slow_monitor.so"
 '''
 
 [sbom]
@@ -48,4 +50,5 @@ image = [
 ]
 build = [
   { path = "usr/lib/beize/test/beize-testclient", why = "a Wayland client that checks the compositor in the VM, on bz's test medium; not for computers" },
+  { path = "usr/lib/beize/test/libbeize_slow_monitor.so", why = "holds back systemd-rfkill's udev monitor in the VM, so the smoke test hits the window systemd patch 0004 closes; on bz's test medium, not for computers" },
 ]

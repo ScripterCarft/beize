@@ -75,6 +75,7 @@ markieren, das macht der Besitzer – Claude erinnert daran mit der Fassung; all
 | systemd gpt-auto: verschlüsseltes Root scheitert nach 90 s an der Passwortabfrage | `systemd-gpt-auto-timeout/ISSUE.md` | gegen main neu belegen |
 | systemd 99-systemd.rules: verity-Gerät mit kaputten Daten wird nie „ready“ | `systemd-verity-not-ready/ISSUE.md` | gegen main neu belegen |
 | systemd cryptsetup: Recovery-Key ohne Striche oder in Großbuchstaben | `systemd-cryptsetup-recovery-key/` (Patch, wir tragen ihn: `recipes/patches/systemd/0003`) | Auf 262.2 geprüft (Smoke „Another TPM“, ohne Patch rot); gegen main prüfen und kompilieren, dann sendet der Besitzer |
+| systemd udev-util: Warten auf ein Gerät mit veralteter, gecachter udev-Datenbank (systemd-rfkill hängt) | `systemd-udev-wait-stale-db/` (Patch, wir tragen ihn: `recipes/patches/systemd/0004`) | Auf 262.2 im Smoke erzwungen und geprüft (ohne Patch beide Fälle rot); passt auf main; kompilieren gegen main, dann sendet der Besitzer |
 | systemd run0 verliert die letzte Ausgabe (`ptyfwd.c` `drained()`) | `systemd-ptyfwd-drain/ERKLAERUNG.md` | ptyfwd und run0 auf main stark umgebaut (ptybroker, 20.–23.11.): erst prüfen, ob es dort noch auftritt |
 | sbsigntools: `sbvarsign` datiert Signaturen einen Monat zu früh | `sbsigntools-month/` | an die Liste sbsigntools (James Bottomley) |
 | Smithay: 4 Berichte (drm-master-Warnung unter logind, Mode-Blob 0, Cursor-Hotspot virtueller Treiber, Blob-Warnung auf abgeschaltetem CRTC) | `smithay/ISSUES.md` | Alle vier noch in master 46643d2; als Issues einreichen |

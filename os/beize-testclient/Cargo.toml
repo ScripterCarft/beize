@@ -10,6 +10,13 @@ license.workspace = true
 [lints]
 workspace = true
 
+# The smoke test's slow udev monitor for systemd-rfkill (`slow_monitor`),
+# a library to preload; the client itself is src/main.rs.
+[lib]
+name = "beize_slow_monitor"
+path = "src/slow_monitor.rs"
+crate-type = ["cdylib"]
+
 [dependencies]
 # Wayland in pure Rust: without the client_system feature there is no
 # libwayland, so the client runs from the test medium as it is.

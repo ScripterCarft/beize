@@ -40,16 +40,17 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      nach dem anderen, fünf zugleich verbrauchen das Nutzungslimit). Offen, erst am Code nachprüfen, dann beheben:
      1. **Start**, offen: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
         ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
-     2. **WPA3** mit geändertem Router-Passwort: iwd fragt nach einem SAE-Fehlschlag nicht neu (`station.c`) und
-        nimmt das gespeicherte. Nicht im Dienst mit `Forget` vor `Connect`: das umginge polkits
-        `io.beize.wireless.forget`. Eher ein iwd-Patch, der bei ausgelastetem Router das Selbstverbinden lässt.
+     2. **WPA3 (als Nächstes)** mit geändertem Router-Passwort (Agent 11.12., am Code bestätigt): WPA2 fragt schon nach;
+        bei SAE meldet `netdev_authenticate_event()` eine Ablehnung des Confirm als AUTHENTICATION_FAILED, also kein
+        `ask_passphrase` (`network.c` `network_connect_failed`), und iwd ignoriert das neu getippte Passwort – endlose
+        Dialoge. In Beize allein nicht korrekt lösbar (nur `Forget` ändert das Geheimnis, umginge polkit). iwd-Patch:
+        `-ENOKEY` aus `sae_verify_confirmed` (Status 1; Status 15 prüfen) als HANDSHAKE_FAILED melden; Autoconnect
+        fragt weiter nie. Vor dem Abschicken prüfen: Smoke mit hostapd (neues Rezept nur fürs Testmedium; iwds AP kann
+        kein SAE), ohne Patch rot; WPA2-Gegenfall; ausgelasteter Router fragt nicht; iwds `autotests/testSAE` und ein
+        neuer Autotest fürs Nachfragen; Folgen für D-Bus-Fehler und BSS-Blacklist. Echte Router: Status beim Messbau.
      Einmal unerklärt rot (11.12., Smoke `sound`, nicht wiederholt): `beize-wireless Watch` las eine verstümmelte
      Zeile der Testkonsole; tritt es wieder auf, Ursache suchen.
-     **systemd-rfkill wackelt unter Last** (Gate 11.12. zweimal rot im Smoke `sound`, einzeln dreimal grün):
-     (1) speicherte WLAN/Bluetooth als an, obwohl sysfs aus zeigte (Verdacht: Ereignis kurz vor dem Ende nach
-     `EXIT_USEC`); (2) nach dem Neustart „start operation timed out“ nach 90 s: `load_state` wartet mit
-     `device_wait_for_initialization(…, USEC_INFINITY)` auf udev. Belegen (Debug-Log, `udevadm monitor`),
-     dann Upstream; danach erst den Test anfassen.
+     Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem
      Menü, relative-pointer und pointer-constraints für Spiele.
    - **Stufe 5:** genau ein Messbau vor Phase D: Ton, Bluetooth, WLAN (btmon, wpctl auf dem

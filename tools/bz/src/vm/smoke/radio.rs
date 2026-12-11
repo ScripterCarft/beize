@@ -53,8 +53,27 @@ pub(super) const ROOT_SETUP: &str = concat!(
      beize-smoke-wlan"
 );
 
+/// udevd busy with each change of an rfkill device for 2 s, and
+/// systemd-rfkill's udev monitor opened 3 s late (`slow_monitor`): its
+/// wait for udevd hits the window systemd patch 0004 closes every time –
+/// without it, systemd-rfkill waits for good and saves nothing, or does not
+/// become ready after a restart. In /run: again after the restart.
+macro_rules! slow_udev {
+    () => {
+        "mkdir -p /run/udev/rules.d && echo \"SUBSYSTEM==\\\"rfkill\\\", ACTION==\\\"change\\\", \
+         RUN+=\\\"/usr/bin/sleep 2\\\"\" > /run/udev/rules.d/99-smoke-slow.rules \
+         && udevadm control --reload \
+         && d=/run/systemd/system/systemd-rfkill.service.d && mkdir -p $d \
+         && { echo [Service]; echo Environment=LD_PRELOAD=/run/t/libbeize_slow_monitor.so; } \
+         > $d/slow.conf && systemctl daemon-reload"
+    };
+}
+
 /// The test devices alone, after the restart.
 const DEVICES: &str = devices!();
+
+/// `slow_udev!` as a constant, for `format!`.
+const SLOW: &str = slow_udev!();
 
 /// The radios as the kernel's rfkill has them: `BEIZE-RFKILL <type> <soft>`.
 const RFKILL: &str = "rf() { for r in /sys/class/rfkill/rfkill*; do \
@@ -490,6 +509,15 @@ pub(super) const DIAGNOSIS: &str = "journalctl -b --no-hostname -o short-monoton
 /// them (`restored` checks them after a restart). After `wifi_join`: the
 /// control center's counts go on from where they are.
 pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
+    let (status, lines) = shell.capture(concat!(
+        "run0 sh -c '",
+        slow_udev!(),
+        " && systemctl stop systemd-rfkill.service'"
+    ))?;
+    ensure!(
+        status == 0,
+        "could not slow udev down for systemd-rfkill (exit status {status}): {lines:?}"
+    );
     let opened = shell_count(shell, "ControlCenter open")?;
     let closed = shell_count(shell, "ControlCenter closed")?;
     let appeared = compositor_count(shell, "animation: control center appeared")?;
@@ -558,7 +586,18 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
             && saved.iter().all(|l| l.ends_with(":1")),
         "systemd-rfkill should have saved Wi-Fi and Bluetooth off: {lines:?}"
     );
-    say!("  ok: Bluetooth's button switched it off; systemd-rfkill saved both off");
+    let (_, lines) = shell.capture(
+        "echo BEIZE-HELD-$(journalctl -b -u systemd-rfkill.service -o cat \\
+         | grep -c '^beize-slow-monitor: ')",
+    )?;
+    ensure!(
+        !lines.iter().any(|l| l == "BEIZE-HELD-0")
+            && lines.iter().any(|l| l.starts_with("BEIZE-HELD-")),
+        "systemd-rfkill's udev monitor should have been held back: {lines:?}"
+    );
+    say!(
+        "  ok: Bluetooth's button switched it off; systemd-rfkill saved both off, though udevd was always done before it listened"
+    );
     Ok(())
 }
 
@@ -575,7 +614,7 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
         "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
          && d=/run/systemd/system/systemd-rfkill.service.d && mkdir -p $d \
          && {{ echo [Service]; echo ExecStartPre=sleep 2; }} > $d/late.conf \
-         && systemctl daemon-reload && {DEVICES}'"
+         && {SLOW} && {DEVICES}'"
     ))?;
     ensure!(
         status == 0,
@@ -604,8 +643,9 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
     // Held back here, systemd-rfkill is still done before either daemon
     // starts: one that came first would switch on what was switched off.
     let (_, lines) = shell.capture(
-        "t() { systemctl show -P $1 $2; }; r=$(t ActiveEnterTimestampMonotonic systemd-rfkill); \
-         for u in bluetooth iwd; do for i in $(seq 300); do \
+        "t() { systemctl show -P $1 $2; }; for i in $(seq 300); do \
+         r=$(t ActiveEnterTimestampMonotonic systemd-rfkill); [ \"$r\" -gt 0 ] && break; \
+         sleep 0.2; done; for u in bluetooth iwd; do for i in $(seq 300); do \
          s=$(t ExecMainStartTimestampMonotonic $u); [ \"$s\" -gt 0 ] && break; sleep 0.2; done; \
          [ \"$r\" -gt 0 ] && [ \"$s\" -ge \"$r\" ] && echo \"$u after\" \
          || echo \"$u at $s, systemd-rfkill done at $r\"; done",
