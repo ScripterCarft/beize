@@ -32,7 +32,7 @@ pub(in crate::vm::smoke) fn gallery(paths: &Paths, installed: &Installed) -> Res
     for (name, size, scale) in SCREENS {
         let dir = root.join(name);
         fs::create_dir_all(&dir)?;
-        let taken = pictures(paths, installed, name, size, scale, &dir)?;
+        let taken = pictures(paths, installed, (name, size, scale), &dir, States::All)?;
         say!(
             "  ok: {taken} pictures at {}x{}, scale {scale}, in {}",
             size.0,
@@ -43,15 +43,36 @@ pub(in crate::vm::smoke) fn gallery(paths: &Paths, installed: &Installed) -> Res
     Ok(())
 }
 
-/// Every state on a screen of `size` pixels at `scale`, into `dir`; how
+/// What the pictures show.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum States {
+    All,
+    ControlCenter,
+}
+
+/// The control center alone, on the owner's screen, into `build/gallery/`
+/// beside what the gallery left there (`bz smoke --only control-center`):
+/// to look at a change to it without the whole gallery.
+pub(in crate::vm::smoke) fn control_center_pictures(
+    paths: &Paths,
+    installed: &Installed,
+) -> Result<()> {
+    let screen = SCREENS[1];
+    let dir = paths.root.join("build/gallery").join(screen.0);
+    fs::create_dir_all(&dir)?;
+    let taken = pictures(paths, installed, screen, &dir, States::ControlCenter)?;
+    say!("  ok: {taken} pictures in {}", dir.display());
+    Ok(())
+}
+
+/// The `states` on a screen of `size` pixels at `scale`, into `dir`; how
 /// many pictures.
 fn pictures(
     paths: &Paths,
     installed: &Installed,
-    name: &str,
-    size: (u32, u32),
-    scale: &str,
+    (name, size, scale): (&str, (u32, u32), &str),
     dir: &Path,
+    states: States,
 ) -> Result<usize> {
     let mut machine = installed
         .machine
@@ -122,6 +143,30 @@ fn pictures(
         taken += 1;
         Ok(())
     };
+
+    if states == States::ControlCenter {
+        for name in ["control-center", "control-center-playing"] {
+            if name == "control-center-playing" {
+                let (status, lines) = shell.capture(
+                    "systemd-run --user --quiet --unit=beize-media-player \
+                     /run/t/beize-media-player",
+                )?;
+                ensure!(status == 0, "the media player did not start: {lines:?}");
+                wait_for_shell_line(&shell, |l| l == "media: playing in Smoke Player")?;
+            }
+            for look in ["light", "dark"] {
+                set_dark(&shell, &qmp, screen, look == "dark")?;
+                let (_, centre) = bar_buttons(&shell)?;
+                open(&shell, &qmp, screen, centre, "ControlCenter open")?;
+                shot(&format!("{name}-{look}"))?;
+                close(&shell, &qmp, "ControlCenter closed")?;
+            }
+        }
+        shell.stop()?;
+        remove_screens(&machine.logs)?;
+        machine.remove()?;
+        return Ok(taken);
+    }
 
     park(&qmp, screen)?;
     shot("01-desktop-light")?;

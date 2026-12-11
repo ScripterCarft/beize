@@ -74,6 +74,7 @@ enum Scenario {
     Animations,
     Sound,
     Gallery,
+    ControlCenter,
 }
 
 use Scenario::*;
@@ -109,7 +110,7 @@ const AFTER_INSTALL: [Scenario; 20] = [
 ];
 
 /// What runs only when named (`--only`): not a test, a tool.
-const ON_REQUEST: [Scenario; 1] = [Gallery];
+const ON_REQUEST: [Scenario; 2] = [Gallery, ControlCenter];
 
 impl Scenario {
     fn title(self) -> &'static str {
@@ -163,6 +164,7 @@ impl Scenario {
                 "Sound reaches the card, rtkit gives real time; Bluetooth and Wi-Fi come with their hardware"
             }
             Gallery => "The gallery: every state of the desktop, light and dark, as pictures",
+            ControlCenter => "The control center, light and dark, as pictures",
             Animations => {
                 "Windows open and close as animations that hold up neither keys nor frames"
             }
@@ -173,7 +175,7 @@ impl Scenario {
     fn applies(self, paths: &Paths) -> bool {
         match self {
             WithoutAdditions => paths.variant.extended().is_some(),
-            Desktop | DesktopMenus | Animations | Gallery => paths
+            Desktop | DesktopMenus | Animations | Gallery | ControlCenter => paths
                 .variant
                 .packages()
                 .iter()
@@ -222,6 +224,7 @@ impl Scenario {
             Desktop => desktop::desktop(paths, smoke.installed()?),
             DesktopMenus => desktop::desktop_menus(paths, smoke.installed()?),
             Gallery => desktop::gallery(paths, smoke.installed()?),
+            ControlCenter => desktop::control_center_pictures(paths, smoke.installed()?),
             Animations => desktop::animations(paths, smoke.installed()?),
             Sound => sound::sound(paths, smoke.installed()?),
             InterruptedUpdate => {

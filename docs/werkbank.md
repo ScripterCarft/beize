@@ -34,6 +34,7 @@
 ./bz check · ./bz gate · ./bz smoke [--quick] [--only desktop] · ./bz build
 ./bz smoke --only gallery                 # jeder Zustand hell/dunkel als PNG, je Bildschirm: build/gallery/{hd,1440p,4k}/ (~5 min)
 #   (Beleg für den Design-Gutachter; nicht im Gate)
+./bz smoke --only control-center          # nur das Kontrollzentrum hell/dunkel (1440p): zum Ansehen einer Änderung, ~1 min
 ./bz debug 'journalctl -b -p warning' …    # Root-Shell einer VM; --machine <smoke-…> nimmt die
 #   liegengelassene Maschine eines roten Laufs; '@wait N' '@screendump build/x.png'
 #   '@keys ctrl+alt+t' '@click X Y' · --screen 2560x1440
