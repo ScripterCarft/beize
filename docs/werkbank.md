@@ -98,3 +98,5 @@
 - Ubuntu 26.04 hat uutils: `tail -n 3`, nicht `tail -3`.
 - `hw-test.sh` in `bz debug`: Enter mit Pausen hineinleiten (`{ printf "\n"; sleep N; …; } | bash …`),
   Ausgabe in eine Datei.
+- Gegenprobe zurücknehmen mit `cp` oder `git checkout`, nie mit `mv`: die alte Zeit der Datei lässt cargo den
+  falschen Bau behalten, und `bz` legt ihn unter der richtigen Prüfsumme ab.

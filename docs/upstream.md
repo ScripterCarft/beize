@@ -52,7 +52,8 @@ im Fork als `logind-reelect-display`): neu gewählt wird jetzt auch nach Release
 verschwundenem Controller, SetType ist getestet, der Test startet den Service-Manager über Linger.
 Lokal wie systemds CI geprüft (`sudo mkosi`, Debian stable, `mkosi/mkosi.local.conf`): 2216
 Unit-Tests, TEST-35 in nspawn und VM (`TEST_PREFER_QEMU=1`), Gegenprobe ohne C-Fix rot, clang-tidy
-und ShellCheck sauber. Beize trägt den C-Teil auf 262.2 als `recipes/patches/systemd/0001`.
+und ShellCheck sauber. Poettering (11.12.): nach jeder neuen Fassung die erledigten Anmerkungen als „Resolved“
+markieren, das macht der Besitzer – Claude erinnert daran mit der Fassung; alle drei offenen sind mit v3 erledigt. Beize trägt den C-Teil auf 262.2 als `recipes/patches/systemd/0001`.
 
 ## Fertig, noch nicht gesendet
 
