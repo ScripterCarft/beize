@@ -51,6 +51,9 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         `io.beize.wireless.forget`. Eher ein iwd-Patch, der bei ausgelastetem Router das Selbstverbinden lässt.
      Einmal unerklärt rot (11.12., Smoke `sound`, nicht wiederholt): `beize-wireless Watch` las eine verstümmelte
      Zeile der Testkonsole; tritt es wieder auf, Ursache suchen.
+     Einmal rot im Gate (11.12., Smoke `sound`, danach zweimal grün): systemd-rfkill speicherte WLAN und Bluetooth
+     als an, obwohl beide in sysfs aus waren; es hatte sich zuvor nach Leerlauf beendet (`EXIT_USEC`). Verdacht:
+     ein Ereignis zwischen letztem Lesen und Ende geht verloren (`systemd-rfkill.c`); belegen, dann Upstream.
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem
      Menü, relative-pointer und pointer-constraints für Spiele.
    - **Stufe 5:** genau ein Messbau vor Phase D: Ton, Bluetooth, WLAN (btmon, wpctl auf dem
