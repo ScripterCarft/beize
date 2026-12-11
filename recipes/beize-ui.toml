@@ -22,7 +22,7 @@ version = "0.1.0"
 stage = "target"
 # libgcc_s for Rust's unwinding.
 deps = ["gcc", "glibc", "gcc-runtime", "wayland", "vulkan-loader", "libxkbcommon", "systemd", "pulseaudio"]
-repo = ["os/beize-vulkan", "os/beize-draw", "os/beize-protocols", "os/beize-systemd", "os/beize-varlink", "os/beize-devices", "os/beize-wireless", "os/beize-ui", "os/beize-shell", "os/beize-terminal", "Cargo.toml", "Cargo.lock"]
+repo = ["os/beize-vulkan", "os/beize-draw", "os/beize-protocols", "os/beize-systemd", "os/beize-varlink", "os/beize-devices", "os/beize-wireless", "os/beize-brightness", "os/beize-ui", "os/beize-shell", "os/beize-terminal", "Cargo.toml", "Cargo.lock"]
 
 [build]
 script = '''

@@ -9,6 +9,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 
 [[package]]
+name = "beize-brightness"
+version = "0.1.0"
+dependencies = [
+ "beize-systemd",
+ "beize-varlink",
+ "rustix",
+]
+
+[[package]]
 name = "beize-devices"
 version = "0.1.0"
 dependencies = [
@@ -21,9 +30,11 @@ dependencies = [
 name = "beize-fuzz"
 version = "0.0.0"
 dependencies = [
+ "beize-brightness",
  "beize-devices",
  "beize-update",
  "beize-varlink",
+ "beize-wireless",
  "libfuzzer-sys",
  "sha2",
 ]
@@ -47,6 +58,15 @@ dependencies = [
 [[package]]
 name = "beize-varlink"
 version = "0.1.0"
+
+[[package]]
+name = "beize-wireless"
+version = "0.1.0"
+dependencies = [
+ "beize-systemd",
+ "beize-varlink",
+ "rustix",
+]
 
 [[package]]
 name = "bitflags"

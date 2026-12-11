@@ -1,0 +1,8 @@
+# Screens' brightness over DDC/CI (ADR 0035 §5): the I²C buses of the
+# graphics cards – DisplayPort's lie under their connector (drm), the others
+# under the card (PCI class 03, display) – become devices, which the
+# brightness service's group may open. The mainboard's buses stay root's.
+ACTION=="add", SUBSYSTEM=="i2c", KERNEL=="i2c-[0-9]*", SUBSYSTEMS=="drm", RUN{builtin}+="kmod load i2c-dev"
+ACTION=="add", SUBSYSTEM=="i2c", KERNEL=="i2c-[0-9]*", SUBSYSTEMS=="pci", ATTRS{class}=="0x03*", RUN{builtin}+="kmod load i2c-dev"
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", SUBSYSTEMS=="drm", GROUP="beize-brightness", MODE="0660"
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", SUBSYSTEMS=="pci", ATTRS{class}=="0x03*", GROUP="beize-brightness", MODE="0660"

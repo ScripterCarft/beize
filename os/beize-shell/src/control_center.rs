@@ -18,8 +18,8 @@
 //! is greyed and says why – not available (no hardware, or its service
 //! has not taken it), no driver, cannot start (`devices`, ADR 0035 §6) –,
 //! one switched off is grey, one on has the accent. So the grid never
-//! moves when a device comes or goes. Brightness comes
-//! with logind; until then its row closes up.
+//! moves when a device comes or goes. One exception (the owner, 11.12.): the
+//! brightness of a screen that cannot be set has no row at all.
 //!
 //! The media player (ADR 0035 §5), as macOS' Now Playing: the symbol of the
 //! app that plays, the title and the artist, and the buttons for the song
@@ -33,7 +33,8 @@
 //! start without a disc – a press mutes, the level stays where it is, as
 //! the speaker in Windows 11's quick settings; muted, it is slashed –, the
 //! loud one at its end, and after it the button for the outputs. A press
-//! or drag on the slider sets the volume. Bluetooth's button switches it
+//! or drag on the slider sets the volume. The brightness (`brightness`) is a
+//! slider too, "Display", between two suns, as macOS'. Bluetooth's button switches it
 //! on and off, the rest of its tile opens its devices (`bluetooth`); the
 //! network tile, with a Wi-Fi device, is Wi-Fi's the same way (`wifi`).
 //!
@@ -75,7 +76,7 @@ const ARTWORK: f32 = 14.0 * tokens::GRID;
 const TOGGLE_SYMBOL: u32 = 7 * tokens::GRID as u32;
 /// Between a title and the line below it.
 const LINE_GAP: f32 = 2.0;
-/// The volume's track and its knob.
+/// A slider's track and its knob.
 const TRACK: f32 = 2.0 * tokens::GRID;
 const KNOB: f32 = 5.0 * tokens::GRID;
 /// The sound tile's margin at its sides – the capsules' buttons' – and the
@@ -126,6 +127,8 @@ enum Tile {
     Media,
     Bluetooth,
     Appearance,
+    /// The brightness' row.
+    Brightness,
     /// The volume's row.
     Sound,
     /// The open module, over the grid.
@@ -158,16 +161,32 @@ impl Module {
 const ROWS: u32 = 5;
 
 /// Where each tile lies in the owner's layout: column, row, width, height
-/// in cells. Those not built yet are listed for their place. The control
-/// center is as wide as the columns used, right under its button.
-const LAYOUT: [(Option<Tile>, u32, u32, u32, u32); 6] = [
-    (Some(Tile::Network), 0, 0, 2, 1),
-    (Some(Tile::Media), 2, 0, 2, 2),
-    (Some(Tile::Bluetooth), 0, 1, 2, 1),
-    (Some(Tile::Appearance), 0, 2, 1, 1),
-    (None, 0, 3, 4, 1), // brightness
-    (Some(Tile::Sound), 0, 4, 4, 1),
+/// in cells. The control center is as wide as the columns used, right under
+/// its button.
+const LAYOUT: [(Tile, u32, u32, u32, u32); 6] = [
+    (Tile::Network, 0, 0, 2, 1),
+    (Tile::Media, 2, 0, 2, 2),
+    (Tile::Bluetooth, 0, 1, 2, 1),
+    (Tile::Appearance, 0, 2, 1, 1),
+    (Tile::Brightness, 0, 3, 4, 1),
+    (Tile::Sound, 0, 4, 4, 1),
 ];
+
+/// What a slider sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Brightness,
+    Volume,
+}
+
+impl Level {
+    fn tile(self) -> Tile {
+        match self {
+            Level::Brightness => Tile::Brightness,
+            Level::Volume => Tile::Sound,
+        }
+    }
+}
 
 /// What a press in the control center does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -176,8 +195,8 @@ pub enum Action {
     Appearance(Appearance),
     /// Mute the output, or no more.
     Mute(bool),
-    /// Set the volume, 0 to 1; a drag follows (`volume_at`).
-    Volume(f32),
+    /// Set the level of this slider, 0 to 1; a drag follows (`level_at`).
+    Slide(Level, f32),
     /// Press a button of the media player.
     Media(Press),
     /// Open the outputs' module.
@@ -194,29 +213,36 @@ pub enum Action {
     Row(usize),
 }
 
-/// Where the volume's parts lie in its tile, below its title: the speakers'
-/// symbols' centres – the small one mutes, as far as a button's reach
-/// around it –, the track (the knob's centre runs along it), the outputs'
-/// button.
+/// Where a slider's parts lie in its tile, below its title: the centres of
+/// the symbols at its ends – the volume's small speaker mutes, as far as a
+/// button's reach around it –, the track (the knob's centre runs along it)
+/// and, of the volume, the outputs' button.
 struct Slider {
-    speaker: [f32; 2],
-    loud: [f32; 2],
+    little: [f32; 2],
+    much: [f32; 2],
     track: Rect,
-    outputs: [f32; 2],
+    outputs: Option<[f32; 2]>,
 }
 
 impl Slider {
-    fn of(r: Rect) -> Slider {
+    fn of(level: Level, r: Rect) -> Slider {
         let y = r.y + r.h - tokens::INSET - OUTPUTS / 2.0;
         let half = SYMBOL as f32 / 2.0;
-        let speaker = [r.x + SIDE + half, y];
-        let outputs = [r.x + r.w - SIDE - OUTPUTS / 2.0, y];
-        let loud = [outputs[0] - OUTPUTS / 2.0 - tokens::INSET - half, y];
-        let start = speaker[0] + half + tokens::INSET + KNOB / 2.0;
-        let end = loud[0] - half - tokens::INSET - KNOB / 2.0;
+        let little = [r.x + SIDE + half, y];
+        let side = r.x + r.w - SIDE;
+        let (outputs, right) = match level {
+            Level::Volume => (
+                Some([side - OUTPUTS / 2.0, y]),
+                side - OUTPUTS - tokens::INSET,
+            ),
+            Level::Brightness => (None, side),
+        };
+        let much = [right - half, y];
+        let start = little[0] + half + tokens::INSET + KNOB / 2.0;
+        let end = much[0] - half - tokens::INSET - KNOB / 2.0;
         Slider {
-            speaker,
-            loud,
+            little,
+            much,
             track: Rect {
                 x: start,
                 y: (y - TRACK / 2.0).round(),
@@ -227,8 +253,8 @@ impl Slider {
         }
     }
 
-    /// The volume at `x`, held to the track's ends.
-    fn volume_at(&self, x: f32) -> f32 {
+    /// The level at `x`, held to the track's ends.
+    fn level_at(&self, x: f32) -> f32 {
         ((x - self.track.x) / self.track.w).clamp(0.0, 1.0)
     }
 }
@@ -246,6 +272,8 @@ pub struct Shown<'a> {
     pub bluetooth: &'a bluetooth::Now,
     pub wifi: &'a wifi::Now,
     pub media: Option<&'a media::Now>,
+    /// The screen's brightness, 0 to 1.
+    pub brightness: Option<f32>,
 }
 
 /// The centres of the media player's buttons – the song before, play or
@@ -267,13 +295,14 @@ pub struct ControlCenter {
 }
 
 impl ControlCenter {
-    /// The tiles, or the `module` open with its rows.
-    pub fn new(module: Option<(Module, usize)>) -> ControlCenter {
+    /// The tiles – the brightness' if the screen's can be set –, or the
+    /// `module` open with its rows.
+    pub fn new(module: Option<(Module, usize)>, brightness: bool) -> ControlCenter {
         let shown: Vec<_> = LAYOUT
-            .iter()
-            .filter_map(|&(tile, col, row, w, h)| Some((tile?, col, row, w, h)))
+            .into_iter()
+            .filter(|t| t.0 != Tile::Brightness || brightness)
             .collect();
-        // Rows of tiles not built yet close up.
+        // Without it, its row closes up.
         let used = |row: u32| shown.iter().any(|t| t.2 == row);
         let row_of = |row: u32| (0..row).filter(|&r| used(r)).count() as f32;
         let rows = (0..ROWS).filter(|&r| used(r)).count() as f32;
@@ -385,6 +414,7 @@ impl ControlCenter {
             bluetooth,
             wifi,
             media,
+            brightness,
         }: Shown<'_>,
     ) -> Option<Action> {
         let at = (x as f32, y as f32);
@@ -399,17 +429,18 @@ impl ControlCenter {
             })),
             Tile::Sound => {
                 let sound = sound?;
-                let slider = Slider::of(r);
-                if within(slider.speaker, OUTPUTS, at) {
+                let slider = Slider::of(Level::Volume, r);
+                if within(slider.little, OUTPUTS, at) {
                     Some(Action::Mute(!sound.muted))
-                } else if within(slider.outputs, OUTPUTS, at) {
+                } else if slider.outputs.is_some_and(|o| within(o, OUTPUTS, at)) {
                     Some(Action::Outputs)
-                } else if within(slider.loud, OUTPUTS, at) {
-                    // Only a symbol, as macOS 26's.
-                    None
                 } else {
-                    Some(Action::Volume(slider.volume_at(at.0)))
+                    slide(Level::Volume, &slider, at)
                 }
+            }
+            Tile::Brightness => {
+                brightness?;
+                slide(Level::Brightness, &Slider::of(Level::Brightness, r), at)
             }
             Tile::Media => {
                 let media = media?;
@@ -443,10 +474,10 @@ impl ControlCenter {
         }
     }
 
-    /// The volume a drag that began on the slider is at, at `x`.
-    pub fn volume_at(&self, x: f64) -> Option<f32> {
-        let r = self.tile(Tile::Sound)?;
-        Some(Slider::of(r).volume_at(x as f32))
+    /// The level a drag that began on a slider is at, at `x`.
+    pub fn level_at(&self, level: Level, x: f64) -> Option<f32> {
+        let r = self.tile(level.tile())?;
+        Some(Slider::of(level, r).level_at(x as f32))
     }
 
     /// The tiles' content for the `network`, the devices' `chain`, what
@@ -462,6 +493,7 @@ impl ControlCenter {
             bluetooth,
             wifi,
             media,
+            brightness,
         }: Shown<'_>,
         appearance: Appearance,
     ) -> Scene {
@@ -481,12 +513,25 @@ impl ControlCenter {
                     capsule(&mut scene, text, r, button, title, Some(&state), appearance);
                 }
                 Tile::Media => player(&mut scene, text, r, media, appearance),
+                Tile::Brightness => {
+                    if let Some(level) = brightness {
+                        slider(
+                            &mut scene,
+                            text,
+                            Slider::of(Level::Brightness, r),
+                            (r, "Display"),
+                            ["sun-dim", "sun"],
+                            (level, p.accent),
+                            appearance,
+                        );
+                    }
+                }
                 // The volume, once the sound server answered with an output.
                 Tile::Sound
                     if chain.stage(devices::Kind::Sound) == Some(Stage::Up) && sound.is_some() =>
                 {
                     if let Some(sound) = sound {
-                        slider(&mut scene, text, r, sound, appearance);
+                        volume(&mut scene, text, r, sound, appearance);
                     }
                 }
                 // Bluetooth, once BlueZ has the adapter: on – the accent –
@@ -656,31 +701,54 @@ fn button(scene: &mut Scene, centre: [f32; 2], disc: Color, symbol: &str, color:
     scene.symbol(symbol, centre[0] - half, centre[1] - half, SYMBOL, color);
 }
 
-/// The sound tile: its title, the small speaker – slashed when muted –,
-/// the track filled up to the knob – grey when muted, as macOS' –, the loud
-/// speaker and the outputs' button.
-fn slider(scene: &mut Scene, text: &mut Text, r: Rect, sound: &sound::Now, appearance: Appearance) {
+/// The sound tile's slider: the small speaker – slashed when muted –, the
+/// loud one, the track – grey when muted, as macOS'.
+fn volume(scene: &mut Scene, text: &mut Text, r: Rect, sound: &sound::Now, appearance: Appearance) {
     let p = tokens::palette(appearance);
-    let s = Slider::of(r);
-    let title = text.layout("Sound", &style(tokens::TEXT, tokens::SEMIBOLD, p.ink), None);
+    let (speaker, fill) = if sound.muted {
+        ("speaker-slash", p.ink_secondary)
+    } else {
+        ("speaker-none", p.accent)
+    };
+    slider(
+        scene,
+        text,
+        Slider::of(Level::Volume, r),
+        (r, "Sound"),
+        [speaker, "speaker-high"],
+        (sound.volume, fill),
+        appearance,
+    );
+}
+
+/// A press on a slider sets its level; on the symbol at its end nothing:
+/// only a symbol, as macOS 26's.
+fn slide(level: Level, slider: &Slider, at: (f32, f32)) -> Option<Action> {
+    let symbol = within(slider.much, OUTPUTS, at);
+    (!symbol).then(|| Action::Slide(level, slider.level_at(at.0)))
+}
+
+/// A slider's tile: its title, the symbols at its ends, the track filled up
+/// to the knob, and the outputs' button if it has one.
+fn slider(
+    scene: &mut Scene,
+    text: &mut Text,
+    s: Slider,
+    (r, title): (Rect, &str),
+    [little, much]: [&str; 2],
+    (level, fill): (f32, Color),
+    appearance: Appearance,
+) {
+    let p = tokens::palette(appearance);
+    let title = text.layout(title, &style(tokens::TEXT, tokens::SEMIBOLD, p.ink), None);
     scene.text(&title, r.x + SIDE, r.y + tokens::INSET);
     let half = SYMBOL as f32 / 2.0;
-    let speaker = if sound.muted {
-        "speaker-slash"
-    } else {
-        "speaker-none"
-    };
-    for (symbol, at) in [(speaker, s.speaker), ("speaker-high", s.loud)] {
+    for (symbol, at) in [(little, s.little), (much, s.much)] {
         let (x, y) = ((at[0] - half).round(), (at[1] - half).round());
         scene.symbol(symbol, x, y, SYMBOL, p.ink);
     }
     let t = s.track;
-    let knob = t.x + sound.volume * t.w;
-    let fill = if sound.muted {
-        p.ink_secondary
-    } else {
-        p.accent
-    };
+    let knob = t.x + level * t.w;
     scene.rounded(
         Rect {
             x: t.x - KNOB / 2.0,
@@ -700,9 +768,11 @@ fn slider(scene: &mut Scene, text: &mut Text, r: Rect, sound: &sound::Now, appea
         fill,
     );
     scene.circle([knob, t.y + TRACK / 2.0], KNOB / 2.0, fill);
-    scene.circle(s.outputs, OUTPUTS / 2.0, p.fill_chosen);
-    let (x, y) = ((s.outputs[0] - half).round(), (s.outputs[1] - half).round());
-    scene.symbol("caret-right", x, y, SYMBOL, p.ink);
+    if let Some(at) = s.outputs {
+        scene.circle(at, OUTPUTS / 2.0, p.fill_chosen);
+        let (x, y) = ((at[0] - half).round(), (at[1] - half).round());
+        scene.symbol("caret-right", x, y, SYMBOL, p.ink);
+    }
 }
 
 /// The media player: the app's symbol, what plays, and the buttons.
@@ -916,5 +986,43 @@ fn style(size: f32, weight: f32, color: Color) -> Style {
         size,
         weight,
         color,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A screen that cannot be set has no row, not a grey one.
+    #[test]
+    fn the_brightness_has_a_row_only_if_it_can_be_set() {
+        let with = ControlCenter::new(None, true);
+        let without = ControlCenter::new(None, false);
+        assert!(with.tile(Tile::Brightness).is_some());
+        assert!(without.tile(Tile::Brightness).is_none());
+        let row = (CELL + GAP) as u32;
+        assert_eq!(with.size().1, without.size().1 + row);
+        // The volume takes its place.
+        assert_eq!(
+            with.tile(Tile::Brightness).unwrap().y,
+            without.tile(Tile::Sound).unwrap().y
+        );
+    }
+
+    #[test]
+    fn a_drag_goes_from_none_to_all() {
+        let open = ControlCenter::new(None, true);
+        for level in [Level::Brightness, Level::Volume] {
+            let track = Slider::of(level, open.tile(level.tile()).unwrap()).track;
+            for (x, to) in [
+                (-100.0, 0.0),
+                (track.x, 0.0),
+                (track.x + track.w / 2.0, 0.5),
+                (9999.0, 1.0),
+            ] {
+                let at = open.level_at(level, f64::from(x)).unwrap();
+                assert!((at - to).abs() < 0.001, "{level:?} at {x}: {at}");
+            }
+        }
     }
 }

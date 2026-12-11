@@ -1,0 +1,48 @@
+# Beize's brightness service (os/beize-brightness, ADR 0035 §5): external
+# screens' brightness over DDC/CI, each call checked with polkit for its
+# caller, over Varlink to the shell. Its library is the shell's client,
+# built with Beize UI (recipes/beize-ui.toml).
+name = "beize-brightness"
+version = "0.1.0"
+stage = "target"
+# libgcc_s for Rust's unwinding; libsystemd (sd-bus for polkit, sd-device
+# for udev's events, sd-json for the calls).
+deps = ["gcc", "glibc", "gcc-runtime", "systemd"]
+repo = ["os/beize-brightness", "os/beize-varlink", "os/beize-systemd", "Cargo.toml", "Cargo.lock"]
+
+[build]
+script = '''
+"$CARGO" fetch --locked --manifest-path "$REPO/Cargo.toml"
+MAKEFLAGS="$JOBSERVER" "$CARGO" build --offline --locked --release --manifest-path "$REPO/Cargo.toml" \
+  -p beize-brightness --target x86_64-unknown-linux-gnu
+install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-brightnessd" \
+  "$PKG/usr/lib/beize/beize-brightnessd"
+for unit in beize-brightness.socket beize-brightness@.service; do
+  install -D -m 644 "$REPO/os/beize-brightness/$unit" "$PKG/usr/lib/systemd/system/$unit"
+done
+install -D -m 644 "$REPO/os/beize-brightness/io.beize.brightness.policy" \
+  "$PKG/usr/share/polkit-1/actions/io.beize.brightness.policy"
+install -D -m 644 "$REPO/os/beize-brightness/beize-brightness.sysusers" \
+  "$PKG/usr/lib/sysusers.d/beize-brightness.conf"
+install -D -m 644 "$REPO/os/beize-brightness/60-beize-brightness.rules" \
+  "$PKG/usr/lib/udev/rules.d/60-beize-brightness.rules"
+install -D -m 755 "$REPO/os/beize-brightness/tests/monitor.sh" \
+  "$PKG/usr/lib/beize/test/beize-brightness-monitor"
+'''
+
+[sbom]
+# Beize's own code (LICENSE).
+license = "MPL-2.0"
+
+[files]
+image = [
+  "usr/lib/beize/beize-brightnessd",
+  "usr/lib/systemd/system/beize-brightness.socket",
+  "usr/lib/systemd/system/beize-brightness@.service",
+  "usr/share/polkit-1/actions/io.beize.brightness.policy",
+  "usr/lib/sysusers.d/beize-brightness.conf",
+  "usr/lib/udev/rules.d/60-beize-brightness.rules",
+]
+build = [
+  { path = "usr/lib/beize/test/beize-brightness-monitor", why = "a monitor for the smoke test (ADR 0035 §5), on bz's test medium; not for computers" },
+]

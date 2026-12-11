@@ -1,11 +1,11 @@
 //! The shell's state and one turn of its event loop (`Shell::turn`): what
 //! the compositor, the minute's timer, networkd, the device service, the
-//! sound server, BlueZ, the media players and polkit said, handled source by source in a fixed
+//! sound server, BlueZ, the media players, the brightness service and polkit said, handled source by source in a fixed
 //! order, then what changed drawn. Each panel and popup is drawn once the compositor has configured
 //! it and it is ready for a frame.
 
 use super::*;
-use control_center::Module;
+use control_center::{Level, Module};
 
 mod control;
 
@@ -24,6 +24,8 @@ struct Turn {
     media_at: Vec<usize>,
     /// The Wi-Fi service's connections.
     wifi_at: Vec<usize>,
+    /// The brightness service's.
+    brightness_at: Vec<usize>,
     desktop: bool,
     bar: beize_ui::Events,
     dock: beize_ui::Events,
@@ -77,10 +79,10 @@ pub(crate) struct Shell {
     devices: Option<beize_devices::Watch>,
     chain: beize_devices::Chain,
     // Sound (ADR 0035 §5): libpulse on this loop; the sound as last said,
-    // none without a server or an output; a drag on the volume going on.
+    // none without a server or an output; the slider dragged.
     sound: sound::Sound,
     sound_now: Option<sound::Now>,
-    volume_drag: bool,
+    drag: Option<Level>,
     // Bluetooth (ADR 0035 §2, §5): BlueZ on this loop, as last shown.
     bluetooth: bluetooth::Bluetooth,
     bluetooth_now: bluetooth::Now,
@@ -92,6 +94,9 @@ pub(crate) struct Shell {
     wifi: wifi::Wifi,
     wifi_now: wifi::Now,
     wifi_browsing: bool,
+    // The screen's brightness (ADR 0035 §5); the control center open, for it.
+    brightness: brightness::Brightness,
+    brightness_browsing: bool,
     // The control center's list open, and where its rows were said to be.
     module_open: Option<Module>,
     rows_said: Vec<(i32, i32)>,
@@ -205,11 +210,11 @@ impl Shell {
             network_watch,
             network: network::Status::default(),
             devices,
-            control_center: ControlCenter::new(None),
+            control_center: ControlCenter::new(None, false),
             chain,
             sound: sound::Sound::new(),
             sound_now: None,
-            volume_drag: false,
+            drag: None,
             bluetooth_now: bluetooth.now(),
             bluetooth,
             media: media::Media::new(),
@@ -217,6 +222,8 @@ impl Shell {
             wifi_now: wifi.now(),
             wifi,
             wifi_browsing: false,
+            brightness: brightness::Brightness::new(),
+            brightness_browsing: false,
             module_open: None,
             rows_said: Vec::new(),
             browsing: false,
@@ -303,6 +310,11 @@ impl Shell {
             watches.push(Watch::Read(fd));
             wifi_at.push(watches.len() - 1);
         }
+        let mut brightness_at = Vec::new();
+        for fd in self.brightness.fds() {
+            watches.push(Watch::Read(fd));
+            brightness_at.push(watches.len() - 1);
+        }
         let (auth_fds, auth_watched) = match &self.auth {
             Some(auth) => {
                 let (fds, watched) = auth.watches(watches.len());
@@ -351,6 +363,7 @@ impl Shell {
             bluetooth_at,
             media_at,
             wifi_at,
+            brightness_at,
             desktop: dispatched.desktop,
         };
         if turn.bar.closed || turn.dock.closed {
@@ -364,6 +377,7 @@ impl Shell {
         self.bluetooth_changed(&mut turn);
         self.media_changed(&turn);
         self.wifi_changed(&mut turn);
+        self.brightness_changed(&turn);
         self.look_changes();
         let active_changed = self.desktop_changed(&turn);
         self.switcher(&turn);
@@ -422,6 +436,12 @@ impl Shell {
             self.open_next(opening);
         }
         self.dock_input(&turn);
+        // The brightness is read as the control center opens.
+        let browse = matches!(self.open, Some((Open::ControlCenter, _)));
+        if browse != self.brightness_browsing {
+            self.brightness_browsing = browse;
+            self.brightness.browse(browse);
+        }
         self.draw(&turn)
     }
 
@@ -439,7 +459,7 @@ impl Shell {
         self.open_moved = false;
         // The control center opens again with its grid, as macOS'.
         if which == Open::ControlCenter {
-            self.volume_drag = false;
+            self.drag = None;
             if self.module_open.take().is_some() {
                 self.control_center_changed();
             }
@@ -1110,6 +1130,7 @@ impl Shell {
                                 bluetooth: &self.bluetooth_now,
                                 wifi: &self.wifi_now,
                                 media: self.media_now.as_ref(),
+                                brightness: self.brightness.level(),
                             },
                             appearance,
                         ),

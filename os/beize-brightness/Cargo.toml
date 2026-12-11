@@ -1,0 +1,20 @@
+[package]
+name = "beize-brightness"
+description = "Beize's brightness service (beize-brightnessd): external screens' brightness over DDC/CI, over Varlink, and its client (ADR 0035 §5)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+beize-varlink = { path = "../beize-varlink" }
+# The service asks polkit on the system bus and follows udev (`device`); the
+# library itself needs none of it.
+beize-systemd = { path = "../beize-systemd" }
+# The service waits on its caller and udev at once (poll), and picks the
+# address on an I²C bus (ioctl).
+rustix = { version = "1.1", default-features = false, features = ["std", "event"] }
+
+[lints]
+workspace = true

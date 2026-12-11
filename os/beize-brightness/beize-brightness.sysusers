@@ -1,0 +1,4 @@
+# Beize's brightness service (ADR 0035 §5): the owner its polkit action
+# names; its group may open the graphics cards' I²C buses
+# (60-beize-brightness.rules). Locked, no home.
+u! beize-brightness - "Beize brightness service" - -

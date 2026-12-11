@@ -214,14 +214,32 @@ die Firmware für sie.
   zusätzliches Crate. Für die Reaktion zählt: Ton fließt nie durch die Shell, nur
   Steuerbefehle. Beim Ziehen des Reglers geht jeder neue Wert sofort hinaus, und die Anzeige
   folgt dem Finger, nicht der Antwort.
-- **Helligkeit** (die Zeile über der Lautstärke):
-  - eingebaute Bildschirme über `/sys/class/backlight`, gesetzt durch logind
-    (`SetBrightness`, wie GNOME und KDE);
-  - externe Monitore wie der des Besitzers über **DDC/CI** (VCP-Code 0x10) auf dem I²C-Bus
-    des Anschlusses. Vorbild ist KDE Plasma 6 mit libddcutil. Ob libddcutil oder ein kleiner
-    eigener Weg über `/dev/i2c-*`, wird vor dem Bau verglichen.
+- **Helligkeit** (die Zeile über der Lautstärke, „Display“ wie macOS):
+  - **Externe Monitore über DDC/CI** (VCP-Code 0x10) auf dem I²C-Bus des Anschlusses, wie KDE
+    Plasma 6, die Monitor-API von Windows und MonitorControl auf macOS. Es setzt ihn der Dienst
+    **`beize-brightness`** (§6.3; Varlink, ein Prozess je Verbindung wie `beize-devices`).
+  - **Ein Bildschirm, der sich nicht stellen lässt, hat keine Zeile** (Besitzer, 11.12.: „einfach
+    weg, nicht nur grau“) – anders als jede andere Kachel. Das gilt für Monitore ohne oder mit
+    abgeschaltetem DDC/CI und für **HDMI an NVIDIA-Karten**: mit der GSP-Firmware legt nouveau
+    dort keinen I²C-Bus an (`nvkm/subdev/i2c/gm200.c`), nur DisplayPort hat einen (AUX). Der
+    Dienst sagt das ab der Anmeldung und bei jedem An- und Abstecken (udev), damit beim Öffnen
+    nichts springt; die Stufe liest die Shell bei jedem Öffnen neu, weil ein Monitor seine eigenen
+    Tasten nicht meldet.
+  - **Eigener Weg statt libddcutil:** gebraucht werden zwei Nachrichten fester Form (lesen,
+    setzen). ddcutil sind rund 148.000 Zeilen C mit GLib und jansson.
+  - **Welcher Bus:** nur der, den der Kernel am Anschluss nennt (`/sys/class/drm/card*-*/i2c-*`
+    oder `ddc`), nie durch Probieren: am SMBus des Mainboards hängen Speicherriegel und
+    Spannungsregler. Die udev-Regel gibt der Gruppe des Dienstes nur die Busse der Grafikkarte.
+    nouveau hängte den Bus von DisplayPort an keinen Anschluss (`kernel/patches/0004`).
   - Ein Monitor nimmt nur etwa alle 50 ms einen Befehl an. Der Regler schickt deshalb immer
     den neuesten Wert, sobald der vorige angekommen ist: ein Ereignis, kein Timer.
+  - **Eingebaute Bildschirme** (`/sys/class/backlight`, gesetzt durch logind `SetBrightness`, wie
+    GNOME und KDE) kommen mit den Grafiktreibern für Laptops: Beize baut bisher nur nouveau.
+  - **Rechte:** eine polkit-Aktion, `io.beize.brightness.control`, nie mit Nachfrage:
+
+    | Handlung | an diesem Bildschirm angemeldet | SSH, andere Sitzung | Vorbild |
+    | --- | --- | --- | --- |
+    | Helligkeit lesen und setzen | ja | nein | logind (`SetBrightness` nur aus der Sitzung im Vordergrund) |
 - **Tasten:** Die Lautstärke- und Stummtasten (`XF86Audio…`) gibt der Compositor an die Shell
   (`beize_shell_v1.volume_key`), mit jeder Umschalttaste, auch über Vollbild und Dialoge, wie
   macOS. Ein Druck ist ein Sechzehntel, wie die 16 Stufen von macOS; lauter hebt Stumm auf.
@@ -262,8 +280,8 @@ die Firmware für sie.
   - darunter Bluetooth (2 × 1), Geräte im Modul;
   - rechts der Medienspieler (2 × 2, über MPRIS);
   - darunter Hell/Dunkel als Kreis;
-  - dann Helligkeit und Lautstärke als Zeilen über alle vier Spalten, die Lautstärke mit dem
-    Knopf für die Ausgabewahl am Ende.
+  - dann Helligkeit (wenn der Bildschirm es kann) und Lautstärke als Zeilen über alle vier
+    Spalten, die Lautstärke mit dem Knopf für die Ausgabewahl am Ende.
 
   Symbole aus Phosphor, so nah an der Bedeutung wie möglich, keine Apple-Symbole (VISION).
   Hier wird nur die Funktion gebaut; Aussehen und Bedienung macht Phase D.
@@ -342,9 +360,8 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
    vor der ersten Antwort, ist der Dienst kaputt (Journal), und die Shell fragt nicht im Kreis.
    Zur Wartung zeigt `varlinkctl call --more /run/beize-devices/io.beize.Devices
    io.beize.Devices.Watch '{}'` die Kette ohne Shell; `varlinkctl list-sockets` findet den
-   Dienst (`XAttrListen=`). Dieselbe Regel gilt für alles Spätere mit Hardware: DDC/CI für die
-   Helligkeit externer Monitore (§5) geht ebenso über einen Dienst, nie über `/dev/i2c-*` aus
-   der Shell.
+   Dienst (`XAttrListen=`). Dieselbe Regel gilt für alles mit Hardware: auch DDC/CI für die
+   Helligkeit externer Monitore (§5) geht über einen Dienst, nie über `/dev/i2c-*` aus der Shell.
 
    Hardware da, aber ihr Dienst hat sie nicht (BlueZ ohne Adapter, kein Ton-Server): die Kachel
    ist ausgegraut, „Not Available“.
@@ -452,4 +469,6 @@ gilt §6.3 auch hier: die Shell ist nur Oberfläche.
 - **Neuer Dienst** `beize-wireless` (§7) in `security.toml`, sein Programm in `sizes.toml`,
   polkit-Aktionen und -Regel im Image; Fuzz-Einstieg für seine Varlink-Aufrufe; die Gruppe
   `rfkill` und ihre udev-Regel.
+- **Neuer Dienst** `beize-brightness` (§5), ebenso eingetragen, mit der Gruppe `beize-brightness`
+  für die I²C-Busse der Grafikkarte; `CONFIG_I2C_CHARDEV=m`, geladen per udev-Regel.
 - **Offen:** „Gerät vergessen“ mit den Einstellungen.

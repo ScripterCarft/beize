@@ -165,6 +165,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "beize-brightness"
+version = "0.1.0"
+dependencies = [
+ "beize-systemd",
+ "beize-varlink",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "beize-compositor"
 version = "0.1.0"
 dependencies = [
@@ -233,6 +242,7 @@ dependencies = [
 name = "beize-shell"
 version = "0.1.0"
 dependencies = [
+ "beize-brightness",
  "beize-devices",
  "beize-systemd",
  "beize-ui",

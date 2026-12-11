@@ -1,0 +1,48 @@
+[Unit]
+Description=Beize's brightness service, one caller
+Documentation=file:/usr/lib/beize/beize-brightnessd
+
+[Service]
+ExecStart=/usr/lib/beize/beize-brightnessd
+StandardInput=socket
+# Not inherited from stdin: the connection carries only the protocol.
+StandardOutput=journal
+StandardError=journal
+# A fixed system user (sysusers.d/beize-brightness.conf), not a dynamic one:
+# its group gets the graphics cards' I²C buses, and the polkit action names
+# it as its owner.
+User=beize-brightness
+# Sandbox (images/desktop/security.toml), as the device service's: udev's
+# events need AF_NETLINK in the main network namespace (no PrivateNetwork=;
+# it reaches no network). Of the devices only I²C buses; of these its group
+# opens the graphics cards' alone (60-beize-brightness.rules): on the
+# mainboard's lie memory modules and voltage regulators. No PrivateDevices=,
+# which would hide them; DevicePolicy= denies every other.
+CapabilityBoundingSet=
+DevicePolicy=closed
+DeviceAllow=char-i2c rw
+IPAddressDeny=any
+PrivateIPC=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0077

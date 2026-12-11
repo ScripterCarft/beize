@@ -8,5 +8,6 @@ usr = 208212
 "usr/lib/beize/beize-shell" = 5665
 "usr/lib/beize/beize-devicesd" = 400
 "usr/lib/beize/beize-wirelessd" = 543
+"usr/lib/beize/beize-brightnessd" = 478
 "usr/lib/beize/beize-terminal" = 5336
 "usr/bin/beize-session" = 388

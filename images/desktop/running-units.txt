@@ -9,3 +9,6 @@ beize-devices.socket
 # The Wi-Fi service's socket (ADR 0035 §7); a process per caller, none
 # before the shell asks.
 beize-wireless.socket
+# The brightness service's socket (ADR 0035 §5); a process per caller, none
+# before the shell asks.
+beize-brightness.socket

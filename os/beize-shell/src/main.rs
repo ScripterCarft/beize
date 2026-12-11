@@ -32,6 +32,7 @@ mod apps;
 mod auth;
 mod bar;
 mod bluetooth;
+mod brightness;
 mod clock;
 mod control_center;
 mod dock;

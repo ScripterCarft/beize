@@ -337,7 +337,7 @@ Besitzer verwarf.
 - Jede Kachel steht immer an ihrem Platz (Besitzer, 1.12.; wie macOS): an mit dem Akzent,
   aus grau, nicht nutzbar ausgegraut mit dem Grund – „Not Available“ (keine Hardware, oder ihr
   Dienst hat sie nicht), „No Driver“, „Can't Start“ (ADR 0035 §6). Das Raster bewegt sich
-  nie, wenn ein Gerät kommt oder geht. Medien und Helligkeit kommen mit ihren Diensten; bis
+  nie, wenn ein Gerät kommt oder geht. Nur die Helligkeit fehlt, wenn der Bildschirm sich nicht stellen lässt (ADR 0035 §5). Medien kommen mit ihrem Dienst; bis
   dahin rücken ihre Reihen zusammen.
 - Die Schrift folgt dem Erscheinungsbild: dunkle Tinte im hellen, helle im dunklen Modus (ADR
   0033 §5); der Kontrast-Test der Tokens hält sie über dem schwersten Hintergrund.

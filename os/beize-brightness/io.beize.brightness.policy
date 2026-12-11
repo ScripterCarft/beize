@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Screens' brightness (ADR 0035 §5): the person at the computer sees and sets
+  it without a question, as logind's SetBrightness lets the session in the
+  foreground; nobody else (SSH, no session) does. The action names the
+  service's user as its owner: polkitd answers only root or an action's
+  owner for another process.
+-->
+<policyconfig>
+  <vendor>Beize</vendor>
+
+  <action id="io.beize.brightness.control">
+    <description>Set the screen's brightness</description>
+    <message>Setting the screen's brightness requires authentication.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:beize-brightness</annotate>
+  </action>
+</policyconfig>

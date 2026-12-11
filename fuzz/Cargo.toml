@@ -14,6 +14,7 @@ beize-update = { path = "../os/beize-update" }
 beize-varlink = { path = "../os/beize-varlink" }
 beize-devices = { path = "../os/beize-devices" }
 beize-wireless = { path = "../os/beize-wireless" }
+beize-brightness = { path = "../os/beize-brightness" }
 # beize-tpm's parsers (firmware target), as beize-tpm has it.
 sha2 = "0.11.0"
 
@@ -51,6 +52,13 @@ bench = false
 [[bin]]
 name = "wireless_request"
 path = "fuzz_targets/wireless_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "brightness_request"
+path = "fuzz_targets/brightness_request.rs"
 test = false
 doc = false
 bench = false

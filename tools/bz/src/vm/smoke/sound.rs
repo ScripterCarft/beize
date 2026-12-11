@@ -40,6 +40,12 @@
 //! session bus, its tile's button and the media keys reach that player –
 //! not a button the player cannot –, and the tile is empty once it goes.
 //!
+//! The screen's brightness (ADR 0035 §5): QEMU's screens speak no DDC/CI, so
+//! the control center has no slider for it; with a monitor made up in the
+//! service's place it has one, which sets the monitor's brightness and is
+//! gone again with the monitor. The real service answers the person at the
+//! computer and nobody outside a session.
+//!
 //! Last, Wi-Fi and Bluetooth switched off in the control center stay off
 //! across a restart (rfkill, `radio::switch_off`, `radio::restored`).
 
@@ -90,6 +96,12 @@ const TWO_PCS_RESET: (&str, &str) = (
     "ext_connect() Hands-Free ",
     ": Connection reset by peer (104)",
 );
+/// The brightness of the monitor made up (os/beize-brightness/tests), a file
+/// of the owner's, and what root does once for it: first the real service
+/// asked outside any session, then the monitor in its place (as the owner of
+/// the file: the service's sandbox leaves even root no capability).
+const MONITOR: &str = "/run/beize-monitor/value";
+const BRIGHTNESS_SETUP: &str = r#"{ systemd-run --quiet --wait --pipe --uid=nobody varlinkctl --no-pager call /run/beize-brightness/io.beize.Brightness io.beize.Brightness.Watch {} > /run/beize-brightness-nobody 2>&1; chmod 644 /run/beize-brightness-nobody; } && install -d -o smoke /run/beize-monitor && mkdir -p /run/systemd/system/beize-brightness@.service.d && printf "%s\n" "[Service]" "ExecStart=" "ExecStart=/run/t/beize-brightness-monitor /run/beize-monitor/value" "User=smoke" "ProtectSystem=no" > /run/systemd/system/beize-brightness@.service.d/monitor.conf && systemctl daemon-reload"#;
 /// The shell's adapter, and the other.
 const OURS: &str = "/org/bluez/hci0";
 const THEIRS: &str = "/org/bluez/hci1";
@@ -208,9 +220,11 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
     say!("  ok: the shell sees the sound card up, a chip without a driver as such");
 
+    no_brightness(shell)?;
+
     let (status, lines) = shell.capture(&format!(
         "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
-         && {}'",
+         && {BRIGHTNESS_SETUP} && {}'",
         radio::ROOT_SETUP
     ))?;
     ensure!(
@@ -298,6 +312,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     bluetooth(shell, qmp)?;
     radio::wifi_join(shell, qmp)?;
     media(shell, qmp)?;
+    brightness(shell, qmp)?;
     radio::switch_off(shell, qmp)?;
 
     // All of it without a warning: no plugin missing, no request refused.
@@ -434,6 +449,79 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "ControlCenter closed", 1)?;
     say!("  ok: a press on the speaker muted at {shown} %, a second one unmuted");
+    Ok(())
+}
+
+/// The real service: the machine's screen has no DDC/CI, so it has no
+/// screen to set, and says so to the person at the computer.
+fn no_brightness(shell: &Shell) -> Result<()> {
+    wait_for_shell_count(shell, "brightness: none", 1)?;
+    let (status, lines) = shell.capture(
+        "systemd-run --user --wait --pipe --quiet varlinkctl --no-pager --json=short call \
+         /run/beize-brightness/io.beize.Brightness io.beize.Brightness.Watch '{}' 2>&1",
+    )?;
+    ensure!(
+        status == 0 && lines.iter().any(|l| l.contains("\"screens\":[]")),
+        "the brightness service should answer the owner that no screen can be set: {lines:?}"
+    );
+    say!("  ok: no screen here can be set: the shell shows no brightness");
+    Ok(())
+}
+
+/// The brightness' slider: there with a monitor that can be set, its press
+/// sets the monitor, and gone with it.
+fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    let (_, lines) = shell.capture("cat /run/beize-brightness-nobody")?;
+    ensure!(
+        lines
+            .iter()
+            .any(|l| l.contains("io.beize.Brightness.NotAuthorized")),
+        "a caller outside any session should not reach the screens: {lines:?}"
+    );
+    let opened = shell_count(shell, "ControlCenter open")?;
+    let closed = shell_count(shell, "ControlCenter closed")?;
+    let appeared = compositor_count(shell, "animation: control center appeared")?;
+    let none = shell_count(shell, "brightness: none")?;
+    let (_, button) = bar_buttons(shell)?;
+    let open = |times: usize| -> Result<()> {
+        click(qmp, SCREEN, button, 1)?;
+        wait_for_shell_count(shell, "ControlCenter open", opened + times)?;
+        wait_for_compositor_count(
+            shell,
+            "animation: control center appeared",
+            appeared + times,
+        )
+    };
+    shell.capture(&format!("echo 75 > {MONITOR}"))?;
+    open(1)?;
+    wait_for_shell_count(shell, "brightness: DP-1 75 %", 1)?;
+    // Its tile is the fourth row; the track from 58 to 282 – a press a
+    // quarter along it (os/beize-shell/src/control_center.rs: `Slider`).
+    let left = SCREEN.0 - BAR_MARGIN - 4 * CONTROL_CENTER_TILE - 3 * CONTROL_CENTER_GAP;
+    let top = MENU_BAR + CONTROL_CENTER_GAP;
+    let y = i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?;
+    click(qmp, SCREEN, (i32::try_from(left + 58 + 224 / 4)?, y), 1)?;
+    wait_for_shell_count(shell, "brightness: DP-1 25 %", 1)?;
+    let (_, lines) = shell.capture(&format!(
+        "for i in $(seq 300); do [ \"$(cat {MONITOR})\" = 25 ] && break; sleep 0.2; done; \
+         cat {MONITOR}"
+    ))?;
+    ensure!(
+        lines == ["25"],
+        "a press a quarter along the slider should set the monitor to 25 of 100: {lines:?}"
+    );
+    keys(qmp, &["esc"])?;
+    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+
+    shell.capture(&format!("rm {MONITOR}"))?;
+    open(2)?;
+    wait_for_shell_count(shell, "brightness: none", none + 1)?;
+    keys(qmp, &["esc"])?;
+    wait_for_shell_count(shell, "ControlCenter closed", closed + 2)?;
+    say!(
+        "  ok: with a monitor that can be set the control center has its slider, which set it \
+         to 25 %; without one it has none; a caller outside any session may not set it"
+    );
     Ok(())
 }
 

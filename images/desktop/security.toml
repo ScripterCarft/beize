@@ -17,6 +17,10 @@
 # /var/lib/iwd. Of /dev it has /dev/rfkill alone, to write (SetRadio):
 # 0.8 → 0.9.
 "beize-wireless@.service" = 0.9
+# The brightness service (ADR 0035 §5): a system user without capabilities;
+# udev's events as the device service, and of /dev the I²C buses, of which its
+# group opens the graphics cards' alone.
+"beize-brightness@.service" = 1.0
 
 [user-exposure]
 # The compositor, in every user's service manager: what each app talks to

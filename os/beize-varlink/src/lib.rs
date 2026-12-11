@@ -103,6 +103,12 @@ impl Replies {
         })
     }
 
+    /// Another call on the connection, once the one before was answered:
+    /// the socket is empty again, it is written at once.
+    pub fn call(&mut self, message: &str) -> io::Result<()> {
+        write_message(&mut self.stream, message)
+    }
+
     /// Readable when something came.
     pub fn fd(&self) -> std::os::fd::BorrowedFd<'_> {
         use std::os::fd::AsFd;

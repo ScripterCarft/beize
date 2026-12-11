@@ -60,7 +60,7 @@ impl Shell {
             return;
         }
         match &now {
-            Some(now) if !self.volume_drag => info!("sound: {now}"),
+            Some(now) if self.drag != Some(Level::Volume) => info!("sound: {now}"),
             None => info!("sound: none"),
             Some(_) => {}
         }
@@ -98,6 +98,21 @@ impl Shell {
         let module = self.shown_module();
         self.bluetooth_now = now;
         if self.shown_module() != module {
+            self.control_center_changed();
+        } else {
+            self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
+        }
+    }
+
+    /// What the brightness service said: the control center has its slider
+    /// or has it not, at the level it is now.
+    pub(super) fn brightness_changed(&mut self, turn: &Turn) {
+        let ready = turn.brightness_at.iter().any(|i| turn.ready.contains(i));
+        let had = self.brightness.level().is_some();
+        if !self.brightness.handle(ready) {
+            return;
+        }
+        if self.brightness.level().is_some() != had {
             self.control_center_changed();
         } else {
             self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
@@ -185,7 +200,8 @@ impl Shell {
     /// open, it takes its new size where it is, drawn once the compositor
     /// configures it.
     pub(super) fn control_center_changed(&mut self) {
-        let control_center = ControlCenter::new(self.shown_module());
+        let brightness = self.brightness.level().is_some();
+        let control_center = ControlCenter::new(self.shown_module(), brightness);
         let resized = control_center.size() != self.control_center.size();
         self.control_center = control_center;
         let Some((Open::ControlCenter, id)) = self.open else {
@@ -210,8 +226,8 @@ impl Shell {
     }
 
     /// A press, a drag or a release in the open control center: the
-    /// appearance, and the sound – the volume follows the finger at once,
-    /// before the server's answer (ADR 0035 §5).
+    /// appearance, the brightness and the sound – a slider follows the finger
+    /// at once, before the service's answer (ADR 0035 §5).
     pub(super) fn control_center_input(&mut self, input: &Input) {
         match input {
             Input::Pointer(Pointer::Button {
@@ -229,6 +245,7 @@ impl Shell {
                         bluetooth: &self.bluetooth_now,
                         wifi: &self.wifi_now,
                         media: self.media_now.as_ref(),
+                        brightness: self.brightness.level(),
                     },
                 );
                 match action {
@@ -240,9 +257,9 @@ impl Shell {
                         info!("control center: muted {muted}");
                         self.sound.set_muted(muted);
                     }
-                    Some(control_center::Action::Volume(volume)) => {
-                        self.volume_drag = true;
-                        self.set_volume(volume);
+                    Some(control_center::Action::Slide(level, to)) => {
+                        self.drag = Some(level);
+                        self.slide(level, to);
                     }
                     Some(control_center::Action::Media(press)) => self.media.press(press),
                     Some(control_center::Action::Outputs) => self.open_module(Module::Outputs),
@@ -280,21 +297,34 @@ impl Shell {
                     None => {}
                 }
             }
-            Input::Pointer(Pointer::Motion(x, _)) if self.volume_drag => {
-                if let Some(volume) = self.control_center.volume_at(*x) {
-                    self.set_volume(volume);
+            Input::Pointer(Pointer::Motion(x, _)) => {
+                if let Some(level) = self.drag
+                    && let Some(to) = self.control_center.level_at(level, *x)
+                {
+                    self.slide(level, to);
                 }
             }
             Input::Pointer(Pointer::Button {
                 button: Button::Left,
                 pressed: false,
-            }) if self.volume_drag => {
-                self.volume_drag = false;
-                if let Some(now) = &self.sound_now {
-                    info!("sound: {now}");
+            }) => match self.drag.take() {
+                Some(Level::Volume) => {
+                    if let Some(now) = &self.sound_now {
+                        info!("sound: {now}");
+                    }
                 }
-            }
+                Some(Level::Brightness) => info!("brightness: {}", self.brightness),
+                None => {}
+            },
             _ => {}
+        }
+    }
+
+    /// The level a press or drag on a slider chose.
+    fn slide(&mut self, level: Level, to: f32) {
+        match level {
+            Level::Volume => self.set_volume(to),
+            Level::Brightness => self.redraw_open |= self.brightness.set(to),
         }
     }
 

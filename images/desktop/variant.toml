@@ -12,7 +12,8 @@ extends = "base"
 # Beize's compositor, which links libseat (logind hands it the devices) and
 # libinput; beize-session starts it from a login; Beize UI, the toolkit of
 # its own apps, with the shell and the terminal; the device service, which
-# tells the control center how far each device got (ADR 0035 §6.3). The system fonts, the
+# tells the control center how far each device got (ADR 0035 §6.3), the Wi-Fi service (§7) and the
+# brightness service (§5). The system fonts, the
 # symbols (Phosphor, ADR 0028 §8), the 3D images (Fluent Emoji, ADR 0031),
 # the pointers (Bibata) and the Compose tables for typing (ADR 0027 §9).
 # Sound (ADR 0035): PipeWire with pipewire-pulse and pipewire-alsa,
@@ -23,6 +24,7 @@ packages = [
   "mesa", "vulkan-loader", "beize-compositor", "beize-session", "beize-ui",
   "beize-devices",
   "beize-wireless",
+  "beize-brightness",
   "inter", "jetbrains-mono", "phosphor-icons", "fluent-emoji", "bibata-cursor",
   "libx11-compose",
   "pipewire", "wireplumber", "pulseaudio", "alsa-ucm-conf", "rtkit",
