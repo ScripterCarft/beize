@@ -25,6 +25,11 @@ pub struct Sampled {
 }
 
 impl Sampled {
+    /// Whether it is `shared`'s: another device cannot use it.
+    pub fn of(&self, shared: &Arc<Shared>) -> bool {
+        Arc::ptr_eq(&self.shared, shared)
+    }
+
     /// Takes over `image` and `memory`, which the caller made; on failure
     /// they are destroyed. Without alpha the view reads it as 1, so the
     /// image is drawn opaque.

@@ -230,7 +230,20 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     radio::nothing_without_hardware(shell)?;
     say!("  ok: without Bluetooth and Wi-Fi hardware, neither bluetoothd nor iwd runs");
 
+    // The GPU drops the compositor's device as the desktop comes up: it
+    // goes on drawing on a new one, as all that follows shows.
+    shell.capture("systemctl --user set-environment BEIZE_LOSE_DEVICE=30")?;
     sign_in_on_tty1(shell, qmp)?;
+    wait_for_compositor_line(shell, "drawing goes on, on a new Vulkan device")?;
+    let (_, lines) = shell.capture(
+        "sleep 3; journalctl --user -b -u beize-compositor.service -o cat \
+         | grep -E 'a frame failed|of another device' | sed 's/^/BEIZE-FAILED /'",
+    )?;
+    ensure!(
+        matches!(&lines[..], [one] if one.contains("the GPU dropped the device")),
+        "with a new device one frame should have failed, no more: {lines:?}"
+    );
+    say!("  ok: the GPU dropped the compositor's device, and the desktop goes on on a new one");
     let said = devices_said(shell, &[])?;
     ensure!(
         said == [

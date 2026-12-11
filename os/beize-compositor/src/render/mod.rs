@@ -177,6 +177,10 @@ pub struct VkRenderer {
     debug: DebugFlags,
     name: String,
     spent: Spent,
+    /// The device is gone for good (`lost`).
+    lost: bool,
+    /// Lost after so many submissions: `BEIZE_LOSE_DEVICE`, for the test.
+    lose_at: Option<u64>,
     /// When the GPU's clock was last set against CLOCK_MONOTONIC, and the
     /// nanoseconds to add to a GPU time for it.
     calibration: std::cell::Cell<Option<(std::time::Instant, i128)>>,
@@ -226,6 +230,8 @@ impl VkRenderer {
             debug: DebugFlags::empty(),
             name: phd.name().to_owned(),
             spent: Spent::default(),
+            lost: false,
+            lose_at: lose_at(),
             calibration: std::cell::Cell::new(None),
         };
         for _ in 0..IN_FLIGHT {
@@ -244,6 +250,12 @@ impl VkRenderer {
             }
         );
         Ok(renderer)
+    }
+
+    /// The GPU dropped this device (a fault, its firmware crashed): nothing
+    /// is drawn with it ever again; a new one may work (`Gpu::recover`).
+    pub fn lost(&self) -> bool {
+        self.lost
     }
 
     pub fn name(&self) -> &str {
@@ -285,6 +297,19 @@ impl VkRenderer {
     pub fn submitted(&self) -> u64 {
         self.submitted
     }
+}
+
+/// `BEIZE_LOSE_DEVICE`: the first renderer loses its device after so many
+/// submissions, as no machine does when asked.
+fn lose_at() -> Option<u64> {
+    static TAKEN: std::sync::Once = std::sync::Once::new();
+    let mut at = None;
+    TAKEN.call_once(|| {
+        at = std::env::var("BEIZE_LOSE_DEVICE")
+            .ok()
+            .and_then(|n| n.parse().ok());
+    });
+    at
 }
 
 impl Drop for VkRenderer {

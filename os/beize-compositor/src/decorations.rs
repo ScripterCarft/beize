@@ -71,6 +71,15 @@ struct Bar {
     stale: bool,
 }
 
+/// The bar's picture was the old device's (`State::recover_gpu`).
+pub fn forget(window: &Window) {
+    with_bar(window, |bar| {
+        bar.picture = None;
+        bar.texture = None;
+        bar.stale = true;
+    });
+}
+
 fn with_bar<T>(window: &Window, f: impl FnOnce(&mut Bar) -> T) -> T {
     // As `windows::with_place`: borrowed only here.
     let bar = window

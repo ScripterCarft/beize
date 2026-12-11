@@ -38,17 +38,14 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    eingearbeitet, kein zweites am Ende der Stufe).
    - **Vor dem Messbau: die Befunde der Untersuchung beheben** (fünf Agenten, 11.12., abgeschlossen; künftig einer
      nach dem anderen, fünf zugleich verbrauchen das Nutzungslimit). Offen, erst am Code nachprüfen, dann beheben:
-     1. **Grafikgerät weg (bestätigt, als Nächstes):** nach `ERROR_DEVICE_LOST` versucht es `state/frame.rs`
-        (`retry_frame`) ewig mit dem toten Renderer, der Desktop steht still. Renderer, Swapchain und Puffer neu
-        bauen, wie Sway (`handle_renderer_lost`) und KWin; nur beenden hieße angemeldete Konsole.
-     2. **Start:** Panik oder Hänger startet nicht neu (`panic=`, `systemd.crash_action=`, Watchdog; ADR 0020);
+     1. **Start (als Nächstes):** Panik oder Hänger startet nicht neu (`panic=`, `systemd.crash_action=`, Watchdog; ADR 0020);
         Stromausfall zwischen `joe.group` und `joe.user` blockiert die Einrichtung (`Remove` idempotent);
         scheitert `boot-health`, sagt es niemand; Recovery-Key ohne Striche geht beim Start nicht.
-     3. **Shell:** „Connecting…“/„Joining…“ erscheint nicht sofort (`press`, `send`, `browse` melden keine Änderung);
+     2. **Shell:** „Connecting…“/„Joining…“ erscheint nicht sofort (`press`, `send`, `browse` melden keine Änderung);
         ein Dienst, dessen Neuverbinden einmal scheitert, bleibt weg (beim Öffnen neu fragen); endloses Einfügen ins
         Passwortfeld friert die Shell ein (`auth.rs`, `receive_paste`); scheitert ein `Set` der Helligkeit, neu lesen.
-     4. **Zwischenablage** leer, sobald die App endet (Mutter behält Text bis 4 MB; als sensibel Markiertes auslassen).
-     5. **WPA3** mit geändertem Router-Passwort: iwd fragt nach einem SAE-Fehlschlag nicht neu (`station.c`) und
+     3. **Zwischenablage** leer, sobald die App endet (Mutter behält Text bis 4 MB; als sensibel Markiertes auslassen).
+     4. **WPA3** mit geändertem Router-Passwort: iwd fragt nach einem SAE-Fehlschlag nicht neu (`station.c`) und
         nimmt das gespeicherte. Nicht im Dienst mit `Forget` vor `Connect`: das umginge polkits
         `io.beize.wireless.forget`. Eher ein iwd-Patch, der bei ausgelastetem Router das Selbstverbinden lässt.
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem

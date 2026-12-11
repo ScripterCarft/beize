@@ -53,7 +53,10 @@ impl VkRenderer {
         let i = self.current;
         if !self.in_flight[i].ready {
             let submission = self.in_flight[i].submission;
-            self.shared.wait(submission)?;
+            // Waited for without end, it fails only with the device.
+            self.shared
+                .wait(submission)
+                .inspect_err(|_| self.lost = true)?;
             self.in_flight[i].staged = 0;
             self.in_flight[i].ready = true;
         }
@@ -96,6 +99,10 @@ impl VkRenderer {
         readout: Option<&frame::Readout>,
     ) -> Result<u64> {
         let began = Instant::now();
+        self.lost |= self.lose_at.is_some_and(|n| self.submitted >= n);
+        if self.lost {
+            return Err(error("the GPU dropped the device"));
+        }
         let i = self.current()?;
         let recording = Instant::now();
         self.spent.wait += recording - began;
@@ -249,6 +256,7 @@ impl VkRenderer {
         unsafe {
             d.reset_fences(&[fence]).context("fence")?;
             d.queue_submit2(self.queue, &[info], fence)
+                .inspect_err(|&e| self.lost |= e == vk::Result::ERROR_DEVICE_LOST)
                 .context("submitting")?;
         }
         self.spent.queue += queueing.elapsed();

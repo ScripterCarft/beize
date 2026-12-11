@@ -102,6 +102,45 @@ impl State {
         }
     }
 
+    /// The GPU dropped the renderer's device: a new one, and nothing kept of
+    /// the old – every picture of the compositor's is drawn again, the
+    /// clients' buffers imported again (a texture is cached by renderer).
+    /// As Sway (`handle_renderer_lost`) and KWin (`reinitialize`) do; the
+    /// windows stay. If that fails, the next frame tries again.
+    fn recover_gpu(&mut self) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        warn!("the GPU dropped the Vulkan device: a new one");
+        if let Err(e) = gpu.recover() {
+            warn!("no new Vulkan device: {e}");
+            return;
+        }
+        self.animations.finish();
+        self.backdrop = None;
+        self.backdrop_spare = None;
+        self.backdrop_for = None;
+        self.backdrop_retry = None;
+        self.live_glass.clear();
+        self.panels_last.clear();
+        self.decorations = Decorations::default();
+        let windows = self.space.elements();
+        for window in windows.chain(&self.unmapped).chain(&self.off_screen) {
+            crate::decorations::forget(window);
+        }
+        if let Some(kept) = self.kept.take() {
+            self.handle.remove(kept.timer);
+            self.arrange_windows();
+        }
+        // What the old device read is let go of, what it drew never shows.
+        self.holds.done(u64::MAX);
+        if let Some(shown) = self.presenting.take() {
+            self.never_shown(shown);
+        }
+        self.rescan();
+        info!("drawing goes on, on a new Vulkan device");
+    }
+
     /// Draws what changed and places the cursor.
     pub(super) fn render(&mut self) {
         if !self.session.is_active() {
@@ -415,6 +454,10 @@ impl State {
                 warn!("a frame failed: {e:#}");
                 // It may have reached the GPU: all it could have read.
                 self.hold_read(None);
+                let lost = |g: &Gpu| g.renderer_ref().lost();
+                if self.gpu.as_ref().is_some_and(lost) {
+                    self.recover_gpu();
+                }
                 self.retry_frame();
             }
         }

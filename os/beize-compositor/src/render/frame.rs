@@ -504,6 +504,12 @@ impl Frame for VkFrame<'_, '_> {
         alpha: f32,
     ) -> Result<()> {
         let began = Instant::now();
+        if !texture.0.gpu.of(&self.renderer.shared) {
+            // Of a device the GPU dropped (`State::recover_gpu`): using it
+            // would be undefined.
+            warn!("a picture of another device is not drawn");
+            return Ok(());
+        }
         let parts: Vec<_> = geometry::absolute(dst, damage).collect();
         if parts.is_empty() || dst.size.w <= 0 || dst.size.h <= 0 {
             return Ok(());

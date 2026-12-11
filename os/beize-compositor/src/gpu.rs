@@ -259,6 +259,18 @@ fn retrain(
 }
 
 impl Gpu {
+    /// A new Vulkan device for the one the GPU dropped; the next `scan`
+    /// takes the screen anew.
+    pub fn recover(&mut self) -> Result<()> {
+        let (renderer, images) = vulkan(&self.drm, self.node)?;
+        // Its images are the old device's.
+        self.screen = None;
+        self.renderer = renderer;
+        self.images = images;
+        self.held = None;
+        Ok(())
+    }
+
     /// The main device for clients' dmabufs.
     pub fn node(&self) -> DrmNode {
         self.node
