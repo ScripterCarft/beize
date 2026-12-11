@@ -118,16 +118,16 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
     );
-    // polkit asks for the owner's password five times: run0 to mount the
+    // polkit asks for the owner's password six times: run0 to mount the
     // test medium and bring up Bluetooth and Wi-Fi test devices, to call
     // the Wi-Fi service outside any session (`radio::wifi`), to release
     // the sound card's driver, and to bind it again; and powering off for
-    // the restart – the serial console's session is not the seat's active
+    // the file system's error, the restart – the serial console's session is not the seat's active
     // one (the desktop on tty1 is), and logind's power-off asks such a
     // session for an administrator.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 5]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 6]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -158,6 +158,11 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
     // Switched off stays off: after a restart – the kernel's rfkill starts
     // unblocked – the test devices come again, and systemd-rfkill blocks
     // them as it saved. One run0: the test medium and the devices.
+    // The file system noted an error, as after a crash or a bad block: the
+    // next start repairs it before it mounts.
+    let (status, lines) =
+        shell.capture("run0 sh -c 'echo smoke | tee /sys/fs/ext4/dm-*/trigger_fs_error'")?;
+    ensure!(status == 0, "could not damage the file system: {lines:?}");
     shell.power_off()?;
     let shell = Shell::boot(
         &machine,
@@ -165,7 +170,7 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
-    let result = radio::restored(&shell, &machine.qmp());
+    let result = repaired(&shell).and_then(|()| radio::restored(&shell, &machine.qmp()));
     if result.is_err() {
         let (_, lines) = shell.capture(radio::DIAGNOSIS)?;
         for line in lines {
@@ -174,6 +179,23 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
     }
     result?;
     shell.stop()
+}
+
+/// systemd checked the root file system in the initrd; ext4 mounts what it
+/// has not repaired with a warning.
+fn repaired(shell: &Shell) -> Result<()> {
+    let (_, lines) = shell.capture(
+        "journalctl -b -o cat -u systemd-fsck-root.service -t systemd-fsck -t kernel \
+         | grep -E 'systemd-fsck|e2fsck is recommended|clean,|recovering|contains a file system \
+         with errors|files.*blocks' | sed 's/^/BEIZE-FSCK /'",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l.contains("file system with errors"))
+            && !lines.iter().any(|l| l.contains("e2fsck is recommended")),
+        "the start should have repaired the root file system: {lines:?}"
+    );
+    say!("  ok: the start found an error on the root file system and repaired it");
+    Ok(())
 }
 
 fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {

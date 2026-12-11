@@ -72,7 +72,7 @@ files = [
 dlopen = ["cryptsetup"]
 
 [functions.root]
-why = "the root partition: created on first boot (systemd-repart, mkfs.ext4), unlocked by the TPM or the recovery key"
+why = "the root partition: created on first boot (systemd-repart, mkfs.ext4), unlocked by the TPM or the recovery key, checked (e2fsck)"
 units = [
     "cryptsetup-pre.target", "cryptsetup.target", "systemd-repart.service",
     "systemd-ask-password-console.path", "systemd-ask-password-console.service",
@@ -84,9 +84,13 @@ files = [
     "usr/lib/systemd/systemd-cryptsetup",
     # systemd-repart formats the root partition with it.
     "usr/bin/mkfs.ext4",
+    # Before it is mounted it is checked, and repaired where that is safe;
+    # without fsck or fsck.ext4 systemd skips that without a word. In the
+    # emergency shell, e2fsck repairs the rest by hand.
+    "usr/lib/systemd/systemd-fsck", "usr/bin/fsck", "usr/bin/fsck.ext4", "usr/bin/e2fsck",
 ]
 # Units the generators write at boot.
-generated = ["systemd-cryptsetup@root.service", "sysroot.mount"]
+generated = ["systemd-cryptsetup@root.service", "systemd-fsck-root.service", "sysroot.mount"]
 dlopen = ["cryptsetup", "fdisk", "libcrypto", "tpm"]
 
 [functions.tpm]

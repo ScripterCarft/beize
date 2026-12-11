@@ -1,7 +1,8 @@
 # Core system libraries (libblkid, libmount for systemd) and a few tools,
 # among them login (through PAM) and sulogin (the emergency shell; checks
 # root's password with libxcrypt), findmnt (what is mounted where) and
-# flock (scripts that must not run twice). Built as upstream and Fedora
+# flock (scripts that must not run twice), fsck (without it systemd skips
+# checking the root file system, silently). Built as upstream and Fedora
 # build it; [files] is the list of what goes into the image, each program
 # chosen – the rest of util-linux is for administrators of other systems.
 # Not --disable-all-programs: findmnt and flock have no switch of their
@@ -48,6 +49,7 @@ image = [
   "usr/bin/dmesg",
   "usr/bin/findmnt",
   "usr/bin/flock",
+  "usr/bin/fsck",
   "usr/bin/login",
   "usr/bin/mount",
   "usr/bin/nologin",
@@ -76,7 +78,10 @@ build = [
   { path = "usr/**/*fdisk", why = "partitions by hand (fdisk, sfdisk)" },
   { path = "usr/**/blk*", why = "block devices by hand (blkid: udev and lsblk tell it)" },
   { path = "usr/**/blockdev", why = "block devices by hand" },
-  { path = "usr/**/fs*", why = "file systems by hand (fsck, fstrim, fsfreeze)" },
+  { path = "usr/**/fsck.*", why = "checkers of cramfs and minix, which Beize has not" },
+  { path = "usr/**/completions/fsck*", why = "file systems by hand (systemd runs fsck)" },
+  { path = "usr/**/fsfreeze", why = "file systems by hand" },
+  { path = "usr/**/fstrim", why = "file systems by hand" },
   { path = "usr/**/mk*", why = "file systems and swap by hand (mkfs, mkswap)" },
   { path = "usr/**/swap*", why = "swap by hand; zram comes with #34" },
   { path = "usr/**/zramctl", why = "zram by hand; zram comes with #34" },

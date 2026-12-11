@@ -18,7 +18,7 @@ systemd-bootctl.socket systemd-boot-random-seed.service systemd-random-seed.serv
 
 # The root partition: created and grown on first boot, factory reset (ADR 0007).
 systemd-repart.service systemd-repart.socket systemd-growfs-root.service
-systemd-remount-fs.service systemd-factory-reset.socket systemd-sysinstall.socket
+systemd-fsck-root.service systemd-remount-fs.service systemd-factory-reset.socket systemd-sysinstall.socket
 
 # Logging and crash reports.
 systemd-journald.service systemd-journald.socket systemd-journald-dev-log.socket
