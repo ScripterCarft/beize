@@ -207,7 +207,7 @@ Einstellung, die dann zur Laufzeit umschaltet.
   beize-session (`XDG_SESSION_ID`). Lücke in logind: Für die Shell, die neben der Sitzung läuft,
   nimmt polkit die Display-Sitzung des Benutzers; logind wählt sie nur beim Start einer Sitzung,
   nicht bei `SetType` – war der Benutzer vorher anders angemeldet (serielle Konsole, SSH), fragt
-  polkit nach dem Passwort. Patch für upstream vorbereitet (`~/upstream/systemd-logind-display`,
+  polkit nach dem Passwort. Patch für upstream vorbereitet (`docs/upstream.md`,
   der Besitzer schickt ihn); mit der grafischen Anmeldung entsteht die Sitzung ohnehin als
   Wayland-Sitzung (wie bei GDM).
 - **Menüs** (`beize_ui::menu`, ein Baustein auch für Kontext- und App-Menüs): ein Popup

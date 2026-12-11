@@ -41,19 +41,19 @@ cd ~
 df -h / | awk 'NR==2 {print "belegt " $3 " von " $2}'
 du -xsh beize/build beize/target upstream hw-logs scratch .cache 2>/dev/null
 echo "-- upstream ueber 500 MB (Bauordner loeschbar, sobald docs/upstream.md den Punkt als erledigt fuehrt):"
-du -xsm upstream/*/ 2>/dev/null | awk '$1 > 500 {print "   " $1 " MB  " $2}'
-for d in $(find upstream -maxdepth 3 -type d -name build 2>/dev/null); do
+du -xsm upstream/quellen/*/ 2>/dev/null | awk '$1 > 500 {print "   " $1 " MB  " $2}'
+for d in $(find upstream/quellen -maxdepth 2 -type d -name build 2>/dev/null); do
   m=$(du -xsm "$d" 2>/dev/null | cut -f1); [ "$m" -gt 100 ] && echo "   Bauordner $d: $m MB (neu baubar)"; done
-g=$(find upstream/*/.git/objects/pack -name 'tmp_pack_*' -mtime +1 2>/dev/null)
+g=$(find upstream/quellen/*/.git/objects/pack -name 'tmp_pack_*' -mtime +1 2>/dev/null)
 [ -n "$g" ] && echo "LOESCHBAR git-Muell: $(du -ch $g | tail -n 1 | cut -f1)" && [ "$AUFR" = 1 ] && rm -f $g
 for d in $(find hw-logs -maxdepth 1 -name 'results-*' -type d -mtime +$TAGE); do
-  [ "$(du -sm "$d" | cut -f1)" -gt 50 ] || continue
   echo "PACKBAR $d ($(du -sh "$d" | cut -f1))"
-  [ "$AUFR" = 1 ] && tar -I 'zstd -19 -T0' -cf "$d.tar.zst" "$d" && zstd -t -q "$d.tar.zst" && rm -rf "$d" && echo "   gepackt"
+  [ "$AUFR" = 1 ] && mkdir -p hw-logs/archiv && p="hw-logs/archiv/${d##*/}.tar.zst" && tar -I 'zstd -19 -T0' -C hw-logs -cf "$p" "${d##*/}" && zstd -t -q "$p" && rm -rf "$d" && echo "   gepackt"
 done
-echo "-- ~/scratch (Wegwerf-Arbeit; Skripte *.sh und src/ bleiben):"
-find scratch -mindepth 1 -maxdepth 1 -mtime +$TAGE ! -name '*.sh' ! -name src -printf '   LOESCHBAR %p\n'
-[ "$AUFR" = 1 ] && find scratch -mindepth 1 -maxdepth 1 -mtime +$TAGE ! -name '*.sh' ! -name src -exec rm -rf {} +
+echo "-- lose im Home (gehoert dort nicht hin): $(find . -maxdepth 1 ! -name '.*' ! -name beize ! -name hw-logs ! -name upstream ! -name scratch -printf '%f ')"
+echo "-- ~/scratch (Wegwerf-Arbeit; Skripte *.sh bleiben):"
+find scratch -mindepth 1 -maxdepth 1 -mtime +$TAGE ! -name '*.sh' -printf '   LOESCHBAR %p\n'
+[ "$AUFR" = 1 ] && find scratch -mindepth 1 -maxdepth 1 -mtime +$TAGE ! -name '*.sh' -exec rm -rf {} +
 [ "$AUFR" = 1 ] && sudo -n fstrim / >/dev/null
 true
 '@

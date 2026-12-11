@@ -6,8 +6,14 @@
   Von Windows aus `\\wsl.localhost\Ubuntu-26.04\home\<benutzer>\beize`.
 - Git in WSL nutzt das `ssh.exe` von Windows (1Password-SSH-Agent): Hängt ein Push, ist 1Password
   gesperrt. `gh` nur unter Windows (`-R ScripterCarft/beize`), in WSL nicht anmelden.
-- WSL-Home: `~/hw-logs` (Hardware-Ergebnisse, ausgewertete als `.tar.zst`), `~/upstream` (Entwürfe,
-  Quellbäume; Bauordner weg, wenn der Punkt erledigt ist), `~/scratch` (Wegwerf-Arbeit).
+- **WSL-Home, nur diese vier Ordner**, keine losen Dateien:
+  - `~/beize`
+  - `~/hw-logs`: Hardware-Ergebnisse; ausgewertete gepackt in `archiv/`.
+  - `~/upstream`: `antworten/` (Mails zum Senden), `vorgaenge/<name>/` (Patch und Bericht),
+    `quellen/<projekt>` (je Projekt **ein** Quellbaum mit unseren Zweigen, auch zum Lesen).
+    Gesendet: Entwurf weg, Patch bleibt bis zur Antwort. Angenommen oder abgelehnt: alles weg.
+    Bauordner weg, wenn der Punkt erledigt ist.
+  - `~/scratch`: Wegwerf-Arbeit.
 - **Platz:** `tools/platz.ps1` (unter Windows, Aufruf im Kopf) zeigt, wie groß Beize und seine Chats
   sind und was weg kann; `-Aufraeumen` löscht nur das. Nach jedem großen Schritt. Alte Bildschirmfotos
   löschen, nur das aktuelle bleibt. Chats älter als 7 Tage sind entbehrlich.

@@ -2,7 +2,7 @@
 
 Was Beize an Upstream gibt, in welchem Stand. Die einzige Liste dafür; die Patch-READMEs
 (`kernel/patches/`, `recipes/patches/`) sagen nur, was getragen wird und warum. Entwürfe liegen
-in WSL `~/upstream/<name>/`; der Besitzer sendet (Kernel per b4: `~/upstream/EINREICHEN.md`;
+in WSL `~/upstream/vorgaenge/<name>/`, die Quellen mit unseren Zweigen in `~/upstream/quellen/`; der Besitzer sendet (Kernel per b4: `~/upstream/EINREICHEN.md`;
 systemd: Text schreibt er selbst, systemds KI-Regeln). Antworten: lore.kernel.org-Suche geht per
 POST mit Betreff (`?x=m&t=1&q=s:"…"`, Ergebnis mbox.gz), ganze Threads mit `b4 mbox <Message-ID>`;
 GitHub über das `gh` von Windows (`-R <repo>`). Hier wird ersetzt, nicht angehängt.
@@ -28,7 +28,7 @@ systemd main 39c2bf5, Smithay master 46643d2).
 | nouveau/gsp: EDID-Blöcke 2/3 (MOT-Startbedingung) | Mail 21.10. (b4 `sent/20261021-nouveau-edid-segment-…`), Nachfrage 5.12. | **Dave Airlie (7.12.)** fragt, ob `06bb2e5c71e9` („drm/dp: keep MOT set between messages when no_zero_sized is set“, Mainline für 7.4, Stable-Queue 7.3.8) unseren Patch überflüssig macht. Allein nicht: nouveau setzt `no_zero_sized` nur ab GB202 (`nouveau_connector_create()`, auch drm-misc-next/-fixes 7.12.). Zusammen mit Daves eigenem, noch nicht gemergtem „nouveau/connector: set no zero sized all displayport on nouveau“ (27.8.) sollte es reichen; Antwort bereit (`antworten/6-…`), danach Test auf der 3070 Ti: 7.3.8 + Daves Einzeiler, ohne `0001` | `kernel/patches/0001` |
 | mei: xHCI des 700er PCH-S nicht binden (5,5 s Start) | Mail 11.10. (`sent/20261011-mei-xhci-…`) | Intel revertet stattdessen die falsche ID (Revert v2, 11.10., `20261011-remove_adl_lp-v2-…@intel.com`), in keinem Zweig. Unsere Nachfrage (5.12.) ohne Zitat: Greg „I see no context“; Alexander Usyskin hat übernommen und Greg gefragt, ob er neu senden soll (6.12.). Nichts mehr von uns. Beize: `INTEL_MEI_ME=m`, nicht betroffen | nein (#12) |
 | USB: Strings ohne Gerätesperre (udev 1,7 s) | Mail 11.10., v2 (`sent/…usb-string-attrs…-v2`) | **Greg KH lehnt v2 ab (3.12.)**, Punkte unten; beantwortet 5.12. mit Messdaten, seitdem still (10.12.) | nein (#12) |
-| systemd logind: Display neu wählen bei SetType/SetClass | PR [#44842](https://github.com/systemd/systemd/pull/44842), 16.11. | Labels `ci-fails/needs-rework`, `good-to-merge/with-minor-suggestions`; **v3 fertig und lokal geprüft (10.12.), Push durch den Besitzer** (unten) | `recipes/patches/systemd/0001` |
+| systemd logind: Display neu wählen bei SetType/SetClass | PR [#44842](https://github.com/systemd/systemd/pull/44842), 16.11. | Labels `ci-fails/needs-rework`, `good-to-merge/with-minor-suggestions`; **v3 gesendet 11.12.** (unten), wartet auf CI und Review | `recipes/patches/systemd/0001` |
 | ntpd-rs: Spawner wiederholt offline jede Sekunde | Issue [#2539](https://github.com/trifectatechfoundation/statime/issues/2539) (Repo umgezogen), 10.10. | offen; kein Maintainer, aber ein zweiter Nutzer bestätigt (16.11.); unser PR-Angebot (23.10.) unbeantwortet. main (2.0-alpha) hat den Backoff (1 s → 10 min, Reset nach Erfolg); das steht seit dem 5.12. als Kommentar im Issue, Backport angeboten; nichts mehr von uns | `[cargo.update]` in `recipes/ntpd-rs.toml` bleibt |
 
 **USB-Strings – Gregs Antwort (3.12., `<2026120355-dropkick-owl-c480@gregkh>`)** und was der
@@ -47,41 +47,27 @@ Quelltext (usb-next 90d6263e867) dazu sagt:
 5. „don't read all of the strings from userspace“ / „read them when asked for“: Er will den
    Weg nicht. Die Alternative liegt bei udev (`usb_id`), nicht im Kernel.
 
-**#44842 – v3, Stand 10.12., fertig, Push durch den Besitzer:** Commit b004f7fde8 auf Zweig
-`logind-reelect-display-v3` (`~/upstream/systemd-logind-display/src`, Basis main 8886dab7ff; die 34
-neueren main-Commits berühren `src/login` und TEST-35 nicht). v2 fiel in systemds CI in allen Distros
-an unserem Test durch (`systemctl start user@1000` lief in ein Timeout); der Test startet den
-Service-Manager jetzt über Linger. Die drei Bot-Hinweise waren berechtigt: (1) Nach ReleaseControl und
-bei verschwundenem Controller wird jetzt auch neu gewählt (`session_elect_display_again()` in
-logind-session.c). (2) SetType ist getestet: `TEST(set_type_display)` und `testcase_display_set_type`.
-Dieser prüft danach nur, dass die Zustandsdateien zu logind passen, denn `TEST(set_type)` läuft im
-selben Programm danach, endet auf `web` und gibt das Display korrekt an die Textsitzung zurück. (3) Die
-Restart-Prüfung (auch ohne Fix grün) ist entfernt.
-Lokal geprüft wie systemds CI (Debian stable, `sudo mkosi`, `mkosi/mkosi.local.conf`):
-- Paketbau mit 2216 Unit-Tests grün.
-- TEST-35 in nspawn und in der VM (`TEST_PREFER_QEMU=1`, nur dort gibt es tty2) grün.
-- Gegenprobe ohne C-Fix: `set_class` rot (`expected c11, actual c10`), `set_type` allein rot (`2 != c1`).
-- clang-tidy für login 53/53, ShellCheck 0 Befunde, `git diff --check` sauber.
-
-Beize trägt den C-Teil auf 262.2 als `recipes/patches/systemd/0001`. Push (`--force-with-lease`) und
-PR-Kommentar macht der Besitzer.
-Danach weg: `~/upstream/systemd-logind-display/src` (`build/` gehört root, `mkosi/mkosi.tools`) und in
-WSL das Paket `systemd-container` (unnötig: wir bauen wie systemds CI mit `sudo mkosi`).
+**#44842 – v3, gesendet 11.12.** (Commit b004f7fde8, `logind-reelect-display-v3` in `quellen/systemd`,
+im Fork als `logind-reelect-display`): neu gewählt wird jetzt auch nach ReleaseControl und bei
+verschwundenem Controller, SetType ist getestet, der Test startet den Service-Manager über Linger.
+Lokal wie systemds CI geprüft (`sudo mkosi`, Debian stable, `mkosi/mkosi.local.conf`): 2216
+Unit-Tests, TEST-35 in nspawn und VM (`TEST_PREFER_QEMU=1`), Gegenprobe ohne C-Fix rot, clang-tidy
+und ShellCheck sauber. Beize trägt den C-Teil auf 262.2 als `recipes/patches/systemd/0001`.
 
 ## Fertig, noch nicht gesendet
 
 | Was | Entwurf | Vor dem Senden |
 | --- | --- | --- |
-| Mesa NVK: VAs beim Freigeben asynchron lösen (`nvkmd_nouveau_va_free`) | `mesa-nvk-async-unmap/out/0001-…patch` (Zweig `nvk-async-unmap` auf main 7f6d869; wir tragen ihn: `recipes/patches/mesa/0001`) | Als Merge Request auf gitlab.freedesktop.org (mesa/mesa, Label `NVK`); vorher auf Hardware belegen: `freed N GPU objects` im Journal unter 1 ms, keine Fehler `vm_bind failed`, kein GPU-Fehler im Kernel-Log (Messbau 0.5.134) |
-| PipeWire bluez5: kein Fehler, wenn UPower nicht läuft (`upower.c`) | `pipewire-upower-absent/out/0001-…patch` (Zweig `upower-absent` auf master; wir tragen ihn: `recipes/patches/pipewire/0001`) | Als Merge Request auf gitlab.freedesktop.org (pipewire/pipewire); belegt im Smoke `sound` (ohne Patch die Warnung, mit ihm keine) |
-| PipeWire bluez5: keine Warnung, solange bluetoothd nicht läuft (`bluez5-dbus.c`) | `pipewire-bluez-absent/out/0001-…patch` (Zweig `bluez-absent` auf master b7779e8; wir tragen ihn: `recipes/patches/pipewire/0002`) | Als Merge Request (pipewire/pipewire); belegt im Smoke `sound` (ohne Patch die Warnung, mit ihm keine) |
-| PipeWire bluez5 MIDI: „AlreadyExists“ heißt registriert (`midi-enum.c`, `midi-server.c`) | `pipewire-midi-registered/out/0001-…patch` (Zweig `midi-already-registered` auf master b7779e8; wir tragen ihn: `recipes/patches/pipewire/0003`) | Als Merge Request; belegt im Smoke `sound` (ohne Patch je Adapter ein Fehler) |
-| PipeWire: `pipewire-pulse.socket` mit `DirectoryMode=0700` | `pipewire-pulse-socket/out/0001-…patch` (Zweig `pulse-socket-private` auf master b7779e8; wir tragen ihn: `recipes/patches/pipewire/0004`) | Als Merge Request; belegt im Smoke `sound` (ohne Patch erreicht die Shell in ihrer Sandbox den Server nicht) |
-| PipeWire pulse-server: keine Warnung für ein Gerät, das noch nicht bereit ist (`fill_sink_info`, `fill_source_info`; auf master 5eda524 noch `pw_log_warn`) | `pipewire-pulse-not-ready/out/0001-…patch` (Zweig `pulse-not-ready-debug` auf 1.6.12; wir tragen ihn: `recipes/patches/pipewire/0005`) | Als Merge Request (pipewire/pipewire). Belegt am Quelltext: ein Pulse-Client, der alle Senken listet, während ein neuer Bluetooth-Knoten aushandelt, trifft ihn (Smoke `sound` unter Last, 2.12.); eine Gegenprobe gibt es nur unter Last, das Rennen ist nicht steuerbar |
-| BlueZ adapter: kein Fehler beim Ausschalten ohne Adv Monitor Manager (`adapter.c`) | `bluez-power-off/out/0001-…patch` (Zweig `power-off-quiet` auf master eecfd95; wir tragen ihn: `recipes/patches/bluez/0001`) | An linux-bluetooth@vger.kernel.org (`git send-email`); belegt im Smoke `sound` (ohne Patch der Fehler beim Ausschalten) |
-| BlueZ profile: kein Fehler, wenn die Verbindung eines externen Profils auflegt (`profile.c`) | `bluez-power-off/out/0002-…patch` (selber Zweig; wir tragen ihn: `recipes/patches/bluez/0002`) | Mit 0001 als Serie an linux-bluetooth; belegt im Smoke `sound` (ohne Patch je Freisprech-Verbindung ein Fehler) |
-| Kernel Bluetooth/MGMT: Add Device bei ausgeschaltetem Controller gelingt (`add_device` mit `hci_cmd_sync_submit` wie Add UUID; Fixes d883a4669a1d) – sonst je gekoppeltem LE-Gerät „Failed to add device … (0x03)“, wenn Bluetooth aus startet (BlueZ-Issue [#2879](https://github.com/bluez/bluez/issues/2879), dort als BlueZ-Fehler gemeldet) | `kernel-mgmt-add-device/out/0001-…patch` (Zweig `mgmt-add-device-powered-off` in `~/upstream/kernel` auf v7.3-rc7, checkpatch sauber; wir tragen ihn: `kernel/patches/0003`) | An linux-bluetooth@vger.kernel.org (Luiz von Dentz, Marcel Holtmann), Cc stable; im Issue #2879 auf den Patch verweisen. Belegt im Smoke `sound` nach dem Neustart mit Bluetooth aus (ohne Patch die Zeile je Gerät) |
-| GLib GDBus: Proxys aus `InterfacesAdded` mit Ziel, auch kurz nach einem Eigentümerwechsel (`gdbusobjectmanagerclient.c`) | `glib-omc/out/0001-…patch` (Zweig `interfaces-added-owner` auf main ead7a47; wir tragen ihn: `recipes/patches/glib/0001`) | Als Merge Request auf gitlab.gnome.org (GNOME/glib); vorher einen Test in `gio/tests/gdbus-object-manager.c` ergänzen (Dienst, der direkt nach dem Namen `InterfacesAdded` sendet); belegt im Smoke `sound` |
+| Mesa NVK: VAs beim Freigeben asynchron lösen (`nvkmd_nouveau_va_free`) | `mesa-nvk-async-unmap/0001-…patch` (Zweig `nvk-async-unmap` auf main 7f6d869; wir tragen ihn: `recipes/patches/mesa/0001`) | Als Merge Request auf gitlab.freedesktop.org (mesa/mesa, Label `NVK`); vorher auf Hardware belegen: `freed N GPU objects` im Journal unter 1 ms, keine Fehler `vm_bind failed`, kein GPU-Fehler im Kernel-Log (Messbau 0.5.134) |
+| PipeWire bluez5: kein Fehler, wenn UPower nicht läuft (`upower.c`) | `pipewire-upower-absent/0001-…patch` (Zweig `upower-absent` auf master; wir tragen ihn: `recipes/patches/pipewire/0001`) | Als Merge Request auf gitlab.freedesktop.org (pipewire/pipewire); belegt im Smoke `sound` (ohne Patch die Warnung, mit ihm keine) |
+| PipeWire bluez5: keine Warnung, solange bluetoothd nicht läuft (`bluez5-dbus.c`) | `pipewire-bluez-absent/0001-…patch` (Zweig `bluez-absent` auf master b7779e8; wir tragen ihn: `recipes/patches/pipewire/0002`) | Als Merge Request (pipewire/pipewire); belegt im Smoke `sound` (ohne Patch die Warnung, mit ihm keine) |
+| PipeWire bluez5 MIDI: „AlreadyExists“ heißt registriert (`midi-enum.c`, `midi-server.c`) | `pipewire-midi-registered/0001-…patch` (Zweig `midi-already-registered` auf master b7779e8; wir tragen ihn: `recipes/patches/pipewire/0003`) | Als Merge Request; belegt im Smoke `sound` (ohne Patch je Adapter ein Fehler) |
+| PipeWire: `pipewire-pulse.socket` mit `DirectoryMode=0700` | `pipewire-pulse-socket/0001-…patch` (Zweig `pulse-socket-private` auf master b7779e8; wir tragen ihn: `recipes/patches/pipewire/0004`) | Als Merge Request; belegt im Smoke `sound` (ohne Patch erreicht die Shell in ihrer Sandbox den Server nicht) |
+| PipeWire pulse-server: keine Warnung für ein Gerät, das noch nicht bereit ist (`fill_sink_info`, `fill_source_info`; auf master 5eda524 noch `pw_log_warn`) | `pipewire-pulse-not-ready/0001-…patch` (Zweig `pulse-not-ready-debug` auf 1.6.12; wir tragen ihn: `recipes/patches/pipewire/0005`) | Als Merge Request (pipewire/pipewire). Belegt am Quelltext: ein Pulse-Client, der alle Senken listet, während ein neuer Bluetooth-Knoten aushandelt, trifft ihn (Smoke `sound` unter Last, 2.12.); eine Gegenprobe gibt es nur unter Last, das Rennen ist nicht steuerbar |
+| BlueZ adapter: kein Fehler beim Ausschalten ohne Adv Monitor Manager (`adapter.c`) | `bluez-power-off/0001-…patch` (Zweig `power-off-quiet` auf master eecfd95; wir tragen ihn: `recipes/patches/bluez/0001`) | An linux-bluetooth@vger.kernel.org (`git send-email`); belegt im Smoke `sound` (ohne Patch der Fehler beim Ausschalten) |
+| BlueZ profile: kein Fehler, wenn die Verbindung eines externen Profils auflegt (`profile.c`) | `bluez-power-off/0002-…patch` (selber Zweig; wir tragen ihn: `recipes/patches/bluez/0002`) | Mit 0001 als Serie an linux-bluetooth; belegt im Smoke `sound` (ohne Patch je Freisprech-Verbindung ein Fehler) |
+| Kernel Bluetooth/MGMT: Add Device bei ausgeschaltetem Controller gelingt (`add_device` mit `hci_cmd_sync_submit` wie Add UUID; Fixes d883a4669a1d) – sonst je gekoppeltem LE-Gerät „Failed to add device … (0x03)“, wenn Bluetooth aus startet (BlueZ-Issue [#2879](https://github.com/bluez/bluez/issues/2879), dort als BlueZ-Fehler gemeldet) | `kernel-mgmt-add-device/0001-…patch` (Zweig `mgmt-add-device-powered-off` in `~/upstream/quellen/linux` auf v7.3-rc7, checkpatch sauber; wir tragen ihn: `kernel/patches/0003`) | An linux-bluetooth@vger.kernel.org (Luiz von Dentz, Marcel Holtmann), Cc stable; im Issue #2879 auf den Patch verweisen. Belegt im Smoke `sound` nach dem Neustart mit Bluetooth aus (ohne Patch die Zeile je Gerät) |
+| GLib GDBus: Proxys aus `InterfacesAdded` mit Ziel, auch kurz nach einem Eigentümerwechsel (`gdbusobjectmanagerclient.c`) | `glib-omc/0001-…patch` (Zweig `interfaces-added-owner` auf main ead7a47; wir tragen ihn: `recipes/patches/glib/0001`) | Als Merge Request auf gitlab.gnome.org (GNOME/glib); vorher einen Test in `gio/tests/gdbus-object-manager.c` ergänzen (Dienst, der direkt nach dem Namen `InterfacesAdded` sendet); belegt im Smoke `sound` |
 | systemd: kein Timeout, solange polkit fragt (PID 1 und run0), für Issue [#44507](https://github.com/systemd/systemd/issues/44507) | `systemd-run0-timeout/` (wir tragen ihn: `recipes/patches/systemd/0002`) | Fassung für main liegt bereit: `systemd-run0-timeout/main/` (main startet run0 über ptybrokerd, dessen Varlink-Aufruf 45 s wartete; jetzt auch ohne Timeout, wie resolvectl/journalctl es halten). Offen: kompilieren, im Beize-Smoke prüfen, sobald Beize systemd mit ptybroker hat |
 | systemd veritysetup-generator: `usrhash=`-Gerät wartet 90 s nach Fehlschlag | `systemd-veritysetup-cmdline-device/` (Patch + Issue) | Passt auf main; #44880 (18.11.) hat den Generator geändert, Verhalten neu belegen |
 | systemd gpt-auto: verschlüsseltes Root scheitert nach 90 s an der Passwortabfrage | `systemd-gpt-auto-timeout/ISSUE.md` | gegen main neu belegen |

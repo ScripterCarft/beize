@@ -241,8 +241,8 @@ Kernel: 5,0 s PCIe-Retraining der leeren Root-Ports `00:1a/1b/1c/1d` (je 1 s) �
 weg (0.5.132, 28.11.: Kernel 2,2 s, ab Loader 8,5 s; #11), 1,9 s `mem auto-init` (`INIT_ON_FREE`, bewusst behalten, ADR 0015). initrd:
 - 1,7 s wartet das Stoppen von udevd vor switch-root auf einen Worker, der `product`
   eines USB-Hubs liest. Der Kernel nimmt dafür die Gerätesperre, die der Hub hält,
-  solange er alle Ports durchzählt. Upstream-Patch: WSL
-  `~/upstream/0002-usb-core-sysfs-string-attrs-without-device-lock.patch`; in der VM
+  solange er alle Ports durchzählt. Upstream-Patch
+  (Zweig `usb-string-attrs`, `docs/upstream.md`); in der VM
   mit 8 Hubs à 8 Geräten 2,6 s → 11 ms.
 - 0,9 s `systemd-cryptsetup@root` (TPM-Entsperren auf Intel PTT).
 - 0,7 s `tpm2-setup-early`: Initialisieren der NvPCRs, ~0,2 s je NvPCR, upstream

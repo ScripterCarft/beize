@@ -14,8 +14,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   Skalierung je Bildschirm (C0, ADR 0034). Fertig: Phase A, Phase B (B1, B3, B4), ADR 0035
   Stufen 1–3 und 4.1–4.5 (Treiber, Ton, Bluetooth, Geräte-Kette `beize-devices`, WLAN
   `beize-wireless`, rfkill).
-- **Upstream:** `docs/upstream.md` (7.12. geprüft). Offen dort u. a. #44842 v3 (fertig,
-  lokal wie systemds CI geprüft, mit Gegenprobe, 10.12.; Push durch den Besitzer) und Dave
+- **Upstream:** `docs/upstream.md` (7.12. geprüft). Offen dort u. a. #44842 v3 (gesendet 11.12.) und Dave
   Airlies Frage zum EDID-Patch.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren.
 - **CI:** `bz check` hängt nur vom Baum ab; Meldungen prüft `bz cve` jede Nacht als eigener Job
@@ -36,7 +35,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      über `/dev/i2c-*` vergleichen.
    - **Stufe 5:** genau ein Messbau vor Phase D: Ton, Bluetooth, WLAN (btmon, wpctl auf dem
      Messzweig); AirPods; ob `intel/ibt-0040-0041` lädt.
-   - Quellen zum Lesen in WSL `~/scratch/src` (pipewire, wireplumber, bluez, iwd, pulseaudio,
+   - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Frage erscheint
    als Mitteilung.
