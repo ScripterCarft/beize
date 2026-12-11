@@ -566,13 +566,16 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
 /// kernel's rfkill starts (`rfkill.default_state`), and systemd-rfkill
 /// blocks each as it saved – BlueZ' adapter is "off-blocked", iwd's device
 /// down. The owner signs in on tty1 as before (seeing the networks is for
-/// the person at the computer, ADR 0035 §7): the service says Wi-Fi is
+/// the person at the computer, ADR 0035 §7): bluetoothd and iwd started
+/// only once systemd-rfkill was done, the service says Wi-Fi is
 /// there and off, the shell shows Wi-Fi off and Bluetooth blocked. Nothing
 /// warns.
 pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
     let (status, lines) = shell.capture(&format!(
         "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
-         && {DEVICES}'"
+         && d=/run/systemd/system/systemd-rfkill.service.d && mkdir -p $d \
+         && {{ echo [Service]; echo ExecStartPre=sleep 2; }} > $d/late.conf \
+         && systemctl daemon-reload && {DEVICES}'"
     ))?;
     ensure!(
         status == 0,
@@ -597,6 +600,19 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
         radios.len() == 4 && blocked("wlan") == 2 && blocked("bluetooth") == 2,
         "after the restart, systemd-rfkill should block both Wi-Fi radios and both Bluetooth \
          controllers again: {lines:?}"
+    );
+    // Held back here, systemd-rfkill is still done before either daemon
+    // starts: one that came first would switch on what was switched off.
+    let (_, lines) = shell.capture(
+        "t() { systemctl show -P $1 $2; }; r=$(t ActiveEnterTimestampMonotonic systemd-rfkill); \
+         for u in bluetooth iwd; do for i in $(seq 300); do \
+         s=$(t ExecMainStartTimestampMonotonic $u); [ \"$s\" -gt 0 ] && break; sleep 0.2; done; \
+         [ \"$r\" -gt 0 ] && [ \"$s\" -ge \"$r\" ] && echo \"$u after\" \
+         || echo \"$u at $s, systemd-rfkill done at $r\"; done",
+    )?;
+    ensure!(
+        lines == ["bluetooth after", "iwd after"],
+        "bluetoothd and iwd should start once systemd-rfkill has blocked the radios: {lines:?}"
     );
     let (_, lines) = shell.capture(
         "p() { busctl get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 $1 \

@@ -134,9 +134,8 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   Reproduzierer auf Hardware fehlt; Kommentare in `quad.frag`, `backdrop.frag`, `quad.vert`.
 - **Tests:** der Dialog-Test wartet 26 s (prüft polkits Timeout echt).
 - **VM / Smoke, je einmal:** #41 vCPU steht bis 21 s; 17.11. erster Start wartete auf
-  `/dev/gpt-auto-root-luks`; 11.12. nach dem Neustart mit gesperrten Funkgeräten
-  warnte bluetoothd „Failed to set mode: Blocked through rfkill“ und ein Zug war los, ehe der Client
-  um ihn bat (VM überlastet); 18.11. Terminal zeigte
+  `/dev/gpt-auto-root-luks`; 11.12. ein Zug war los, ehe der Client
+  um ihn bat; 18.11. Terminal zeigte
   nur „/r“ (der Smoke zählt jetzt die IRQ-1-Bytes). Bei Rot zuerst `build/work/logs/boot` sichern.
 - **Anmeldedialog:** Auswahl zwischen mehreren Admins per Menü fehlt (ADR 0031); der Cursor im
   Feld blinkt nicht. Im Smoke nicht abgedeckt: `CancelAuthentication` und die Warteschlange; das
