@@ -441,6 +441,16 @@ impl Shell {
         if browse != self.brightness_browsing {
             self.brightness_browsing = browse;
             self.brightness.browse(browse);
+            if browse {
+                self.sound.again();
+                // The device service's subscription, ended for good: asked
+                // again, perhaps it is there now.
+                if self.devices.is_none() {
+                    self.devices = beize_devices::watch()
+                        .inspect_err(|e| warn!("the device service: {e}"))
+                        .ok();
+                }
+            }
         }
         self.draw(&turn)
     }

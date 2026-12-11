@@ -85,9 +85,15 @@ impl Shell {
         if !asking && self.bluetooth.window().is_some() {
             self.close_menu();
         }
-        if !changed {
-            return;
+        if changed {
+            self.bluetooth_shown();
         }
+    }
+
+    /// The control center shows Bluetooth as it is now: also at once after a
+    /// press, which changes what the model shows (Connecting…) before BlueZ
+    /// answers.
+    fn bluetooth_shown(&mut self) {
         let now = self.bluetooth.now();
         if now == self.bluetooth_now {
             return;
@@ -153,9 +159,13 @@ impl Shell {
         {
             self.close_menu();
         }
-        if !changed {
-            return;
+        if changed {
+            self.wifi_shown();
         }
+    }
+
+    /// As `bluetooth_shown`, for Wi-Fi (Joining…).
+    fn wifi_shown(&mut self) {
         let now = self.wifi.now();
         if now == self.wifi_now {
             return;
@@ -285,11 +295,13 @@ impl Shell {
                         Some(Module::Devices) => {
                             if let Some(row) = self.bluetooth_now.rows.get(i).cloned() {
                                 self.bluetooth.press(&row);
+                                self.bluetooth_shown();
                             }
                         }
                         Some(Module::Networks) => {
                             if let Some(row) = self.wifi_now.rows.get(i).cloned() {
                                 self.wifi.press(&mut self.app, &row);
+                                self.wifi_shown();
                             }
                         }
                         None => {}

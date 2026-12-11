@@ -190,6 +190,8 @@ impl Bluetooth {
         }
         if let Some(events) = events {
             self.input(app, events);
+            // An answer sends a call: shown as under way at once.
+            changed = true;
         }
         self.next(app);
         changed

@@ -212,6 +212,8 @@ impl Wifi {
         }
         if let Some(events) = events {
             self.input(app, events);
+            // An answer sends a call: shown as under way at once.
+            changed = true;
         }
         changed
     }
@@ -380,6 +382,10 @@ impl Wifi {
         if !open {
             self.failed = None;
             return;
+        }
+        // Ended for good (the service failed to come back): asked again.
+        if self.watch.is_none() {
+            self.watch = subscribe();
         }
         if self.scan.is_some() || !self.said.powered {
             return;

@@ -554,6 +554,11 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         lines == ["25"],
         "a press a quarter along the slider should set the monitor to 25 of 100: {lines:?}"
     );
+    // The monitor refuses the next level: the slider goes back to what it has.
+    shell.capture(&format!("chmod 444 {MONITOR}"))?;
+    click(qmp, SCREEN, (i32::try_from(left + 58 + 224 * 3 / 4)?, y), 1)?;
+    wait_for_shell_count(shell, "brightness: DP-1 25 %", 2)?;
+    shell.capture(&format!("chmod 644 {MONITOR}"))?;
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
 
@@ -564,7 +569,7 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     wait_for_shell_count(shell, "ControlCenter closed", closed + 2)?;
     say!(
         "  ok: with a monitor that can be set the control center has its slider, which set it \
-         to 25 %; without one it has none; a caller outside any session may not set it"
+         to 25 %, and back to 25 % when the monitor refused 75 %; without one it has none; a caller outside any session may not set it"
     );
     Ok(())
 }

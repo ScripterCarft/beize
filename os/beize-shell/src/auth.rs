@@ -388,6 +388,10 @@ impl Auth {
                 Ok(n) => {
                     let room = PASTE_BYTES - text.len();
                     text.extend_from_slice(&chunk[..n.min(room)]);
+                    // A source that never ends gives no more than fits.
+                    if text.len() == PASTE_BYTES {
+                        break;
+                    }
                 }
                 Err(rustix::io::Errno::AGAIN) => return,
                 Err(rustix::io::Errno::INTR) => continue,

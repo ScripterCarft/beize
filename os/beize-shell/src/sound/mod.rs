@@ -29,7 +29,7 @@ use std::os::fd::RawFd;
 use std::ptr;
 use std::time::Duration;
 
-use tracing::warn;
+use tracing::{info, warn};
 
 pub use mainloop::Wait;
 
@@ -181,6 +181,15 @@ impl Sound {
             } else {
                 warn!("sound: the server cannot be reached");
             }
+        }
+    }
+
+    /// The control center opens: a server that could not be reached is
+    /// tried again.
+    pub fn again(&mut self) {
+        if self.shared.context.is_null() {
+            info!("sound: trying the server again");
+            self.connect();
         }
     }
 

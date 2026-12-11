@@ -119,6 +119,8 @@ impl Brightness {
         let Some(line) = &mut self.line else {
             return;
         };
+        let asked = self.asked;
+        let mut failed = false;
         match line.take() {
             Ok(None) => return,
             Ok(Some(Ok(screens))) => {
@@ -130,14 +132,20 @@ impl Brightness {
             Ok(Some(Err(e))) => {
                 warn!("the brightness service: {e}");
                 self.next = None;
+                failed = true;
             }
             Err(e) => {
                 warn!("the brightness service: {e}");
                 self.line = None;
                 self.next = None;
+                failed = true;
             }
         }
         self.asked = None;
+        // The slider showed what was asked: what the monitor has instead.
+        if failed && asked == Some(Asked::Set) && self.open {
+            self.send(Asked::Level, &Call::Watch { more: false });
+        }
         self.go_on();
     }
 
@@ -175,6 +183,13 @@ impl Brightness {
     /// The control center opened or closed: opened, the level is read anew.
     pub fn browse(&mut self, open: bool) {
         self.open = open;
+        // A subscription that ended for good (the service failed to come
+        // back) is asked again as it opens: perhaps it is there now.
+        if open && self.watch.is_none() {
+            self.watch = beize_brightness::watch()
+                .inspect_err(|e| warn!("the brightness service: {e}"))
+                .ok();
+        }
         if open && self.watch.is_some() && self.asked.is_none() {
             self.send(Asked::Level, &Call::Watch { more: false });
         }

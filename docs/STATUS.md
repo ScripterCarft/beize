@@ -40,13 +40,12 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      nach dem anderen, fünf zugleich verbrauchen das Nutzungslimit). Offen, erst am Code nachprüfen, dann beheben:
      1. **Start**, offen: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
         ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
-     2. **Shell (als Nächstes):** „Connecting…“/„Joining…“ erscheint nicht sofort (`press`, `send`, `browse` melden keine Änderung);
-        ein Dienst, dessen Neuverbinden einmal scheitert, bleibt weg (beim Öffnen neu fragen); endloses Einfügen ins
-        Passwortfeld friert die Shell ein (`auth.rs`, `receive_paste`); scheitert ein `Set` der Helligkeit, neu lesen.
-     3. **Zwischenablage** leer, sobald die App endet (Mutter behält Text bis 4 MB; als sensibel Markiertes auslassen).
-     4. **WPA3** mit geändertem Router-Passwort: iwd fragt nach einem SAE-Fehlschlag nicht neu (`station.c`) und
+     2. **Zwischenablage (als Nächstes)** leer, sobald die App endet (Mutter behält Text bis 4 MB; als sensibel Markiertes auslassen).
+     3. **WPA3** mit geändertem Router-Passwort: iwd fragt nach einem SAE-Fehlschlag nicht neu (`station.c`) und
         nimmt das gespeicherte. Nicht im Dienst mit `Forget` vor `Connect`: das umginge polkits
         `io.beize.wireless.forget`. Eher ein iwd-Patch, der bei ausgelastetem Router das Selbstverbinden lässt.
+     Einmal unerklärt rot (11.12., Smoke `sound`, nicht wiederholt): `beize-wireless Watch` las eine verstümmelte
+     Zeile der Testkonsole; tritt es wieder auf, Ursache suchen.
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem
      Menü, relative-pointer und pointer-constraints für Spiele.
    - **Stufe 5:** genau ein Messbau vor Phase D: Ton, Bluetooth, WLAN (btmon, wpctl auf dem
