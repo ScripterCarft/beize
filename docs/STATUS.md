@@ -31,8 +31,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
 1. **ADR 0035 Stufe 4 zu Ende** (Board des Besitzers: ASUS ROG Strix Z790-F, ALC4080 per USB,
    AX211). Bausteine sind geprüft (`follow`, `Following`, `polkit::Check`; Gutachten 2.12. ganz
    eingearbeitet, kein zweites am Ende der Stufe).
-   - **4.6 Medien (in Arbeit):** ADR 0035 §5; MPRIS auf dem Sitzungsbus (dbus-broker je Nutzer), Kachel 2 × 2.
-   - **4.7 Helligkeit:** logind `SetBrightness`; für DDC/CI vorher libddcutil gegen eigenen Weg
+   - **4.7 Helligkeit (als Nächstes):** logind `SetBrightness`; für DDC/CI vorher libddcutil gegen eigenen Weg
      über `/dev/i2c-*` vergleichen.
    - **Stufe 5:** genau ein Messbau vor Phase D: Ton, Bluetooth, WLAN (btmon, wpctl auf dem
      Messzweig); AirPods (auch ihre Medientasten: AVRCP → uinput, ungeprüft); ob `intel/ibt-0040-0041` lädt.

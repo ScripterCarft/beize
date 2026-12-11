@@ -68,6 +68,9 @@ const GAP: f32 = tokens::INSET;
 /// round – and its symbol.
 const BUTTON: f32 = 11.0 * tokens::GRID;
 const SYMBOL: u32 = 5 * tokens::GRID as u32;
+/// The media player's square, an app's symbol or empty, as large as in
+/// the dock.
+const ARTWORK: f32 = 14.0 * tokens::GRID;
 /// A circle's symbol, larger: it fills its tile alone.
 const TOGGLE_SYMBOL: u32 = 7 * tokens::GRID as u32;
 /// Between a title and the line below it.
@@ -717,14 +720,22 @@ fn player(
     };
     let (x, top) = (r.x + SIDE, r.y + SIDE);
     match media.and_then(|m| m.icon.as_ref()) {
-        Some(icon) => scene.image(icon, x, top, BUTTON as u32),
+        Some(icon) => scene.image(icon, x, top, ARTWORK as u32),
         None => {
-            let centre = [x + BUTTON / 2.0, top + BUTTON / 2.0];
-            button(scene, centre, p.fill_chosen, "music-note", ink);
+            let square = Rect {
+                x,
+                y: top,
+                w: ARTWORK,
+                h: ARTWORK,
+            };
+            scene.rounded(square, ARTWORK / 4.0, p.fill_chosen);
         }
     }
+    // The lines stand on the buttons: an artist moves the title up, a title
+    // alone lies right above them.
     let room = r.w - 2.0 * SIDE;
-    let mut y = top + BUTTON + tokens::INSET / 2.0;
+    let mut y = media_buttons(r)[0][1] - SYMBOL as f32 / 2.0 - tokens::INSET / 2.0;
+    let mut lines = Vec::new();
     for (line, style) in [
         (title, style(tokens::TEXT, tokens::SEMIBOLD, ink)),
         (
@@ -736,9 +747,12 @@ fn player(
             continue;
         }
         let line = fitted(text, line, &style, room);
-        let line = text.layout(&line, &style, None);
-        scene.text(&line, x, y.round());
-        y += line.height() + LINE_GAP;
+        lines.push(text.layout(&line, &style, None));
+    }
+    for line in lines.iter().rev() {
+        y -= line.height();
+        scene.text(line, x, y.round());
+        y -= LINE_GAP;
     }
     let play = if media.is_some_and(|m| m.playing) {
         "pause-fill"
