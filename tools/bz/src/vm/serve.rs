@@ -4,14 +4,15 @@
 //! reaches it at `http://10.0.2.2:<port>/`.
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use super::machine::SLIRP_GATEWAY;
 
@@ -53,6 +54,32 @@ impl Drop for Server {
         // Wakes the accept loop so it sees the flag.
         let _ = TcpStream::connect(("127.0.0.1", self.port));
     }
+}
+
+/// The bytes the guest writes to the file `send` is told, one bash opens as a
+/// connection (`/dev/tcp/…`). For anything larger than a screen of text: the
+/// serial port costs the guest an exit a byte, and its interrupts come back
+/// to back – a picture of 1.2 MB as text held one of the guest's CPUs in
+/// the port's interrupt handler for over 21 s (#41).
+pub(super) fn receive(send: impl FnOnce(&str) -> Result<()>) -> Result<Vec<u8>> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    let taken = thread::spawn(move || -> io::Result<Vec<u8>> {
+        let (mut stream, _) = listener.accept()?;
+        stream.set_read_timeout(Some(Duration::from_secs(60)))?;
+        let mut data = Vec::new();
+        stream.read_to_end(&mut data)?;
+        Ok(data)
+    });
+    let sent = send(&format!("/dev/tcp/{SLIRP_GATEWAY}/{port}"));
+    // Ends the wait if the guest never connected.
+    let _ = TcpStream::connect(("127.0.0.1", port));
+    let data = taken
+        .join()
+        .ok()
+        .context("the thread receiving from the guest panicked")?;
+    sent?;
+    data.context("receiving from the guest")
 }
 
 /// Answers one GET request with the file it names, or 404.

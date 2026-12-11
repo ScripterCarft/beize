@@ -790,16 +790,12 @@ pub(super) fn screenshot(shell: &Shell, machine: &Machine) -> Result<(usize, usi
         .split_once(": ")
         .map(|(_, f)| f)
         .context("no file in the compositor's line")?;
-    let (status, lines) = shell.capture(&format!("base64 -w 76 '{file}'"))?;
-    ensure!(status == 0, "could not read {file}: {lines:?}");
-    // The kernel's console may cut into a line ("[   35.67] rcu: …"): base64
-    // has no `[`, the rest of the line is the kernel's; the PNG's checksums
-    // catch anything else.
-    let text: String = lines
-        .iter()
-        .map(|l| l.split('[').next().unwrap_or_default())
-        .collect();
-    let shot = Image::read_png(&base64(&text)?).context("reading the screenshot")?;
+    let png = crate::vm::serve::receive(|to| {
+        let (status, lines) = shell.capture(&format!("cat '{file}' > {to}"))?;
+        ensure!(status == 0, "could not read {file}: {lines:?}");
+        Ok(())
+    })?;
+    let shot = Image::read_png(&png).context("reading the screenshot")?;
     ensure!(
         (shot.width, shot.height) == (after.width, after.height),
         "the screenshot is {}x{}, the screen {}x{}",
@@ -816,30 +812,4 @@ pub(super) fn screenshot(shell: &Shell, machine: &Machine) -> Result<(usize, usi
         &machine.logs.join("screenshot-difference.ppm"),
     )?;
     Ok((shot.width, shot.height))
-}
-
-/// Decodes base64 (RFC 4648), as `base64` writes it.
-pub(super) fn base64(text: &str) -> Result<Vec<u8>> {
-    let value = |c: u8| -> Result<u32> {
-        Ok(match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => bail!("not base64: {:?}", char::from(c)),
-        }
-        .into())
-    };
-    let text = text.trim_end_matches('=').as_bytes();
-    let mut out = Vec::with_capacity(text.len() * 3 / 4);
-    for chunk in text.chunks(4) {
-        let mut n = 0;
-        for (i, &c) in chunk.iter().enumerate() {
-            n |= value(c)? << (18 - 6 * i);
-        }
-        let bytes = n.to_be_bytes();
-        out.extend_from_slice(&bytes[1..chunk.len()]);
-    }
-    Ok(out)
 }

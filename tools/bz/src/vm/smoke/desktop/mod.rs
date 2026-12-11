@@ -1056,14 +1056,6 @@ mod tests {
     }
 
     #[test]
-    fn decodes_base64() {
-        assert_eq!(base64("QmVpemU=").unwrap(), b"Beize");
-        assert_eq!(base64("QmVp").unwrap(), b"Bei");
-        assert_eq!(base64("QmU=").unwrap(), b"Be");
-        assert!(base64("Qm-p").is_err());
-    }
-
-    #[test]
     fn a_png_reads_back_as_written() {
         let file = std::env::temp_dir().join(format!("bz-png-{}.png", std::process::id()));
         let image = pattern(5, 3);
