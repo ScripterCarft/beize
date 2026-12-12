@@ -38,6 +38,7 @@ use std::os::fd::BorrowedFd;
 
 use beize_ui::dialog::{self, Dialog, Note};
 use beize_ui::field::Field;
+use beize_ui::text::printable;
 use beize_ui::{App, Appearance, Events, Overlay, WindowId};
 use beize_varlink::Secret;
 use beize_wireless::{Call, Connection, Network, Radio, Refused, Request, Security, Watch};
@@ -347,7 +348,7 @@ impl Wifi {
         };
         Row {
             target: Some(n.id.clone()),
-            label: n.name.clone(),
+            label: printable(&n.name),
             symbol: Some(symbol(n.signal)),
             on: n.connected && self.said.connection == Connection::Connected,
             state: state.filter(|s| !s.is_empty()).map(str::to_owned),
@@ -423,7 +424,7 @@ impl Wifi {
     /// A network's name, for a dialog.
     fn name(&self, id: &str) -> String {
         self.network(id)
-            .map_or_else(|| "the network".to_owned(), |n| n.name.clone())
+            .map_or_else(|| "the network".to_owned(), |n| printable(&n.name))
     }
 
     /// A network for the journal: a saved one by its name, another – a

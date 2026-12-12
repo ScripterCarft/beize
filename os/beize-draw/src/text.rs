@@ -213,6 +213,18 @@ fn unseen(text: &str, boxes: usize) -> Option<String> {
     (boxes > 0).then(|| format!("has {boxes} character(s) without a glyph"))
 }
 
+/// `text` from outside – a device's or a network's name – without the
+/// characters that would show nothing or a box in a line of the interface
+/// (`invisible`), as macOS shows such a name. The Corsair ST100's USB
+/// firmware names itself "Corsa\u{1C}ir … Outpu\u{1C}t", which ALSA,
+/// PipeWire and the sound module passed on: a box in "Output" (0.5.138,
+/// 0.5.139). Dropped, not made spaces: the control sits inside a word.
+pub fn printable(text: &str) -> String {
+    text.chars()
+        .filter(|&c| !invisible(c) && c != '\n' && c != '\t')
+        .collect()
+}
+
 /// A character that shows nothing, or something else, inside a line of the
 /// interface: controls but the line's breaks, soft hyphens, the zero-width
 /// space and non-joiner, the line and embedding marks, the byte order mark.
@@ -343,5 +355,15 @@ mod tests {
         assert!(unseen("Joe’s iPhone – 100 %\nnext line", 0).is_none());
         // An emoji sequence's joiner, a right-to-left mark: not invisible.
         assert!(unseen("👩\u{200D}💻 \u{200F}שלום", 0).is_none());
+    }
+
+    /// The ST100's name as its firmware says it (0.5.139, `usb 1-10.4.1`).
+    #[test]
+    fn a_name_from_outside_shows_without_its_controls() {
+        let name = printable("Corsair ST100 Headset Outpu\u{1C}t");
+        assert_eq!(name, "Corsair ST100 Headset Output");
+        assert_eq!(unseen(&name, 0), None);
+        assert_eq!(printable("Joe’s iPhone\n"), "Joe’s iPhone");
+        assert_eq!(printable("👩\u{200D}💻"), "👩\u{200D}💻");
     }
 }

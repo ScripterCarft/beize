@@ -876,7 +876,7 @@ unsafe fn sink_of(info: &ffi::SinkInfo) -> Option<Sink> {
                 continue;
             }
             if let (Some(name), Some(description)) = (text(port.name), text(port.description)) {
-                ports.push((name, description));
+                ports.push((name, beize_ui::text::printable(&description)));
             }
         }
     }
@@ -887,7 +887,10 @@ unsafe fn sink_of(info: &ffi::SinkInfo) -> Option<Sink> {
         .flatten();
     Some(Sink {
         index: info.index,
-        description: text(info.description).unwrap_or_else(|| name.clone()),
+        // What the device calls itself, shown as it is (`printable`).
+        description: beize_ui::text::printable(
+            &text(info.description).unwrap_or_else(|| name.clone()),
+        ),
         name,
         volume: info.volume,
         muted: info.mute != 0,
