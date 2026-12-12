@@ -7,32 +7,26 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (12.12.2026)
 
 - **M3 Compositor:** Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6. Letzter Messbau **0.5.138** (12.12., ausgewertet,
-  `~/hw-logs/results-20261212-185858`): Helligkeit, Updates mit neuen Benutzern, Ton auf allen
-  Ausgängen gingen. Belegt und behoben: (1) WLAN „Passwort falsch“ mit dem iPhone-Hotspot –
-  iwd prüfte das Confirm des Hotspots, scheiterte („SAE: Confirm could not be verified“) und
-  nannte das Protokollfehler statt falsches Passwort, fragte also nie neu (iwd-Patch 0002,
-  Smoke `wifi_changed` mit `sae_confirm_immediate=1`, ohne Patch rot). (2) AirPods „Couldn't
-  Connect“: ihr Schlüssel war weg (btmon: Link Key Reply → `Authentication Failure 0x05`,
-  BlueZ `br-connection-key-missing`; die AirPods waren am Etui neu gekoppelt). Kein neues SSP,
-  keine `Link Key Notification` für sie im ganzen Mitschnitt: das spätere „Connected“ war ein
-  Link ohne Verschlüsselung und ohne Profile (`Repeated Attempts 0x17`, 19:08:13–19:09:19).
-  Jetzt koppelt derselbe Druck neu (RemoveDevice, Pair, sobald gefunden, mit der Frage; Smoke
-  `lost_key` mit anderem Schlüssel als die Gegenseite), und ein Fehler zählt vor dem Link.
-  BlueZ selbst behält den Schlüssel (`device.c`), Android auch; was macOS und GNOME tun, ist
-  nicht belegt.
-  Die Abbrüche 0x14 kamen von den AirPods, kein 0x08: der Supervision Timeout war nicht
-  beteiligt, er bleibt. (3) Lautstärke und Tasten der AirPods: es war nie ein Profil verbunden
-  (kein AVDTP/AVRCP in btmon), der Regler stellte den EDIFIER (Shell „8 %/100 % on
-  EDIFIER“), Play/Pause im Log kam aus dem Kontrollzentrum – Folge von (2), kein eigener
-  Fehler; WirePlumber hat `bluez5.enable-hw-volume` an (Vorgabe). (4) Regler: Knopf auch in Ruhe,
-  Wert beim Ziehen (ADR 0035). (5) Kontrollzentrum: Klick daneben/Escape führt aus dem Modul
-  zurück zum Raster. Nicht belegt: das schwarze Kästchen in „Outpu▮t“ (in der VM sauber; jetzt
-  warnt jeder Text mit fehlender Glyphe oder unsichtbarem Zeichen im Journal, der Smoke prüft das).
-  Mikrofon: kein Fehler; der Besitzer nahm zweimal mit dem HyperX auf (Stern dort richtig), die
-  Aufnahmen haben Ton, nur ~30 dB leiser als `left-right.wav` bei EDIFIER auf 40 %; die Wahl
-  eines anderen Eingangs ist auf Hardware ungeprüft
-  (Smoke wählt den letzten von vier).
+  2560×1440 @ 240 Hz). `main` ist 0.6. Letzter Messbau **0.5.139** (12.12., ausgewertet 12.12.,
+  `~/hw-logs/results-20261212-221103`): WLAN fragt nach geändertem Hotspot-Passwort neu und
+  verbindet (iwd-Patch 0002 auf Hardware bestätigt); Ton über die AirPods, Play/Pause an ihnen
+  (18 Passthrough), Kontrollzentrum zurück zum Raster, Knopf/Zahl/Schatten abgenommen; jedes
+  Gerät behält seine Lautstärke (AirPods 91 % nach Neuverbinden, EDIFIER 100 %; WirePlumber), der
+  Regler folgt. Belegt und behoben:
+  (1) Das Kästchen in „Outpu▮t“: Die USB-Firmware des Corsair-ST100-Ständers nennt sich
+  „Corsa\x1Cir … Outpu\x1Ct“ (Kernel `usb 1-10.4.1`, ALSA, PipeWire geben es weiter, Journal
+  „holds the invisible U+001C“). Namen von außen (Ton, Bluetooth, WLAN) gehen jetzt durch
+  `beize_draw::text::printable`.
+  (2) AirPods neu koppeln: Die Absicht ging verloren, als der Besitzer das Modul verließ (`pair_found`
+  vergaß sie ohne Suche); die AirPods kamen als Fremde unter „Nearby“. Jetzt bleibt die Zeile unter
+  „My Devices“ mit „Pairing…“, und es koppelt, sobald eine Suche sie findet (Smoke `lost_key` geht
+  dafür aus dem Modul und wieder hinein, erst dann wird die Gegenseite sichtbar).
+  (3) Die Zahl am Regler kam beim Drücken ohne Ziehen nicht: Ein Druck, der den Wert nicht ändert,
+  zeichnete kein Bild. (4) Ändert sich ein Wert von selbst, gleitet der Regler (0,25 s), statt zu springen.
+  Kein Fehler: Die AirPods wurden lauter (btmon `SetAbsoluteVolume` bis 97 %, dann 91 %); das
+  Messskript suchte „Set Absolute Volume“ und zählte 0. Der ST100 ist ein Kopfhörer-Ständer, kein
+  Mikrofon; die Wahl eines anderen Eingangs geht auf Hardware (`wpctl`: Stern dort, Aufnahme von ihm).
+  Nicht gemessen: Weggehen (überall Empfang), Apples Wert (siehe Stufe 5).
 - **Fertig und auf Hardware abgenommen:** Animationen (ADR 0032, Werte von 0.5.131),
   Anmeldedialog (ADR 0031), Fokus (ADR 0030), Einrasten (0.5.134), Glas (B3.1, 0.5.133),
   Skalierung je Bildschirm (C0, ADR 0034). Fertig: Phase A, Phase B (B1, B3, B4), ADR 0035
@@ -71,7 +65,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem
      Menü, relative-pointer und pointer-constraints für Spiele.
-   - **Stufe 5, dritter Messbau 0.5.139** (baut die Hauptsitzung). Danach:
+   - **Stufe 5:** Messbau 0.5.139 ausgewertet. Offen danach:
      - **Selbst heilen** (Besitzer 12.12.: keine stillen Fehler): `beize-boot-health` prüft, dass
        jeder Benutzer aus `sysusers.d` existiert, legt fehlende an und sagt es im Journal; die
        Shell fragt einen abgestürzten Dienst auf Abruf (Helligkeit, WLAN) mit wachsender Pause
@@ -80,37 +74,16 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
        vorher BlueZ' `mgmt-tester`/`l2cap-tester` mit Patch 0005, neuer Testfall in `mgmt-tester`.
      - **iwd 0004/0005** (`~/upstream/vorgaenge/iwd-sae-ask-again/`): iwds Autotests laufen lassen,
        dann dem Besitzer zum Senden vorlegen.
-     Schritte am Rechner (Antenne dran, Update von 0.5.138 aus):
-     1. **WLAN:** iPhone-Hotspot (WPA3) verbinden, Passwort am iPhone ändern, verbinden: Beize fragt
-        neu, das neue Passwort verbindet (iwd „SAE: Confirm could not be verified“ darf vorher stehen).
-     2. **AirPods neu koppeln:** am Etui neu koppeln (Knopf, weißes Blinken), dann in Beize ein
-        Druck auf ihre Zeile: Shell „pairing … anew“, „Pairing…“, gekoppelt, kein „Couldn't
-        Connect“; der Ton geht auf sie (Shell „sound: … on AirPods“).
-     3. **AirPods spielen:** Lautstärke im Kontrollzentrum ändern: btmon `Set Absolute Volume`, sie
-        werden leiser/lauter, der Ton bleibt; Play/Pause und Lautstärke an den AirPods mit laufendem
-        Player (`beize-media-player`): wirkt, btmon zählt Passthrough. Vorher `ls -l /dev/uinput`
-        notieren.
-     4. **Mikrofon:** Ton-Modul, unter „Input“ das ST100 wählen; die Shell muss
-        „control center: input …“ sagen, `wpctl status` den Stern dort zeigen. Dann 5 s aufnehmen;
-        das Messskript gibt Quelle, Peak und RMS als MEASURE-Zeile aus (nicht das Gehör). Schließt
-        sich das Kontrollzentrum beim Klick, die Zeile „popup grab: a press outside ended it at …“
-        aus dem Journal des Compositors mitbringen.
-     5. **Kontrollzentrum:** Ton-Modul öffnen, daneben klicken: zurück zum Raster (schrumpft in die
-        Kachel), zweiter Klick schließt; dasselbe mit Escape. Regler: Knopf in Ruhe da, beim Ziehen
-        die Zahl darüber; mit oder ohne Schatten darunter entscheiden (`BUBBLE_SHADOW`).
-     6. **Bildschirmfoto** (Super+Shift+3) des offenen Ton-Moduls; steht „Output“ mit Kästchen da,
-        `journalctl --user -b -p warning -o cat | grep '^text '` mitbringen.
-     7. **Weggehen** mit verbundenen AirPods, bis sie abbrechen (in 0.5.138 ausgefallen): btmon
-        `Write Link Supervision Timeout` 5000 ms `Success`; Zeit vom Abreißen bis `Disconnect
-        Complete` etwa 5 s; Shell zeigt sie getrennt, Ton zurück auf dem EDIFIER.
-     8. **Apples Wert:** bluetoothd ohne Beizes Wert starten – `run0 mkdir -p
-        /run/systemd/system/bluetooth.service.d`, darin `override.conf` mit `[Service]`,
-        `ExecStart=`, `ExecStart=/usr/lib/bluetooth/bluetoothd` (ohne `-f`), dann
-        `run0 systemctl daemon-reload`, `run0 systemctl restart bluetooth`. Das iPhone in Beize
-        vergessen und am iPhone, neu koppeln (bei offenem Bluetooth-Modul); in btmon
-        `Link Supervision Timeout Changed` suchen (keins = Apple lässt 20 s). Danach den
-        Ordner in `/run` löschen und bluetooth neu starten. Wert in
-        `system/usr/lib/beize/bluetooth.conf` eintragen.
+     Für den nächsten Messbau (`hw-test.sh` auf dem Messzweig):
+     1. **AirPods neu koppeln** noch einmal (Etui-Knopf, dann ein Druck in Beize, das Modul dazwischen
+        verlassen): Zeile bleibt unter „My Devices“, „Pairing…“, dann verbunden.
+     2. **Weggehen** weiter als in 0.5.139 (dort überall Empfang): btmon `Disconnect Complete` etwa 5 s
+        nach dem Abreißen, Ton zurück auf dem EDIFIER.
+     3. Messzeilen: `AVRCP: SetAbsoluteVolume` zählen (so schreibt es btmon), nicht „Set Absolute Volume“.
+     4. **Apples Wert** neu messen. 0.5.139 maß nichts: Den Timeout setzt nur der Central eines Links
+        (Patch 0005: nur der Central darf); Beize war Central und schrieb auch ohne `-f` 5000 ms
+        (22:24:12, `def_br_lsto` bleibt im Kernel bis zum nächsten Setzen). Also die Verbindung **vom
+        iPhone aus** aufbauen (iPhone ist Central), in btmon `Link Supervision Timeout Changed` suchen.
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Bedienung erst
@@ -196,15 +169,18 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   ausblenden, Kachelinhalt überblenden – braucht Alpha je `GlassShape` im Compositor (Gutachten
   12.12.). Zurück aus dem Modul: die übrigen Kacheln kommen am Ende in einem Bild wieder; besser in
   der zweiten Hälfte des Schrumpfens einblenden (Gutachten 12.12., gleicher Weg).
-- Bluetooth, neu koppeln nach verlorenem Schlüssel: zwischen RemoveDevice und dem Finden ist das
-  Gerät nicht in der Liste; eine Platzhalter-Zeile mit „Pairing…“ und dem Hinweis, das Gerät
-  sichtbar zu machen, wäre besser (Gutachten 12.12.).
+- Bluetooth, neu koppeln nach verlorenem Schlüssel: die Zeile steht mit „Pairing…“; ein Hinweis,
+  das Gerät sichtbar zu machen (Etui-Knopf), wäre besser (Gutachten 12.12.).
 - Galerie-Zustand des WLAN-Moduls mit Netzen (heute nur ohne WLAN-Gerät, mit Ethernet; Netze
   zeigt der Smoke `radio`, aber ohne Bild).
 - Galerie wackelt (schon vor 0.5.139, auf 8209e7a nachgestellt): nach einigen Modulen geht ein
   Klick ins Kontrollzentrum daneben, ein Testfenster taucht kurz im Dock auf und wieder ab, das
   Kontrollzentrum schließt; mal beim Netzwerk-Modul, mal beim Ton-Modul im dunklen Durchgang.
 - Feinschliff für den neuen Chat (Besitzer 12.12.):
+  - Hover als ein System (Besitzer 12.12.): der Knopf des Reglers erst beim Überfahren, schnell
+    eingeblendet, beim Ziehen mit Rasterung; Dock-Vergrößerung beim Überfahren; alle Elemente
+    gleich. Gegen den Entscheid „Knopf auch in Ruhe“ (ADR 0035, 12.12.) abwägen: ohne Maus (Tastatur,
+    Touch) braucht der Wert einen sichtbaren Griff; Vorbild prüfen (macOS 26 zeigt ihn in Ruhe).
   - Regler mit leichter Rasterung (Detents) statt Gummi: wenige Rastpunkte (0, 50, 100, beim
     Monitor seine Strom-Grenze), schwach, nur langsam spürbar, Knopf pulsiert kaum merklich;
     Tastatur und Mausrad in Schritten, „Bewegung reduzieren“ ohne Puls; jeder Wert erreichbar.
@@ -215,25 +191,21 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
     Text, Wortlaut nach `D:\beize-ref\` und HIG.
   - Alle Texte des Kontrollzentrums prüfen und überarbeiten; mehr Tiefe und Materialität in allen
     Elementen, ohne Gummi.
-- **Messbau 0.5.139 getestet (12.12. abends), noch nicht ausgewertet**: Ergebnisse in
-  `~/hw-logs/results-20261212-221103` (zwei Bildschirmfotos, btmon, Aufnahme, answers.txt).
-  Der nächste Chat wertet aus. Dazu vom Besitzer nach dem Test:
+- Vom Besitzer nach Messbau 0.5.139 (erledigt seither: Zahl beim Drücken, Gleiten bei Änderung von
+  selbst; jedes Gerät behält seine Lautstärke schon):
   - Das Kontrollzentrum erscheint, während Elemente noch nachladen: Es soll erst mit dem fertigen
-    ersten Bild erscheinen (der Zustand wird ohnehin im Hintergrund verfolgt), ohne Verzögerung.
-    Geschwindigkeit und Effizienz sind dem Besitzer wichtig.
+    ersten Bild erscheinen, ohne Verzögerung. Was nachlud, ist nicht belegt (das Journal zeigt es
+    nicht); Kandidat war die Helligkeit, die bei jedem Öffnen neu gelesen wird – sie gleitet jetzt
+    statt zu springen. Beim nächsten Messbau fragen, was genau, oder mit langsamen Animationen filmen.
   - Das Schließen eines Moduls ist viel zu langsam, und danach ist die Kachel kurz leer: Das Modul
     soll schneller und ohne leeren Moment in seine Kachel schmelzen; das Raster blendet schon
     während des Schrumpfens ein, wie bei Apple (siehe oben: Alpha je `GlassShape`).
-  - Die Zahl am Regler erscheint nicht, wenn man den Knopf nur drückt und hält, ohne zu ziehen:
-    Sie soll schon beim Drücken kommen.
-  - Merkt sich jedes Gerät seine Lautstärke (AirPods 60 %, EDIFIER 100 %), und folgt der Regler beim
-    Wechsel? Prüfen (WirePlumber merkt sie sich je Gerät, wenn sein Zustand bleibt), sonst bauen.
-  - Ändert sich ein Wert von selbst (Monitor, Gerätewechsel, Tasten der AirPods, Tastatur), gleitet
-    der Regler sanft vom alten zum neuen Wert, statt zu springen.
   - Lautstärke-Anzeige bei geschlossenem Kontrollzentrum: Ändert sich die Lautstärke, erscheint kurz
     ein kleines, modernes Glas-Popup mit Lautsprecher-Symbol, Regler (gleitet vom alten zum neuen
     Wert) und der Zahl, dann blendet es aus. Wie macOS 26s Anzeige oben rechts unter der Menüleiste
     (Ort und Form an `D:\beize-ref\` und HIG prüfen); dasselbe für die Helligkeit.
+  - Beim Trennen der AirPods springt die Vorgabe kurz über den HyperX (47 %) zum EDIFIER (WirePlumber
+    wählt neu); mit dem Gleiten sieht man es kaum, prüfen, ob die Shell Zwischenstände zeigen muss.
 - Zur Entscheidung des Besitzers: Tinte der transparenten Menüleiste (weiß auf hellem Grund
   2,3 : 1, bewusst wie macOS, ADR 0028 §3).
 - **Liquid Glass im Dock** (Besitzer 10.12.): echt, mit Brechung, Spiegelung und Einfärbung, kein
