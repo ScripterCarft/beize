@@ -120,18 +120,19 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
     );
-    // polkit asks for the owner's password eight times: run0 to mount the
+    // polkit asks for the owner's password nine times: run0 to mount the
     // test medium and bring up Bluetooth and Wi-Fi test devices, to call
     // the Wi-Fi service outside any session (`radio::wifi`), to slow udev
     // down for systemd-rfkill (`radio::switch_off`), to start the WPA3 access point
-    // (`radio::wifi_changed`), to release
+    // (`radio::wifi_changed`), to give Beize another Bluetooth key
+    // (`lost_key`), to release
     // the sound card's driver, and to bind it again; and powering off for
     // the file system's error, the restart – the serial console's session is not the seat's active
     // one (the desktop on tty1 is), and logind's power-off asks such a
     // session for an administrator.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 8]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 9]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -349,6 +350,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // light/dark, volume.
     volume(shell, qmp)?;
     bluetooth(shell, qmp)?;
+    lost_key(shell, qmp)?;
     radio::wifi_join(shell, qmp)?;
     radio::wifi_changed(shell)?;
     media(shell, qmp)?;
@@ -357,14 +359,17 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     input(shell, qmp)?;
 
     // All of it without a warning: no plugin missing, no request refused.
+    // Without the time of `lost_key`, whose failures are made.
+    let units = radio::UNITS
+        .iter()
+        .map(|unit| format!("+ _SYSTEMD_UNIT={unit} "))
+        .collect::<String>();
     let (_, lines) = shell.capture(&format!(
-        "journalctl -b -p warning -o cat --no-hostname _SYSTEMD_USER_UNIT=pipewire.service \
-         + _SYSTEMD_USER_UNIT=pipewire-pulse.service + _SYSTEMD_USER_UNIT=wireplumber.service \
-         {} | sed 's/^/BEIZE-WARNING /'",
-        radio::UNITS
-            .iter()
-            .map(|unit| format!("+ _SYSTEMD_UNIT={unit} "))
-            .collect::<String>()
+        "w() {{ journalctl -b -p warning -o cat --no-hostname \"$@\" \
+         _SYSTEMD_USER_UNIT=pipewire.service + _SYSTEMD_USER_UNIT=pipewire-pulse.service \
+         + _SYSTEMD_USER_UNIT=wireplumber.service {units}; }}; \
+         {{ w --until=@$(sed -n 1p {LOST_KEY_TIMES}); w --since=@$(sed -n 2p {LOST_KEY_TIMES}); }} \
+         | sed 's/^/BEIZE-WARNING /'"
     ))?;
     let warnings: Vec<&String> = lines
         .iter()
@@ -502,10 +507,12 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-/// Two microphones that come – virtual sources, as PipeWire's own recipe
+/// Four microphones that come – virtual sources, as PipeWire's own recipe
 /// makes them – are listed among the sound's inputs; with the first
-/// recording, a press on the second's row makes it the input: the server's
-/// default source, as the shell says.
+/// recording, a press on the last one's row makes it the input: the
+/// server's default source, as the shell says. Four, so that the module is
+/// taller than the grid and the control center grows, as on the owner's
+/// computer with five outputs (0.5.138: no press on an input arrived).
 fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let before = said_input(shell, " of ")?;
     let inputs: usize = before
@@ -513,7 +520,7 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         .next()
         .and_then(|n| n.parse().ok())
         .with_context(|| format!("the shell's inputs are no number: {before}"))?;
-    for name in ["A", "B"] {
+    for name in ["A", "B", "C", "D"] {
         pactl(
             shell,
             &format!(
@@ -524,11 +531,11 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         )?;
     }
     pactl(shell, "set-default-source beize-microphone-A")?;
-    // Both listed before the module opens: the last row is the second.
-    let listed = said_input(shell, &format!("Microphone-A of {}", inputs + 2))?;
+    // All listed before the module opens: the last row is the last.
+    let listed = said_input(shell, &format!("Microphone-A of {}", inputs + 4))?;
     // The sound's module: the button at the end of the sound tile, the
     // fourth row (`volume`). Its rows: "Output", the outputs, "Input", the
-    // inputs – the second microphone, the last to come, the last.
+    // inputs – the last microphone to come, the last.
     let (_, button) = bar_buttons(shell)?;
     let opened = shell_count(shell, "ControlCenter open")?;
     click(qmp, SCREEN, button, 1)?;
@@ -550,18 +557,47 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         i32::try_from(MENU_BAR)? + row.1,
     );
     click(qmp, SCREEN, at, 1)?;
-    let said = said_input(shell, "Microphone-B of ")?;
+    let said = said_input(shell, "Microphone-D of ")?;
     let (_, lines) = shell.capture(&format!("{PACTL} get-default-source"))?;
     ensure!(
-        lines.iter().any(|l| l == "beize-microphone-B"),
-        "a press on the second microphone should make it the server's input: {lines:?} \
+        lines.iter().any(|l| l == "beize-microphone-D"),
+        "a press on the last microphone should make it the server's input: {lines:?} \
          (the shell: {listed}, then {said})"
     );
-    let closed = shell_count(shell, "ControlCenter closed")?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
     say!(
-        "  ok: the sound's module listed both microphones; a press made the second the input: {said}"
+        "  ok: the sound's module, grown taller than the grid, listed the microphones; a press made the last the input: {said}"
+    );
+    // A press beside the control center takes the module back to the grid,
+    // as macOS'; only the next one closes it. Escape does the same.
+    let closed = shell_count(shell, "ControlCenter closed")?;
+    let back = "control center: back from module Outputs";
+    let backs = shell_count(shell, back)?;
+    let beside = (i32::try_from(left)? - 300, at.1);
+    click(qmp, SCREEN, beside, 1)?;
+    wait_for_shell_count(shell, back, backs + 1)?;
+    ensure!(
+        shell_count(shell, "ControlCenter closed")? == closed,
+        "a press beside the control center should take its module back, not close it"
+    );
+    click(qmp, SCREEN, beside, 1)?;
+    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+    let opened = shell_count(shell, "ControlCenter open")?;
+    click(qmp, SCREEN, button, 1)?;
+    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    let shown = shell_count(shell, "control center: module Outputs shown")?;
+    click(qmp, SCREEN, outputs, 1)?;
+    wait_for_shell_count(shell, "control center: module Outputs shown", shown + 1)?;
+    keys(qmp, &["esc"])?;
+    wait_for_shell_count(shell, back, backs + 2)?;
+    ensure!(
+        shell_count(shell, "ControlCenter closed")? == closed + 1,
+        "Escape should take the module back first, not close the control center"
+    );
+    keys(qmp, &["esc"])?;
+    wait_for_shell_count(shell, "ControlCenter closed", closed + 2)?;
+    say!(
+        "  ok: a press beside the control center or Escape took the module back to the grid, \
+         a second one closed it"
     );
     let (status, lines) = shell.capture(&format!(
         "{PACTL} list short modules | grep module-null-sink | cut -f1 \
@@ -701,6 +737,100 @@ fn supervision_timeout(shell: &Shell) -> Result<()> {
     );
     Ok(())
 }
+
+/// The other side holds another key than Beize – as the AirPods, reset
+/// and paired anew, in 0.5.138: the controller's Authentication Failure,
+/// BlueZ' `br-connection-key-missing` –: one press on its row in the shell
+/// pairs it anew, with the usual question, and it is connected again; no
+/// "Couldn't Connect" in between. btvirt pairs by itself when the other
+/// side has no key at all, so Beize's stored key is changed instead, with
+/// bluetoothd stopped; the other side's agent comes again after it.
+fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    const ANEW: &str = "Bluetooth: pairing beize anew, it lost Beize's key";
+    // btvirt's controllers always give 000000 (`btdev.c`).
+    const ASKED: &str = "Bluetooth dialog: confirm 000000";
+    shell.capture(&format!("date +%s.%N > {LOST_KEY_TIMES}"))?;
+    let readies = shell
+        .capture(&format!(
+            "journalctl --user -b -u {PEER_UNIT} -o cat | grep -c '^BEIZE-PEER ready'"
+        ))?
+        .1
+        .first()
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(0);
+    let (_, lines) = shell.capture(&format!(
+        "d=$(busctl tree org.bluez --list | grep '^{OURS}/dev_' | head -n 1); \
+         busctl call org.bluez $d org.bluez.Device1 Disconnect; \
+         for i in $(seq 100); do busctl get-property org.bluez $d org.bluez.Device1 Connected \
+         | grep -q false && break; sleep 0.2; done; \
+         ours=$(busctl get-property org.bluez {OURS} org.bluez.Adapter1 Address | cut -d '\"' -f 2); \
+         theirs=$(busctl get-property org.bluez $d org.bluez.Device1 Address | cut -d '\"' -f 2); \
+         systemctl --user stop {PEER_UNIT}; systemctl --user reset-failed {PEER_UNIT} 2>/dev/null; \
+         run0 sh -c \"systemctl stop bluetooth && sed -i '/^\\[LinkKey\\]/,/^\\[/ \
+         s/^Key=.*/Key=00112233445566778899AABBCCDDEEFF/' /var/lib/bluetooth/$ours/$theirs/info \
+         && systemctl start bluetooth\" && \
+         for i in $(seq 100); do busctl get-property org.bluez {THEIRS} org.bluez.Adapter1 Powered \
+         2>/dev/null | grep -q true && break; sleep 0.2; done; \
+         systemd-run --user --quiet --unit={PEER_UNIT} {PEER} {THEIRS}; \
+         for i in $(seq 300); do [ $(journalctl --user -b -u {PEER_UNIT} -o cat \
+         | grep -c '^BEIZE-PEER ready') -gt {readies} ] && break; sleep 0.2; done; \
+         busctl set-property org.bluez {THEIRS} org.bluez.Adapter1 Discoverable b true && \
+         echo FORGOTTEN"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "FORGOTTEN"),
+        "could not give Beize another key than the other side's: {lines:?}"
+    );
+    let anew = shell_count(shell, ANEW)?;
+
+    let opened = shell_count(shell, "ControlCenter open")?;
+    let modules = shell_count(shell, "control center: module Devices")?;
+    let asked = shell_count(shell, ASKED)?;
+    let answered = shell_count(shell, "Bluetooth answered: yes")?;
+    let dialogs = compositor_count(shell, "animation: dialog appeared")?;
+    let (_, button) = bar_buttons(shell)?;
+    click(qmp, SCREEN, button, 1)?;
+    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
+    let left = SCREEN.0 - BAR_MARGIN - width;
+    let tile = (
+        i32::try_from(left + 2 * CONTROL_CENTER_TILE)?,
+        i32::try_from(
+            MENU_BAR + 2 * CONTROL_CENTER_GAP + CONTROL_CENTER_TILE + CONTROL_CENTER_TILE / 2,
+        )?,
+    );
+    click(qmp, SCREEN, tile, 1)?;
+    wait_for_shell_count(shell, "control center: module Devices", modules + 1)?;
+    // Its rows: the heading "My Devices", then hci1.
+    let rows = rows_said(shell, 2)?;
+    let at = (
+        i32::try_from(left)? + rows[1].0,
+        i32::try_from(MENU_BAR)? + rows[1].1,
+    );
+    click(qmp, SCREEN, at, 1)?;
+    // One press: the shell forgets the old key and pairs anew.
+    wait_for_shell_count(shell, ANEW, anew + 1)?;
+    wait_for_shell_count(shell, ASKED, asked + 1)?;
+    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
+    keys(qmp, &["ret"])?;
+    wait_for_shell_count(shell, "Bluetooth answered: yes", answered + 1)?;
+    let said = bluetooth_said(shell, "on", "(Connected)")?;
+    ensure!(
+        !said.contains("Couldn't"),
+        "after pairing anew the device should be connected, nothing failed: {said}"
+    );
+    // The failures it was made for warn in bluetoothd's journal: the
+    // check for warnings at the end leaves this out.
+    shell.capture(&format!("date +%s.%N >> {LOST_KEY_TIMES}"))?;
+    say!(
+        "  ok: with another key than the other side's, one press paired it anew and connected \
+         it: {said}"
+    );
+    Ok(())
+}
+
+/// When `lost_key` began and ended, a line each.
+const LOST_KEY_TIMES: &str = "/tmp/beize-lost-key";
 
 /// Bluetooth in the shell: hci1 found, paired with the same code on both
 /// sides, trusted and connected; switched off and on with the tile's button.

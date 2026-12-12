@@ -27,6 +27,21 @@
 //! device shows the same code, whether a device may pair, its PIN or code;
 //! a code to type on a keyboard shows until the pairing ends.
 //!
+//! A device is shown connected only while nothing failed since it last
+//! connected: a Connect that failed may leave the link up without any of
+//! its profiles – the AirPods in 0.5.138 stayed linked for a minute after
+//! BlueZ' `br-connection-refused`, playing nothing – and the tile, the list
+//! and the sound must not tell three stories. One whose link key the device
+//! lost (it was reset or paired anew elsewhere – the AirPods in 0.5.138:
+//! BlueZ' `br-connection-key-missing`, the controller's Authentication
+//! Failure on Beize's key) is paired anew by the same press that tried to
+//! connect it: the old key forgotten, then paired once the search finds it,
+//! with the usual question (the owner, 12.12.: one press). Only after the
+//! user's press, never on a connection the device began – a device that
+//! merely claims the address must not make Beize forget a pairing on its
+//! own (Android keeps the bond on an authentication failure,
+//! `btif_dm_auth_cmpl_evt`).
+//!
 //! The journal: what the list shows, once each time it changes, the names
 //! of the user's own devices, but of nearby ones – other people's – only
 //! how many.
@@ -111,6 +126,49 @@ impl fmt::Display for Now {
     }
 }
 
+/// What last failed for a device: shown in its row until it is tried again,
+/// connects anew or the list closes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Failure {
+    Pair,
+    Connect,
+    /// It lost Beize's key and is paired anew: until BlueZ forgets it, its
+    /// link without a key is no connection.
+    Anew,
+}
+
+/// BlueZ' message when the device refused the link key it had (`device.c`,
+/// `ERR_BREDR_CONN_KEY_MISSING`).
+const KEY_MISSING: &str = "br-connection-key-missing";
+
+struct Failed {
+    path: String,
+    failure: Failure,
+    /// The link went down since: a link that comes up after it is a new
+    /// connection, which ends the failure.
+    went_down: bool,
+}
+
+/// A device's state at its row's end and whether it shows connected – the
+/// one judgement the tile, the list and the journal share.
+fn shown(d: &Device, failure: Option<Failure>) -> (Option<String>, bool) {
+    let state = match (d.doing, failure) {
+        (Some(Doing::Pairing), _) => Some("Pairing…".to_owned()),
+        (Some(Doing::Connecting), _) => Some("Connecting…".to_owned()),
+        (Some(Doing::Disconnecting), _) => Some("Disconnecting…".to_owned()),
+        (None, Some(Failure::Pair)) => Some("Couldn't Pair".to_owned()),
+        (None, Some(Failure::Connect)) => Some("Couldn't Connect".to_owned()),
+        (None, Some(Failure::Anew)) => Some("Pairing…".to_owned()),
+        (None, None) if d.connected && d.paired => Some(match d.battery {
+            Some(percent) => format!("{percent} %"),
+            None => "Connected".to_owned(),
+        }),
+        (None, None) => None,
+    };
+    let connected = d.connected && d.paired && failure.is_none();
+    (state, connected)
+}
+
 /// The question on screen.
 struct Asking {
     ask: Ask,
@@ -125,9 +183,8 @@ pub struct Bluetooth {
     bluez: Option<Bluez>,
     waiting: VecDeque<Ask>,
     asking: Option<Asking>,
-    /// What last failed for a device, said in its row until it is tried
-    /// again or the list closes.
-    failed: Vec<(String, Doing)>,
+    /// What last failed for a device (`Failed`).
+    failed: Vec<Failed>,
 }
 
 impl Bluetooth {
@@ -227,7 +284,7 @@ impl Bluetooth {
         paired.sort_by(|a, b| a.alias.cmp(&b.alias));
         let connected = paired
             .iter()
-            .filter(|d| d.connected)
+            .filter(|d| shown(d, self.failure(&d.path)).1)
             .map(|d| d.alias.clone())
             .collect();
         let mut rows = Vec::new();
@@ -265,27 +322,22 @@ impl Bluetooth {
 
     /// A device's row.
     fn row(&self, d: &Device) -> Row {
-        let failed = self.failed.iter().find(|(p, _)| *p == d.path).map(|f| f.1);
-        let state = match (d.doing, failed) {
-            (Some(Doing::Pairing), _) => Some("Pairing…".to_owned()),
-            (Some(Doing::Connecting), _) => Some("Connecting…".to_owned()),
-            (Some(Doing::Disconnecting), _) => Some("Disconnecting…".to_owned()),
-            (None, _) if d.connected && d.paired => Some(match d.battery {
-                Some(percent) => format!("{percent} %"),
-                None => "Connected".to_owned(),
-            }),
-            (None, Some(Doing::Pairing)) => Some("Couldn't Pair".to_owned()),
-            (None, Some(_)) => Some("Couldn't Connect".to_owned()),
-            (None, None) => None,
-        };
+        let (state, on) = shown(d, self.failure(&d.path));
         Row {
             target: Some(d.path.clone()),
             label: d.alias.clone(),
             symbol: Some(symbol(d.icon.as_deref())),
-            on: d.connected && d.paired,
+            on,
             state,
             heading: false,
         }
+    }
+
+    fn failure(&self, path: &str) -> Option<Failure> {
+        self.failed
+            .iter()
+            .find(|f| f.path == path)
+            .map(|f| f.failure)
     }
 
     /// The tile's button, as GNOME's: off blocks the radio in rfkill, which
@@ -319,11 +371,16 @@ impl Bluetooth {
             return;
         }
         let (paired, connected, alias) = (d.paired, d.connected, d.alias.clone());
-        self.failed.retain(|(p, _)| p != path);
+        let failure = self
+            .failed
+            .iter()
+            .find(|f| f.path == *path)
+            .map(|f| f.failure);
+        self.failed.retain(|f| f.path != *path);
         if !paired {
             info!("Bluetooth: pairing a nearby device");
             bluez.pair(path);
-        } else if connected {
+        } else if connected && failure.is_none() {
             info!("Bluetooth: disconnecting {alias}");
             bluez.disconnect(path);
         } else {
@@ -373,6 +430,18 @@ impl Bluetooth {
     fn happened(&mut self, app: &mut App, event: Event) -> bool {
         match event {
             Event::Changed => {
+                // A link that came up again after it went down is a new
+                // connection: what failed before is over.
+                if let Some(bluez) = &self.bluez {
+                    self.failed.retain_mut(|f| match bluez.device(&f.path) {
+                        Some(d) if d.connected => !f.went_down,
+                        Some(_) => {
+                            f.went_down = true;
+                            true
+                        }
+                        None => false,
+                    });
+                }
                 // A code to type shows until its device is paired.
                 if let Some(bluez) = &self.bluez {
                     let paired: Vec<String> = bluez
@@ -417,12 +486,40 @@ impl Bluetooth {
                 result,
             } => {
                 let name = self.name(&device);
-                self.failed.retain(|(p, _)| *p != device);
+                self.failed.retain(|f| f.path != device);
                 match result {
                     Ok(()) => info!("Bluetooth: {doing:?} {name}: done"),
                     Err(e) => {
                         info!("Bluetooth: {doing:?} {name}: {e}");
-                        self.failed.push((device.clone(), doing));
+                        // The device lost Beize's key: forget it and pair
+                        // anew, in the same press (a Connect is always one).
+                        if doing == Doing::Connecting
+                            && e.message == KEY_MISSING
+                            && let Some(bluez) = &mut self.bluez
+                        {
+                            info!("Bluetooth: pairing {name} anew, it lost Beize's key");
+                            bluez.pair_anew(&device);
+                            self.failed.push(Failed {
+                                path: device.clone(),
+                                failure: Failure::Anew,
+                                went_down: false,
+                            });
+                            return true;
+                        }
+                        let failure = match doing {
+                            Doing::Pairing => Failure::Pair,
+                            _ => Failure::Connect,
+                        };
+                        let went_down = self
+                            .bluez
+                            .as_ref()
+                            .and_then(|b| b.device(&device))
+                            .is_none_or(|d| !d.connected);
+                        self.failed.push(Failed {
+                            path: device.clone(),
+                            failure,
+                            went_down,
+                        });
                     }
                 }
                 if doing == Doing::Pairing {
@@ -665,6 +762,46 @@ fn answered(reply: &Reply) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failed Connect that left the link up shows as failed, not
+    /// connected, in the row and the tile alike (0.5.138: the AirPods
+    /// "Connected" with no profile for a minute).
+    #[test]
+    fn a_failure_outranks_a_link_without_profiles() {
+        let d = Device {
+            path: "/org/bluez/hci0/dev_30_0E_43_3A_DD_2B".into(),
+            adapter: "/org/bluez/hci0".into(),
+            alias: "AirPods Pro".into(),
+            named: true,
+            icon: Some("audio-headphones".into()),
+            paired: true,
+            connected: true,
+            battery: None,
+            doing: None,
+        };
+        assert_eq!(shown(&d, None), (Some("Connected".into()), true));
+        assert_eq!(
+            shown(&d, Some(Failure::Connect)),
+            (Some("Couldn't Connect".into()), false)
+        );
+        let down = Device {
+            connected: false,
+            ..d.clone()
+        };
+        assert_eq!(
+            shown(&d, Some(Failure::Anew)),
+            (Some("Pairing…".into()), false)
+        );
+        assert_eq!(shown(&down, None), (None, false));
+        let connecting = Device {
+            doing: Some(Doing::Connecting),
+            ..d
+        };
+        assert_eq!(
+            shown(&connecting, Some(Failure::Connect)),
+            (Some("Connecting…".into()), false)
+        );
+    }
 
     #[test]
     fn a_code_is_six_digits() {

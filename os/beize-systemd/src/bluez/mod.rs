@@ -111,6 +111,9 @@ pub struct Bluez {
     next_ask: u32,
     /// The adapter searching and visible for an open list.
     browsing: Option<String>,
+    /// A device forgotten to be paired anew (`pair_anew`): paired as soon
+    /// as the search finds it, while the list is open.
+    pair_when_found: Option<String>,
 }
 
 impl Bluez {
@@ -127,6 +130,7 @@ impl Bluez {
             asks: Vec::new(),
             next_ask: 1,
             browsing: None,
+            pair_when_found: None,
         })
     }
 
@@ -203,6 +207,7 @@ impl Bluez {
                 BusEvent::Call(call) => self.asked(call, &mut events),
             }
         }
+        self.pair_found();
         if changed {
             events.insert(0, Event::Changed);
         }
@@ -249,6 +254,47 @@ impl Bluez {
         );
         self.set(adapter, ADAPTER, "Discoverable", Value::Bool(true));
         self.browsing = Some(adapter.to_owned());
+    }
+
+    /// Pairs `device` anew: its old pairing – a link key the device no
+    /// longer has – is forgotten (`Adapter1.RemoveDevice`), and the device
+    /// is paired once the search finds it again, which needs it to be
+    /// pairable (AirPods: the case open, its button held). Only while the
+    /// list is open (`browse`).
+    pub fn pair_anew(&mut self, device: &str) {
+        let Some(adapter) = self.objects().device(device).map(|d| d.adapter.clone()) else {
+            return;
+        };
+        if self.call(
+            (BLUEZ, &adapter, ADAPTER),
+            "RemoveDevice",
+            &[Value::path(device)],
+            Wait::Default,
+            Call::Other("RemoveDevice"),
+        ) {
+            self.pair_when_found = Some(device.to_owned());
+        }
+    }
+
+    /// The device to pair anew, once it is there unpaired.
+    fn pair_found(&mut self) {
+        let Some(path) = &self.pair_when_found else {
+            return;
+        };
+        if self.browsing.is_none() {
+            self.pair_when_found = None;
+            return;
+        }
+        if self
+            .objects()
+            .device(path)
+            .is_some_and(|d| !d.paired && d.doing.is_none())
+        {
+            let path = path.clone();
+            self.pair_when_found = None;
+            tracing::info!("Bluetooth: found again, pairing");
+            self.pair(&path);
+        }
     }
 
     /// Pairs `device`, then trusts and connects it.
