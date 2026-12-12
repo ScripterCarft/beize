@@ -31,6 +31,9 @@ Diese Datei gilt für alle, die an Beize arbeiten, mit oder ohne Claude. Immer z
   an (ADR 0035 §6.3). Jede Funktion mit Rechten bekommt eine Tabelle: Aktion, wer, Nachfrage?
 - **Gestaltung:** Claude entscheidet selbst, mit Begründung und Vorbild; der Besitzer nimmt auf
   Hardware ab. Ein System aus wenigen Grundwerten, keine Effekte, keine Apple-Icons.
+- **Ausgewogen statt maximal** (Besitzer 12.12.): erst das Ergebnis (gut bedienbar, elegant), dann
+  der einfachste und effizienteste Weg dorthin; nichts Teures für das letzte Prozent Aussehen. Jede
+  sichtbare Änderung mit Zahlen aus dem Pacing-Log (CPU, GPU, Anteil der Bildzeit); alte PCs zählen.
 - **Hilfs-Agenten sparsam:** einer prüft gegen, wenn ein Teil fertig ist (`.claude/agents/`).
 - **Doku:** ersetzen, nicht anhängen; jede Sache an einer Stelle; vor dem Aufhören `docs/STATUS.md`
   aktuell. Wissen gehört ins Repo, nicht in Chats oder ein Gedächtnis.
