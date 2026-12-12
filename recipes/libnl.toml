@@ -1,0 +1,31 @@
+# libnl, the netlink library, for the smoke test's hostapd only (WPA3:
+# iwd's access point mode knows no SAE). Static and built only: hostapd
+# links it in, nothing in the image uses it – iwd speaks netlink through
+# ell. Without its command line tools.
+name = "libnl"
+version = "3.12.0"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 1684 }
+url = "https://github.com/thom311/libnl/releases/download/libnl3_12_0/libnl-{version}.tar.gz"
+sha256 = "fc51ca7196f1a3f5fdf6ffd3864b50f4f9c02333be28be4eeca057e103c0dd18"
+signature = "https://github.com/thom311/libnl/releases/download/libnl3_12_0/libnl-{version}.tar.gz.sig"
+keyring = "libnl"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --sysconfdir=/etc \
+  --disable-shared --enable-static --with-pic --disable-cli --disable-debug
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+# Its tables of traffic classes and packet locations, for tc's tools only.
+rm -r "$PKG/etc"
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-11).
+license = "LGPL-2.1-only"
+cpe = ["cpe:2.3:a:libnl_project:libnl"]

@@ -37,6 +37,7 @@ Prüfen aller Quellen: `./bz verify`
 | `gmp` | Niels Möller | `343C 2FF0 FBEE 5EC2 EDBE F399 F359 9FF8 28C6 7298` | GNU-Keyring |
 | `grep` | Jim Meyering | `155D 3FC5 00C8 3448 6D1E EA67 7FD9 FCCB 000B EEEE` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
 | `gzip` | Jim Meyering | `155D 3FC5 00C8 3448 6D1E EA67 7FD9 FCCB 000B EEEE` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
+| `hostapd` | Jouni Malinen (hostapd-Maintainer) | `EC4A A0A9 91A5 F246 4582 D52D 2B6E F432 EFC8 95FA` (DSA) | keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys` |
 | `intel-microcode` | Intel signiert weder Archive noch Tags oder Commits (geprüft 2026-10-10) | Archiv per SHA-256 gepinnt; jedes Microcode-Update trägt Intels Signatur, die die CPU vor dem Einspielen prüft |
 | `inter` | Inter signiert weder Releases noch Tags (geprüft 2026-10-22) | Schriftdatei per SHA-256 gepinnt; vom Release-Tag, byte-gleich mit der im Release-Archiv |
 | `iproute2` | Stephen Hemminger | `9F6F C345 B05B E7E7 66B8 3C8F 80A7 7F60 95CD E47E` | keyserver.ubuntu.com; deckungsgleich mit dem pgpkeys-Repository von kernel.org und Arch Linux' `validpgpkeys`; signiert das unkomprimierte Archiv, seit 7.3.0 mit dem Unterschlüssel `110B 8614 708F 62B8 3DD1 9F23 F028 172E C6AE B2B3` (2026-10-14, bis 2028-10-13) |
@@ -51,6 +52,7 @@ Prüfen aller Quellen: `./bz verify`
 | `libffi` | libffi signiert weder Archive noch Tags (geprüft 2026-10-11) | Archiv per SHA-256 gepinnt; dasselbe, aus dem Arch Linux baut |
 | `libinput` | Peter Hutterer (Red Hat; signiert libinput und libevdev). Alter DSA-1024-Schlüssel von 2003 – schwächer als heute üblich, aber der einzige, mit dem Upstream signiert; Arch Linux prüft gegen denselben | `3C2C 43D9 447D 5938 EF45 51EB E23B 7E70 B467 F0BF` (DSA) | keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys`; signiert die Archive von libevdev und die Tags von libinput |
 | `liblc3` | liblc3 signiert weder Tags (leichtgewichtig) noch Commits und veröffentlicht keine eigenen Archive (geprüft 2026-11-29) | Commit des Release-Tags gepinnt; derselbe Tag, aus dem Arch Linux baut |
+| `libnl` | Thomas Haller. Der Schlüssel lief am 2026-06-11 ab, die Signatur von 3.12.0 ist vom 2025-12-04 (gültig). Beim nächsten Release den verlängerten Schlüssel holen | `67DA 3FAE BAE2 76BA 58FC 6CE3 14F1 8A98 993A ECD5` | keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys` |
 | `libseccomp` | Tom Hromatka (Oracle) | `47A6 8FCE 37C7 D702 4FD6 5E11 356C E62C 2B52 4099` | keyserver.ubuntu.com; Maintainer laut `SECURITY.md` des Projekts |
 | `libsndfile` | David Seifert (Gentoo), signiert mit dem Unterschlüssel `B8D5 315D A000 72C0 A860 889F CE36 E117 202E 3842` | `31D9 5CAB 6D80 D262 244A 1750 A476 20E8 01E4 7E95` | keys.gentoo.org (keyserver.ubuntu.com hat eine 2022 abgelaufene Fassung; diese gilt bis 2029-01-01); deckungsgleich mit Arch Linux' `validpgpkeys` |
 | `libxcrypt` | Björn Esser | `678C E3FE E430 3115 96DB 8C16 F52E 9800 7594 C21D` | keyserver.ubuntu.com; deckungsgleich mit `libxcrypt-gpgkey.asc` im Release |

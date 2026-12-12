@@ -1,6 +1,7 @@
 //! Bluetooth and Wi-Fi (ADR 0035) with the kernel's test devices, the way
 //! BlueZ and iwd test themselves: virtual Bluetooth controllers over
-//! `hci_vhci` (BlueZ' btvirt) and two Wi-Fi radios over `mac80211_hwsim`.
+//! `hci_vhci` (BlueZ' btvirt) and three Wi-Fi radios over `mac80211_hwsim` (iwd drives two, hostapd the
+//! third).
 //!
 //! Without the hardware nothing of either runs. With it, systemd's udev rule
 //! wakes bluetoothd and iwd's rule starts iwd. bluetoothd powers the
@@ -34,11 +35,14 @@ use crate::vm::console::{SMOKE_PASSWORD, click, german_presses, keys};
 use crate::vm::debug::Shell;
 
 /// The test devices: two Bluetooth controllers from btvirt (on the test
-/// medium) and two Wi-Fi radios.
+/// medium) and three Wi-Fi radios, the third left to hostapd
+/// (`wifi_changed`).
 macro_rules! devices {
     () => {
         "modprobe hci_vhci && systemd-run --quiet --unit=beize-btvirt /run/t/btvirt -l2 \
-         && modprobe mac80211_hwsim radios=2"
+         && d=/run/systemd/system/iwd.service.d && mkdir -p $d \
+         && printf \"%s\\n\" [Service] ExecStart= \"ExecStart=/usr/lib/iwd/iwd --nophys phy2\" \
+         > $d/smoke.conf && systemctl daemon-reload && modprobe mac80211_hwsim radios=3"
     };
 }
 
@@ -304,10 +308,9 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     );
 
     let (_, lines) = shell.capture(
-        "w=$(ip -br link | awk '/^wlan/ {print $1}' | while read l; do \
-         networkctl status $l 2>/dev/null | grep -q 'carrier\\|routable' && echo $l; done \
-         | head -n 1); for i in $(seq 300); do ip -4 route show default dev $w | grep -q . \
-         && break; sleep 0.2; done; ip -4 route show default | sed 's/^/BEIZE-ROUTE /'; \
+        "for i in $(seq 300); do w=$(ip -4 route show default | awk '/ dev wlan/ \
+         {for (i = 1; i < NF; i++) if ($i == \"dev\") print $(i + 1)}' | head -n 1); \
+         [ -n \"$w\" ] && break; sleep 0.2; done; ip -4 route show default | sed 's/^/BEIZE-ROUTE /'; \
          echo \"BEIZE-WLAN $w\"; networkctl status $w | grep 'Network File' | sed 's/^ */BEIZE-/'",
     )?;
     let wlan = lines
@@ -439,6 +442,224 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The WPA3 access point (`wifi-sae-access-point`, hostapd on the third
+/// radio) and its passphrase.
+const SAE_SSID: &str = "beize-smoke-sae";
+const SAE_PASSPHRASE: &str = "beize-smoke-sae-wlan";
+/// What its passphrase becomes, for WPA3 and then for WPA2.
+const CHANGED: &str = "beize-smoke-changed";
+const CHANGED_AGAIN: &str = "beize-smoke-changed-again";
+
+/// A known network whose password changed at the router (ADR 0035 §7),
+/// through beize-wireless as the shell calls it: joining without a
+/// passphrase fails, and the new one typed after it joins – for WPA3 (SAE),
+/// which iwd failed as an authentication, kept its saved passphrase and
+/// never asked again before Beize's iwd patch 0001, and for WPA2. A WPA3
+/// router that is merely full rejects earlier, before the password is
+/// checked: that must not make iwd ask, the saved passphrase joins once
+/// there is room. hostapd for both: iwd's own access point, stopped and
+/// started with a new passphrase, still let the old one in (iwd 3.12,
+/// 12.12.). After `wifi_join`, which forgot the WPA2 network.
+pub(super) fn wifi_changed(shell: &Shell) -> Result<()> {
+    let (status, lines) = shell.capture(&format!(
+        "run0 systemd-run --quiet --unit=beize-smoke-sae /run/t/wifi-sae-access-point \
+         {SAE_SSID} {SAE_PASSPHRASE} $(id -un); for i in $(seq 300); do \
+         [ \"$(cat /run/beize-sae/started 2>/dev/null)\" = 0 ] && break; sleep 0.2; done; \
+         /run/t/hostapd_cli -p /run/hostapd ping"
+    ))?;
+    ensure!(
+        status == 0 && lines.iter().any(|l| l == "PONG"),
+        "hostapd should have made the third radio a WPA3 access point: {lines:?}"
+    );
+    let network = joined(shell, SAE_SSID, Some(SAE_PASSPHRASE))?;
+    ensure!(
+        network["security"] == "psk",
+        "{SAE_SSID} should be a password network like WPA2: {network}"
+    );
+    say!("  ok: the station joined {SAE_SSID}, a WPA3 network, now known");
+
+    // Full: hostapd refuses every station at its first step.
+    restart(shell, &["max_num_sta=0"], true)?;
+    let refused = join(shell, SAE_SSID, None)?;
+    ensure!(
+        refused.is_err(),
+        "a full access point should have refused the station: {refused:?}"
+    );
+    restart(shell, &["max_num_sta=2007"], false)?;
+    joined(shell, SAE_SSID, None)?;
+    say!("  ok: a full WPA3 router refused the station; with room the saved passphrase joined");
+
+    // The password changes at the router.
+    restart(shell, &[&format!("wpa_passphrase={CHANGED}")], true)?;
+    changed(shell, "WPA3", CHANGED)?;
+    // The same router as a WPA2 one, joined anew – iwd would not take the
+    // saved WPA3 network to WPA2 (12.12.) –; then its password changes.
+    forget_all(shell)?;
+    restart(shell, &["wpa_key_mgmt=WPA-PSK", "ieee80211w=1"], true)?;
+    // A scan that has ended: before it iwd still knew the router as WPA3
+    // and asked for SAE (status 43, 12.12.).
+    wireless(shell, "Scan", "{}")?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while wireless(shell, "Watch", "{}")?["scanning"] != false {
+        ensure!(Instant::now() < deadline, "the scan did not end");
+        thread::sleep(Duration::from_millis(200));
+    }
+    joined(shell, SAE_SSID, Some(CHANGED))?;
+    restart(shell, &[&format!("wpa_passphrase={CHANGED_AGAIN}")], true)?;
+    changed(shell, "WPA2", CHANGED_AGAIN)?;
+
+    // As before: nothing known, hostapd quiet.
+    forget_all(shell)?;
+    hostapd(shell, &["disable"])?;
+    Ok(())
+}
+
+/// The WPA3 access point restarted with `settings` added, as a router's
+/// owner changes it (`wifi-sae-access-point`): a new hostapd. hostapd's
+/// own reload kept the old passphrase's SAE state for a moment, and the
+/// station came back in with it (12.12.). With `left`, done once the
+/// service no longer says the station is on it – where it cannot come
+/// back on its own.
+fn restart(shell: &Shell, settings: &[&str], left: bool) -> Result<()> {
+    let lines: String = settings.iter().map(|s| format!(" '{s}'")).collect();
+    let (_, said) = shell.capture(&format!(
+        "cd /run/beize-sae && printf '%s\\n'{lines} >> settings \
+         && n=$(($(cat started) + 1)) && echo $n > restart && for i in $(seq 300); do \
+         [ \"$(cat started)\" = $n ] && break; sleep 0.2; done; \
+         echo BEIZE-STARTED $(cat started) $n; cd"
+    ))?;
+    ensure!(
+        said.iter()
+            .filter_map(|l| l.strip_prefix("BEIZE-STARTED "))
+            .any(|n| n.split_once(' ').is_some_and(|(a, b)| a == b)),
+        "hostapd should have restarted with {settings:?}: {said:?}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    if left {
+        loop {
+            let wifi = wireless(shell, "Watch", "{}")?;
+            if !networks(&wifi).any(|n| n["name"] == SAE_SSID && n["connected"] == true) {
+                break;
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "the station should have left {SAE_SSID}: {wifi}"
+            );
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+    Ok(())
+}
+
+/// After a `kind` password changed to `passphrase` at the router: the
+/// saved one is refused, the new one joins.
+fn changed(shell: &Shell, kind: &str, passphrase: &str) -> Result<()> {
+    let saved = join(shell, SAE_SSID, None)?;
+    ensure!(
+        saved.is_err(),
+        "with its {kind} password changed {SAE_SSID} should refuse the saved one: {saved:?}"
+    );
+    joined(shell, SAE_SSID, Some(passphrase))?;
+    say!(
+        "  ok: with its {kind} password changed, {SAE_SSID} refused the saved one and joined \
+         with the new one"
+    );
+    Ok(())
+}
+
+/// Every known network forgotten. Judged by the service's list, not by
+/// Forget's reply: the serial console once garbled it (12.12., the line
+/// redrawn by bash).
+fn forget_all(shell: &Shell) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let wifi = wireless(shell, "Watch", "{}")?;
+        let Some(id) = wifi["known"]
+            .as_array()
+            .and_then(|k| k.first())
+            .and_then(|k| k["id"].as_str())
+        else {
+            return Ok(());
+        };
+        ensure!(
+            Instant::now() < deadline,
+            "the known networks should be forgotten: {wifi}"
+        );
+        shell.capture(&format!(
+            "systemd-run --user --wait --pipe --quiet varlinkctl --no-pager call {SOCKET} \
+             io.beize.Wireless.Forget '{{\"known\":\"{id}\"}}'"
+        ))?;
+    }
+}
+
+/// Commands to the WPA3 access point, as the owner (`wifi-sae-access-point`).
+fn hostapd(shell: &Shell, commands: &[&str]) -> Result<()> {
+    for command in commands {
+        let (status, lines) =
+            shell.capture(&format!("/run/t/hostapd_cli -p /run/hostapd {command}"))?;
+        ensure!(
+            status == 0 && lines.iter().any(|l| l == "OK"),
+            "hostapd {command}: {lines:?}"
+        );
+    }
+    Ok(())
+}
+
+/// `join`, which must succeed; the network as the service then says it,
+/// connected and known.
+fn joined(shell: &Shell, ssid: &str, passphrase: Option<&str>) -> Result<Value> {
+    if let Err(e) = join(shell, ssid, passphrase)? {
+        anyhow::bail!("{ssid} should have joined: {e}");
+    }
+    let wifi = wireless(shell, "Watch", "{}")?;
+    let network = networks(&wifi).find(|n| n["name"] == ssid).cloned();
+    match network {
+        Some(n) if n["connected"] == true && n["known"] == true => Ok(n),
+        _ => anyhow::bail!("the service should say {ssid} is connected and known: {wifi}"),
+    }
+}
+
+/// Connect to the network named `ssid`, with `passphrase` if given, once a
+/// scan found it: Ok, or the service's error. iwd still busy joining on its
+/// own (a known network in range) answers InProgress: asked again.
+fn join(
+    shell: &Shell,
+    ssid: &str,
+    passphrase: Option<&str>,
+) -> Result<std::result::Result<(), String>> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let wifi = wireless(shell, "Watch", "{}")?;
+        let id = networks(&wifi)
+            .find(|n| n["name"] == ssid)
+            .and_then(|n| n["id"].as_str())
+            .map(str::to_owned);
+        let Some(id) = id else {
+            ensure!(Instant::now() < deadline, "no {ssid} found: {wifi}");
+            wireless(shell, "Scan", "{}")?;
+            thread::sleep(Duration::from_millis(500));
+            continue;
+        };
+        let mut parameters = serde_json::json!({ "network": id });
+        if let Some(passphrase) = passphrase {
+            parameters["passphrase"] = passphrase.into();
+        }
+        let (status, lines) = shell.capture(&format!(
+            "systemd-run --user --wait --pipe --quiet varlinkctl --no-pager call {SOCKET} \
+             io.beize.Wireless.Connect '{parameters}' 2>&1"
+        ))?;
+        let text = lines.join("\n");
+        if status == 0 || text.contains("AlreadyConnected") {
+            return Ok(Ok(()));
+        }
+        if (text.contains("InProgress") || text.contains("Busy")) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(500));
+            continue;
+        }
+        return Ok(Err(text));
+    }
+}
+
 /// beize-wireless' socket.
 const SOCKET: &str = "/run/beize-wireless/io.beize.Wireless";
 /// The access point's passphrase (`ROOT_SETUP`).
@@ -454,7 +675,21 @@ fn wireless(shell: &Shell, method: &str, parameters: &str) -> Result<Value> {
     ))?;
     let text = lines.join("\n");
     ensure!(status == 0, "beize-wireless {method}: {text}");
-    serde_json::from_str(&text).with_context(|| format!("beize-wireless {method}: {text}"))
+    // The reply is the JSON value from a line that starts one: console
+    // messages that fall into the echo of the typed line leave a piece of
+    // it among the lines (12.12.: "Z-DEBUG-%s\n' rc$?").
+    // The first such line: the reply's own; a value inside it may stand on
+    // a line of its own too.
+    (0..lines.len())
+        .filter(|&i| lines[i].starts_with('{'))
+        .find_map(|i| {
+            serde_json::Deserializer::from_str(&lines[i..].join("\n"))
+                .into_iter::<Value>()
+                .next()
+                .and_then(Result::ok)
+                .filter(Value::is_object)
+        })
+        .with_context(|| format!("beize-wireless {method}: {text}"))
 }
 
 /// The shell's last `wifi:` line once it holds `part` (os/beize-shell,
@@ -549,8 +784,8 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
             .collect();
         let soft = if on { " 0" } else { " 1" };
         ensure!(
-            radios.len() == 2 && radios.iter().all(|l| l.ends_with(soft)),
-            "the network tile's button should switch both Wi-Fi radios {} in rfkill: {said}, \
+            radios.len() == 3 && radios.iter().all(|l| l.ends_with(soft)),
+            "the network tile's button should switch all three Wi-Fi radios {} in rfkill: {said}, \
              {lines:?}",
             if on { "on" } else { "off" }
         );
@@ -636,8 +871,8 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
             .count()
     };
     ensure!(
-        radios.len() == 4 && blocked("wlan") == 2 && blocked("bluetooth") == 2,
-        "after the restart, systemd-rfkill should block both Wi-Fi radios and both Bluetooth \
+        radios.len() == 5 && blocked("wlan") == 3 && blocked("bluetooth") == 2,
+        "after the restart, systemd-rfkill should block all three Wi-Fi radios and both Bluetooth \
          controllers again: {lines:?}"
     );
     // Held back here, systemd-rfkill is still done before either daemon

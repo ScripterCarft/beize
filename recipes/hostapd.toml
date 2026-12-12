@@ -1,0 +1,101 @@
+# hostapd, for the smoke test only: a WPA3 (SAE) access point on a
+# mac80211_hwsim radio – iwd's access point mode knows only WPA2-PSK
+# (`ap.c`) –, so the test can change a known network's password and see
+# iwd ask for the new one. On bz's test medium, nothing in the image;
+# iwd's own tests use it the same way (autotests/testSAE). nl80211 only,
+# SAE on OpenSSL, without RADIUS and accounting; hostapd_cli steers it.
+name = "hostapd"
+version = "2.12.2"
+stage = "target"
+deps = ["gcc", "glibc", "openssl", "libnl"]
+
+[source]
+latest = { release-monitoring = 1325 }
+url = "https://w1.fi/releases/hostapd-{version}.tar.gz"
+sha256 = "f5288647328d761c618929a5b3f012ab534bbaaff597975f4f53332126e31f44"
+signature = "https://w1.fi/releases/hostapd-{version}.tar.gz.asc"
+keyring = "hostapd"
+
+[build]
+script = '''
+cp -a "$SRC/." .
+cd hostapd
+printf '%s\n' CONFIG_DRIVER_NL80211=y CONFIG_LIBNL32=y CONFIG_TLS=openssl CONFIG_SAE=y \
+  CONFIG_NO_RADIUS=y CONFIG_NO_ACCOUNTING=y > .config
+# libnl is static: its own dependencies come with --static.
+MAKEFLAGS="$JOBSERVER" make CC="$CC" PKG_CONFIG="$PKG_CONFIG --static" hostapd hostapd_cli
+install -D -m 755 hostapd hostapd_cli -t "$PKG/usr/lib/beize/test"
+cat > "$PKG/usr/lib/beize/test/wifi-sae-access-point" <<'SCRIPT'
+#!/bin/bash
+# wifi-sae-access-point SSID PASSPHRASE OWNER: hostapd makes the radio iwd
+# leaves alone (phy2: the smoke test starts iwd with --nophys phy2) a WPA3
+# (SAE) access point. OWNER changes it as a router's owner does, with a
+# restart: lines added to /run/beize-sae/settings (hostapd.conf's, a later
+# one wins), then the restart's number into /run/beize-sae/restart; done
+# once /run/beize-sae/started says that number. hostapd_cli -p /run/hostapd
+# is OWNER's too. As root; bz's smoke test only.
+set -eu
+dev=
+for _ in $(seq 300); do
+    for n in /sys/class/net/*; do
+        [ "$(cat "$n/phy80211/name" 2>/dev/null)" = phy2 ] && dev=${n##*/}
+    done
+    [ -n "$dev" ] && break
+    sleep 0.2
+done
+[ -n "$dev" ]
+# networkd leaves it alone: the station's addresses do not matter here.
+mkdir -p /run/systemd/network /run/beize-sae
+printf '%s\n' '[Match]' "Name=$dev" '[Link]' 'Unmanaged=yes' \
+    > /run/systemd/network/05-smoke-sae.network
+networkctl reload
+cd /run/beize-sae
+cat > base.conf <<EOF
+interface=$dev
+driver=nl80211
+ctrl_interface=/run/hostapd
+ctrl_interface_group=$(id -gn "$3")
+ssid=$1
+hw_mode=g
+channel=1
+wpa=2
+wpa_key_mgmt=SAE
+rsn_pairwise=CCMP
+ieee80211w=2
+wpa_passphrase=$2
+EOF
+echo 0 > restart
+: > settings
+chown "$3" restart settings
+started=-1
+while :; do
+    wanted=$(cat restart)
+    if [ "$wanted" != "$started" ]; then
+        [ -n "${pid-}" ] && { kill "$pid"; wait "$pid" || true; }
+        cat base.conf settings > hostapd.conf
+        /run/t/hostapd hostapd.conf &
+        pid=$!
+        for _ in $(seq 300); do
+            /run/t/hostapd_cli -p /run/hostapd ping 2>/dev/null | grep -q PONG && break
+            sleep 0.1
+        done
+        started=$wanted
+        echo "$started" > started
+    fi
+    sleep 0.1
+done
+SCRIPT
+chmod 755 "$PKG/usr/lib/beize/test/wifi-sae-access-point"
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-11).
+license = "BSD-3-Clause"
+cpe = ["cpe:2.3:a:w1.fi:hostapd"]
+
+[files]
+build = [
+  { path = "usr/lib/beize/test/hostapd", why = "the smoke test's WPA3 access point on a mac80211_hwsim radio, on bz's test medium; not for computers" },
+  { path = "usr/lib/beize/test/hostapd_cli", why = "lets the smoke test see that access point answer and quiet it, on bz's test medium; not for computers" },
+  { path = "usr/lib/beize/test/wifi-sae-access-point", why = "starts that access point on the radio iwd leaves alone, as root, on bz's test medium; not for computers" },
+]

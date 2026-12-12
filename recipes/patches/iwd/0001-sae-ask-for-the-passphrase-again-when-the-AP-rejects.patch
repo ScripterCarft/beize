@@ -1,0 +1,74 @@
+From 301795c573925f141b37c0f56da297c2b4694b70 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Sat, 12 Dec 2026 12:54:39 +0100
+Subject: [PATCH] sae: ask for the passphrase again when the AP rejects our
+ Confirm
+
+When the password of a known WPA3 network changes on the AP, the AP
+rejects our SAE Confirm: hostapd with Challenge Failure, or with
+Unspecified Failure when it has more passwords to try.
+sae_verify_confirmed() maps only the latter to -ENOKEY, and
+netdev_authenticate_event() reports both as an authentication failure.
+station then does not set ask_passphrase (network_connect_failed() with
+in_handshake false), so every later Connect() uses the saved passphrase
+again and the agent is never asked: the user cannot enter the new one
+short of forgetting the network.
+
+Treat Challenge Failure like Unspecified Failure, and report a rejected
+Confirm as a handshake failure, as a wrong PSK fails the 4-Way
+handshake. A manual Connect() then asks the agent the next time, as it
+does for WPA2. Autoconnect is unchanged: it never sets ask_passphrase.
+An AP that refuses us for other reasons (no room, unsupported group)
+does so before the Confirm and is unaffected.
+---
+ src/netdev.c | 13 +++++++++++++
+ src/sae.c    |  9 +++++++--
+ 2 files changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/src/netdev.c b/src/netdev.c
+index e639a1f..7d831db 100644
+--- a/src/netdev.c
++++ b/src/netdev.c
+@@ -3189,6 +3189,19 @@ static void netdev_authenticate_event(struct l_genl_msg *msg,
+ 					MMPDU_STATUS_CODE_UNSPECIFIED);
+ 			return;
+ 		}
++
++		/*
++		 * The AP rejected our SAE Confirm: the password is most likely
++		 * wrong.  Fail as a wrong PSK fails the 4-Way handshake, so
++		 * that the passphrase is asked for again instead of the saved
++		 * one being retried.
++		 */
++		if (ret == -ENOKEY) {
++			netdev_connect_failed(netdev,
++					NETDEV_RESULT_HANDSHAKE_FAILED,
++					MMPDU_REASON_CODE_UNSPECIFIED);
++			return;
++		}
+ 	}
+ 
+ auth_error:
+diff --git a/src/sae.c b/src/sae.c
+index 9ffdf64..c2c0a7e 100644
+--- a/src/sae.c
++++ b/src/sae.c
+@@ -1236,8 +1236,13 @@ static int sae_verify_confirmed(struct sae_sm *sm, uint16_t trans,
+ 				l_ecc_curve_get_scalar_bytes(sm->curve));
+ 		size_t hash_len = l_checksum_digest_length(hash);
+ 
+-		/* Most likely the password is wrong */
+-		if (status == MMPDU_STATUS_CODE_UNSPECIFIED && len == 0)
++		/*
++		 * Most likely the password is wrong.  hostapd rejects a
++		 * Confirm that does not verify with Challenge Failure, or
++		 * with Unspecified Failure when it has more passwords to try.
++		 */
++		if ((status == MMPDU_STATUS_CODE_UNSPECIFIED && len == 0) ||
++				status == MMPDU_STATUS_CODE_CHALLENGE_FAILURE)
+ 			return -ENOKEY;
+ 
+ 		if (status != MMPDU_STATUS_CODE_SUCCESS)
+-- 
+2.53.0
+

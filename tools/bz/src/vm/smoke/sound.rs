@@ -118,17 +118,18 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
     );
-    // polkit asks for the owner's password seven times: run0 to mount the
+    // polkit asks for the owner's password eight times: run0 to mount the
     // test medium and bring up Bluetooth and Wi-Fi test devices, to call
     // the Wi-Fi service outside any session (`radio::wifi`), to slow udev
-    // down for systemd-rfkill (`radio::switch_off`), to release
+    // down for systemd-rfkill (`radio::switch_off`), to start the WPA3 access point
+    // (`radio::wifi_changed`), to release
     // the sound card's driver, and to bind it again; and powering off for
     // the file system's error, the restart – the serial console's session is not the seat's active
     // one (the desktop on tty1 is), and logind's power-off asks such a
     // session for an administrator.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 7]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 8]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -323,22 +324,22 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     radio::wifi(shell)?;
     // hci_vhci's controllers and mac80211_hwsim's radios have no bus: they
     // are up, with the driver of the radio (its device's).
-    let said = devices_said(shell, &["bluetooth hci1", "wifi phy1"])?;
+    let said = devices_said(shell, &["bluetooth hci1", "wifi phy2"])?;
     let radios: Vec<&String> = said
         .iter()
         .filter(|d| d.starts_with("bluetooth ") || d.starts_with("wifi "))
         .collect();
     ensure!(
-        radios.len() == 4
+        radios.len() == 5
             && said.contains(&"bluetooth hci0 up".to_owned())
             && said.contains(&"bluetooth hci1 up".to_owned())
             && radios
                 .iter()
                 .filter(|d| d.starts_with("wifi phy") && d.ends_with(" up"))
                 .count()
-                == 2,
+                == 3,
         "after the test devices came, the shell should see two Bluetooth controllers and \
-         two Wi-Fi radios up: {said:?}"
+         three Wi-Fi radios up: {said:?}"
     );
     say!("  ok: the shell saw the Bluetooth and Wi-Fi test devices come, up");
 
@@ -347,6 +348,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     volume(shell, qmp)?;
     bluetooth(shell, qmp)?;
     radio::wifi_join(shell, qmp)?;
+    radio::wifi_changed(shell)?;
     media(shell, qmp)?;
     brightness(shell, qmp)?;
     radio::switch_off(shell, qmp)?;

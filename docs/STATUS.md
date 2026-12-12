@@ -40,16 +40,12 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      nach dem anderen, fünf zugleich verbrauchen das Nutzungslimit). Offen, erst am Code nachprüfen, dann beheben:
      1. **Start**, offen: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
         ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
-     2. **WPA3 (als Nächstes)** mit geändertem Router-Passwort (Agent 11.12., am Code bestätigt): WPA2 fragt schon nach;
-        bei SAE meldet `netdev_authenticate_event()` eine Ablehnung des Confirm als AUTHENTICATION_FAILED, also kein
-        `ask_passphrase` (`network.c` `network_connect_failed`), und iwd ignoriert das neu getippte Passwort – endlose
-        Dialoge. In Beize allein nicht korrekt lösbar (nur `Forget` ändert das Geheimnis, umginge polkit). iwd-Patch:
-        `-ENOKEY` aus `sae_verify_confirmed` (Status 1; Status 15 prüfen) als HANDSHAKE_FAILED melden; Autoconnect
-        fragt weiter nie. Vor dem Abschicken prüfen: Smoke mit hostapd (neues Rezept nur fürs Testmedium; iwds AP kann
-        kein SAE), ohne Patch rot; WPA2-Gegenfall; ausgelasteter Router fragt nicht; iwds `autotests/testSAE` und ein
-        neuer Autotest fürs Nachfragen; Folgen für D-Bus-Fehler und BSS-Blacklist. Echte Router: Status beim Messbau.
-     Einmal unerklärt rot (11.12., Smoke `sound`, nicht wiederholt): `beize-wireless Watch` las eine verstümmelte
-     Zeile der Testkonsole; tritt es wieder auf, Ursache suchen.
+     2. **iwd-Patch 0001 (WPA3, Passwort am Router geändert) fürs Senden vorbereiten:** gegen iwd master prüfen,
+        Autotest in `autotests/testSAE` (bekanntes Netz, falsches Passwort → FailedEx → Agent wird gefragt), Vorgang
+        `~/upstream/vorgaenge/iwd-sae-ask-again/`. Im Smoke beobachtet, nicht Beizes Sache: iwds AP-Modus ließ nach
+        Stop/Start mit neuem Passwort das alte weiter zu; hostapds `reload` kurz ebenso (der Test startet hostapd
+        deshalb neu); ein bekanntes WPA3-Netz nimmt iwd nicht als WPA2. Echter Router: Handy-Hotspot mit WPA3 beim
+        Messbau, Passwort am Handy ändern.
      Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem
      Menü, relative-pointer und pointer-constraints für Spiele.
