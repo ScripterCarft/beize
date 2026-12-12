@@ -113,10 +113,13 @@ impl State {
                         state.clipboard.reading = None;
                         state.clipboard.kept =
                             Some((types.clone(), Arc::new(std::mem::take(&mut text))));
+                        // The app may have ended before its last byte came.
+                        state.keep_clipboard();
                         return Ok(PostAction::Remove);
                     }
                     Ok(n) if text.len() + n > LIMIT => {
                         state.clipboard.reading = None;
+                        state.keep_clipboard();
                         return Ok(PostAction::Remove);
                     }
                     Ok(n) => text.extend_from_slice(&chunk[..n]),
@@ -125,6 +128,7 @@ impl State {
                     Err(e) => {
                         warn!("clipboard: reading it: {e}");
                         state.clipboard.reading = None;
+                        state.keep_clipboard();
                         return Ok(PostAction::Remove);
                     }
                 }
@@ -136,8 +140,10 @@ impl State {
         }
     }
 
-    /// After a round of requests: if the app whose clipboard it is ended,
-    /// the compositor offers what it kept.
+    /// After a round of requests, and when a read ends: if the app whose
+    /// clipboard it is ended, the compositor offers what it kept. An app
+    /// that wrote its text and ended at once may be gone before the read
+    /// came to its end: then the end of the read offers it.
     pub fn keep_clipboard(&mut self) {
         let Some(owner) = &self.clipboard.owner else {
             return;
@@ -147,6 +153,7 @@ impl State {
             .backend_handle()
             .get_client_data(owner.clone())
             .is_ok()
+            || self.clipboard.reading.is_some()
         {
             return;
         }
