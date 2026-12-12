@@ -40,12 +40,11 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      nach dem anderen, fünf zugleich verbrauchen das Nutzungslimit). Offen, erst am Code nachprüfen, dann beheben:
      1. **Start**, offen: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
         ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
-     2. **iwd-Patch 0001 (WPA3, Passwort am Router geändert) fürs Senden vorbereiten:** gegen iwd master prüfen,
-        Autotest in `autotests/testSAE` (bekanntes Netz, falsches Passwort → FailedEx → Agent wird gefragt), Vorgang
-        `~/upstream/vorgaenge/iwd-sae-ask-again/`. Im Smoke beobachtet, nicht Beizes Sache: iwds AP-Modus ließ nach
-        Stop/Start mit neuem Passwort das alte weiter zu; hostapds `reload` kurz ebenso (der Test startet hostapd
-        deshalb neu); ein bekanntes WPA3-Netz nimmt iwd nicht als WPA2. Echter Router: Handy-Hotspot mit WPA3 beim
-        Messbau, Passwort am Handy ändern.
+     2. **Upstream, bereit zum Senden (Besitzer, 12.12.):** iwd-Serie (3 Patches, b4 im Zweig `sae-ask-again-v2`;
+        iwds testSAE grün, der neue Test ohne Fix rot), systemd-PRs `cryptsetup-recovery-key` und
+        `udev-wait-stale-db` (je ein Zweig auf main c25958a09f, ohne Warnung gebaut). Im Smoke beobachtet, nicht
+        Beizes Sache: iwds AP-Modus ließ nach Stop/Start das alte Passwort zu; ein bekanntes WPA3-Netz nimmt iwd
+        nicht als WPA2. Echter Router beim Messbau: Handy-Hotspot mit WPA3, Passwort am Handy ändern.
      Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem
      Menü, relative-pointer und pointer-constraints für Spiele.
