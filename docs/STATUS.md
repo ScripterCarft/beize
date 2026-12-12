@@ -201,6 +201,20 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   sichtbar zu machen, wäre besser (Gutachten 12.12.).
 - Galerie-Zustand des WLAN-Moduls mit Netzen (heute nur ohne WLAN-Gerät, mit Ethernet; Netze
   zeigt der Smoke `radio`, aber ohne Bild).
+- Galerie wackelt (schon vor 0.5.139, auf 8209e7a nachgestellt): nach einigen Modulen geht ein
+  Klick ins Kontrollzentrum daneben, ein Testfenster taucht kurz im Dock auf und wieder ab, das
+  Kontrollzentrum schließt; mal beim Netzwerk-Modul, mal beim Ton-Modul im dunklen Durchgang.
+- Feinschliff für den neuen Chat (Besitzer 12.12.):
+  - Regler mit leichter Rasterung (Detents) statt Gummi: wenige Rastpunkte (0, 50, 100, beim
+    Monitor seine Strom-Grenze), schwach, nur langsam spürbar, Knopf pulsiert kaum merklich;
+    Tastatur und Mausrad in Schritten, „Bewegung reduzieren“ ohne Puls; jeder Wert erreichbar.
+  - Helligkeit: nach dem Loslassen einmal vom Monitor zurücklesen (~1 s) und den Regler sanft
+    dorthin gleiten lassen; der Monitor des Besitzers fragt über 65 % nach und bleibt beim alten
+    Wert, der Regler zeigte 100 % bis zum Wiederöffnen. Kein ständiges Abfragen (DDC langsam).
+  - Neu koppeln: Zeile bleibt stehen mit Ladekreis wie Apples (nicht nur drehend) und kurzem
+    Text, Wortlaut nach `D:\beize-ref\` und HIG.
+  - Alle Texte des Kontrollzentrums prüfen und überarbeiten; mehr Tiefe und Materialität in allen
+    Elementen, ohne Gummi.
 - Zur Entscheidung des Besitzers: Tinte der transparenten Menüleiste (weiß auf hellem Grund
   2,3 : 1, bewusst wie macOS, ADR 0028 §3).
 - **Liquid Glass im Dock** (Besitzer 10.12.): echt, mit Brechung, Spiegelung und Einfärbung, kein

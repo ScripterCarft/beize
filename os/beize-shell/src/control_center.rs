@@ -89,10 +89,26 @@ const LINE_GAP: f32 = 2.0;
 const TRACK: f32 = 2.0 * tokens::GRID;
 const KNOB: f32 = 5.0 * tokens::GRID;
 const KNOB_WIDTH: f32 = 8.0 * tokens::GRID;
-/// The capsule with a dragged slider's value, above its knob, and whether
-/// a minimal shadow lies below it (for the owner to judge, 12.12.).
+/// The capsule with a dragged slider's value, above its knob.
 const BUBBLE: f32 = 6.0 * tokens::GRID;
-const BUBBLE_SHADOW: bool = true;
+/// The shadow below the knob and the value's capsule, two as Apple's
+/// lifted controls have (macOS 26's knobs): a close one that sets the edge
+/// on the glass, and a wide faint one that lifts it (offset, sigma,
+/// black's alpha; the owner, 12.12.: "leicht, mit Stil").
+const LIFTED: [(f32, f32, u8); 2] = [(0.5, 0.75, 0x1a), (3.0, 6.0, 0x14)];
+
+/// `LIFTED` below `r`, a capsule, faded as its caster's `alpha` (0xff whole).
+fn lifted(scene: &mut Scene, r: Rect, alpha: u8) {
+    for (offset, sigma, a) in LIFTED {
+        let black = Color {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: (u16::from(a) * u16::from(alpha) / 0xff) as u8,
+        };
+        scene.shadow(r, r.h / 2.0, offset, sigma, black);
+    }
+}
 /// The sound tile's margin at its sides – the capsules' buttons' – and the
 /// button for the outputs at its end, smaller than a capsule's: it shares
 /// the tile with the title (macOS 26's).
@@ -1246,6 +1262,7 @@ fn slider(
         w: KNOB_WIDTH,
         h: KNOB,
     };
+    lifted(scene, capsule, knob_color.a);
     scene.rounded(capsule, KNOB / 2.0, knob_color);
     scene.ring(capsule, KNOB / 2.0, 1.0, p.line);
     if let Some(shown) = bubble.filter(|b| *b > 0.0) {
@@ -1299,25 +1316,7 @@ fn value_bubble(
         w,
         h,
     };
-    if BUBBLE_SHADOW {
-        // A minimal shadow below it: three rims, each a pixel wider and
-        // fainter, a pixel down.
-        for (grow, alpha) in [(1.0, 0x14), (2.0, 0x0c), (3.0, 0x06)] {
-            let rim = Rect {
-                x: r.x - grow,
-                y: r.y + 1.0 - grow,
-                w: r.w + 2.0 * grow,
-                h: r.h + 2.0 * grow,
-            };
-            let black = Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: alpha,
-            };
-            scene.rounded(rim, rim.h / 2.0, fade(black));
-        }
-    }
+    lifted(scene, r, fade(ON_ACCENT).a);
     scene.rounded(r, h / 2.0, fade(ON_ACCENT));
     scene.ring(r, h / 2.0, 1.0, fade(p.line));
     scene.text(

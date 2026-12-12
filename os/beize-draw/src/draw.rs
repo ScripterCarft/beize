@@ -18,7 +18,9 @@
 //! other `quads` puts every edge on one. An image is drawn from the file
 //! for its size in pixels (`IconFiles`).
 
-use beize_vulkan::pipeline::{EXACT, GRADIENT, MASK, Quad, RING, ROUND, SOLID, STROKE, TRIANGLE};
+use beize_vulkan::pipeline::{
+    EXACT, GRADIENT, MASK, Quad, RING, ROUND, SHADOW, SOLID, STROKE, TRIANGLE,
+};
 use parley::{FontData, Layout, PositionedLayoutItem, Run};
 use tracing::debug;
 
@@ -257,6 +259,37 @@ impl Scene {
             flags: SOLID | GRADIENT,
             clip: [rect.x, rect.y, rect.w, rect.h],
             radius,
+            ..Quad::default()
+        });
+        self.blend.push(true);
+        self.kinds.push(Kind::Rect);
+    }
+
+    /// The shadow `rect` with corners of `radius` casts, `offset` down
+    /// and blurred by `sigma` (a Gaussian's, as the compositor's windows
+    /// and menus, ADR 0028 §2), in `color`; none falls inside `rect`
+    /// itself, so it shows below a translucent caster too.
+    pub fn shadow(&mut self, rect: Rect, radius: f32, offset: f32, sigma: f32, color: Color) {
+        let caster = Rect {
+            y: rect.y + offset,
+            ..rect
+        };
+        // The Gaussian is gone 3 sigma out.
+        let reach = (3.0 * sigma).ceil();
+        let x = (rect.x - reach).floor();
+        let y = (rect.y.min(caster.y) - reach).floor();
+        self.quads.push(Quad {
+            pos: [x, y],
+            size: [
+                (rect.x + rect.w + reach).ceil() - x,
+                (caster.y + caster.h + reach).ceil() - y,
+            ],
+            color: color.linear(),
+            flags: SHADOW,
+            clip: [caster.x, caster.y, caster.w, caster.h],
+            bottom: [rect.x, rect.y, rect.w, rect.h],
+            radius,
+            sigma,
             ..Quad::default()
         });
         self.blend.push(true);
@@ -655,11 +688,18 @@ fn scaled(quad: Quad, kind: Kind, scale: f32) -> Quad {
             if quad.flags & RING != 0 {
                 bottom[0] *= scale;
             }
+            // A shadow's caster above is a rectangle too, as is `clip`.
+            if quad.flags & SHADOW != 0 {
+                let (bx, bw) = snap(bottom[0], bottom[2]);
+                let (by, bh) = snap(bottom[1], bottom[3]);
+                bottom = [bx, by, bw, bh];
+            }
             Quad {
                 pos: [x, y],
                 size: [w, h],
                 clip: [cx, cy, cw, ch],
                 radius: quad.radius * scale,
+                sigma: quad.sigma * scale,
                 bottom,
                 ..quad
             }
