@@ -40,9 +40,9 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      nach dem anderen, fünf zugleich verbrauchen das Nutzungslimit). Offen, erst am Code nachprüfen, dann beheben:
      1. **Start**, offen: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
         ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
-     2. **Upstream, bereit zum Senden (Besitzer, 12.12.):** iwd-Serie (3 Patches, b4 im Zweig `sae-ask-again-v2`;
-        iwds testSAE grün, der neue Test ohne Fix rot), systemd-PRs `cryptsetup-recovery-key` und
-        `udev-wait-stale-db` (je ein Zweig auf main c25958a09f, ohne Warnung gebaut). Im Smoke beobachtet, nicht
+     2. **Upstream gesendet (12.12.), auf Antworten warten:** iwd-Serie (3 Patches, b4 im Zweig `sae-ask-again-v2`;
+        iwds testSAE grün, der neue Test ohne Fix rot), systemd-PRs #45396 `cryptsetup-recovery-key` und
+        #45397 `udev-wait-stale-db` (je ein Zweig auf main c25958a09f, ohne Warnung gebaut). Im Smoke beobachtet, nicht
         Beizes Sache: iwds AP-Modus ließ nach Stop/Start das alte Passwort zu; ein bekanntes WPA3-Netz nimmt iwd
         nicht als WPA2. Echter Router beim Messbau: Handy-Hotspot mit WPA3, Passwort am Handy ändern.
      Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
