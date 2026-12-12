@@ -167,6 +167,16 @@ pub fn pack(
         &usr.join("lib/modules").join(&kernel::built(paths)?.release),
     )?;
 
+    // Every file at the build epoch, /usr itself at its version's time
+    // ([`usr_mtime`]): only the build time stays fixed (`--mkfs-time`).
+    tree::normalize_mtimes(&usr)?;
+    util::run(
+        Command::new("touch")
+            .arg("--date")
+            .arg(format!("@{}", usr_mtime(version)?))
+            .arg(&usr),
+    )?;
+
     let image = out.join("usr.erofs");
     let _ = fs::remove_file(&image);
     util::run(
@@ -183,6 +193,7 @@ pub fn pack(
             // them no file can carry capabilities (ADR 0018).
             .arg("-x-1")
             .arg(format!("-T{BUILD_EPOCH}"))
+            .arg("--mkfs-time")
             .arg(format!("-U{USR_FS_UUID}"))
             .arg(format!("-L{}", layout::usr_label(version)))
             .arg(&image)
@@ -218,6 +229,42 @@ pub fn pack(
 /// Writes the dm-verity hash tree of the `/usr` image to `hash_tree` and
 /// returns its root hash. The salt is derived from the image itself, so the
 /// same `/usr` always yields the same root hash.
+/// The modification time of `/usr` itself in the image of `version`: the
+/// build epoch plus the version as a number (`x.y.z` → x·10⁶ + y·10³ + z
+/// seconds), so it grows with every version and stays the same for every
+/// build of one.
+///
+/// systemd runs what an update of `/usr` needs in `/etc` and `/var` –
+/// sysusers (new system users and groups), hwdb, ldconfig, the journal's
+/// catalog – only if `/usr` is newer than `/etc/.updated`
+/// (`ConditionNeedsUpdate=/etc`), which systemd-update-done sets to `/usr`'s
+/// time after such a start. With every file at the build epoch, no update
+/// was ever newer: 0.5.137 lacked the users of the brightness and Wi-Fi
+/// services added after the owner's first installation, and both refused
+/// to start (217/USER).
+pub fn usr_mtime(version: &str) -> Result<u64> {
+    let mut parts = version.split('.');
+    let mut number = 0;
+    for scale in [1_000_000, 1_000, 1] {
+        let part: u64 = match parts.next() {
+            Some(part) => part
+                .parse()
+                .with_context(|| format!("version {version}: {part} is no number"))?,
+            None => 0,
+        };
+        ensure!(
+            scale == 1_000_000 || part < 1_000,
+            "version {version}: {part} is 1000 or more"
+        );
+        number += part * scale;
+    }
+    ensure!(
+        parts.next().is_none(),
+        "version {version} has more than three parts"
+    );
+    Ok(BUILD_EPOCH + number)
+}
+
 fn build_verity(image: &Path, hash_tree: &Path) -> Result<String> {
     let _ = fs::remove_file(hash_tree);
     let block_size = layout::VERITY_BLOCK_SIZE.to_string();
@@ -462,6 +509,26 @@ mod tests {
     /// Scripts lose their executable bit easily (e.g. when edited through a
     /// Windows path); systemd, ./bz and the CI then fail with "Permission
     /// denied" (the CI once did on ci/system.sh).
+    /// Each version's /usr is newer than the one before (ConditionNeedsUpdate).
+    #[test]
+    fn usr_grows_newer_with_each_version() {
+        let order = [
+            "0.5.136", "0.5.137", "0.6", "0.6.1", "0.6.2", "0.10", "1.0", "2.3.4",
+        ];
+        for pair in order.windows(2) {
+            assert!(
+                usr_mtime(pair[0]).unwrap() < usr_mtime(pair[1]).unwrap(),
+                "{} is not older than {}",
+                pair[0],
+                pair[1]
+            );
+        }
+        assert_eq!(usr_mtime("0.6").unwrap(), BUILD_EPOCH + 6_000);
+        assert!(usr_mtime("0.6.1000").is_err());
+        assert!(usr_mtime("0.6.1.2").is_err());
+        assert!(usr_mtime("0.6-rc1").is_err());
+    }
+
     #[test]
     fn scripts_are_executable() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

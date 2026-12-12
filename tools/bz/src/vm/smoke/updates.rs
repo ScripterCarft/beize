@@ -23,6 +23,10 @@ use crate::vm::run::DEBUG_CONSOLE_CREDENTIALS;
 use crate::vm::serve::Server;
 use crate::{image, layout, release, secureboot, usr, util};
 
+/// A system user of every variant (polkit's, sysusers.d), removed before an
+/// update as if the installation predated it.
+const NEW_USER: &str = "polkitd";
+
 /// What `beize-update` says when it refuses a release, by the reason.
 const UNTRUSTED_UPDATE: &str = "The update is not from Beize or was changed";
 const NO_NEWER_UPDATE: &str = "There is no newer version.";
@@ -117,6 +121,18 @@ pub(super) fn update(
             .join(", ")
     );
 
+    // An installation older than a system user of /usr: the update's first
+    // start creates it (sysusers, ConditionNeedsUpdate=/etc). On 0.5.137 the
+    // brightness and Wi-Fi services found no user and refused to start.
+    let (_, lines) = shell.capture(&format!(
+        "sed -i '/^{NEW_USER}:/d' /etc/passwd /etc/group /etc/shadow /etc/gshadow; \
+         getent passwd {NEW_USER} || echo gone"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l.trim() == "gone"),
+        "the system user {NEW_USER} could not be removed: {lines:?}"
+    );
+
     let server = Server::start(good)?;
     let started = Instant::now();
     let (status, lines) = shell.capture(&format!("beize-update install {}", server.url()))?;
@@ -172,13 +188,19 @@ pub(super) fn update(
     // and nothing of it is kept.
     let credentials = [&DEBUG_CONSOLE_CREDENTIALS[..], &[FAILING_NTP_CREDENTIAL]].concat();
     let shell = Shell::boot(&machine, &Answers::none(), &credentials, false)?;
-    let (_, lines) = shell.capture(
+    let (_, lines) = shell.capture(&format!(
         "echo \"state=$(systemctl is-system-running --wait) \
          ntp=$(systemctl is-failed ntpd-rs.service) \
          health=$(systemctl is-active beize-boot-health.service) \
-         loader=$(systemctl is-active beize-boot-update.service)\"",
-    )?;
-    let expected = "state=degraded ntp=failed health=failed loader=inactive";
+         loader=$(systemctl is-active beize-boot-update.service) \
+         user=$(getent passwd {NEW_USER} >/dev/null && echo there)\""
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l.trim().ends_with("user=there")),
+        "the update's first start did not create the system user {NEW_USER} \
+         (systemd-sysusers did not run: is /usr newer than /etc/.updated?): {lines:?}"
+    );
+    let expected = "state=degraded ntp=failed health=failed loader=inactive user=there";
     ensure!(
         lines.iter().any(|l| l.trim() == expected),
         "a boot with a failed unit was not judged as failed (expected {expected}): {lines:?}"
