@@ -7,16 +7,32 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (12.12.2026)
 
 - **M3 Compositor:** Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6. Letzter Messbau **0.5.137** (12.12., Stufe 5 von ADR 0035,
-  ausgewertet): Helligkeit, WLAN und rtkit starteten nicht (`status=217/USER`), weil ein Update
-  nie neue Systembenutzer anlegte (`/usr` hatte in jeder Version dieselbe Zeit, systemd-sysusers
-  lief nie wieder; behoben, Smoke `update` prüft es). Ton spielte auf allen Ausgängen, das
-  Mikrofon nahm auf (HyperX, −33 dBFS), konnte aber nicht gewählt werden (jetzt: Eingänge im
-  Ton-Modul). AirPods koppelten und spielten; Reichweite ~30 cm, weil die Antenne fehlte (nicht
-  Beizes Fehler). Abbruch erkannt (btmon `Connection Timeout 0x08`, Shell „paired AirPods Pro“,
-  Ton zurück auf EDIFIER); verbundene AirPods spielten aber nicht von selbst (jetzt: Shell macht
-  neue Bluetooth-Ausgaben zur Vorgabe). AVRCP Play kam an (uinput, Shell „media key Play“), nur
-  lief kein Player.
+  2560×1440 @ 240 Hz). `main` ist 0.6. Letzter Messbau **0.5.138** (12.12., ausgewertet,
+  `~/hw-logs/results-20261212-185858`): Helligkeit, Updates mit neuen Benutzern, Ton auf allen
+  Ausgängen gingen. Belegt und behoben: (1) WLAN „Passwort falsch“ mit dem iPhone-Hotspot –
+  iwd prüfte das Confirm des Hotspots, scheiterte („SAE: Confirm could not be verified“) und
+  nannte das Protokollfehler statt falsches Passwort, fragte also nie neu (iwd-Patch 0002,
+  Smoke `wifi_changed` mit `sae_confirm_immediate=1`, ohne Patch rot). (2) AirPods „Couldn't
+  Connect“: ihr Schlüssel war weg (btmon: Link Key Reply → `Authentication Failure 0x05`,
+  BlueZ `br-connection-key-missing`; die AirPods waren am Etui neu gekoppelt). Kein neues SSP,
+  keine `Link Key Notification` für sie im ganzen Mitschnitt: das spätere „Connected“ war ein
+  Link ohne Verschlüsselung und ohne Profile (`Repeated Attempts 0x17`, 19:08:13–19:09:19).
+  Jetzt koppelt derselbe Druck neu (RemoveDevice, Pair, sobald gefunden, mit der Frage; Smoke
+  `lost_key` mit anderem Schlüssel als die Gegenseite), und ein Fehler zählt vor dem Link.
+  BlueZ selbst behält den Schlüssel (`device.c`), Android auch; was macOS und GNOME tun, ist
+  nicht belegt.
+  Die Abbrüche 0x14 kamen von den AirPods, kein 0x08: der Supervision Timeout war nicht
+  beteiligt, er bleibt. (3) Lautstärke und Tasten der AirPods: es war nie ein Profil verbunden
+  (kein AVDTP/AVRCP in btmon), der Regler stellte den EDIFIER (Shell „8 %/100 % on
+  EDIFIER“), Play/Pause im Log kam aus dem Kontrollzentrum – Folge von (2), kein eigener
+  Fehler; WirePlumber hat `bluez5.enable-hw-volume` an (Vorgabe). (4) Regler: Knopf auch in Ruhe,
+  Wert beim Ziehen (ADR 0035). (5) Kontrollzentrum: Klick daneben/Escape führt aus dem Modul
+  zurück zum Raster. Nicht belegt: das schwarze Kästchen in „Outpu▮t“ (in der VM sauber; jetzt
+  warnt jeder Text mit fehlender Glyphe oder unsichtbarem Zeichen im Journal, der Smoke prüft das).
+  Mikrofon: kein Fehler; der Besitzer nahm zweimal mit dem HyperX auf (Stern dort richtig), die
+  Aufnahmen haben Ton, nur ~30 dB leiser als `left-right.wav` bei EDIFIER auf 40 %; die Wahl
+  eines anderen Eingangs ist auf Hardware ungeprüft
+  (Smoke wählt den letzten von vier).
 - **Fertig und auf Hardware abgenommen:** Animationen (ADR 0032, Werte von 0.5.131),
   Anmeldedialog (ADR 0031), Fokus (ADR 0030), Einrasten (0.5.134), Glas (B3.1, 0.5.133),
   Skalierung je Bildschirm (C0, ADR 0034). Fertig: Phase A, Phase B (B1, B3, B4), ADR 0035
@@ -55,40 +71,46 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem
      Menü, relative-pointer und pointer-constraints für Spiele.
-   - **Stufe 5, zweiter Messbau 0.5.138:** gebaut, signiert, auf dem Stick (12.12.; Tag
-     `measure/desktop-0.5.138`, Skript fragt alles unten ab). Ergebnisse auswerten, dann:
+   - **Stufe 5, dritter Messbau 0.5.139** (baut die Hauptsitzung). Danach:
      - **Selbst heilen** (Besitzer 12.12.: keine stillen Fehler): `beize-boot-health` prüft, dass
        jeder Benutzer aus `sysusers.d` existiert, legt fehlende an und sagt es im Journal; die
        Shell fragt einen abgestürzten Dienst auf Abruf (Helligkeit, WLAN) mit wachsender Pause
        neu statt aufzugeben; was nicht heilt, zeigt das Modul mit Grund, später als Mitteilung (C1).
      - **Supervision Timeout upstream:** Antwort in Chen Zhangs Thread vorbereiten (`docs/upstream.md`),
        vorher BlueZ' `mgmt-tester`/`l2cap-tester` mit Patch 0005, neuer Testfall in `mgmt-tester`.
-     - **Apples Wert** aus Schritt 9 in `system/usr/lib/beize/bluetooth.conf` (Besitzer will Apples).
-     Schritte am Rechner:
-     1. **Antenne am Strix Z790-F anschrauben**, vor dem Start.
-     2. Das Update von 0.5.137 aus einspielen (nicht neu installieren): danach muss
-        `getent passwd beize-brightness beize-wireless rtkit` alle drei zeigen, `systemctl --failed`
-        leer sein, `journalctl -b -u rtkit-daemon` ohne „Failed to find user“.
-     3. Helligkeit: Regler „Display“ da, der AW2723DF folgt dem Ziehen (DDC/CI im Monitormenü an).
-     4. WLAN: Netzwerk-Kachel öffnet das Modul mit Netzen und Ethernet; Handy-Hotspot WPA3
-        verbinden, Passwort am Handy ändern, Beize fragt neu.
-     5. Ton-Modul: unter „Input“ das HyperX und das ST100 wählen, je kurz aufnehmen
-        (`pw-record`), `wpctl status` zeigt den Stern beim gewählten.
-     6. AirPods verbinden: der Ton wechselt von selbst auf sie (Shell „sound: … connected, it
-        plays“); Lautstärke im Kontrollzentrum ändern, in btmon muss `Set Absolute Volume`
-        stehen und die AirPods werden lauter/leiser.
-     7. Medientasten der AirPods mit laufendem Player (z. B. `beize-media-player` vom Stick):
-        Play/Pause wirkt; btmon zählt Passthrough.
-     8. Beim Verbinden steht in btmon `Write Link Supervision Timeout` mit 5000 ms und `Success`
-        (Kernel-Patch 0005 auf dem Intel-Chip). Mit den AirPods weggehen, bis sie abbrechen: die
-        Shell zeigt sie nicht mehr verbunden, der Ton ist zurück auf dem EDIFIER; Zeit vom Abreißen
-        bis `Disconnect Complete` etwa 5 s. Vergleich (Wunsch): dasselbe mit 0.5.137 und Antenne,
-        erwartet ~20 s.
-     9. **Apples Wert messen** (Besitzer 12.12.: Beize nimmt Apples Wert, nicht Androids): das
-        iPhone koppelt sich bei offenem Bluetooth-Modul mit Beize; führt es die Verbindung, meldet
-        Beizes Chip seinen Wert als `Link Supervision Timeout Changed`; kein solches Ereignis = Apple
-        lässt 20 s. Den Wert dann in `system/usr/lib/beize/bluetooth.conf` eintragen. Zeigt das
-        iPhone Beize nicht an, notieren (eingehendes Koppeln prüft der Smoke nicht).
+     - **iwd 0004/0005** (`~/upstream/vorgaenge/iwd-sae-ask-again/`): iwds Autotests laufen lassen,
+       dann dem Besitzer zum Senden vorlegen.
+     Schritte am Rechner (Antenne dran, Update von 0.5.138 aus):
+     1. **WLAN:** iPhone-Hotspot (WPA3) verbinden, Passwort am iPhone ändern, verbinden: Beize fragt
+        neu, das neue Passwort verbindet (iwd „SAE: Confirm could not be verified“ darf vorher stehen).
+     2. **AirPods neu koppeln:** am Etui neu koppeln (Knopf, weißes Blinken), dann in Beize ein
+        Druck auf ihre Zeile: Shell „pairing … anew“, „Pairing…“, gekoppelt, kein „Couldn't
+        Connect“; der Ton geht auf sie (Shell „sound: … on AirPods“).
+     3. **AirPods spielen:** Lautstärke im Kontrollzentrum ändern: btmon `Set Absolute Volume`, sie
+        werden leiser/lauter, der Ton bleibt; Play/Pause und Lautstärke an den AirPods mit laufendem
+        Player (`beize-media-player`): wirkt, btmon zählt Passthrough. Vorher `ls -l /dev/uinput`
+        notieren.
+     4. **Mikrofon:** Ton-Modul, unter „Input“ das ST100 wählen; die Shell muss
+        „control center: input …“ sagen, `wpctl status` den Stern dort zeigen. Dann 5 s aufnehmen;
+        das Messskript gibt Quelle, Peak und RMS als MEASURE-Zeile aus (nicht das Gehör). Schließt
+        sich das Kontrollzentrum beim Klick, die Zeile „popup grab: a press outside ended it at …“
+        aus dem Journal des Compositors mitbringen.
+     5. **Kontrollzentrum:** Ton-Modul öffnen, daneben klicken: zurück zum Raster (schrumpft in die
+        Kachel), zweiter Klick schließt; dasselbe mit Escape. Regler: Knopf in Ruhe da, beim Ziehen
+        die Zahl darüber; mit oder ohne Schatten darunter entscheiden (`BUBBLE_SHADOW`).
+     6. **Bildschirmfoto** (Super+Shift+3) des offenen Ton-Moduls; steht „Output“ mit Kästchen da,
+        `journalctl --user -b -p warning -o cat | grep '^text '` mitbringen.
+     7. **Weggehen** mit verbundenen AirPods, bis sie abbrechen (in 0.5.138 ausgefallen): btmon
+        `Write Link Supervision Timeout` 5000 ms `Success`; Zeit vom Abreißen bis `Disconnect
+        Complete` etwa 5 s; Shell zeigt sie getrennt, Ton zurück auf dem EDIFIER.
+     8. **Apples Wert:** bluetoothd ohne Beizes Wert starten – `run0 mkdir -p
+        /run/systemd/system/bluetooth.service.d`, darin `override.conf` mit `[Service]`,
+        `ExecStart=`, `ExecStart=/usr/lib/bluetooth/bluetoothd` (ohne `-f`), dann
+        `run0 systemctl daemon-reload`, `run0 systemctl restart bluetooth`. Das iPhone in Beize
+        vergessen und am iPhone, neu koppeln (bei offenem Bluetooth-Modul); in btmon
+        `Link Supervision Timeout Changed` suchen (keins = Apple lässt 20 s). Danach den
+        Ordner in `/run` löschen und bluetooth neu starten. Wert in
+        `system/usr/lib/beize/bluetooth.conf` eintragen.
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Bedienung erst
@@ -172,8 +194,7 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
 - Kontrollzentrum-Module (poliert 12.12.): beim Öffnen verschwinden die übrigen Kacheln samt Glas
   im ersten Bild, der Inhalt des Moduls blendet erst ab der Hälfte des Wachsens ein; besser: Raster
   ausblenden, Kachelinhalt überblenden – braucht Alpha je `GlassShape` im Compositor (Gutachten
-  12.12.). Zur Entscheidung des Besitzers: Regler in Ruhe ohne Knopf (so beschlossen) – seine
-  Vorlagen in `D:\beize-ref\` zeigen den Knopf auch in Ruhe.
+  12.12.).
 - Galerie-Zustand des WLAN-Moduls mit Netzen (heute nur ohne WLAN-Gerät, mit Ethernet; Netze
   zeigt der Smoke `radio`, aber ohne Bild).
 - Zur Entscheidung des Besitzers: Tinte der transparenten Menüleiste (weiß auf hellem Grund
