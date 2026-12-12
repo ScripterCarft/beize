@@ -226,13 +226,10 @@ pub fn pack(
     })
 }
 
-/// Writes the dm-verity hash tree of the `/usr` image to `hash_tree` and
-/// returns its root hash. The salt is derived from the image itself, so the
-/// same `/usr` always yields the same root hash.
 /// The modification time of `/usr` itself in the image of `version`: the
-/// build epoch plus the version as a number (`x.y.z` → x·10⁶ + y·10³ + z
-/// seconds), so it grows with every version and stays the same for every
-/// build of one.
+/// build epoch plus the version as a number (`w.x.y.z` → w·10⁹ + x·10⁶ +
+/// y·10³ + z seconds; a measure build's update test is `0.5.n.1`), so it
+/// grows with every version and stays the same for every build of one.
 ///
 /// systemd runs what an update of `/usr` needs in `/etc` and `/var` –
 /// sysusers (new system users and groups), hwdb, ldconfig, the journal's
@@ -245,7 +242,7 @@ pub fn pack(
 pub fn usr_mtime(version: &str) -> Result<u64> {
     let mut parts = version.split('.');
     let mut number = 0;
-    for scale in [1_000_000, 1_000, 1] {
+    for scale in [1_000_000_000, 1_000_000, 1_000, 1] {
         let part: u64 = match parts.next() {
             Some(part) => part
                 .parse()
@@ -253,18 +250,21 @@ pub fn usr_mtime(version: &str) -> Result<u64> {
             None => 0,
         };
         ensure!(
-            scale == 1_000_000 || part < 1_000,
+            scale == 1_000_000_000 || part < 1_000,
             "version {version}: {part} is 1000 or more"
         );
         number += part * scale;
     }
     ensure!(
         parts.next().is_none(),
-        "version {version} has more than three parts"
+        "version {version} has more than four parts"
     );
     Ok(BUILD_EPOCH + number)
 }
 
+/// Writes the dm-verity hash tree of the `/usr` image to `hash_tree` and
+/// returns its root hash. The salt is derived from the image itself, so the
+/// same `/usr` always yields the same root hash.
 fn build_verity(image: &Path, hash_tree: &Path) -> Result<String> {
     let _ = fs::remove_file(hash_tree);
     let block_size = layout::VERITY_BLOCK_SIZE.to_string();
@@ -506,14 +506,22 @@ mod tests {
 
     use super::*;
 
-    /// Scripts lose their executable bit easily (e.g. when edited through a
-    /// Windows path); systemd, ./bz and the CI then fail with "Permission
-    /// denied" (the CI once did on ci/system.sh).
-    /// Each version's /usr is newer than the one before (ConditionNeedsUpdate).
+    /// Each version's /usr is newer than the one before (ConditionNeedsUpdate),
+    /// the update tests' versions too (`0.5.137.1` of a measure build).
     #[test]
     fn usr_grows_newer_with_each_version() {
         let order = [
-            "0.5.136", "0.5.137", "0.6", "0.6.1", "0.6.2", "0.10", "1.0", "2.3.4",
+            "0.5.136",
+            "0.5.137",
+            "0.5.137.1",
+            "0.5.137.2",
+            "0.5.138",
+            "0.6",
+            "0.6.1",
+            "0.6.2",
+            "0.10",
+            "1.0",
+            "2.3.4",
         ];
         for pair in order.windows(2) {
             assert!(
@@ -523,12 +531,15 @@ mod tests {
                 pair[1]
             );
         }
-        assert_eq!(usr_mtime("0.6").unwrap(), BUILD_EPOCH + 6_000);
+        assert_eq!(usr_mtime("0.6").unwrap(), BUILD_EPOCH + 6_000_000);
         assert!(usr_mtime("0.6.1000").is_err());
-        assert!(usr_mtime("0.6.1.2").is_err());
+        assert!(usr_mtime("0.6.1.2.3").is_err());
         assert!(usr_mtime("0.6-rc1").is_err());
     }
 
+    /// Scripts lose their executable bit easily (e.g. when edited through a
+    /// Windows path); systemd, ./bz and the CI then fail with "Permission
+    /// denied" (the CI once did on ci/system.sh).
     #[test]
     fn scripts_are_executable() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

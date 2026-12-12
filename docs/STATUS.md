@@ -4,11 +4,19 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs` (ausgewertete in `archiv/`). Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (11.12.2026)
+## Stand (12.12.2026)
 
 - **M3 Compositor:** Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6. Letzter Messbau **0.5.136** (29.11., ausgewertet:
-  Menüwechsel gelöst, Skalierungs-Vorgabe 1 auf 1440p stimmt, B4-Abläufe ohne Befund).
+  2560×1440 @ 240 Hz). `main` ist 0.6. Letzter Messbau **0.5.137** (12.12., Stufe 5 von ADR 0035,
+  ausgewertet): Helligkeit, WLAN und rtkit starteten nicht (`status=217/USER`), weil ein Update
+  nie neue Systembenutzer anlegte (`/usr` hatte in jeder Version dieselbe Zeit, systemd-sysusers
+  lief nie wieder; behoben, Smoke `update` prüft es). Ton spielte auf allen Ausgängen, das
+  Mikrofon nahm auf (HyperX, −33 dBFS), konnte aber nicht gewählt werden (jetzt: Eingänge im
+  Ton-Modul). AirPods koppelten und spielten; Reichweite ~30 cm, weil die Antenne fehlte (nicht
+  Beizes Fehler). Abbruch erkannt (btmon `Connection Timeout 0x08`, Shell „paired AirPods Pro“,
+  Ton zurück auf EDIFIER); verbundene AirPods spielten aber nicht von selbst (jetzt: Shell macht
+  neue Bluetooth-Ausgaben zur Vorgabe). AVRCP Play kam an (uinput, Shell „media key Play“), nur
+  lief kein Player.
 - **Fertig und auf Hardware abgenommen:** Animationen (ADR 0032, Werte von 0.5.131),
   Anmeldedialog (ADR 0031), Fokus (ADR 0030), Einrasten (0.5.134), Glas (B3.1, 0.5.133),
   Skalierung je Bildschirm (C0, ADR 0034). Fertig: Phase A, Phase B (B1, B3, B4), ADR 0035
@@ -36,9 +44,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
 1. **ADR 0035 zu Ende** (Board des Besitzers: ASUS ROG Strix Z790-F, ALC4080 per USB,
    AX211). Bausteine sind geprüft (`follow`, `Following`, `polkit::Check`; Gutachten 2.12. ganz
    eingearbeitet, kein zweites am Ende der Stufe).
-   - **Vor dem Messbau: die Befunde der Untersuchung beheben** (fünf Agenten, 11.12., abgeschlossen; künftig einer
-     nach dem anderen, fünf zugleich verbrauchen das Nutzungslimit). Offen, erst am Code nachprüfen, dann beheben:
-     1. **Start**, offen: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
+   - **Offen aus der Untersuchung 11.12.:**
+     1. **Start**: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
         ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
      2. **Upstream gesendet (12.12.), auf Antworten warten:** iwd-Serie (3 Patches, b4 im Zweig `sae-ask-again-v2`;
         iwds testSAE grün, der neue Test ohne Fix rot), systemd-PRs #45396 `cryptsetup-recovery-key` und
@@ -48,11 +55,26 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem
      Menü, relative-pointer und pointer-constraints für Spiele.
-   - **Stufe 5:** genau ein Messbau vor Phase D: Ton, Bluetooth, WLAN (btmon, wpctl auf dem
-     Messzweig); AirPods (auch ihre Medientasten: AVRCP → uinput, ungeprüft); ob `intel/ibt-0040-0041` lädt;
-     Helligkeit: liegt der I²C-Bus unter `/sys/class/drm/card*-DP-1/` (`kernel/patches/0004`), antwortet
-     der AW2723DF (`varlinkctl call … io.beize.Brightness.Watch '{}'`), folgt er dem Ziehen; ist
-     DDC/CI in seinem Menü an?
+   - **Stufe 5, zweiter Messbau 0.5.138** (nach 0.5.137, s. o.). Am Messskript
+     (`measure/hw-test.sh`) zuerst: Firmware heißt `ibt-1040-0041` (nicht `0040`), AVRCP mit
+     `grep -ci 'passthrough'` zählen (btmon schreibt „Passthrough“). Schritte am Rechner:
+     1. **Antenne am Strix Z790-F anschrauben**, vor dem Start.
+     2. Das Update von 0.5.137 aus einspielen (nicht neu installieren): danach muss
+        `getent passwd beize-brightness beize-wireless rtkit` alle drei zeigen, `systemctl --failed`
+        leer sein, `journalctl -b -u rtkit-daemon` ohne „Failed to find user“.
+     3. Helligkeit: Regler „Display“ da, der AW2723DF folgt dem Ziehen (DDC/CI im Monitormenü an).
+     4. WLAN: Netzwerk-Kachel öffnet das Modul mit Netzen und Ethernet; Handy-Hotspot WPA3
+        verbinden, Passwort am Handy ändern, Beize fragt neu.
+     5. Ton-Modul: unter „Input“ das HyperX und das ST100 wählen, je kurz aufnehmen
+        (`pw-record`), `wpctl status` zeigt den Stern beim gewählten.
+     6. AirPods verbinden: der Ton wechselt von selbst auf sie (Shell „sound: … connected, it
+        plays“); Lautstärke im Kontrollzentrum ändern, in btmon muss `Set Absolute Volume`
+        stehen und die AirPods werden lauter/leiser.
+     7. Medientasten der AirPods mit laufendem Player (z. B. `beize-media-player` vom Stick):
+        Play/Pause wirkt; btmon zählt Passthrough.
+     8. Mit den AirPods weggehen, bis sie abbrechen: binnen ~20 s (Supervision Timeout) zeigt die
+        Shell sie nicht mehr verbunden, der Ton ist zurück auf dem EDIFIER; btmon-Zeit von
+        letztem Verkehr bis `Disconnect Complete` notieren.
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Bedienung erst
@@ -103,7 +125,12 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
 - **libsndfile 1.2.2** (letztes signiertes Release): zwei NVD-Lücken in gebautem Code (IRCAM,
   IMA-ADPCM), erreichbar erst, wenn ein Programm im Image Dateien darüber öffnet – dann neu prüfen.
 - **Bluetooth:** „Gerät vergessen“ mit den Einstellungen; eingehendes Koppeln prüft der Smoke
-  nicht; kein UPower (kein Akkustand fürs Headset; mit Laptops neu prüfen).
+  nicht; kein UPower (kein Akkustand fürs Headset; mit Laptops neu prüfen). Ein Abbruch wird erst
+  nach dem Supervision Timeout des Controllers erkannt (20 s Vorgabe): Linux speichert
+  `def_br_lsto` (mgmt, BlueZ `LinkSupervisionTimeout`), sendet es aber nie an den Controller –
+  Lücke im Kernel, upstream vorzuschlagen. Dass die Shell neue Bluetooth-Ausgaben zur Vorgabe
+  macht, prüft nur ein Unit-Test (btvirt hat kein A2DP). systemd-growfs: `crypt_resize` EPERM im
+  Journal von 0.5.137 (harmlos? ungeprüft).
 - **WLAN:** der Smoke prüft nur den Admin (Standardnutzer kommt mit dem Konto-Smoke); Einfügen
   und Caps Lock im Dialog (Baustein aus `auth.rs`); Schloss-Symbol, Vergessen und Passwort
   ansehen in den Einstellungen; Enterprise/WEP „Not Supported“. Aus und Neustart binnen 5 s geht
@@ -127,9 +154,13 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   Menüzeilen 30 statt 28; Alt+Tab-Auswahl und Pillen der Leiste „Fläche gewählt“ (ADR 0033 §6).
 - Platzhalter im dunklen Feld: Tinte 2 hält im schwersten Fall nur 2 : 1 (`tokens.rs`, Test).
 - Ampelfarben der Titelleiste stehen in `titlebar.rs`, nicht in `tokens`.
-- Kontrollzentrum-Module: Aufzoomen aus der Kachel, Schalter im Kopf des Bluetooth-Moduls,
-  Hervorhebung unter dem Zeiger, Regler in Ruhe ohne Knopf (Kapsel beim Ziehen); Galerie-Zustand
-  des WLAN-Moduls.
+- Kontrollzentrum-Module (poliert 12.12.): beim Öffnen verschwinden die übrigen Kacheln samt Glas
+  im ersten Bild, der Inhalt des Moduls blendet erst ab der Hälfte des Wachsens ein; besser: Raster
+  ausblenden, Kachelinhalt überblenden – braucht Alpha je `GlassShape` im Compositor (Gutachten
+  12.12.). Zur Entscheidung des Besitzers: Regler in Ruhe ohne Knopf (so beschlossen) – seine
+  Vorlagen in `D:\beize-ref\` zeigen den Knopf auch in Ruhe.
+- Galerie-Zustand des WLAN-Moduls mit Netzen (heute nur ohne WLAN-Gerät, mit Ethernet; Netze
+  zeigt der Smoke `radio`, aber ohne Bild).
 - Zur Entscheidung des Besitzers: Tinte der transparenten Menüleiste (weiß auf hellem Grund
   2,3 : 1, bewusst wie macOS, ADR 0028 §3).
 - **Liquid Glass im Dock** (Besitzer 10.12.): echt, mit Brechung, Spiegelung und Einfärbung, kein

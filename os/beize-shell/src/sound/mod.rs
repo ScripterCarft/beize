@@ -111,6 +111,8 @@ struct Sink {
     active_port: Option<String>,
     /// It has ports, and nothing is plugged into any.
     unplugged: bool,
+    /// Its card (a Bluetooth device's: one for all its profiles).
+    card: u32,
 }
 
 /// What libpulse's callbacks change; they get its address.
@@ -128,6 +130,8 @@ struct Shared {
     /// meanwhile).
     gathering: Option<Vec<Sink>>,
     gathering_sources: Option<Vec<Sink>>,
+    /// The cards of Bluetooth devices connected ([`follows`]).
+    bluetooth_cards: Vec<u32>,
     again: bool,
     changed: bool,
     /// A volume on its way, and the newest waiting behind it.
@@ -156,6 +160,7 @@ impl Sound {
                 sources: Vec::new(),
                 gathering: None,
                 gathering_sources: None,
+                bluetooth_cards: Vec::new(),
                 again: false,
                 changed: false,
                 sending: false,
@@ -249,6 +254,7 @@ impl Sound {
         shared.default_source = None;
         shared.gathering = None;
         shared.gathering_sources = None;
+        shared.bluetooth_cards.clear();
         shared.sending = false;
         shared.waiting = None;
     }
@@ -426,11 +432,19 @@ impl Sound {
     }
 }
 
-/// Whether a sink that came while the shell runs becomes the default: one
-/// of Bluetooth (pipewire-pulse names them `bluez_output.<address>.<n>`),
-/// as macOS plays on headphones as they connect.
-fn follows(name: &str) -> bool {
-    name.starts_with("bluez_output.")
+/// Whether a sink that came while the shell runs becomes the default: the
+/// first of a Bluetooth device that connected (pipewire-pulse names them
+/// `bluez_output.<address>.<n>`), as macOS plays on headphones as they
+/// connect. A device's card stays while its profile changes (A2DP to the
+/// headset's and back, a new sink each time): its later sinks do not take
+/// the sound from an output chosen since. `cards` are those of Bluetooth
+/// heard; a card removed leaves them (`subscribed`).
+fn follows(name: &str, card: u32, cards: &mut Vec<u32>) -> bool {
+    if !name.starts_with("bluez_output.") || cards.contains(&card) {
+        return false;
+    }
+    cards.push(card);
+    true
 }
 
 impl Drop for Sound {
@@ -539,6 +553,14 @@ unsafe extern "C" fn subscribed(
     let shared = shared.cast::<Shared>();
     // SAFETY: as `state_changed`.
     unsafe {
+        // A card that went, even while the lists are read: a device that
+        // comes back plays again ([`follows`]).
+        if event & ffi::FACILITY_MASK == ffi::FACILITY_CARD {
+            if event & ffi::TYPE_MASK == ffi::TYPE_REMOVE {
+                (*shared).bluetooth_cards.retain(|&c| c != index);
+            }
+            return;
+        }
         if (*shared).gathering.is_some() || (*shared).gathering_sources.is_some() {
             (*shared).again = true;
             return;
@@ -634,7 +656,7 @@ unsafe extern "C" fn sink_changed(
                 (*shared).changed = true;
             }
             None => {
-                if follows(&sink.name)
+                if follows(&sink.name, sink.card, &mut (*shared).bluetooth_cards)
                     && !context.is_null()
                     && let Ok(name) = CString::new(sink.name.clone())
                 {
@@ -796,6 +818,8 @@ unsafe extern "C" fn sink_info(
             return;
         }
         if let (Some(sink), Some(gathering)) = (sink_of(&*info), &mut (*shared).gathering) {
+            // Connected before: theirs is the sound as it is.
+            follows(&sink.name, sink.card, &mut (*shared).bluetooth_cards);
             gathering.push(sink);
         }
     }
@@ -870,6 +894,7 @@ unsafe fn sink_of(info: &ffi::SinkInfo) -> Option<Sink> {
         ports,
         active_port,
         unplugged,
+        card: info.card,
     })
 }
 
@@ -957,6 +982,7 @@ mod tests {
                 default_source: None,
                 sources: Vec::new(),
                 gathering_sources: None,
+                bluetooth_cards: Vec::new(),
                 context: ptr::null_mut(),
                 ready: true,
                 failed: false,
@@ -994,11 +1020,20 @@ mod tests {
     /// sound away from the output chosen.
     #[test]
     fn bluetooth_headphones_play_as_they_come() {
-        assert!(follows("bluez_output.30_0E_43_3A_DD_2B.1"));
+        let mut cards = Vec::new();
+        let airpods = "bluez_output.30_0E_43_3A_DD_2B.1";
+        assert!(follows(airpods, 7, &mut cards));
+        // A profile changed: a new sink of the same card.
+        assert!(!follows(airpods, 7, &mut cards));
         assert!(!follows(
-            "alsa_output.usb-bestechnic_EDIFIER_M60-00.analog-stereo"
+            "alsa_output.usb-bestechnic_EDIFIER_M60-00.analog-stereo",
+            3,
+            &mut cards
         ));
-        assert!(!follows("bluez_input.30:0E:43:3A:DD:2B"));
+        assert!(!follows("bluez_input.30:0E:43:3A:DD:2B", 8, &mut cards));
+        // Gone (their card removed) and back.
+        cards.retain(|&c| c != 7);
+        assert!(follows(airpods, 7, &mut cards));
     }
 
     #[test]

@@ -20,12 +20,13 @@ pub const CONTEXT_NOFAIL: c_int = 0x2;
 /// Not cards: a jack plugged in changes its device's route, and
 /// pipewire-pulse then reports the sink or source of that route as changed
 /// too (`manager.c`, `device_event_param`).
-pub const SUBSCRIPTION_MASK: c_int = 0x0001 | 0x0002 | 0x0080;
+pub const SUBSCRIPTION_MASK: c_int = 0x0001 | 0x0002 | 0x0080 | 0x0200;
 /// `pa_subscription_event_type_t`: which facility, and what happened.
 pub const FACILITY_MASK: c_int = 0x000F;
 pub const FACILITY_SINK: c_int = 0x0000;
 pub const FACILITY_SOURCE: c_int = 0x0001;
 pub const FACILITY_SERVER: c_int = 0x0007;
+pub const FACILITY_CARD: c_int = 0x0009;
 pub const TYPE_MASK: c_int = 0x0030;
 pub const TYPE_REMOVE: c_int = 0x0020;
 /// `PA_PORT_AVAILABLE_NO`: nothing is plugged into the jack.
@@ -98,7 +99,7 @@ pub struct SinkInfo {
     base_volume: u32,
     state: c_int,
     n_volume_steps: u32,
-    card: u32,
+    pub card: u32,
     pub n_ports: u32,
     pub ports: *mut *mut SinkPortInfo,
     pub active_port: *mut SinkPortInfo,

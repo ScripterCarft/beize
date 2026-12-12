@@ -507,6 +507,12 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 /// recording, a press on the second's row makes it the input: the server's
 /// default source, as the shell says.
 fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    let before = said_input(shell, " of ")?;
+    let inputs: usize = before
+        .rsplit(" of ")
+        .next()
+        .and_then(|n| n.parse().ok())
+        .with_context(|| format!("the shell's inputs are no number: {before}"))?;
     for name in ["A", "B"] {
         pactl(
             shell,
@@ -518,7 +524,8 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         )?;
     }
     pactl(shell, "set-default-source beize-microphone-A")?;
-    let listed = said_input(shell, "Microphone-A of ")?;
+    // Both listed before the module opens: the last row is the second.
+    let listed = said_input(shell, &format!("Microphone-A of {}", inputs + 2))?;
     // The sound's module: the button at the end of the sound tile, the
     // fourth row (`volume`). Its rows: "Output", the outputs, "Input", the
     // inputs – the second microphone, the last to come, the last.
