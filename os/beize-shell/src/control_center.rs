@@ -455,8 +455,8 @@ impl Slider {
 
     fn between(little: [f32; 2], much: [f32; 2], outputs: Option<[f32; 2]>) -> Slider {
         let half = SYMBOL as f32 / 2.0;
-        let start = little[0] + half + tokens::INSET + KNOB / 2.0;
-        let end = much[0] - half - tokens::INSET - KNOB / 2.0;
+        let start = little[0] + half + tokens::INSET + KNOB_WIDTH / 2.0;
+        let end = much[0] - half - tokens::INSET - KNOB_WIDTH / 2.0;
         Slider {
             little,
             much,
@@ -833,14 +833,14 @@ impl ControlCenter {
                 Tile::Brightness => {
                     if let Some(level) = brightness {
                         let s = Slider::of(Level::Brightness, r);
-                        title(&mut scene, text, r, "Display", &p);
+                        let after = title(&mut scene, text, r, "Display", &p);
                         slider(
                             &mut scene,
                             text,
                             s,
                             ["sun-dim", "sun"],
                             (level, p.accent, bubble(Level::Brightness)),
-                            &p,
+                            (&p, ON_ACCENT, after),
                         );
                     }
                 }
@@ -849,14 +849,14 @@ impl ControlCenter {
                     if chain.stage(devices::Kind::Sound) == Some(Stage::Up) && sound.is_some() =>
                 {
                     if let Some(sound) = sound {
-                        title(&mut scene, text, r, "Sound", &p);
+                        let after = title(&mut scene, text, r, "Sound", &p);
                         volume(
                             &mut scene,
                             text,
                             Slider::of(Level::Volume, r),
                             sound,
                             bubble(Level::Volume),
-                            &p,
+                            (&p, ON_ACCENT, after),
                         );
                     }
                 }
@@ -988,6 +988,7 @@ fn module(
     );
     let middle = header.y + header.h / 2.0;
     scene.text(&title, r.x + TEXT, (middle - title.height() / 2.0).round());
+    let after = r.x + TEXT + title.width();
     if let Some(on) = opened.switch {
         switch(scene, switch_rect(header), on, (p, on_accent));
     }
@@ -997,8 +998,11 @@ fn module(
             text,
             Slider::in_module(row),
             sound,
-            live.bubble.filter(|b| b.0 == Level::Volume).map(|b| b.1),
-            p,
+            // Faded with the module, as the rest of its content.
+            live.bubble
+                .filter(|b| b.0 == Level::Volume)
+                .map(|b| b.1 * f32::from(on_accent.a) / 255.0),
+            (p, on_accent, after),
         );
     }
     for y in &layout.dividers {
@@ -1168,7 +1172,7 @@ fn volume(
     s: Slider,
     sound: &sound::Now,
     bubble: Option<f32>,
-    p: &Palette,
+    (p, knob, after): (&Palette, Color, f32),
 ) {
     let (speaker, fill) = if sound.muted {
         ("speaker-slash", p.ink_secondary)
@@ -1181,14 +1185,16 @@ fn volume(
         s,
         [speaker, "speaker-high"],
         (sound.volume, fill, bubble),
-        p,
+        (p, knob, after),
     );
 }
 
 /// A slider's title, at the top of its tile.
-fn title(scene: &mut Scene, text: &mut Text, r: Rect, title: &str, p: &Palette) {
+/// Where it ends: a dragged slider's value keeps right of it.
+fn title(scene: &mut Scene, text: &mut Text, r: Rect, title: &str, p: &Palette) -> f32 {
     let title = text.layout(title, &style(tokens::TEXT, tokens::SEMIBOLD, p.ink), None);
     scene.text(&title, r.x + SIDE, r.y + tokens::INSET);
+    r.x + SIDE + title.width()
 }
 
 /// A press on a slider sets its level; on the symbol at its end nothing:
@@ -1202,14 +1208,15 @@ fn slide(level: Level, slider: &Slider, at: (f32, f32)) -> Option<Action> {
 /// knob over it as a capsule, white with a hairline, as macOS 26's sound
 /// module – at rest too, so the level has a handle (the owner, 12.12.) –,
 /// and the outputs' button if it has one. While dragged, the value shows
-/// above the knob in percent, `bubble` faded in (`value_bubble`).
+/// above the knob, `bubble` faded in, right of the title that ends at
+/// `after` (`value_bubble`). The knob in `knob`: faded with a module.
 fn slider(
     scene: &mut Scene,
     text: &mut Text,
     s: Slider,
     [little, much]: [&str; 2],
     (level, fill, bubble): (f32, Color, Option<f32>),
-    p: &Palette,
+    (p, knob_color, after): (&Palette, Color, f32),
 ) {
     let half = SYMBOL as f32 / 2.0;
     for (symbol, at) in [(little, s.little), (much, s.much)] {
@@ -1219,8 +1226,8 @@ fn slider(
     let t = s.track;
     let knob = t.x + level.clamp(0.0, 1.0) * t.w;
     let bar = Rect {
-        x: t.x - KNOB / 2.0,
-        w: t.w + KNOB,
+        x: t.x - KNOB_WIDTH / 2.0,
+        w: t.w + KNOB_WIDTH,
         ..t
     };
     scene.rounded(bar, TRACK / 2.0, p.fill_chosen);
@@ -1239,10 +1246,10 @@ fn slider(
         w: KNOB_WIDTH,
         h: KNOB,
     };
-    scene.rounded(capsule, KNOB / 2.0, ON_ACCENT);
+    scene.rounded(capsule, KNOB / 2.0, knob_color);
     scene.ring(capsule, KNOB / 2.0, 1.0, p.line);
     if let Some(shown) = bubble.filter(|b| *b > 0.0) {
-        value_bubble(scene, text, capsule, level, shown, p);
+        value_bubble(scene, text, (capsule, after), level, shown, p);
     }
     if let Some(at) = s.outputs {
         scene.circle(at, OUTPUTS / 2.0, p.fill_chosen);
@@ -1258,7 +1265,7 @@ fn slider(
 fn value_bubble(
     scene: &mut Scene,
     text: &mut Text,
-    knob: Rect,
+    (knob, after): (Rect, f32),
     level: f32,
     shown: f32,
     p: &Palette,
@@ -1276,9 +1283,18 @@ fn value_bubble(
         None,
     );
     let h = BUBBLE;
-    let w = (label.width() + h).round();
+    // As wide for every value with as many digits: it does not wobble.
+    let digits = "0".repeat(percent.len());
+    let widest = text.layout(
+        &digits,
+        &style(tokens::TEXT_SMALL, tokens::MEDIUM, ink),
+        None,
+    );
+    let w = (widest.width().max(label.width()) + h).round();
+    // Off the knob's centre near the start, not over the title.
+    let x = (knob.x + knob.w / 2.0 - w / 2.0).max(after + tokens::GRID);
     let r = Rect {
-        x: (knob.x + knob.w / 2.0 - w / 2.0).round(),
+        x: x.round(),
         y: knob.y - tokens::GRID - h,
         w,
         h,

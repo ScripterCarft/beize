@@ -451,7 +451,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // and the light/dark tile's, four cells wide; its slider below its
     // title, 48 from the tile's top (os/beize-shell/src/control_center.rs:
     // `Slider`): the small speaker's centre 26 from its side, the track
-    // from 58 to 238 – a press three quarters along it.
+    // from 64 to 232 (the knob, a capsule, flush with the bar's ends) – a press three quarters along it.
     let (_, button) = bar_buttons(shell)?;
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", 1)?;
@@ -460,7 +460,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let left = SCREEN.0 - BAR_MARGIN - width;
     let top = MENU_BAR + CONTROL_CENTER_GAP;
     let y = i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?;
-    click(qmp, SCREEN, (i32::try_from(left + 58 + 180 * 3 / 4)?, y), 1)?;
+    click(qmp, SCREEN, (i32::try_from(left + 64 + 168 * 3 / 4)?, y), 1)?;
     let said = sound_said_after(shell, "% on ", "50 % on ")?;
     let shown: u32 = said
         .split(" %")
@@ -495,7 +495,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // Muted, a press on the slider is heard again.
     click(qmp, SCREEN, speaker, 1)?;
     sound_said(shell, &format!("{shown} % muted on "))?;
-    click(qmp, SCREEN, (i32::try_from(left + 58 + 180 * 3 / 4)?, y), 1)?;
+    click(qmp, SCREEN, (i32::try_from(left + 64 + 168 * 3 / 4)?, y), 1)?;
     let said = sound_said(shell, &format!("{shown} % on "))?;
     ensure!(
         server(shell)? == (shown, false),
@@ -671,12 +671,12 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     shell.capture(&format!("echo 75 > {MONITOR}"))?;
     open(1)?;
     wait_for_shell_count(shell, "brightness: DP-1 75 %", 1)?;
-    // Its tile is the fourth row; the track from 58 to 282 – a press a
+    // Its tile is the fourth row; the track from 64 to 276 – a press a
     // quarter along it (os/beize-shell/src/control_center.rs: `Slider`).
     let left = SCREEN.0 - BAR_MARGIN - 4 * CONTROL_CENTER_TILE - 3 * CONTROL_CENTER_GAP;
     let top = MENU_BAR + CONTROL_CENTER_GAP;
     let y = i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?;
-    click(qmp, SCREEN, (i32::try_from(left + 58 + 224 / 4)?, y), 1)?;
+    click(qmp, SCREEN, (i32::try_from(left + 64 + 212 / 4)?, y), 1)?;
     wait_for_shell_count(shell, "brightness: DP-1 25 %", 1)?;
     let (_, lines) = shell.capture(&format!(
         "for i in $(seq 300); do [ \"$(cat {MONITOR})\" = 25 ] && break; sleep 0.2; done; \
@@ -688,7 +688,7 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
     // The monitor refuses the next level: the slider goes back to what it has.
     shell.capture(&format!("chmod 444 {MONITOR}"))?;
-    click(qmp, SCREEN, (i32::try_from(left + 58 + 224 * 3 / 4)?, y), 1)?;
+    click(qmp, SCREEN, (i32::try_from(left + 64 + 212 * 3 / 4)?, y), 1)?;
     wait_for_shell_count(shell, "brightness: DP-1 25 %", 2)?;
     shell.capture(&format!("chmod 644 {MONITOR}"))?;
     keys(qmp, &["esc"])?;

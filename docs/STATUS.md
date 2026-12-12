@@ -194,7 +194,11 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
 - Kontrollzentrum-Module (poliert 12.12.): beim Öffnen verschwinden die übrigen Kacheln samt Glas
   im ersten Bild, der Inhalt des Moduls blendet erst ab der Hälfte des Wachsens ein; besser: Raster
   ausblenden, Kachelinhalt überblenden – braucht Alpha je `GlassShape` im Compositor (Gutachten
-  12.12.).
+  12.12.). Zurück aus dem Modul: die übrigen Kacheln kommen am Ende in einem Bild wieder; besser in
+  der zweiten Hälfte des Schrumpfens einblenden (Gutachten 12.12., gleicher Weg).
+- Bluetooth, neu koppeln nach verlorenem Schlüssel: zwischen RemoveDevice und dem Finden ist das
+  Gerät nicht in der Liste; eine Platzhalter-Zeile mit „Pairing…“ und dem Hinweis, das Gerät
+  sichtbar zu machen, wäre besser (Gutachten 12.12.).
 - Galerie-Zustand des WLAN-Moduls mit Netzen (heute nur ohne WLAN-Gerät, mit Ethernet; Netze
   zeigt der Smoke `radio`, aber ohne Bild).
 - Zur Entscheidung des Besitzers: Tinte der transparenten Menüleiste (weiß auf hellem Grund

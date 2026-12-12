@@ -10,6 +10,8 @@ const MODULE_OPENS: f64 = 0.25;
 /// A dragged slider's value fades in above its knob and out when let go,
 /// as fast as Alt+Tab's switcher and a menu's fading (ADR 0032).
 const BUBBLE_IN: f64 = 0.1;
+/// Back into its tile: faster than it grew, as every closing (ADR 0032).
+const MODULE_CLOSES: f64 = 0.2;
 const BUBBLE_OUT: f64 = 0.15;
 
 impl Shell {
@@ -271,7 +273,7 @@ impl Shell {
     }
 
     /// Back from the open module to the grid: it shrinks into its tile as
-    /// it grew out (`MODULE_OPENS`), then the grid shows (`draw`). From
+    /// it grew out, a little faster (`MODULE_CLOSES`), then the grid shows (`draw`). From
     /// then a press beside the control center closes it.
     pub(super) fn back_from_module(&mut self) {
         let Some(module) = self.module_open else {
@@ -284,11 +286,14 @@ impl Shell {
             return;
         }
         info!("control center: module {module:?} goes back");
-        let spring = Spring::new(MODULE_OPENS * self.slower, 0.0);
+        let spring = Spring::new(MODULE_CLOSES * self.slower, 0.0);
         self.module_grows.to(0.0, spring, self.since.elapsed());
         self.module_growing = true;
         self.module_closing = true;
+        // A slider let go with it: its value goes too.
         self.drag = None;
+        self.bubble_of = None;
+        self.bubble_shows.jump(0.0);
         self.hover = None;
         self.redraw_open = true;
     }
