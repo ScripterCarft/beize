@@ -112,7 +112,12 @@ fn lifted(scene: &mut Scene, r: Rect, alpha: u8) {
 /// The sound tile's margin at its sides – the capsules' buttons' – and the
 /// button for the outputs at its end, smaller than a capsule's: it shares
 /// the tile with the title (macOS 26's).
-const SIDE: f32 = 4.0 * tokens::GRID;
+///
+/// The margin is Apple's, measured on `macos26-kontrollzentrum.jpg` (the
+/// title and the small symbol 32 of the tile's 590 pixels from its edge:
+/// 18.4 of our 340), on the half grid; 16 had them too near the edge (the
+/// owner, 12.12.).
+const SIDE: f32 = 4.5 * tokens::GRID;
 const OUTPUTS: f32 = 8.0 * tokens::GRID;
 
 /// A module's rows (macOS 26's, on Beize's grid): the title's, a slider's,
@@ -462,10 +467,12 @@ impl Hud {
         if level == Level::Volume {
             let first = s.track.x - KNOB_WIDTH / 2.0 + TRACK / 2.0;
             let reach = s.track.w + KNOB_WIDTH - TRACK;
-            let y = s.track.y + TRACK + 2.0 * tokens::GRID;
+            // 9 below the bar's edge to their centre: a little air above
+            // them, larger as they are (the owner, 12.12.).
+            let y = s.track.y + TRACK + 9.0;
             for i in 0..=HUD_STEPS {
                 let x = first + reach * i as f32 / HUD_STEPS as f32;
-                scene.circle([x, y], 1.0, fade(p.ink_secondary, 0.6));
+                scene.circle([x, y], 1.25, fade(p.ink_secondary, 0.6));
             }
         }
         slider(
