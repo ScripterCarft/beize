@@ -277,14 +277,23 @@ die Firmware für sie.
   ist der Lautsprecher der Schnelleinstellungen von Windows 11; stumm ist er durchgestrichen.
   Ein Druck oder Ziehen auf dem Regler setzt die Lautstärke, die Anzeige folgt dem Finger.
   Beim Ziehen geht immer nur ein Wert hinaus; der neueste wartet, bis der Server geantwortet
-  hat (ein Ereignis, kein Timer). In Ruhe nur der Balken, beim Ziehen der Knopf als Kapsel,
-  wie macOS 26 (12.12.).
+  hat (ein Ereignis, kein Timer). Der Knopf liegt als weiße Kapsel auf dem Balken, auch in
+  Ruhe, wie im Ton-Modul von macOS 26 (Besitzer nach 0.5.138: ohne Knopf fehlte der Griff;
+  das ersetzt „in Ruhe nur der Balken“). Beim Ziehen steht der Wert in einer Kapsel über dem
+  Knopf, nur die Zahl ohne „%“, mit minimalem Schatten (zur Bewertung des Besitzers,
+  `BUBBLE_SHADOW`); sie wandert mit und blendet ein (0,1 s) und aus (0,15 s), die Werte von
+  Alt+Tab und dem Menü (ADR 0032). Vorbild ist Windows 11, dessen Regler den Wert über dem
+  Daumen zeigt; macOS und GNOME zeigen keinen Wert, iOS keinen Knopf. Der Besitzer will die
+  Zahl sehen, aber nur, solange er zieht.
 - **Module** (Besitzer, 1.12., macOS 26: „auf ein Objekt klicken, um weitere Optionen zu
   zeigen“): Was mehr zeigt als eine Kachel – Bluetooths Geräte, die Ausgaben, WLANs Netze
   (Schritt 4.5) –, öffnet ein Modul über dem Kontrollzentrum: Titel und Zeilen, so breit wie
   das Raster und an seiner Stelle; das Raster weicht, das Kontrollzentrum behält seine Größe,
-  außer das Modul ist höher. Eines zugleich; ein Klick daneben schließt das Kontrollzentrum,
-  das wieder mit dem Raster aufgeht, wie macOS. Seit 12.12. (vorgezogen aus dem Facelift): das
+  außer das Modul ist höher. Eines zugleich; ein Klick daneben oder Escape führt zurück zum
+  Raster (das Modul schrumpft in seine Kachel, das Öffnen rückwärts), erst ein zweiter schließt
+  das Kontrollzentrum, wie macOS (Besitzer nach 0.5.138). Der Compositor hält dafür das Popup
+  (`beize_shell_v1.hold_outside`) und meldet den Druck daneben (`pressed_outside`), statt den
+  Grab zu beenden. Seit 12.12. (vorgezogen aus dem Facelift): das
   Modul wächst aus der Kachel, die es öffnet (Feder 0,25 s ohne Federn wie das Öffnen an Ort,
   ADR 0032; der Inhalt blendet in der zweiten Hälfte ein), im Kopf der Schalter des Funks
   (Bluetooth, WLAN), die Zeile unter dem Zeiger hell; das Ton-Modul trägt den Regler und

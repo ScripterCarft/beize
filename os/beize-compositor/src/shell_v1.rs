@@ -12,7 +12,7 @@
 //! The shell also hears the appearance and says when its panels are drawn
 //! (`opening`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use beize_protocols::shell::server::beize_shell_v1::{self, BeizeShellV1};
@@ -22,6 +22,7 @@ use smithay::desktop::Window;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as XdgState;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
 };
@@ -477,6 +478,15 @@ impl Dispatch<BeizeShellV1, ()> for State {
             beize_shell_v1::Request::Grows { surface } => {
                 crate::animation::mark_grows(&surface);
             }
+            beize_shell_v1::Request::HoldOutside { surface, hold } => {
+                with_states(&surface, |s| {
+                    s.data_map
+                        .insert_if_missing(|| HeldOutside(Cell::new(false)));
+                    if let Some(held) = s.data_map.get::<HeldOutside>() {
+                        held.0.set(hold != 0);
+                    }
+                });
+            }
             beize_shell_v1::Request::Shake { surface } => {
                 if crate::animation::is_dialog(&surface) && state.shows() {
                     state.animations.shake(&surface);
@@ -596,6 +606,28 @@ impl Dispatch<BeizeWindowV1, u64> for State {
     ) {
         if let Some(window) = state.listed(*number) {
             with_listed(&window, |listed| listed.handles.retain(|h| h != resource));
+        }
+    }
+}
+
+/// A popup of the shell's that a press outside does not dismiss
+/// (`beize_shell_v1.hold_outside`): the control center with a module open.
+struct HeldOutside(Cell<bool>);
+
+/// Whether a press outside the popup on `surface` goes to the shell.
+pub fn holds_outside(surface: &WlSurface) -> bool {
+    with_states(surface, |s| {
+        s.data_map
+            .get::<HeldOutside>()
+            .is_some_and(|held| held.0.get())
+    })
+}
+
+impl State {
+    /// Tells the shell of a press outside its held popup.
+    pub fn pressed_outside(&self) {
+        for shell in &self.shell_windows.instances {
+            shell.pressed_outside();
         }
     }
 }

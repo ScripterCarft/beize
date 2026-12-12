@@ -7,6 +7,10 @@ use super::*;
 /// A module grows out of its tile as a window opens in place (ADR 0032
 /// §5: 0.25 s, no bounce).
 const MODULE_OPENS: f64 = 0.25;
+/// A dragged slider's value fades in above its knob and out when let go,
+/// as fast as Alt+Tab's switcher and a menu's fading (ADR 0032).
+const BUBBLE_IN: f64 = 0.1;
+const BUBBLE_OUT: f64 = 0.15;
 
 impl Shell {
     /// The devices' chain as the device service sends it: the control center
@@ -247,10 +251,16 @@ impl Shell {
         })
     }
 
-    /// Opens `module` over the grid, growing out of its tile; it closes with
-    /// the control center, as macOS 26's.
+    /// Opens `module` over the grid, growing out of its tile. A press beside
+    /// the control center or Escape takes it back into its tile, the
+    /// opening backwards, and the grid shows again; a second one closes the
+    /// control center, as macOS 26's.
     pub(super) fn open_module(&mut self, module: Module) {
         self.module_open = Some(module);
+        self.module_closing = false;
+        if let Some((Open::ControlCenter, id)) = self.open {
+            self.app.hold_outside(id, true);
+        }
         info!("control center: module {module:?}");
         let spring = Spring::new(MODULE_OPENS * self.slower, 0.0);
         self.module_grows.jump(0.0);
@@ -258,6 +268,29 @@ impl Shell {
         self.module_growing = true;
         self.hover = None;
         self.control_center_changed();
+    }
+
+    /// Back from the open module to the grid: it shrinks into its tile as
+    /// it grew out (`MODULE_OPENS`), then the grid shows (`draw`). From
+    /// then a press beside the control center closes it.
+    pub(super) fn back_from_module(&mut self) {
+        let Some(module) = self.module_open else {
+            return;
+        };
+        if let Some((Open::ControlCenter, id)) = self.open {
+            self.app.hold_outside(id, false);
+        }
+        if self.module_closing {
+            return;
+        }
+        info!("control center: module {module:?} goes back");
+        let spring = Spring::new(MODULE_OPENS * self.slower, 0.0);
+        self.module_grows.to(0.0, spring, self.since.elapsed());
+        self.module_growing = true;
+        self.module_closing = true;
+        self.drag = None;
+        self.hover = None;
+        self.redraw_open = true;
     }
 
     /// The control center anew, for the hardware there and the module open;
@@ -300,7 +333,8 @@ impl Shell {
                 button: Button::Left,
                 pressed: true,
             }) => {
-                let Some(at) = self.on_menu else {
+                // Going back into its tile, the module takes no press.
+                let Some(at) = self.on_menu.filter(|_| !self.module_closing) else {
                     return;
                 };
                 let action = self.control_center.press(
@@ -325,6 +359,9 @@ impl Shell {
                     }
                     Some(control_center::Action::Slide(level, to)) => {
                         self.drag = Some(level);
+                        self.bubble_of = Some(level);
+                        let spring = Spring::new(BUBBLE_IN * self.slower, 0.0);
+                        self.bubble_shows.to(1.0, spring, self.since.elapsed());
                         self.slide(level, to);
                     }
                     Some(control_center::Action::Media(press)) => self.media.press(press),
@@ -398,20 +435,27 @@ impl Shell {
             Input::Pointer(Pointer::Button {
                 button: Button::Left,
                 pressed: false,
-            }) => match self.drag.take() {
-                Some(Level::Volume) => {
-                    if let Some(now) = &self.sound_now {
-                        info!("sound: {now}");
+            }) => {
+                // The value fades out where the knob was let go.
+                if self.drag.is_some() {
+                    let spring = Spring::new(BUBBLE_OUT * self.slower, 0.0);
+                    self.bubble_shows.to(0.0, spring, self.since.elapsed());
+                    self.redraw_open = true;
+                }
+                match self.drag.take() {
+                    Some(Level::Volume) => {
+                        if let Some(now) = &self.sound_now {
+                            info!("sound: {now}");
+                        }
+                        self.redraw_open = true;
                     }
-                    // Without the capsule.
-                    self.redraw_open = true;
+                    Some(Level::Brightness) => {
+                        info!("brightness: {}", self.brightness);
+                        self.redraw_open = true;
+                    }
+                    None => {}
                 }
-                Some(Level::Brightness) => {
-                    info!("brightness: {}", self.brightness);
-                    self.redraw_open = true;
-                }
-                None => {}
-            },
+            }
             _ => {}
         }
     }
@@ -436,6 +480,9 @@ impl Shell {
             hover: self.hover,
             drag: self.drag,
             grown: self.module_grows.at(self.since.elapsed()) as f32,
+            bubble: self
+                .bubble_of
+                .map(|level| (level, self.bubble_shows.at(self.since.elapsed()) as f32)),
         }
     }
 

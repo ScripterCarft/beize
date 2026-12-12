@@ -214,6 +214,26 @@
       </description>
       <arg name="surface" type="object" interface="wl_surface"/>
     </request>
+
+    <request name="hold_outside">
+      <description summary="a press outside the popup goes to the shell">
+        While held (1), a press outside the shell's grabbing popup on this
+        surface does not dismiss it: the compositor takes the press and its
+        release, and sends pressed_outside – the control center goes back
+        from a module to its grid, as macOS'. 0 ends it; a press outside
+        then dismisses the popup again. A press on another of the shell's
+        surfaces goes to it, held or not.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="hold" type="uint"/>
+    </request>
+
+    <event name="pressed_outside">
+      <description summary="a press outside the held popup">
+        The press, taken by the compositor, that would have dismissed the
+        popup held by hold_outside.
+      </description>
+    </event>
   </interface>
 
   <interface name="beize_window_v1" version="1">

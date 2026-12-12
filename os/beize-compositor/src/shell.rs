@@ -241,9 +241,13 @@ impl State {
     /// the menu too and hands the press on, but past the pointer's own
     /// handling: no click grab, so the compositor's title bar never saw it
     /// and an app's own was refused its move (`windows::grab_for`).
-    pub fn press_ends_popup_grab(&mut self) {
+    ///
+    /// A press outside a popup the shell holds (`hold_outside`: the control
+    /// center with a module open) keeps it and goes to the shell instead:
+    /// true, the press is taken.
+    pub fn press_ends_popup_grab(&mut self) -> bool {
         let Some(mut grab) = self.popup_grab.take() else {
-            return;
+            return false;
         };
         // What the menu's app takes itself: the shell all its surfaces, each
         // of which closes its menus (a press on the bar); an app the menus
@@ -264,7 +268,30 @@ impl State {
                 under.client() == menu.client()
                     && (shell || self.popups.find_popup(under).is_some())
             });
+        let held = !ours
+            && !grab.has_ended()
+            && grab
+                .current_grab()
+                .is_some_and(|menu| crate::shell_v1::holds_outside(&menu));
+        if held {
+            self.popup_grab = Some(grab);
+            self.pressed_outside();
+            return true;
+        }
         if !ours || grab.has_ended() {
+            // Which press ended it, and over what: a menu that closed under
+            // a click meant for it shows here (0.5.138, the sound module).
+            if !grab.has_ended() {
+                let at = self.seat.get_pointer().map(|p| p.current_location());
+                info!(
+                    "popup grab: a press outside ended it at {at:?}, over {}",
+                    if under.is_some() {
+                        "a surface"
+                    } else {
+                        "nothing"
+                    }
+                );
+            }
             grab.ungrab(PopupUngrabStrategy::All);
             // Back to the surface under the pointer, which the grab hid.
             self.let_go_of(&grab);
@@ -272,6 +299,7 @@ impl State {
         // It ends once the app has destroyed its menus
         // (`popup_grab_ended`).
         self.popup_grab = Some(grab);
+        false
     }
 }
 

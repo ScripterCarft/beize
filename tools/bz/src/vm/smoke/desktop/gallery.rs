@@ -313,6 +313,16 @@ fn open(
     park(qmp, screen)
 }
 
+/// Escape twice with `module` open: back to the grid, then closed.
+fn back_and_close(shell: &Shell, qmp: &Path, module: &str) -> Result<()> {
+    close(
+        shell,
+        qmp,
+        &format!("control center: back from module {module}"),
+    )?;
+    close(shell, qmp, "ControlCenter closed")
+}
+
 /// Escape, and waits until the shell says `closed` once more.
 fn close(shell: &Shell, qmp: &Path, closed: &str) -> Result<()> {
     let before = shell_count(shell, closed)?;
@@ -345,8 +355,21 @@ fn modules(
         ("19-bluetooth-module", "Devices", tile(1)),
         ("20-network-module", "Networks", tile(0)),
     ];
+    // The sound tile's slider, held down halfway along: its value above
+    // the knob (`control_center::value_bubble`).
+    let slider = (
+        i32::try_from(left + CONTROL_CENTER_WIDTH / 2)?,
+        i32::try_from(row(3) + 48)?,
+    );
     for look in ["light", "dark"] {
         set_dark(shell, qmp, screen, look == "dark")?;
+        let (_, centre) = bar_buttons(shell)?;
+        open(shell, qmp, screen, centre, "ControlCenter open")?;
+        button(qmp, screen, slider, true)?;
+        thread::sleep(SETTLE);
+        shot(&format!("17b-slider-held-{look}"))?;
+        button(qmp, screen, slider, false)?;
+        close(shell, qmp, "ControlCenter closed")?;
         for (name, module, (x, y)) in modules {
             let (_, centre) = bar_buttons(shell)?;
             open(shell, qmp, screen, centre, "ControlCenter open")?;
@@ -359,7 +382,7 @@ fn modules(
                 &format!("control center: module {module} shown"),
             )?;
             shot(&format!("{name}-{look}"))?;
-            close(shell, qmp, "ControlCenter closed")?;
+            back_and_close(shell, qmp, module)?;
         }
     }
     Ok(())
@@ -447,7 +470,7 @@ fn bluetooth(
             "control center: module Outputs",
         )?;
         shot(&format!("17-sound-outputs-{look}"))?;
-        close(shell, qmp, "ControlCenter closed")?;
+        back_and_close(shell, qmp, "Outputs")?;
 
         // Undone on both sides, for the next look's pairing.
         let (_, lines) = shell.capture(

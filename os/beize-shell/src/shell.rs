@@ -106,6 +106,12 @@ pub(crate) struct Shell {
     module_open: Option<Module>,
     module_grows: Motion,
     module_growing: bool,
+    /// The module goes back into its tile (`back_from_module`).
+    module_closing: bool,
+    /// The slider whose value shows above its knob, and how far it has
+    /// faded in (`control_center::value_bubble`).
+    bubble_of: Option<Level>,
+    bubble_shows: Motion,
     since: Instant,
     slower: f64,
     hover: Option<usize>,
@@ -237,6 +243,9 @@ impl Shell {
             module_open: None,
             module_grows: Motion::new(1.0, 0.001),
             module_growing: false,
+            module_closing: false,
+            bubble_of: None,
+            bubble_shows: Motion::new(0.0, 0.001),
             since: Instant::now(),
             slower: std::env::var("BEIZE_ANIMATIONS_SLOWER")
                 .ok()
@@ -439,6 +448,11 @@ impl Shell {
             }
         }
         self.bar_input(&turn, was, &mut opening);
+        // A press beside the control center while a module is open: back
+        // to its grid, as macOS' (the compositor took the press).
+        if self.app.take_pressed_outside() {
+            self.back_from_module();
+        }
         // Super+R: the Beize menu, or closed if it is open.
         if self.app.take_beize_menu_key() {
             if matches!(self.open, Some((Open::BeizeMenu, _))) {
@@ -491,6 +505,9 @@ impl Shell {
         if which == Open::ControlCenter {
             self.drag = None;
             self.hover = None;
+            self.module_closing = false;
+            self.bubble_of = None;
+            self.bubble_shows.jump(0.0);
             if self.module_open.take().is_some() {
                 self.control_center_changed();
             }
@@ -736,7 +753,12 @@ impl Shell {
                         && key.sym == beize_ui::Keysym::Escape
                         && key.state != KeyState::Released
                     {
-                        close = true;
+                        // With a module open, back to the grid first.
+                        if self.module_open.is_some() && !self.module_closing {
+                            self.back_from_module();
+                        } else {
+                            close = true;
+                        }
                     }
                 }
             }
@@ -1123,6 +1145,15 @@ impl Shell {
         if self.bar_shown && self.redraw_bar && self.app.ready(self.bar) {
             self.draw_bar()?;
         }
+        // Back in its tile: the grid again.
+        if self.module_closing && !self.module_grows.moving() {
+            self.module_closing = false;
+            self.module_growing = false;
+            if let Some(module) = self.module_open.take() {
+                info!("control center: back from module {module:?}");
+                self.control_center_changed();
+            }
+        }
         if let Some((which, id)) = self.open
             && self.redraw_open
             && !self.open_moved
@@ -1160,12 +1191,13 @@ impl Shell {
                     let moving = self.module_grows.moving();
                     if self.module_growing
                         && !moving
+                        && !self.module_closing
                         && let Some(module) = self.control_center.module()
                     {
                         info!("control center: module {module:?} shown");
                     }
                     self.module_growing = moving;
-                    self.redraw_open |= moving;
+                    self.redraw_open |= moving || self.bubble_shows.moving();
                     Some((
                         self.control_center.glass(live.grown),
                         self.control_center.draw(

@@ -85,10 +85,14 @@ const TOGGLE_SYMBOL: u32 = 7 * tokens::GRID as u32;
 /// Between a title and the line below it.
 const LINE_GAP: f32 = 2.0;
 /// A slider's bar, and the knob along it: its reach, and the capsule it
-/// shows as while it is dragged (macOS 26's).
+/// shows as (macOS 26's sound module).
 const TRACK: f32 = 2.0 * tokens::GRID;
 const KNOB: f32 = 5.0 * tokens::GRID;
 const KNOB_WIDTH: f32 = 8.0 * tokens::GRID;
+/// The capsule with a dragged slider's value, above its knob, and whether
+/// a minimal shadow lies below it (for the owner to judge, 12.12.).
+const BUBBLE: f32 = 6.0 * tokens::GRID;
+const BUBBLE_SHADOW: bool = true;
 /// The sound tile's margin at its sides – the capsules' buttons' – and the
 /// button for the outputs at its end, smaller than a capsule's: it shares
 /// the tile with the title (macOS 26's).
@@ -388,13 +392,15 @@ pub enum Action {
 }
 
 /// What changes from frame to frame and is no model's: the module's row
-/// under the pointer, the slider being dragged, and how far the module has
-/// grown out of its tile, 0 to 1.
+/// under the pointer, the slider being dragged, how far the module has
+/// grown out of its tile, 0 to 1, and the slider whose value shows above
+/// its knob, with how far it has faded in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Live {
     pub hover: Option<usize>,
     pub drag: Option<Level>,
     pub grown: f32,
+    pub bubble: Option<(Level, f32)>,
 }
 
 impl Default for Live {
@@ -403,6 +409,7 @@ impl Default for Live {
             hover: None,
             drag: None,
             grown: 1.0,
+            bubble: None,
         }
     }
 }
@@ -815,7 +822,7 @@ impl ControlCenter {
             w,
             h,
         });
-        let dragged = |level: Level| live.drag == Some(level);
+        let bubble = |level: Level| live.bubble.filter(|b| b.0 == level).map(|b| b.1);
         for &(tile, r, _) in &self.tiles {
             match tile {
                 Tile::Network => {
@@ -829,9 +836,10 @@ impl ControlCenter {
                         title(&mut scene, text, r, "Display", &p);
                         slider(
                             &mut scene,
+                            text,
                             s,
                             ["sun-dim", "sun"],
-                            (level, p.accent, dragged(Level::Brightness)),
+                            (level, p.accent, bubble(Level::Brightness)),
                             &p,
                         );
                     }
@@ -844,9 +852,10 @@ impl ControlCenter {
                         title(&mut scene, text, r, "Sound", &p);
                         volume(
                             &mut scene,
+                            text,
                             Slider::of(Level::Volume, r),
                             sound,
-                            dragged(Level::Volume),
+                            bubble(Level::Volume),
                             &p,
                         );
                     }
@@ -985,9 +994,10 @@ fn module(
     if let (Some(row), Some(sound)) = (layout.slider, sound) {
         volume(
             scene,
+            text,
             Slider::in_module(row),
             sound,
-            live.drag == Some(Level::Volume),
+            live.bubble.filter(|b| b.0 == Level::Volume).map(|b| b.1),
             p,
         );
     }
@@ -1152,7 +1162,14 @@ fn button(scene: &mut Scene, centre: [f32; 2], disc: Color, symbol: &str, color:
 
 /// The volume's slider: the small speaker – slashed when muted –, the
 /// loud one, the bar – grey when muted, as macOS'.
-fn volume(scene: &mut Scene, s: Slider, sound: &sound::Now, dragging: bool, p: &Palette) {
+fn volume(
+    scene: &mut Scene,
+    text: &mut Text,
+    s: Slider,
+    sound: &sound::Now,
+    bubble: Option<f32>,
+    p: &Palette,
+) {
     let (speaker, fill) = if sound.muted {
         ("speaker-slash", p.ink_secondary)
     } else {
@@ -1160,9 +1177,10 @@ fn volume(scene: &mut Scene, s: Slider, sound: &sound::Now, dragging: bool, p: &
     };
     slider(
         scene,
+        text,
         s,
         [speaker, "speaker-high"],
-        (sound.volume, fill, dragging),
+        (sound.volume, fill, bubble),
         p,
     );
 }
@@ -1180,15 +1198,17 @@ fn slide(level: Level, slider: &Slider, at: (f32, f32)) -> Option<Action> {
     (!symbol).then(|| Action::Slide(level, slider.level_at(at.0)))
 }
 
-/// A slider: the symbols at its ends, the bar filled up to the level, and
-/// the outputs' button if it has one. At rest the bar is all (its fill's
-/// round end is the level); while `dragging`, the knob shows over it as a
-/// capsule, white with a hairline, as macOS 26's.
+/// A slider: the symbols at its ends, the bar filled up to the level, the
+/// knob over it as a capsule, white with a hairline, as macOS 26's sound
+/// module – at rest too, so the level has a handle (the owner, 12.12.) –,
+/// and the outputs' button if it has one. While dragged, the value shows
+/// above the knob in percent, `bubble` faded in (`value_bubble`).
 fn slider(
     scene: &mut Scene,
+    text: &mut Text,
     s: Slider,
     [little, much]: [&str; 2],
-    (level, fill, dragging): (f32, Color, bool),
+    (level, fill, bubble): (f32, Color, Option<f32>),
     p: &Palette,
 ) {
     let half = SYMBOL as f32 / 2.0;
@@ -1213,21 +1233,82 @@ fn slider(
         TRACK / 2.0,
         fill,
     );
-    if dragging {
-        let capsule = Rect {
-            x: (knob - KNOB_WIDTH / 2.0).round(),
-            y: (t.y + TRACK / 2.0 - KNOB / 2.0).round(),
-            w: KNOB_WIDTH,
-            h: KNOB,
-        };
-        scene.rounded(capsule, KNOB / 2.0, ON_ACCENT);
-        scene.ring(capsule, KNOB / 2.0, 1.0, p.line);
+    let capsule = Rect {
+        x: (knob - KNOB_WIDTH / 2.0).round(),
+        y: (t.y + TRACK / 2.0 - KNOB / 2.0).round(),
+        w: KNOB_WIDTH,
+        h: KNOB,
+    };
+    scene.rounded(capsule, KNOB / 2.0, ON_ACCENT);
+    scene.ring(capsule, KNOB / 2.0, 1.0, p.line);
+    if let Some(shown) = bubble.filter(|b| *b > 0.0) {
+        value_bubble(scene, text, capsule, level, shown, p);
     }
     if let Some(at) = s.outputs {
         scene.circle(at, OUTPUTS / 2.0, p.fill_chosen);
         let (x, y) = ((at[0] - half).round(), (at[1] - half).round());
         scene.symbol("caret-right", x, y, SYMBOL, p.ink);
     }
+}
+
+/// The value of a slider being dragged, 0 to 100, in a capsule above its
+/// knob that goes along with it, as Windows 11's slider shows its value
+/// over the thumb (macOS and GNOME show none; the owner, 12.12.). White
+/// with a hairline as the knob, `shown` faded in.
+fn value_bubble(
+    scene: &mut Scene,
+    text: &mut Text,
+    knob: Rect,
+    level: f32,
+    shown: f32,
+    p: &Palette,
+) {
+    let fade = |c: Color| Color {
+        a: (f32::from(c.a) * shown.clamp(0.0, 1.0)).round() as u8,
+        ..c
+    };
+    // The number alone, no "%" (the owner, 12.12.).
+    let percent = format!("{}", (level.clamp(0.0, 1.0) * 100.0).round());
+    let ink = tokens::palette(Appearance::Light).ink;
+    let label = text.layout(
+        &percent,
+        &style(tokens::TEXT_SMALL, tokens::MEDIUM, fade(ink)),
+        None,
+    );
+    let h = BUBBLE;
+    let w = (label.width() + h).round();
+    let r = Rect {
+        x: (knob.x + knob.w / 2.0 - w / 2.0).round(),
+        y: knob.y - tokens::GRID - h,
+        w,
+        h,
+    };
+    if BUBBLE_SHADOW {
+        // A minimal shadow below it: three rims, each a pixel wider and
+        // fainter, a pixel down.
+        for (grow, alpha) in [(1.0, 0x14), (2.0, 0x0c), (3.0, 0x06)] {
+            let rim = Rect {
+                x: r.x - grow,
+                y: r.y + 1.0 - grow,
+                w: r.w + 2.0 * grow,
+                h: r.h + 2.0 * grow,
+            };
+            let black = Color {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: alpha,
+            };
+            scene.rounded(rim, rim.h / 2.0, fade(black));
+        }
+    }
+    scene.rounded(r, h / 2.0, fade(ON_ACCENT));
+    scene.ring(r, h / 2.0, 1.0, fade(p.line));
+    scene.text(
+        &label,
+        (r.x + (w - label.width()) / 2.0).round(),
+        (r.y + (h - label.height()) / 2.0).round(),
+    );
 }
 
 /// The media player: the app's symbol, what plays, and the buttons.

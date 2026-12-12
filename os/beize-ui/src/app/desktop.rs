@@ -118,6 +118,26 @@ impl App {
         }
     }
 
+    /// While `hold`, a press outside the shell's grabbing popup `id` does
+    /// not close it: it is taken, and `take_pressed_outside` says so (the
+    /// control center's module goes back to its grid, as macOS').
+    pub fn hold_outside(&mut self, id: WindowId, hold: bool) {
+        if let (Some(wl), Some(desktop)) = (
+            self.state.surface(id).map(|s| s.wl.clone()),
+            &self.state.desktop,
+        ) {
+            desktop.hold_outside(&wl, hold);
+        }
+    }
+
+    /// Whether a press outside the held popup came since the last asked.
+    pub fn take_pressed_outside(&mut self) -> bool {
+        self.state
+            .desktop
+            .as_mut()
+            .is_some_and(|d| std::mem::take(&mut d.pressed_outside))
+    }
+
     /// The dialog `id` shakes: a wrong answer.
     pub fn shake(&mut self, id: WindowId) {
         if let (Some(wl), Some(desktop)) = (

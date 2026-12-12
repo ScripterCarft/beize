@@ -346,8 +346,15 @@ fn move_to(state: &mut State, to: Point<f64, Logical>, time: u32) {
 fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {
     let serial = SERIAL_COUNTER.next_serial();
     let pressed = event.state() == ButtonState::Pressed;
-    if pressed {
-        state.press_ends_popup_grab();
+    // A press the shell's held popup took (`press_ends_popup_grab`), and
+    // its release: neither goes anywhere else.
+    if pressed && state.press_ends_popup_grab() {
+        state.taken_button = Some(event.button_code());
+        return;
+    }
+    if !pressed && state.taken_button == Some(event.button_code()) {
+        state.taken_button = None;
+        return;
     }
     if pressed {
         state.press_on_overlay(state.pointer);

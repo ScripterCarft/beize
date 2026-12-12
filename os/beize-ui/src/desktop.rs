@@ -156,6 +156,9 @@ pub(crate) struct Desktop {
     pub(crate) volume_keys: Vec<VolumeKey>,
     /// The media keys, the same way.
     pub(crate) media_keys: Vec<MediaKey>,
+    /// A press outside the held popup since the app last heard
+    /// (`hold_outside`).
+    pub(crate) pressed_outside: bool,
 }
 
 /// The glass asked for below the app's windows.
@@ -180,6 +183,7 @@ impl Desktop {
             beize_menu_key: false,
             volume_keys: Vec::new(),
             media_keys: Vec::new(),
+            pressed_outside: false,
         }
     }
 
@@ -251,6 +255,12 @@ impl Desktop {
     /// there (ADR 0032).
     pub(crate) fn grows(&self, surface: &WlSurface) {
         self.shell.grows(surface);
+    }
+
+    /// A press outside the popup on `surface` goes to the app while `hold`
+    /// (`beize_shell_v1.hold_outside`).
+    pub(crate) fn hold_outside(&self, surface: &WlSurface, hold: bool) {
+        self.shell.hold_outside(surface, u32::from(hold));
     }
 
     /// The dialog on `surface` shakes: a wrong answer.
@@ -447,6 +457,10 @@ impl Dispatch<BeizeShellV1, ()> for State {
             }
             beize_shell_v1::Event::BeizeMenu => {
                 desktop.beize_menu_key = true;
+                return;
+            }
+            beize_shell_v1::Event::PressedOutside => {
+                desktop.pressed_outside = true;
                 return;
             }
             beize_shell_v1::Event::VolumeKey { key } => {
