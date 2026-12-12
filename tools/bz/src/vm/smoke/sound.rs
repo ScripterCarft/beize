@@ -670,6 +670,38 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
+/// The link the pairing opened, which the shell's adapter leads, has
+/// bluetoothd's supervision timeout of 5 s (`/usr/lib/beize/bluetooth.conf`)
+/// and not the controller's 20 s: the kernel wrote it to the controller once
+/// the link was up (kernel patch 0005), and btvirt took it (BlueZ patch
+/// 0003); btmon has recorded since root set the devices up
+/// (`radio::ROOT_SETUP`). Without it AirPods carried out of range stayed connected (0.5.137).
+fn supervision_timeout(shell: &Shell) -> Result<()> {
+    let file = radio::BTMON_FILE;
+    let (_, lines) = shell.capture(&format!(
+        "for i in $(seq 50); do /run/t/btmon -r {file} 2>/dev/null \
+         | grep -qF '(0x03|0x0037)' && break; sleep 0.2; done; \
+         /run/t/btmon -r {file} 2>/dev/null | grep -F -A3 '(0x03|0x0037)' \
+         | sed 's/^ */BEIZE-LSTO /'"
+    ))?;
+    let said: Vec<&str> = lines
+        .iter()
+        .filter_map(|l| l.strip_prefix("BEIZE-LSTO "))
+        .collect();
+    ensure!(
+        said.iter()
+            .any(|l| l.starts_with("Timeout: 5000.000 msec (0x1f40)"))
+            && said.iter().any(|l| l.starts_with("Status: Success")),
+        "the kernel should give the link the shell's adapter leads bluetoothd's supervision \
+         timeout of 5 s (LinkSupervisionTimeout=8000): {lines:?}"
+    );
+    say!(
+        "  ok: the link the shell leads gives up on a silent device after 5 s, not the \
+         controller's 20 s"
+    );
+    Ok(())
+}
+
 /// Bluetooth in the shell: hci1 found, paired with the same code on both
 /// sides, trusted and connected; switched off and on with the tile's button.
 fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
@@ -760,6 +792,7 @@ fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "  ok: a press paired the nearby device, both sides asked ({code}); trusted and \
          connected: {said}"
     );
+    supervision_timeout(shell)?;
 
     // The button: off – the radio blocked in rfkill, which BlueZ follows
     // (ADR 0035 §2) –, and on again: unblocked, BlueZ powers the adapter by

@@ -46,6 +46,14 @@ macro_rules! devices {
     };
 }
 
+/// What btmon records from the start (`ROOT_SETUP`): what the kernel tells
+/// the Bluetooth controllers.
+macro_rules! btmon_file {
+    () => {
+        "/run/smoke-btmon.snoop"
+    };
+}
+
 /// What root does once, in the same run0 call that mounts the test medium:
 /// a DHCP server for whichever radio becomes an access point (in /run, only
 /// for this boot), the test devices, and the first radio made an access
@@ -54,8 +62,11 @@ pub(super) const ROOT_SETUP: &str = concat!(
     r#"mkdir -p /run/systemd/network && printf "%s\n" "[Match]" "WLANInterfaceType=ap" "[Network]" "Address=192.168.77.1/24" "DHCPServer=yes" > /run/systemd/network/10-smoke-ap.network && networkctl reload && "#,
     devices!(),
     " && systemd-run --quiet --unit=beize-smoke-ap /run/t/wifi-access-point beize-smoke \
-     beize-smoke-wlan"
+     beize-smoke-wlan && systemd-run --quiet --unit=beize-smoke-btmon /run/t/btmon -w ",
+    btmon_file!()
 );
+
+pub(super) const BTMON_FILE: &str = btmon_file!();
 
 /// udevd busy with each change of an rfkill device for 2 s, and
 /// systemd-rfkill's udev monitor opened 3 s late (`slow_monitor`): its

@@ -1,0 +1,107 @@
+From b4900ed94006d8edbe4aa853f47df34a50ff3076 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Sat, 12 Dec 2026 18:07:59 +0100
+Subject: [PATCH] emulator: Add Read and Write Link Supervision Timeout
+
+btdev did not support the commands, so a host could not set the
+supervision timeout of a BR/EDR link on a virtual controller. Store the
+timeout per connection, on both ends of the link, and report the
+default of 0x7d00 slots until one is written.
+---
+ emulator/btdev.c | 59 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 59 insertions(+)
+
+diff --git a/emulator/btdev.c b/emulator/btdev.c
+index 7a8d8a4..5d6d677 100644
+--- a/emulator/btdev.c
++++ b/emulator/btdev.c
+@@ -84,6 +84,7 @@ struct hook {
+ struct btdev_conn {
+ 	uint16_t handle;
+ 	uint8_t  type;
++	uint16_t lsto;
+ 	uint8_t  past_mode;
+ 	struct btdev *dev;
+ 	struct btdev_conn *link;
+@@ -2629,6 +2630,58 @@ static int cmd_read_tx_power_level(struct btdev *dev, const void *data,
+ 	return 0;
+ }
+ 
++static int cmd_read_link_supv_timeout(struct btdev *dev, const void *data,
++							uint8_t len)
++{
++	const struct bt_hci_cmd_read_link_supv_timeout *cmd = data;
++	struct bt_hci_rsp_read_link_supv_timeout rsp;
++	struct btdev_conn *conn;
++
++	memset(&rsp, 0, sizeof(rsp));
++	rsp.handle = cmd->handle;
++
++	conn = queue_find(dev->conns, match_handle,
++				UINT_TO_PTR(le16_to_cpu(cmd->handle)));
++	if (!conn || conn->type != HCI_ACLDATA_PKT) {
++		rsp.status = BT_HCI_ERR_UNKNOWN_CONN_ID;
++	} else {
++		rsp.status = BT_HCI_ERR_SUCCESS;
++		/* The default: 0x7d00 slots, 20 s */
++		rsp.timeout = cpu_to_le16(conn->lsto ? conn->lsto : 0x7d00);
++	}
++
++	cmd_complete(dev, BT_HCI_CMD_READ_LINK_SUPV_TIMEOUT, &rsp, sizeof(rsp));
++
++	return 0;
++}
++
++static int cmd_write_link_supv_timeout(struct btdev *dev, const void *data,
++							uint8_t len)
++{
++	const struct bt_hci_cmd_write_link_supv_timeout *cmd = data;
++	struct bt_hci_rsp_write_link_supv_timeout rsp;
++	struct btdev_conn *conn;
++
++	memset(&rsp, 0, sizeof(rsp));
++	rsp.handle = cmd->handle;
++
++	conn = queue_find(dev->conns, match_handle,
++				UINT_TO_PTR(le16_to_cpu(cmd->handle)));
++	if (!conn || conn->type != HCI_ACLDATA_PKT) {
++		rsp.status = BT_HCI_ERR_UNKNOWN_CONN_ID;
++	} else {
++		rsp.status = BT_HCI_ERR_SUCCESS;
++		conn->lsto = le16_to_cpu(cmd->timeout);
++		if (conn->link)
++			conn->link->lsto = conn->lsto;
++	}
++
++	cmd_complete(dev, BT_HCI_CMD_WRITE_LINK_SUPV_TIMEOUT, &rsp,
++							sizeof(rsp));
++
++	return 0;
++}
++
+ static int cmd_write_sync_flowctl(struct btdev *dev, const void *data,
+ 				   uint8_t len)
+ {
+@@ -2925,6 +2978,10 @@ static int cmd_enable_dut_mode(struct btdev *dev, const void *data,
+ 	CMD(BT_HCI_CMD_WRITE_VOICE_SETTING, cmd_write_voice, NULL), \
+ 	CMD(BT_HCI_CMD_READ_TX_POWER, cmd_read_tx_power_level, NULL), \
+ 	CMD(BT_HCI_CMD_WRITE_SYNC_FLOW_CONTROL, cmd_write_sync_flowctl, NULL), \
++	CMD(BT_HCI_CMD_READ_LINK_SUPV_TIMEOUT, cmd_read_link_supv_timeout, \
++					NULL), \
++	CMD(BT_HCI_CMD_WRITE_LINK_SUPV_TIMEOUT, cmd_write_link_supv_timeout, \
++					NULL), \
+ 	CMD(BT_HCI_CMD_READ_NUM_SUPPORTED_IAC, cmd_read_num_iac, NULL), \
+ 	CMD(BT_HCI_CMD_READ_CURRENT_IAC_LAP, cmd_read_current_iac_lap, \
+ 					NULL), \
+@@ -2989,6 +3046,8 @@ static void set_common_commands_bredr20(struct btdev *btdev)
+ 	btdev->commands[9]  |= 0x08;	/* Write Voice Setting */
+ 	btdev->commands[10] |= 0x04;	/* Read TX Power Level */
+ 	btdev->commands[10] |= BIT(4);	/* Write Sync Flow Control */
++	btdev->commands[11] |= 0x01;	/* Read Link Supervision Timeout */
++	btdev->commands[11] |= 0x02;	/* Write Link Supervision Timeout */
+ 	btdev->commands[11] |= 0x04;	/* Read Number of Supported IAC */
+ 	btdev->commands[11] |= 0x08;	/* Read Current IAC LAP */
+ 	btdev->commands[11] |= 0x10;	/* Write Current IAC LAP */
+-- 
+2.53.0
+

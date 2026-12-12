@@ -72,9 +72,16 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         stehen und die AirPods werden lauter/leiser.
      7. Medientasten der AirPods mit laufendem Player (z. B. `beize-media-player` vom Stick):
         Play/Pause wirkt; btmon zählt Passthrough.
-     8. Mit den AirPods weggehen, bis sie abbrechen: binnen ~20 s (Supervision Timeout) zeigt die
-        Shell sie nicht mehr verbunden, der Ton ist zurück auf dem EDIFIER; btmon-Zeit von
-        letztem Verkehr bis `Disconnect Complete` notieren.
+     8. Beim Verbinden steht in btmon `Write Link Supervision Timeout` mit 5000 ms und `Success`
+        (Kernel-Patch 0005 auf dem Intel-Chip). Mit den AirPods weggehen, bis sie abbrechen: die
+        Shell zeigt sie nicht mehr verbunden, der Ton ist zurück auf dem EDIFIER; Zeit vom Abreißen
+        bis `Disconnect Complete` etwa 5 s. Vergleich (Wunsch): dasselbe mit 0.5.137 und Antenne,
+        erwartet ~20 s.
+     9. **Apples Wert messen** (Besitzer 12.12.: Beize nimmt Apples Wert, nicht Androids): das
+        iPhone koppelt sich bei offenem Bluetooth-Modul mit Beize; führt es die Verbindung, meldet
+        Beizes Chip seinen Wert als `Link Supervision Timeout Changed`; kein solches Ereignis = Apple
+        lässt 20 s. Den Wert dann in `system/usr/lib/beize/bluetooth.conf` eintragen. Zeigt das
+        iPhone Beize nicht an, notieren (eingehendes Koppeln prüft der Smoke nicht).
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Bedienung erst
@@ -125,10 +132,11 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
 - **libsndfile 1.2.2** (letztes signiertes Release): zwei NVD-Lücken in gebautem Code (IRCAM,
   IMA-ADPCM), erreichbar erst, wenn ein Programm im Image Dateien darüber öffnet – dann neu prüfen.
 - **Bluetooth:** „Gerät vergessen“ mit den Einstellungen; eingehendes Koppeln prüft der Smoke
-  nicht; kein UPower (kein Akkustand fürs Headset; mit Laptops neu prüfen). Ein Abbruch wird erst
-  nach dem Supervision Timeout des Controllers erkannt (20 s Vorgabe): Linux speichert
-  `def_br_lsto` (mgmt, BlueZ `LinkSupervisionTimeout`), sendet es aber nie an den Controller –
-  Lücke im Kernel, upstream vorzuschlagen. Dass die Shell neue Bluetooth-Ausgaben zur Vorgabe
+  nicht; kein UPower (kein Akkustand fürs Headset; mit Laptops neu prüfen). Supervision Timeout: Beize setzt
+  5 s (wie Android, bis Apples Wert gemessen ist), Kernel-Patch 0005 bringt ihn zum Controller;
+  der Smoke prüft es mit btvirt (BlueZ-Patch 0003), Gegenprobe ohne 0005 rot. Upstream: siehe
+  `docs/upstream.md`; vor dem Senden BlueZ' `mgmt-tester` mit dem Patch laufen lassen und einen
+  Testfall dafür schreiben. Dass die Shell neue Bluetooth-Ausgaben zur Vorgabe
   macht, prüft nur ein Unit-Test (btvirt hat kein A2DP). systemd-growfs: `crypt_resize` EPERM im
   Journal von 0.5.137 (harmlos? ungeprüft).
 - **WLAN:** der Smoke prüft nur den Admin (Standardnutzer kommt mit dem Konto-Smoke); Einfügen

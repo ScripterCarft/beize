@@ -1,0 +1,97 @@
+From 9e34d9b0229ffb51158d189e7106776a2b712a64 Mon Sep 17 00:00:00 2001
+From: Joe Finzel <joe@sudmix.de>
+Date: Sat, 12 Dec 2026 18:06:59 +0100
+Subject: [PATCH] Bluetooth: hci_event: Apply the default BR/EDR link
+ supervision timeout
+
+MGMT Set Default System Configuration takes a BR/EDR link supervision
+timeout (0x0006), and bluetoothd sets it from LinkSupervisionTimeout in
+main.conf. The kernel stores it in hdev->def_br_lsto and reports it back,
+but never writes it to the controller: the HCI command is not even
+defined. So every link keeps the controller default of 0x7d00 slots
+(20 s), whatever user space set, and a headset taken out of range stays
+connected that long, with the audio still routed to it.
+
+Write the timeout to a BR/EDR ACL link once it is up with us as its
+central, and when a role switch makes us the central: only the central
+may set it. Leave the controller default when none was set or the
+controller does not support the command.
+---
+ include/net/bluetooth/hci.h |  6 ++++++
+ net/bluetooth/hci_event.c   | 28 +++++++++++++++++++++++++++-
+ 2 files changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/include/net/bluetooth/hci.h b/include/net/bluetooth/hci.h
+index ac64780274a..2026e249651 100644
+--- a/include/net/bluetooth/hci.h
++++ b/include/net/bluetooth/hci.h
+@@ -1260,6 +1260,12 @@ struct hci_cp_host_buffer_size {
+ 	__le16   sco_max_pkt;
+ } __packed;
+ 
++#define HCI_OP_WRITE_LINK_SUPERVISION_TIMEOUT	0x0c37
++struct hci_cp_write_link_supervision_timeout {
++	__le16   handle;
++	__le16   timeout;
++} __packed;
++
+ #define HCI_OP_READ_NUM_SUPPORTED_IAC	0x0c38
+ struct hci_rp_read_num_supported_iac {
+ 	__u8	status;
+diff --git a/net/bluetooth/hci_event.c b/net/bluetooth/hci_event.c
+index 98070f5e828..35be9fec0e4 100644
+--- a/net/bluetooth/hci_event.c
++++ b/net/bluetooth/hci_event.c
+@@ -3302,6 +3302,28 @@ static int hci_read_enc_key_size(struct hci_dev *hdev, struct hci_conn *conn)
+ 	return err;
+ }
+ 
++/* The central of a BR/EDR link sets its supervision timeout, the time
++ * without a packet from the peer after which the controller gives up on the
++ * link. Use the one set through MGMT (def_br_lsto), if any: without it a
++ * peer out of range stays connected for the controller's default, 20 s.
++ */
++static void hci_conn_write_lsto(struct hci_conn *conn)
++{
++	struct hci_dev *hdev = conn->hdev;
++	struct hci_cp_write_link_supervision_timeout cp;
++
++	if (!hdev->def_br_lsto || conn->type != ACL_LINK ||
++	    conn->role != HCI_ROLE_MASTER ||
++	    HCI_CONN_HANDLE_UNSET(conn->handle) ||
++	    !(hdev->commands[11] & BIT(1)))
++		return;
++
++	cp.handle = cpu_to_le16(conn->handle);
++	cp.timeout = cpu_to_le16(hdev->def_br_lsto);
++	hci_send_cmd(hdev, HCI_OP_WRITE_LINK_SUPERVISION_TIMEOUT, sizeof(cp),
++		     &cp);
++}
++
+ static void hci_conn_complete_evt(struct hci_dev *hdev, void *data,
+ 				  struct sk_buff *skb)
+ {
+@@ -3422,6 +3444,8 @@ static void hci_conn_complete_evt(struct hci_dev *hdev, void *data,
+ 			hci_send_cmd(hdev, HCI_OP_READ_REMOTE_FEATURES,
+ 				     sizeof(cp), &cp);
+ 
++			hci_conn_write_lsto(conn);
++
+ 			hci_update_scan(hdev);
+ 		}
+ 
+@@ -5062,8 +5086,10 @@ static void hci_role_change_evt(struct hci_dev *hdev, void *data,
+ 
+ 	conn = hci_conn_hash_lookup_ba(hdev, ACL_LINK, &ev->bdaddr);
+ 	if (conn) {
+-		if (!ev->status)
++		if (!ev->status) {
+ 			conn->role = ev->role;
++			hci_conn_write_lsto(conn);
++		}
+ 
+ 		clear_bit(HCI_CONN_RSWITCH_PEND, conn->flags);
+ 
+-- 
+2.53.0
+

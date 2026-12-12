@@ -48,6 +48,7 @@ make DESTDIR="$PKG" install
 rm -r "$PKG/etc"
 rm -rf "$PKG/var"
 install -D emulator/btvirt "$PKG/usr/lib/beize/test/btvirt"
+install -D monitor/btmon "$PKG/usr/lib/beize/test/btmon"
 '''
 
 [sbom]
@@ -66,5 +67,6 @@ image = [
 build = [
   { path = "usr/bin/btmon", why = "records every HCI command and event: for the measure branch, where it goes into the image (ADR 0035)" },
   { path = "usr/share/zsh/**", why = "completion for bluetoothctl, which is not built" },
+  { path = "usr/lib/beize/test/btmon", why = "the HCI monitor on bz's test medium: the smoke test reads what the kernel told a virtual controller; not for computers" },
   { path = "usr/lib/beize/test/btvirt", why = "virtual Bluetooth controllers over hci_vhci that find each other, on bz's test medium; not for computers" },
 ]
