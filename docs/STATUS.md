@@ -215,6 +215,25 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
     Text, Wortlaut nach `D:\beize-ref\` und HIG.
   - Alle Texte des Kontrollzentrums prüfen und überarbeiten; mehr Tiefe und Materialität in allen
     Elementen, ohne Gummi.
+- **Messbau 0.5.139 getestet (12.12. abends), noch nicht ausgewertet**: Ergebnisse in
+  `~/hw-logs/results-20261212-221103` (zwei Bildschirmfotos, btmon, Aufnahme, answers.txt).
+  Der nächste Chat wertet aus. Dazu vom Besitzer nach dem Test:
+  - Das Kontrollzentrum erscheint, während Elemente noch nachladen: Es soll erst mit dem fertigen
+    ersten Bild erscheinen (der Zustand wird ohnehin im Hintergrund verfolgt), ohne Verzögerung.
+    Geschwindigkeit und Effizienz sind dem Besitzer wichtig.
+  - Das Schließen eines Moduls ist viel zu langsam, und danach ist die Kachel kurz leer: Das Modul
+    soll schneller und ohne leeren Moment in seine Kachel schmelzen; das Raster blendet schon
+    während des Schrumpfens ein, wie bei Apple (siehe oben: Alpha je `GlassShape`).
+  - Die Zahl am Regler erscheint nicht, wenn man den Knopf nur drückt und hält, ohne zu ziehen:
+    Sie soll schon beim Drücken kommen.
+  - Merkt sich jedes Gerät seine Lautstärke (AirPods 60 %, EDIFIER 100 %), und folgt der Regler beim
+    Wechsel? Prüfen (WirePlumber merkt sie sich je Gerät, wenn sein Zustand bleibt), sonst bauen.
+  - Ändert sich ein Wert von selbst (Monitor, Gerätewechsel, Tasten der AirPods, Tastatur), gleitet
+    der Regler sanft vom alten zum neuen Wert, statt zu springen.
+  - Lautstärke-Anzeige bei geschlossenem Kontrollzentrum: Ändert sich die Lautstärke, erscheint kurz
+    ein kleines, modernes Glas-Popup mit Lautsprecher-Symbol, Regler (gleitet vom alten zum neuen
+    Wert) und der Zahl, dann blendet es aus. Wie macOS 26s Anzeige oben rechts unter der Menüleiste
+    (Ort und Form an `D:\beize-ref\` und HIG prüfen); dasselbe für die Helligkeit.
 - Zur Entscheidung des Besitzers: Tinte der transparenten Menüleiste (weiß auf hellem Grund
   2,3 : 1, bewusst wie macOS, ADR 0028 §3).
 - **Liquid Glass im Dock** (Besitzer 10.12.): echt, mit Brechung, Spiegelung und Einfärbung, kein
