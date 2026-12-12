@@ -130,6 +130,14 @@ impl Shell {
                 self.hud_knob.to(knob, spring, now);
                 self.redraw_hud = true;
             }
+            // The number above the knob while dragged, as the control
+            // center's.
+            let bubble = if self.hud_drag { 1.0 } else { 0.0 };
+            if self.hud_bubble.target() != bubble {
+                let spring = Spring::new(HUD_IN * self.slower, 0.0);
+                self.hud_bubble.to(bubble, spring, now);
+                self.redraw_hud = true;
+            }
         }
         // It stays while the pointer is on it, and a while after.
         if self.hud_hover && self.hud_shows.target() > 0.0 {
@@ -196,6 +204,7 @@ impl Shell {
         let now = self.since.elapsed();
         let shown = self.hud_shows.at(now) as f32;
         let knob = self.hud_knob.at(now) as f32;
+        let bubble = self.hud_bubble.at(now) as f32;
         let (value, muted, gliding) = match self.hud_level {
             Level::Volume => (
                 self.volume_shown.at(now) as f32,
@@ -208,18 +217,21 @@ impl Shell {
                 self.brightness_shown.moving(),
             ),
         };
-        let (name, symbol) = self.hud_device();
+        let (name, _) = self.hud_device();
         self.app.set_glass(id, Some(Hud::glass(shown)));
         let scene = Hud::draw(
             self.app.text(),
-            (&name, symbol),
+            (self.hud_level, &name),
             (value, muted),
-            (shown, knob),
+            (shown, knob, bubble),
             self.appearance,
         );
         self.app.draw(id, &scene).map_err(|e| e.to_string())?;
         // Fading or gliding: again once it is ready.
-        self.redraw_hud = self.hud_shows.moving() || self.hud_knob.moving() || gliding;
+        self.redraw_hud = self.hud_shows.moving()
+            || self.hud_knob.moving()
+            || self.hud_bubble.moving()
+            || gliding;
         Ok(())
     }
 }

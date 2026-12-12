@@ -130,6 +130,7 @@ pub(crate) struct Shell {
     hud_hover: bool,
     hud_x: f64,
     hud_knob: Motion,
+    hud_bubble: Motion,
     hud_drag: bool,
     /// The device's symbol in the control center's button while it shows.
     bar_symbol: &'static str,
@@ -278,6 +279,7 @@ impl Shell {
             hud_hover: false,
             hud_x: 0.0,
             hud_knob: Motion::new(0.0, 0.001),
+            hud_bubble: Motion::new(0.0, 0.001),
             hud_drag: false,
             bar_symbol: "speaker-high",
             bar_level: Motion::new(0.0, 0.001),
