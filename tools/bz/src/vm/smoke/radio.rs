@@ -457,15 +457,21 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
 /// radio) and its passphrase.
 const SAE_SSID: &str = "beize-smoke-sae";
 const SAE_PASSPHRASE: &str = "beize-smoke-sae-wlan";
-/// What its passphrase becomes, for WPA3 and then for WPA2.
+/// What its passphrase becomes: for WPA3, for WPA3 with a router that
+/// confirms at once, then for WPA2.
 const CHANGED: &str = "beize-smoke-changed";
+const CHANGED_AT_ONCE: &str = "beize-smoke-changed-at-once";
 const CHANGED_AGAIN: &str = "beize-smoke-changed-again";
 
 /// A known network whose password changed at the router (ADR 0035 §7),
 /// through beize-wireless as the shell calls it: joining without a
 /// passphrase fails, and the new one typed after it joins – for WPA3 (SAE),
 /// which iwd failed as an authentication, kept its saved passphrase and
-/// never asked again before Beize's iwd patch 0001, and for WPA2. A WPA3
+/// never asked again before Beize's iwd patch 0001; for WPA3 with a router
+/// that sends its Confirm without waiting for the station's, as an
+/// iPhone's hotspot (0.5.138: iwd's "SAE: Confirm could not be verified",
+/// "Passwort falsch" for every password typed): its Confirm does not
+/// verify, it never rejects the station's (iwd patch 0002); and for WPA2. A WPA3
 /// router that is merely full rejects earlier, before the password is
 /// checked: that must not make iwd ask, the saved passphrase joins once
 /// there is room. hostapd for both: iwd's own access point, stopped and
@@ -503,6 +509,19 @@ pub(super) fn wifi_changed(shell: &Shell) -> Result<()> {
     // The password changes at the router.
     restart(shell, &[&format!("wpa_passphrase={CHANGED}")], true)?;
     changed(shell, "WPA3", CHANGED)?;
+    restart(
+        shell,
+        &[
+            "sae_confirm_immediate=1",
+            &format!("wpa_passphrase={CHANGED_AT_ONCE}"),
+        ],
+        true,
+    )?;
+    changed(
+        shell,
+        "WPA3 (the router confirming at once)",
+        CHANGED_AT_ONCE,
+    )?;
     // The same router as a WPA2 one, joined anew – iwd would not take the
     // saved WPA3 network to WPA2 (12.12.) –; then its password changes.
     forget_all(shell)?;
@@ -515,7 +534,7 @@ pub(super) fn wifi_changed(shell: &Shell) -> Result<()> {
         ensure!(Instant::now() < deadline, "the scan did not end");
         thread::sleep(Duration::from_millis(200));
     }
-    joined(shell, SAE_SSID, Some(CHANGED))?;
+    joined(shell, SAE_SSID, Some(CHANGED_AT_ONCE))?;
     restart(shell, &[&format!("wpa_passphrase={CHANGED_AGAIN}")], true)?;
     changed(shell, "WPA2", CHANGED_AGAIN)?;
 
