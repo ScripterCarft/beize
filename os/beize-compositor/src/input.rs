@@ -349,11 +349,16 @@ fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {
     // A press the shell's held popup took (`press_ends_popup_grab`), and
     // its release: neither goes anywhere else.
     if pressed && state.press_ends_popup_grab() {
-        state.taken_button = Some(event.button_code());
+        state.taken_buttons.push(event.button_code());
         return;
     }
-    if !pressed && state.taken_button == Some(event.button_code()) {
-        state.taken_button = None;
+    if !pressed
+        && let Some(at) = state
+            .taken_buttons
+            .iter()
+            .position(|&b| b == event.button_code())
+    {
+        state.taken_buttons.swap_remove(at);
         return;
     }
     if pressed {

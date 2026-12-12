@@ -173,46 +173,55 @@ impl Text {
 /// (.notdef) – or one that is invisible in a string of the interface (a
 /// soft hyphen, a zero-width space, a control character). The smoke looks
 /// for it after drawing every state, the hardware test with the warnings
-/// (0.5.138: a black box in "Output", 12.12.).
+/// (0.5.138: a black box in "Output", 12.12.). Only the text's first four
+/// characters: window titles and the names of networks and devices nearby
+/// are laid out too and are not the journal's. At most `SAID_MAX` texts.
 fn said_unseen(text: &str, layout: &Layout<Color>) {
-    static SAID: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-    let mut glyphs = Vec::new();
+    const SAID_MAX: usize = 64;
+    static SAID: Mutex<Option<HashSet<u64>>> = Mutex::new(None);
+    let mut boxes = 0;
     for line in layout.lines() {
         for item in line.items() {
             if let PositionedLayoutItem::GlyphRun(run) = item {
-                glyphs.extend(run.positioned_glyphs().map(|g| g.id));
+                boxes += run.positioned_glyphs().filter(|g| g.id == 0).count();
             }
         }
     }
-    let Some(why) = unseen(text, glyphs) else {
+    let Some(why) = unseen(text, boxes) else {
         return;
     };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(text, &mut hasher);
+    let key = std::hash::Hasher::finish(&hasher);
     let mut said = SAID
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if said.get_or_insert_default().insert(text.to_owned()) {
-        tracing::warn!("text {text:?} {why}");
+    let said = said.get_or_insert_default();
+    if said.len() < SAID_MAX && said.insert(key) {
+        let start: String = text.chars().take(4).collect();
+        let chars = text.chars().count();
+        tracing::warn!("text \"{start}…\" ({chars} characters) {why}");
     }
 }
 
 /// Why `text`, laid out as `glyphs`, would not show as itself; none if it
 /// does.
-fn unseen(text: &str, glyphs: impl IntoIterator<Item = u32>) -> Option<String> {
+fn unseen(text: &str, boxes: usize) -> Option<String> {
     if let Some(c) = text.chars().find(|&c| invisible(c)) {
         return Some(format!("holds the invisible U+{:04X}", u32::from(c)));
     }
-    let boxes = glyphs.into_iter().filter(|&g| g == 0).count();
     (boxes > 0).then(|| format!("has {boxes} character(s) without a glyph"))
 }
 
 /// A character that shows nothing, or something else, inside a line of the
 /// interface: controls but the line's breaks, soft hyphens, the zero-width
-/// and direction marks, the byte order mark.
+/// space and non-joiner, the line and embedding marks, the byte order mark.
+/// Not the joiner (emoji sequences) nor LRM/RLM (right-to-left text).
 fn invisible(c: char) -> bool {
     (c.is_control() && c != '\n' && c != '\t')
         || matches!(
             c,
-            '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'
+            '\u{00AD}' | '\u{200B}' | '\u{200C}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'
         )
 }
 
@@ -321,16 +330,18 @@ mod tests {
     /// character hides in the string itself (0.5.138: "Outpu▮t").
     #[test]
     fn text_that_would_not_show_as_itself_is_found() {
-        assert_eq!(unseen("Output", [52, 87, 88, 85, 87, 88]), None);
+        assert_eq!(unseen("Output", 0), None);
         assert_eq!(
-            unseen("Output", [52, 87, 88, 85, 0, 88]).as_deref(),
+            unseen("Output", 1).as_deref(),
             Some("has 1 character(s) without a glyph")
         );
         assert_eq!(
-            unseen("Outpu\u{AD}t", [52, 87, 88, 85, 87, 88]).as_deref(),
+            unseen("Outpu\u{AD}t", 0).as_deref(),
             Some("holds the invisible U+00AD")
         );
-        assert!(unseen("Out\u{200B}put", []).is_some());
-        assert!(unseen("Joe’s iPhone – 100 %\nnext line", [1]).is_none());
+        assert!(unseen("Out\u{200B}put", 0).is_some());
+        assert!(unseen("Joe’s iPhone – 100 %\nnext line", 0).is_none());
+        // An emoji sequence's joiner, a right-to-left mark: not invisible.
+        assert!(unseen("👩\u{200D}💻 \u{200F}שלום", 0).is_none());
     }
 }

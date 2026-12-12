@@ -185,6 +185,9 @@ pub struct Bluetooth {
     asking: Option<Asking>,
     /// What last failed for a device (`Failed`).
     failed: Vec<Failed>,
+    /// The device the user's press connects: only its failure may make
+    /// Beize forget a key, not the connection after a pairing.
+    pressed: Option<String>,
 }
 
 impl Bluetooth {
@@ -196,6 +199,7 @@ impl Bluetooth {
             waiting: VecDeque::new(),
             asking: None,
             failed: Vec::new(),
+            pressed: None,
         }
     }
 
@@ -386,6 +390,7 @@ impl Bluetooth {
         } else {
             info!("Bluetooth: connecting {alias}");
             bluez.connect(path);
+            self.pressed = Some(path.clone());
         }
     }
 
@@ -487,13 +492,15 @@ impl Bluetooth {
             } => {
                 let name = self.name(&device);
                 self.failed.retain(|f| f.path != device);
+                let pressed =
+                    doing == Doing::Connecting && self.pressed.take_if(|p| *p == device).is_some();
                 match result {
                     Ok(()) => info!("Bluetooth: {doing:?} {name}: done"),
                     Err(e) => {
                         info!("Bluetooth: {doing:?} {name}: {e}");
                         // The device lost Beize's key: forget it and pair
                         // anew, in the same press (a Connect is always one).
-                        if doing == Doing::Connecting
+                        if pressed
                             && e.message == KEY_MISSING
                             && let Some(bluez) = &mut self.bluez
                         {

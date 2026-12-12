@@ -403,7 +403,7 @@ pub(super) fn still_and_signed_out(
     // terminal's title – shows as itself: no box for a character without a
     // glyph, no invisible character in a string (beize-draw `said_unseen`).
     let (_, lines) = shell.capture(
-        "journalctl --user -b -p warning -o cat | grep -E '^text \".*\" (holds|has)' ; true",
+        "journalctl --user -b -p warning -o cat | grep -E '^text \".*\" \\([0-9]+ characters\\) (holds|has)' ; true",
     )?;
     let unseen: Vec<&String> = lines.iter().filter(|l| l.starts_with("text \"")).collect();
     ensure!(

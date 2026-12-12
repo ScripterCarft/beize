@@ -359,16 +359,18 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     input(shell, qmp)?;
 
     // All of it without a warning: no plugin missing, no request refused.
-    // Without the time of `lost_key`, whose failures are made.
+    // bluetoothd without the time of `lost_key`, whose failures are made.
     let units = radio::UNITS
         .iter()
+        .filter(|unit| **unit != "bluetooth.service")
         .map(|unit| format!("+ _SYSTEMD_UNIT={unit} "))
         .collect::<String>();
     let (_, lines) = shell.capture(&format!(
-        "w() {{ journalctl -b -p warning -o cat --no-hostname \"$@\" \
-         _SYSTEMD_USER_UNIT=pipewire.service + _SYSTEMD_USER_UNIT=pipewire-pulse.service \
-         + _SYSTEMD_USER_UNIT=wireplumber.service {units}; }}; \
-         {{ w --until=@$(sed -n 1p {LOST_KEY_TIMES}); w --since=@$(sed -n 2p {LOST_KEY_TIMES}); }} \
+        "w() {{ journalctl -b -p warning -o cat --no-hostname \"$@\"; }}; \
+         {{ w _SYSTEMD_USER_UNIT=pipewire.service + _SYSTEMD_USER_UNIT=pipewire-pulse.service \
+         + _SYSTEMD_USER_UNIT=wireplumber.service {units}; \
+         w --until=@$(sed -n 1p {LOST_KEY_TIMES}) _SYSTEMD_UNIT=bluetooth.service; \
+         w --since=@$(sed -n 2p {LOST_KEY_TIMES}) _SYSTEMD_UNIT=bluetooth.service; }} \
          | sed 's/^/BEIZE-WARNING /'"
     ))?;
     let warnings: Vec<&String> = lines

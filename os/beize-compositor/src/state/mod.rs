@@ -188,9 +188,9 @@ pub struct State {
     pub popups: PopupManager,
     /// The menu holding pointer and keyboard (`shell`), until it ends.
     pub popup_grab: Option<PopupGrab<State>>,
-    /// The button whose press the shell's held popup took: its release is
-    /// taken too (`input::button`).
-    pub taken_button: Option<u32>,
+    /// The buttons whose presses the shell's held popup took: their
+    /// releases are taken too (`input::button`).
+    pub taken_buttons: Vec<u32>,
     /// Alt+Tab, while it is open (`switcher`).
     pub switcher: Option<crate::switcher::Switcher>,
     /// The overlay with the keyboard (`layers`).
@@ -413,7 +413,7 @@ impl State {
             shell_windows: crate::shell_v1::ShellWindows::new(&display),
             popups: PopupManager::default(),
             popup_grab: None,
-            taken_button: None,
+            taken_buttons: Vec::new(),
             switcher: None,
             overlay_keyboard: None,
             last_key: None,
