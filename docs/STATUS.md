@@ -197,6 +197,14 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
     ersten Bild erscheinen, ohne Verzögerung. Was nachlud, ist nicht belegt (das Journal zeigt es
     nicht); Kandidat war die Helligkeit, die bei jedem Öffnen neu gelesen wird – sie gleitet jetzt
     statt zu springen. Beim nächsten Messbau fragen, was genau, oder mit langsamen Animationen filmen.
+  - Idee (Besitzer 12.12., für später): ein Status oben in der Mitte, wie die Dynamic Island,
+    für Laufendes: Timer, AirDrop, Aufnahme, beim Verbinden der AirPods ihr Name mit Akku. Am
+    Monitor ohne Aussparung reine Oberfläche, muss sich durch Inhalt lohnen; mit den
+    Mitteilungen (C1) und eigenem ADR planen. Lautstärke bleibt oben rechts. Ob Beize den Akku
+    der AirPods bekommt, ist ungemessen: nächster Messbau `bluetoothctl info` → „Battery
+    Percentage“ (Gesamtwert über PipeWire/HFP); links/rechts/Case nur aus Apples BLE-Werbung.
+  - Eigenes Symbol für In-Ears (Besitzer 12.12., „morgen vielleicht“): zwei Ohrhörer nebeneinander,
+    voneinander weggedreht, inspiriert von AirPods, nicht Apples Zeichen.
   - Lautstärke-Anzeige gebaut (`shell/hud.rs`, `control_center::Hud`, Galerie
     `control-center-level-*`): die Ton-Kachel allein oben rechts, wo das Kontrollzentrum öffnet,
     Zahl über dem Knopf, gleitet, bleibt 1,5 s, Klicks gehen durch. Auf Hardware ungesehen; ob

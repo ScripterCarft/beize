@@ -2,16 +2,21 @@
 //! closed (`control_center::Hud`): at the top right, where the control
 //! center opens, as macOS 26's; it fades in, stays while the level changes
 //! and a little after, fades out and goes – no window, no frame while
-//! nothing changes. The control center opening takes its place at once.
+//! nothing changes. Meanwhile the control center's button is lit and holds
+//! the device's symbol. With the pointer over it its knob shows and a press
+//! or drag sets the level; it stays while the pointer is there. The control
+//! center opening takes its place at once.
 
 use super::*;
 use control_center::Hud;
 
-/// It fades in as fast as a slider's value, and out as that (ADR 0032).
+/// It fades in as fast as a slider's value, and out as that (ADR 0032);
+/// the knob and the button's symbol as fast.
 const HUD_IN: f64 = 0.1;
 const HUD_OUT: f64 = 0.15;
-/// How long it stays after the last change: long enough to read the
-/// number, short enough not to cover what lies below for long.
+/// How long it stays after the last change, or after the pointer left:
+/// long enough to read the number, short enough not to cover what lies
+/// below for long.
 const HUD_STAYS: std::time::Duration = std::time::Duration::from_millis(1500);
 
 impl Shell {
@@ -36,12 +41,15 @@ impl Shell {
             };
             match self.app.overlay(&overlay) {
                 Ok(id) => {
-                    // Clicks go through it to what lies below.
-                    self.app.set_input(id, Some(&[]));
                     info!("level display: {level:?} shown");
+                    // Its tile takes the pointer; beside it, what lies below.
+                    self.app.set_input(id, Some(&[Hud::tile()]));
                     self.hud = Some(id);
                     self.hud_level = level;
                     self.hud_shows.jump(0.0);
+                    self.hud_hover = false;
+                    self.hud_drag = false;
+                    self.hud_knob.jump(0.0);
                 }
                 Err(e) => {
                     warn!("the level's display: {e}");
@@ -49,29 +57,96 @@ impl Shell {
                 }
             }
         }
-        self.hud_shows
-            .to(1.0, Spring::new(HUD_IN * self.slower, 0.0), now);
+        let spring = Spring::new(HUD_IN * self.slower, 0.0);
+        self.hud_shows.to(1.0, spring, now);
+        self.bar_symbol = self.hud_symbol();
+        if self.bar_level.target() < 1.0 {
+            self.bar_level.to(1.0, spring, now);
+            self.redraw_bar = true;
+        }
         self.hud_until = now + HUD_STAYS;
         self.redraw_hud = true;
     }
 
-    /// Its time ran out, or the control center opened: it fades out, and
-    /// goes once faded.
+    /// What it shows the level of: the output's name and symbol, or the
+    /// screen's.
+    fn hud_device(&self) -> (String, &'static str) {
+        match self.hud_level {
+            Level::Volume => self
+                .sound_now
+                .as_ref()
+                .and_then(|n| n.chosen.and_then(|i| n.outputs.get(i)))
+                .map_or(("Sound".to_owned(), "speaker-high"), |o| {
+                    (o.label.clone(), o.symbol(false))
+                }),
+            Level::Brightness => ("Display".to_owned(), "sun"),
+        }
+    }
+
+    fn hud_symbol(&self) -> &'static str {
+        self.hud_device().1
+    }
+
+    /// The pointer on it, its time running out, the control center
+    /// opening: it fades out, and goes once faded.
     pub(super) fn hud_turn(&mut self, turn: &Turn) {
         let Some(id) = self.hud else {
             return;
         };
+        let now = self.since.elapsed();
         if let Some(events) = &turn.hud {
             self.redraw_hud |= events.configured;
+            for input in &events.input {
+                let Input::Pointer(pointer) = input else {
+                    continue;
+                };
+                match *pointer {
+                    Pointer::Enter(x, _) | Pointer::Motion(x, _) => {
+                        self.hud_hover = true;
+                        self.hud_x = x;
+                        if self.hud_drag {
+                            self.hud_slide(x);
+                        }
+                    }
+                    Pointer::Leave => {
+                        self.hud_hover = false;
+                        self.hud_drag = false;
+                    }
+                    Pointer::Button {
+                        button: Button::Left,
+                        pressed,
+                    } => {
+                        self.hud_drag = pressed;
+                        if pressed {
+                            self.hud_slide(self.hud_x);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let knob = if self.hud_hover { 1.0 } else { 0.0 };
+            if self.hud_knob.target() != knob {
+                let spring = Spring::new(HUD_IN * self.slower, 0.0);
+                self.hud_knob.to(knob, spring, now);
+                self.redraw_hud = true;
+            }
         }
-        let now = self.since.elapsed();
+        // It stays while the pointer is on it, and a while after.
+        if self.hud_hover && self.hud_shows.target() > 0.0 {
+            self.hud_until = now + HUD_STAYS;
+        }
         let center = self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
         if center {
             self.hud_shows.jump(0.0);
         } else if self.hud_shows.target() > 0.0 && now >= self.hud_until {
-            self.hud_shows
-                .to(0.0, Spring::new(HUD_OUT * self.slower, 0.0), now);
+            let spring = Spring::new(HUD_OUT * self.slower, 0.0);
+            self.hud_shows.to(0.0, spring, now);
             self.redraw_hud = true;
+        }
+        if self.hud_shows.target() == 0.0 && self.bar_level.target() > 0.0 {
+            let spring = Spring::new(HUD_OUT * self.slower, 0.0);
+            self.bar_level.to(0.0, spring, now);
+            self.redraw_bar = true;
         }
         if self.hud_shows.target() == 0.0 && !self.hud_shows.moving() {
             self.app.close(id);
@@ -79,6 +154,30 @@ impl Shell {
             self.hud = None;
             self.redraw_hud = false;
         }
+    }
+
+    /// A press or drag on it at `x`: the level there, as the control
+    /// center's slider sets it.
+    fn hud_slide(&mut self, x: f64) {
+        let to = Hud::level_at(x);
+        match self.hud_level {
+            Level::Volume => {
+                if to > 0.0 && self.sound_now.as_ref().is_some_and(|n| n.muted) {
+                    self.sound.set_muted(false);
+                }
+                self.sound.set_volume(to);
+                if let Some(now) = &mut self.sound_now {
+                    now.volume = to;
+                }
+                self.volume_shown.jump(f64::from(to));
+            }
+            Level::Brightness => {
+                self.brightness.set(to);
+                let level = self.brightness.level().unwrap_or(to);
+                self.brightness_shown.jump(f64::from(level));
+            }
+        }
+        self.redraw_hud = true;
     }
 
     /// When its time runs out: the turn must look then.
@@ -96,6 +195,7 @@ impl Shell {
         }
         let now = self.since.elapsed();
         let shown = self.hud_shows.at(now) as f32;
+        let knob = self.hud_knob.at(now) as f32;
         let (value, muted, gliding) = match self.hud_level {
             Level::Volume => (
                 self.volume_shown.at(now) as f32,
@@ -108,16 +208,18 @@ impl Shell {
                 self.brightness_shown.moving(),
             ),
         };
+        let (name, symbol) = self.hud_device();
         self.app.set_glass(id, Some(Hud::glass(shown)));
         let scene = Hud::draw(
             self.app.text(),
-            (self.hud_level, value, muted),
-            shown,
+            (&name, symbol),
+            (value, muted),
+            (shown, knob),
             self.appearance,
         );
         self.app.draw(id, &scene).map_err(|e| e.to_string())?;
         // Fading or gliding: again once it is ready.
-        self.redraw_hud = self.hud_shows.moving() || gliding;
+        self.redraw_hud = self.hud_shows.moving() || self.hud_knob.moving() || gliding;
         Ok(())
     }
 }

@@ -126,6 +126,14 @@ pub(crate) struct Shell {
     hud_shows: Motion,
     hud_until: std::time::Duration,
     redraw_hud: bool,
+    /// The pointer over it, and its knob faded in so far.
+    hud_hover: bool,
+    hud_x: f64,
+    hud_knob: Motion,
+    hud_drag: bool,
+    /// The device's symbol in the control center's button while it shows.
+    bar_symbol: &'static str,
+    bar_level: Motion,
     since: Instant,
     slower: f64,
     hover: Option<usize>,
@@ -267,6 +275,12 @@ impl Shell {
             hud_shows: Motion::new(0.0, 0.001),
             hud_until: std::time::Duration::ZERO,
             redraw_hud: false,
+            hud_hover: false,
+            hud_x: 0.0,
+            hud_knob: Motion::new(0.0, 0.001),
+            hud_drag: false,
+            bar_symbol: "speaker-high",
+            bar_level: Motion::new(0.0, 0.001),
             since: Instant::now(),
             slower: std::env::var("BEIZE_ANIMATIONS_SLOWER")
                 .ok()
@@ -1314,7 +1328,8 @@ impl Shell {
     }
 
     fn draw_bar(&mut self) -> Result<(), String> {
-        self.redraw_bar = false;
+        // The device's symbol coming or going: again once it is ready.
+        self.redraw_bar = self.bar_level.moving();
         let size = self.app.size(self.bar);
         // On glass the ink follows the appearance, as the dock's.
         let behind = match self.look {
@@ -1339,6 +1354,11 @@ impl Shell {
                 time: self.shown_time.clone(),
                 network: self.network,
                 open: self.open.map(|(o, _)| o),
+                level: Some((
+                    self.bar_symbol,
+                    self.bar_level.at(self.since.elapsed()) as f32,
+                ))
+                .filter(|(_, t)| *t > 0.0),
             },
             behind,
         );

@@ -77,6 +77,9 @@ pub(super) struct BarContent<'a> {
     pub(super) time: Option<String>,
     pub(super) network: network::Status,
     pub(super) open: Option<Open>,
+    /// While the level shows a moment (`hud`): the device's symbol in the
+    /// control center's button, and how far it has come in, 0 to 1.
+    pub(super) level: Option<(&'a str, f32)>,
 }
 
 /// The bar's buttons as drawn: where each lies (its pill), for a press.
@@ -229,11 +232,32 @@ pub(super) fn menu_bar(
         w: CONTROL_CENTER_PILL,
         h: PILL_HEIGHT,
     };
+    // While the level shows a moment, the button is lit and holds the
+    // device's symbol, where the display comes from (macOS 26 lights its
+    // sound item): the two symbols cross-fade, one always there.
+    let (device, came) = content
+        .level
+        .map_or(("", 0.0), |(s, t)| (s, t.clamp(0.0, 1.0)));
     if content.open == Some(Open::ControlCenter) {
         scene.rounded(cc_button, cc_button.h / 2.0, pill_color);
+    } else if came > 0.0 {
+        let faded = Color {
+            a: (f32::from(pill_color.a) * came).round() as u8,
+            ..pill_color
+        };
+        scene.rounded(cc_button, cc_button.h / 2.0, faded);
     }
     let cc_x = (cc_button.x + (cc_button.w - symbol) / 2.0).round();
-    scene.symbol("toggle-left-fill", cc_x, symbol_y, SYMBOL, ink);
+    let with = |a: f32| Color {
+        a: (f32::from(ink.a) * a).round() as u8,
+        ..ink
+    };
+    if came < 1.0 {
+        scene.symbol("toggle-left-fill", cc_x, symbol_y, SYMBOL, with(1.0 - came));
+    }
+    if came > 0.0 {
+        scene.symbol(device, cc_x, symbol_y, SYMBOL, with(came));
+    }
     let globe = GLOBE as f32;
     let network_x = (cc_button.x - BUTTON_SPACE - globe).round();
     let network_symbol = if content.network.connected {

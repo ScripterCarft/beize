@@ -368,11 +368,16 @@ const LAYOUT: [(Tile, u32, u32, u32, u32); 6] = [
 
 /// The level shown a moment when it changes with the control center closed
 /// – the keys, the AirPods' own buttons –, as macOS 26 shows it at the top
-/// right below the menu bar, where the control center opens: the control
-/// center's tile of that slider alone, its value above the knob as while
-/// dragged. One system: the same tile, slider, value and glass, nothing of
-/// its own.
+/// right below the menu bar, where the control center opens (`D:\beize-ref\
+/// soundadjust.jpg`): the device's name above a narrow bar between its
+/// symbol and the number, a dot under it for each step of the keys. The
+/// knob shows only while the pointer is over it (the owner, 12.12.: for this
+/// display alone), which then sets the level as the control center's
+/// slider does. The control center's glass, ink and knob: one system.
 pub struct Hud;
+
+/// The keys' steps, a sixteenth each (`sound`): a dot for each.
+const HUD_STEPS: u32 = 16;
 
 impl Hud {
     /// Its window: a tile as wide as the control center, the gap above it.
@@ -381,7 +386,8 @@ impl Hud {
         (w as u32, (GAP + CELL) as u32)
     }
 
-    fn tile() -> Rect {
+    /// Its tile, which also takes the pointer.
+    pub fn tile() -> Rect {
         let (w, _) = Hud::size();
         Rect {
             x: 0.0,
@@ -389,6 +395,28 @@ impl Hud {
             w: w as f32,
             h: CELL,
         }
+    }
+
+    /// The row of symbol, bar and number: its centre's height, and the bar.
+    fn row() -> (f32, Rect) {
+        let r = Hud::tile();
+        let y = r.y + r.h - tokens::INSET - OUTPUTS / 2.0 - tokens::GRID;
+        let start = r.x + SIDE + SYMBOL as f32 + tokens::INSET + KNOB_WIDTH / 2.0;
+        // Room for "100" at the end.
+        let end = r.x + r.w - SIDE - HUD_NUMBER - tokens::INSET - KNOB_WIDTH / 2.0;
+        let track = Rect {
+            x: start,
+            y: (y - TRACK / 2.0).round(),
+            w: end - start,
+            h: TRACK,
+        };
+        (y, track)
+    }
+
+    /// The level a press or drag at `x` sets.
+    pub fn level_at(x: f64) -> f32 {
+        let (_, t) = Hud::row();
+        ((x as f32 - t.x) / t.w).clamp(0.0, 1.0)
     }
 
     /// Its glass, `shown` faded in.
@@ -403,12 +431,13 @@ impl Hud {
         }
     }
 
-    /// `level` at `value`, 0 to 1 – the volume `muted` or not –, `shown`
-    /// faded in.
+    /// The device `name` with its `symbol`, at `value`, 0 to 1 – muted or
+    /// not –, `shown` faded in, its knob `knob` faded in.
     pub fn draw(
         text: &mut Text,
-        (level, value, muted): (Level, f32, bool),
-        shown: f32,
+        (name, symbol): (&str, &str),
+        (value, muted): (f32, bool),
+        (shown, knob): (f32, f32),
         appearance: Appearance,
     ) -> Scene {
         let p = tokens::palette(appearance);
@@ -422,26 +451,68 @@ impl Hud {
         });
         let start = scene.len();
         let r = Hud::tile();
-        // No button for the outputs: it takes no press.
-        let s = Slider::of(Level::Brightness, r);
-        let (name, symbols, fill) = match level {
-            Level::Volume if muted => ("Sound", ["speaker-slash", "speaker-high"], p.ink_secondary),
-            Level::Volume => ("Sound", ["speaker-none", "speaker-high"], p.accent),
-            Level::Brightness => ("Display", ["sun-dim", "sun"], p.accent),
+        let value = value.clamp(0.0, 1.0);
+        let name_style = style(tokens::TEXT_SMALL, tokens::SEMIBOLD, p.ink);
+        let room = r.w - 2.0 * SIDE;
+        let name = fitted(text, name, &name_style, room);
+        let name = text.layout(&name, &name_style, None);
+        scene.text(&name, r.x + SIDE, r.y + tokens::INSET);
+        let (y, t) = Hud::row();
+        let half = SYMBOL as f32 / 2.0;
+        let symbol = if muted { "speaker-slash" } else { symbol };
+        scene.symbol(symbol, r.x + SIDE, (y - half).round(), SYMBOL, p.ink);
+        // The bar: a dot at none, all of it at all, grey when muted.
+        let bar = Rect {
+            x: t.x - TRACK / 2.0,
+            w: t.w + TRACK,
+            ..t
         };
-        let after = title(&mut scene, text, r, name, &p);
-        slider(
-            &mut scene,
-            text,
-            s,
-            symbols,
-            (value, fill, Some(1.0)),
-            (&p, ON_ACCENT, after),
+        scene.rounded(bar, TRACK / 2.0, p.fill_chosen);
+        let fill = if muted { p.ink_secondary } else { p.accent };
+        scene.rounded(
+            Rect {
+                w: TRACK + value * (bar.w - TRACK),
+                ..bar
+            },
+            TRACK / 2.0,
+            fill,
+        );
+        // A dot for each step of the keys, below the bar.
+        let dots = t.y + TRACK + 2.0 * tokens::GRID;
+        for i in 0..=HUD_STEPS {
+            let x = t.x + t.w * i as f32 / HUD_STEPS as f32;
+            scene.circle([x, dots], 1.0, fade(p.ink_secondary, 0.6));
+        }
+        if knob > 0.0 {
+            let capsule = Rect {
+                x: (t.x + value * t.w - KNOB_WIDTH / 2.0).round(),
+                y: (t.y + TRACK / 2.0 - KNOB / 2.0).round(),
+                w: KNOB_WIDTH,
+                h: KNOB,
+            };
+            let white = fade(ON_ACCENT, knob);
+            lifted(&mut scene, capsule, white.a);
+            scene.rounded(capsule, KNOB / 2.0, white);
+            scene.ring(capsule, KNOB / 2.0, 1.0, fade(p.line, knob));
+        }
+        let number = format!("{}", (value * 100.0).round());
+        let number = text.layout(
+            &number,
+            &style(tokens::TEXT_SMALL, tokens::MEDIUM, p.ink_secondary),
+            None,
+        );
+        scene.text(
+            &number,
+            (r.x + r.w - SIDE - number.width()).round(),
+            (y - number.height() / 2.0).round(),
         );
         scene.fade_since(start, shown);
         scene
     }
 }
+
+/// The width kept for the display's number, "100".
+const HUD_NUMBER: f32 = 6.0 * tokens::GRID;
 
 /// What a slider sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
