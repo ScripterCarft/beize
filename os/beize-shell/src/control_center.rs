@@ -369,54 +369,72 @@ const LAYOUT: [(Tile, u32, u32, u32, u32); 6] = [
 /// The level shown a moment when it changes with the control center closed
 /// – the keys, the AirPods' own buttons –, as macOS 26 shows it at the top
 /// right below the menu bar, where the control center opens (`D:\beize-ref\
-/// soundadjust.jpg`): the device's name above a narrow bar between its
-/// symbol and the number, a dot under it for each step of the keys. The
-/// knob shows only while the pointer is over it (the owner, 12.12.: for this
-/// display alone), which then sets the level as the control center's
-/// slider does. The control center's glass, ink and knob: one system.
+/// soundadjust.jpg`): the device's name above its symbol, a bar as long as
+/// the room allows and the number, as the control center's slider bubble
+/// says it. The knob shows only while the pointer is over it (the owner,
+/// 12.12.: for this display alone), which then sets the level as the
+/// control center's slider does. The control center's glass, ink, bar and
+/// knob: one system.
+///
+/// Its layout, on the grid: 12 above and below as everywhere (`INSET`),
+/// 16 at the sides as the tiles' (`SIDE`), 8 from the title to the row,
+/// 12 between symbol, bar and number; the corners the control center's
+/// slider tiles' (`RADIUS_SURFACE`), one radius for all (the owner, 12.12.).
+/// Apple's dots for the keys' steps say what the number
+/// says, less exactly; no other slider of Beize has them: none.
 pub struct Hud;
 
-/// The keys' steps, a sixteenth each (`sound`): a dot for each.
-const HUD_STEPS: u32 = 16;
+/// The title's line (13 pt), and from it to the row.
+const HUD_TITLE: f32 = 4.0 * tokens::GRID;
+const HUD_BELOW_TITLE: f32 = 2.0 * tokens::GRID;
+/// The row: as tall as the symbol and the knob.
+const HUD_ROW: f32 = 5.0 * tokens::GRID;
+/// The width kept for the number, "100" at 13 pt: the bar keeps its length.
+const HUD_NUMBER: f32 = 6.0 * tokens::GRID;
 
 impl Hud {
     /// Its window: a tile as wide as the control center, the gap above it.
     pub fn size() -> (u32, u32) {
-        let w = 4.0 * CELL + 3.0 * GAP;
-        (w as u32, (GAP + CELL) as u32)
+        let r = Hud::tile();
+        (r.w as u32, (r.y + r.h) as u32)
     }
 
-    /// Its tile, which also takes the pointer.
+    /// Its tile, which also takes the pointer: 68 tall.
     pub fn tile() -> Rect {
-        let (w, _) = Hud::size();
         Rect {
             x: 0.0,
             y: GAP,
-            w: w as f32,
-            h: CELL,
+            w: 4.0 * CELL + 3.0 * GAP,
+            h: tokens::INSET + HUD_TITLE + HUD_BELOW_TITLE + HUD_ROW + tokens::INSET,
         }
     }
 
-    /// The row of symbol, bar and number: its centre's height, and the bar.
+    /// The row's centre's height, and the bar: from the symbol to the
+    /// number, 12 from each.
     fn row() -> (f32, Rect) {
         let r = Hud::tile();
-        let y = r.y + r.h - tokens::INSET - OUTPUTS / 2.0 - tokens::GRID;
-        let start = r.x + SIDE + SYMBOL as f32 + tokens::INSET + KNOB_WIDTH / 2.0;
-        // Room for "100" at the end.
-        let end = r.x + r.w - SIDE - HUD_NUMBER - tokens::INSET - KNOB_WIDTH / 2.0;
-        let track = Rect {
-            x: start,
-            y: (y - TRACK / 2.0).round(),
-            w: end - start,
+        let y = r.y + tokens::INSET + HUD_TITLE + HUD_BELOW_TITLE + HUD_ROW / 2.0;
+        let x = r.x + SIDE + SYMBOL as f32 + tokens::INSET;
+        let end = r.x + r.w - SIDE - HUD_NUMBER - tokens::INSET;
+        let bar = Rect {
+            x,
+            y: y - TRACK / 2.0,
+            w: end - x,
             h: TRACK,
         };
-        (y, track)
+        (y, bar)
     }
 
-    /// The level a press or drag at `x` sets.
+    /// Where the knob's centre lies at `value`: inside the bar, its ends
+    /// on the bar's at none and all.
+    fn knob_at(bar: Rect, value: f32) -> f32 {
+        bar.x + KNOB_WIDTH / 2.0 + value * (bar.w - KNOB_WIDTH)
+    }
+
+    /// The level a press or drag at `x` sets: the knob's centre there.
     pub fn level_at(x: f64) -> f32 {
-        let (_, t) = Hud::row();
-        ((x as f32 - t.x) / t.w).clamp(0.0, 1.0)
+        let (_, bar) = Hud::row();
+        ((x as f32 - bar.x - KNOB_WIDTH / 2.0) / (bar.w - KNOB_WIDTH)).clamp(0.0, 1.0)
     }
 
     /// Its glass, `shown` faded in.
@@ -452,41 +470,49 @@ impl Hud {
         let start = scene.len();
         let r = Hud::tile();
         let value = value.clamp(0.0, 1.0);
+        // The title, centred in its line; cut short before the right side.
         let name_style = style(tokens::TEXT_SMALL, tokens::SEMIBOLD, p.ink);
-        let room = r.w - 2.0 * SIDE;
-        let name = fitted(text, name, &name_style, room);
+        let name = fitted(text, name, &name_style, r.w - 2.0 * SIDE);
         let name = text.layout(&name, &name_style, None);
-        scene.text(&name, r.x + SIDE, r.y + tokens::INSET);
-        let (y, t) = Hud::row();
-        let half = SYMBOL as f32 / 2.0;
+        let line = r.y + tokens::INSET;
+        scene.text(
+            &name,
+            r.x + SIDE,
+            (line + (HUD_TITLE - name.height()) / 2.0).round(),
+        );
+        let (y, bar) = Hud::row();
         let symbol = if muted { "speaker-slash" } else { symbol };
-        scene.symbol(symbol, r.x + SIDE, (y - half).round(), SYMBOL, p.ink);
-        // The bar: a dot at none, all of it at all, grey when muted.
+        scene.symbol(
+            symbol,
+            r.x + SIDE,
+            (y - SYMBOL as f32 / 2.0).round(),
+            SYMBOL,
+            p.ink,
+        );
+        // The bar, as thick as the control center's; filled to the level,
+        // a dot at none, grey when muted.
         let bar = Rect {
-            x: t.x - TRACK / 2.0,
-            w: t.w + TRACK,
-            ..t
+            y: bar.y.round(),
+            ..bar
         };
         scene.rounded(bar, TRACK / 2.0, p.fill_chosen);
         let fill = if muted { p.ink_secondary } else { p.accent };
+        // To the knob's centre while it shows, else to the level along it.
+        let along = TRACK + value * (bar.w - TRACK);
+        let to_knob = Hud::knob_at(bar, value) - bar.x;
+        let filled = along + (to_knob - along) * knob.clamp(0.0, 1.0);
         scene.rounded(
             Rect {
-                w: TRACK + value * (bar.w - TRACK),
+                w: filled.max(TRACK),
                 ..bar
             },
             TRACK / 2.0,
             fill,
         );
-        // A dot for each step of the keys, below the bar.
-        let dots = t.y + TRACK + 2.0 * tokens::GRID;
-        for i in 0..=HUD_STEPS {
-            let x = t.x + t.w * i as f32 / HUD_STEPS as f32;
-            scene.circle([x, dots], 1.0, fade(p.ink_secondary, 0.6));
-        }
         if knob > 0.0 {
             let capsule = Rect {
-                x: (t.x + value * t.w - KNOB_WIDTH / 2.0).round(),
-                y: (t.y + TRACK / 2.0 - KNOB / 2.0).round(),
+                x: (Hud::knob_at(bar, value) - KNOB_WIDTH / 2.0).round(),
+                y: (y - KNOB / 2.0).round(),
                 w: KNOB_WIDTH,
                 h: KNOB,
             };
@@ -495,6 +521,7 @@ impl Hud {
             scene.rounded(capsule, KNOB / 2.0, white);
             scene.ring(capsule, KNOB / 2.0, 1.0, fade(p.line, knob));
         }
+        // The number, as the slider's bubble says it: no "%", at the end.
         let number = format!("{}", (value * 100.0).round());
         let number = text.layout(
             &number,
@@ -510,9 +537,6 @@ impl Hud {
         scene
     }
 }
-
-/// The width kept for the display's number, "100".
-const HUD_NUMBER: f32 = 6.0 * tokens::GRID;
 
 /// What a slider sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

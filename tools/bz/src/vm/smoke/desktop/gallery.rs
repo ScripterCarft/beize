@@ -175,6 +175,15 @@ fn pictures(
             self::screen(&machine, "gallery")?
                 .write_png(&dir.join(format!("control-center-level-{look}.png")))?;
             taken += 1;
+            // The pointer on it: its knob shows, and it stays.
+            let (_, centre) = bar_buttons(&shell)?;
+            let on = (centre.0 - 80, centre.1 * 2 + 50);
+            drag(&qmp, screen, on, on, false)?;
+            thread::sleep(Duration::from_millis(500));
+            self::screen(&machine, "gallery")?
+                .write_png(&dir.join(format!("control-center-level-hover-{look}.png")))?;
+            taken += 1;
+            park(&qmp, screen)?;
             wait_for_shell_count(&shell, "level display gone", gone + 1)?;
         }
         shell.stop()?;
