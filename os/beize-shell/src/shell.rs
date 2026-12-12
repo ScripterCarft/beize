@@ -112,6 +112,11 @@ pub(crate) struct Shell {
     /// faded in (`control_center::value_bubble`).
     bubble_of: Option<Level>,
     bubble_shows: Motion,
+    /// The volume and the brightness as their sliders show them: a change
+    /// from elsewhere – a key, another output, the monitor – glides there
+    /// (`glide`).
+    volume_shown: Motion,
+    brightness_shown: Motion,
     since: Instant,
     slower: f64,
     hover: Option<usize>,
@@ -246,6 +251,8 @@ impl Shell {
             module_closing: false,
             bubble_of: None,
             bubble_shows: Motion::new(0.0, 0.001),
+            volume_shown: Motion::new(0.0, 0.001),
+            brightness_shown: Motion::new(0.0, 0.001),
             since: Instant::now(),
             slower: std::env::var("BEIZE_ANIMATIONS_SLOWER")
                 .ok()
@@ -1197,7 +1204,20 @@ impl Shell {
                         info!("control center: module {module:?} shown");
                     }
                     self.module_growing = moving;
-                    self.redraw_open |= moving || self.bubble_shows.moving();
+                    self.redraw_open |= moving
+                        || self.bubble_shows.moving()
+                        || self.volume_shown.moving()
+                        || self.brightness_shown.moving();
+                    let now = self.since.elapsed();
+                    // The sliders where they glide (`glide`).
+                    let sound = self.sound_now.clone().map(|mut sound| {
+                        sound.volume = self.volume_shown.at(now) as f32;
+                        sound
+                    });
+                    let brightness = self
+                        .brightness
+                        .level()
+                        .map(|_| self.brightness_shown.at(now) as f32);
                     Some((
                         self.control_center.glass(live.grown),
                         self.control_center.draw(
@@ -1205,11 +1225,11 @@ impl Shell {
                             self.network,
                             &self.chain,
                             control_center::Shown {
-                                sound: self.sound_now.as_ref(),
+                                sound: sound.as_ref(),
                                 bluetooth: &self.bluetooth_now,
                                 wifi: &self.wifi_now,
                                 media: self.media_now.as_ref(),
-                                brightness: self.brightness.level(),
+                                brightness,
                             },
                             live,
                             appearance,

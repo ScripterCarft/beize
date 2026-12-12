@@ -13,6 +13,9 @@ const BUBBLE_IN: f64 = 0.1;
 /// Back into its tile: faster than it grew, as every closing (ADR 0032).
 const MODULE_CLOSES: f64 = 0.2;
 const BUBBLE_OUT: f64 = 0.15;
+/// A slider whose level changed elsewhere glides to it, as a module grows
+/// (ADR 0032 §5: 0.25 s, no bounce) – the owner, 12.12.: not a jump.
+const GLIDE: f64 = 0.25;
 
 impl Shell {
     /// The devices' chain as the device service sends it: the control center
@@ -89,6 +92,8 @@ impl Shell {
         }
         let module = self.shown_module();
         self.sound_now = now;
+        let volume = self.sound_now.as_ref().map(|n| n.volume);
+        self.glide(Level::Volume, volume);
         if self.shown_module() != module {
             self.control_center_changed();
         } else {
@@ -141,6 +146,7 @@ impl Shell {
         if !self.brightness.handle(ready) {
             return;
         }
+        self.glide(Level::Brightness, self.brightness.level());
         if self.brightness.level().is_some() != had {
             self.control_center_changed();
         } else {
@@ -367,6 +373,10 @@ impl Shell {
                         self.bubble_of = Some(level);
                         let spring = Spring::new(BUBBLE_IN * self.slower, 0.0);
                         self.bubble_shows.to(1.0, spring, self.since.elapsed());
+                        // Drawn now, even if the level stays: a press on
+                        // the knob, held, changes nothing, and the value
+                        // waited for the first move (0.5.139).
+                        self.redraw_open = true;
                         self.slide(level, to);
                     }
                     Some(control_center::Action::Media(press)) => self.media.press(press),
@@ -491,6 +501,28 @@ impl Shell {
         }
     }
 
+    /// A slider's level is `to` now: shown there at once while dragged or
+    /// while the control center is closed, else it glides there from where
+    /// it shows (macOS 26's sound slider, moved by the keys).
+    pub(super) fn glide(&mut self, level: Level, to: Option<f32>) {
+        let Some(to) = to.map(f64::from) else {
+            return;
+        };
+        let open = self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
+        let at_once = !open || self.drag == Some(level);
+        let (spring, now) = (Spring::new(GLIDE * self.slower, 0.0), self.since.elapsed());
+        let shown = match level {
+            Level::Volume => &mut self.volume_shown,
+            Level::Brightness => &mut self.brightness_shown,
+        };
+        if at_once {
+            shown.jump(to);
+        } else if shown.target() != to {
+            shown.to(to, spring, now);
+            self.redraw_open = true;
+        }
+    }
+
     /// The level a press or drag on a slider chose.
     fn slide(&mut self, level: Level, to: f32) {
         match level {
@@ -501,7 +533,10 @@ impl Shell {
                 }
                 self.set_volume(to);
             }
-            Level::Brightness => self.redraw_open |= self.brightness.set(to),
+            Level::Brightness => {
+                self.redraw_open |= self.brightness.set(to);
+                self.glide(Level::Brightness, self.brightness.level());
+            }
         }
     }
 
@@ -514,5 +549,6 @@ impl Shell {
             now.volume = volume;
             self.redraw_open = true;
         }
+        self.glide(Level::Volume, self.sound_now.as_ref().map(|n| n.volume));
     }
 }
