@@ -164,11 +164,11 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   Menüzeilen 30 statt 28; Alt+Tab-Auswahl und Pillen der Leiste „Fläche gewählt“ (ADR 0033 §6).
 - Platzhalter im dunklen Feld: Tinte 2 hält im schwersten Fall nur 2 : 1 (`tokens.rs`, Test).
 - Ampelfarben der Titelleiste stehen in `titlebar.rs`, nicht in `tokens`.
-- Kontrollzentrum-Module (poliert 12.12.): beim Öffnen verschwinden die übrigen Kacheln samt Glas
-  im ersten Bild, der Inhalt des Moduls blendet erst ab der Hälfte des Wachsens ein; besser: Raster
-  ausblenden, Kachelinhalt überblenden – braucht Alpha je `GlassShape` im Compositor (Gutachten
-  12.12.). Zurück aus dem Modul: die übrigen Kacheln kommen am Ende in einem Bild wieder; besser in
-  der zweiten Hälfte des Schrumpfens einblenden (Gutachten 12.12., gleicher Weg).
+- Kontrollzentrum-Module: das Raster blendet beim Öffnen bis zur Hälfte des Wachsens aus, beim
+  Zurückgehen in der zweiten Hälfte des Schrumpfens ein, samt Glas (`beize_glass_v1.set_opacity`,
+  je Fläche eine Multiplikation im Shader); der Inhalt der Kachel kommt an ihrem Ort, Schließen
+  0,15 s statt 0,2 s. Auf Hardware ungesehen: beim nächsten Messbau ansehen, GPU-Zeit im
+  Pacing-Log mit 0.5.139 vergleichen (dort Median 0,15 ms, Blur 0,35 ms).
 - Bluetooth, neu koppeln nach verlorenem Schlüssel: die Zeile steht mit „Pairing…“; ein Hinweis,
   das Gerät sichtbar zu machen (Etui-Knopf), wäre besser (Gutachten 12.12.).
 - Galerie-Zustand des WLAN-Moduls mit Netzen (heute nur ohne WLAN-Gerät, mit Ethernet; Netze
@@ -197,9 +197,6 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
     ersten Bild erscheinen, ohne Verzögerung. Was nachlud, ist nicht belegt (das Journal zeigt es
     nicht); Kandidat war die Helligkeit, die bei jedem Öffnen neu gelesen wird – sie gleitet jetzt
     statt zu springen. Beim nächsten Messbau fragen, was genau, oder mit langsamen Animationen filmen.
-  - Das Schließen eines Moduls ist viel zu langsam, und danach ist die Kachel kurz leer: Das Modul
-    soll schneller und ohne leeren Moment in seine Kachel schmelzen; das Raster blendet schon
-    während des Schrumpfens ein, wie bei Apple (siehe oben: Alpha je `GlassShape`).
   - Lautstärke-Anzeige bei geschlossenem Kontrollzentrum: Ändert sich die Lautstärke, erscheint kurz
     ein kleines, modernes Glas-Popup mit Lautsprecher-Symbol, Regler (gleitet vom alten zum neuen
     Wert) und der Zahl, dann blendet es aus. Wie macOS 26s Anzeige oben rechts unter der Menüleiste

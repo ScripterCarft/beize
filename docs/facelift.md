@@ -32,6 +32,19 @@ formatiert und schön fürs Auge.
 - Neues, das fehlt (Knöpfe, Kacheln, Anzeigen, Kürzel), ist erlaubt und erwünscht, wenn es den
   Maßstab erfüllt.
 
+## Gerüst abbauen, mit wenig Leistung viel Wirkung
+
+Bis hierher wurde mit Gerüst gebaut: Messzeilen, Schalter, Zwischenschritte, je Teil eigene
+Lösungen. Jetzt ist alles da und lässt sich als Ganzes planen (Besitzer, 12.12.):
+- Je Stelle fragen: Was braucht es hier überhaupt, was ist zu viel gedacht? Überall ein wenig
+  wegnehmen, wo es zu viel ist; Gerüst, das niemand mehr braucht, entfernen.
+- Effekte und Haptik konsequent, überall gleich und so vereinfacht, dass sie wirken, aber nur
+  einen Bruchteil der Leistung kosten. Ein Ergebnis, das mit Aufwand steht, ist der Maßstab:
+  messen, vergleichen, dasselbe einfacher erreichen (Pacing-Log, alte PCs zählen).
+- Grundlagen (Glas je Fläche ausblendbar, Gleiten, Federn) sind kein Gerüst: auf ihnen bauen.
+- Das heißt nicht schlichter oder schlechter: schöne, auch aufwendige Elemente bleiben und kommen
+  dazu, wenn sie bewusst gesetzt sind und wirken. Weg kommt nur, was nichts beiträgt.
+
 ## Gute Entscheidungen nicht verlieren
 
 Beize hat Entscheidungen, die der Besitzer abgenommen hat. Ein Facelift, das sie beiläufig

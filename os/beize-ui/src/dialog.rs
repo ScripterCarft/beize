@@ -347,6 +347,7 @@ impl Dialog {
                 },
                 radius: RADIUS,
                 rim: true,
+                opacity: 1.0,
             }],
             density: Density::Dense,
             shadow: Shadow::Floating,

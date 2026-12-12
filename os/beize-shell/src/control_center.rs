@@ -529,7 +529,19 @@ pub struct ControlCenter {
     /// The module open, and the rectangle and corners of the tile it grows
     /// out of.
     module: Option<(Opened, Rect, f32)>,
+    /// With a module open, the grid's tiles below it: drawn while it grows
+    /// and goes back, faded (`grid_shows`).
+    grid: Vec<(Tile, Rect, f32)>,
     size: (u32, u32),
+}
+
+/// How much of the grid shows below a module grown so far, 0 to 1: gone
+/// by the time it is half grown, where its content begins to show; going
+/// back, the grid comes in over the second half of its shrinking, the
+/// tile's own content in the place the module shrinks to – no tile is
+/// empty for a moment (0.5.139), as macOS 26's control center.
+fn grid_shows(grown: f32) -> f32 {
+    ((0.5 - grown) * 2.0).clamp(0.0, 1.0)
 }
 
 impl ControlCenter {
@@ -571,6 +583,7 @@ impl ControlCenter {
         // The module in the grid's place, a surface's corners; taller than
         // the grid, the popup grows.
         let mut module = None;
+        let mut grid = Vec::new();
         if let Some(opened) = opened {
             let full = Rect {
                 x: 0.0,
@@ -590,11 +603,15 @@ impl ControlCenter {
                     (r, radius)
                 });
             module = Some((opened.clone(), from, radius));
-            tiles = vec![(Tile::Module, rect, tokens::RADIUS_SURFACE)];
+            grid = std::mem::replace(
+                &mut tiles,
+                vec![(Tile::Module, rect, tokens::RADIUS_SURFACE)],
+            );
         }
         ControlCenter {
             tiles,
             module,
+            grid,
             size: (width as u32, height as u32),
         }
     }
@@ -673,21 +690,33 @@ impl ControlCenter {
     }
 
     /// The tiles' glass: dense, each with a rim and the resting shadow; the
-    /// module's as far as it has `grown`.
+    /// module's as far as it has `grown`, the grid's below it faded
+    /// (`grid_shows`) – but the tile it grows out of, which it covers.
     pub fn glass(&self, grown: f32) -> Glass {
+        let mut shapes: Vec<GlassShape> = self
+            .tiles
+            .iter()
+            .map(|&(tile, rect, radius)| {
+                let (rect, radius) = self.drawn(tile, rect, radius, grown);
+                GlassShape::new(rect, radius, true)
+            })
+            .collect();
+        let shows = grid_shows(grown);
+        if let Some((opened, ..)) = &self.module
+            && shows > 0.0
+        {
+            shapes.extend(
+                self.grid
+                    .iter()
+                    .filter(|(tile, ..)| *tile != opened.which.tile())
+                    .map(|&(_, rect, radius)| GlassShape {
+                        opacity: shows,
+                        ..GlassShape::new(rect, radius, true)
+                    }),
+            );
+        }
         Glass {
-            shapes: self
-                .tiles
-                .iter()
-                .map(|&(tile, rect, radius)| {
-                    let (rect, radius) = self.drawn(tile, rect, radius, grown);
-                    GlassShape {
-                        rect,
-                        radius,
-                        rim: true,
-                    }
-                })
-                .collect(),
+            shapes,
             density: Density::Dense,
             shadow: Shadow::Resting,
         }
@@ -839,7 +868,23 @@ impl ControlCenter {
             h,
         });
         let bubble = |level: Level| live.bubble.filter(|b| b.0 == level).map(|b| b.1);
-        for &(tile, r, _) in &self.tiles {
+        // With a module growing or going back, the grid below it, faded –
+        // the module's own tile too: its content where the module shrinks
+        // to (`grid_shows`). One multiplication a quad (`fade_since`).
+        let shows = grid_shows(live.grown);
+        let grid = self
+            .grid
+            .iter()
+            .filter(|_| self.module.is_some() && shows > 0.0)
+            .map(|&(tile, r, _)| (tile, r, shows));
+        let drawn: Vec<(Tile, Rect, f32)> = self
+            .tiles
+            .iter()
+            .map(|&(tile, r, _)| (tile, r, 1.0))
+            .chain(grid)
+            .collect();
+        for (tile, r, shown) in drawn {
+            let start = scene.len();
             match tile {
                 Tile::Network => {
                     let (button, title, state) = network_tile(network, wifi, appearance);
@@ -955,6 +1000,7 @@ impl ControlCenter {
                     );
                 }
             }
+            scene.fade_since(start, shown);
         }
         scene
     }
@@ -1581,6 +1627,32 @@ mod tests {
         assert_eq!(shape(1.0), module);
         let half = shape(0.5);
         assert!(half.h > tile.h && half.h < module.h);
+    }
+
+    /// The grid below a module fades, its glass with it: gone at half
+    /// grown, back whole when the module is in its tile – the tile's glass
+    /// left out, the module's covers it (0.5.139: an empty tile, then the
+    /// grid in one frame).
+    #[test]
+    fn the_grid_fades_below_a_module() {
+        let grid = ControlCenter::new(None, true);
+        let open = ControlCenter::new(Some(&bluetooth()), true);
+        let others = grid.tiles.len() - 1;
+        let faded = |grown| {
+            let shapes = open.glass(grown).shapes;
+            assert_eq!(shapes[0].opacity, 1.0, "the module's own glass shows whole");
+            shapes[1..].iter().map(|s| s.opacity).collect::<Vec<_>>()
+        };
+        assert!(faded(1.0).is_empty());
+        assert!(faded(0.5).is_empty());
+        assert_eq!(faded(0.25), vec![0.5; others]);
+        assert_eq!(faded(0.0), vec![1.0; others]);
+        // Back in its tile, the grid as the control center without a
+        // module draws it: the same shapes.
+        let back: Vec<Rect> = open.glass(0.0).shapes.iter().map(|s| s.rect).collect();
+        for (_, rect, _) in &grid.tiles {
+            assert!(back.contains(rect), "{rect:?} should be back");
+        }
     }
 
     /// The sound's module: its slider sets the volume, its rows say which

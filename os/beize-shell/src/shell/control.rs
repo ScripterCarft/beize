@@ -10,8 +10,10 @@ const MODULE_OPENS: f64 = 0.25;
 /// A dragged slider's value fades in above its knob and out when let go,
 /// as fast as Alt+Tab's switcher and a menu's fading (ADR 0032).
 const BUBBLE_IN: f64 = 0.1;
-/// Back into its tile: faster than it grew, as every closing (ADR 0032).
-const MODULE_CLOSES: f64 = 0.2;
+/// Back into its tile: faster than it grew, as every closing (ADR 0032) –
+/// and faster than the 0.2 s of 0.5.139, which the owner found much too
+/// slow: it took 0.3 s until the grid was back, empty tile and all.
+const MODULE_CLOSES: f64 = 0.15;
 const BUBBLE_OUT: f64 = 0.15;
 /// A slider whose level changed elsewhere glides to it, as a module grows
 /// (ADR 0032 §5: 0.25 s, no bounce) – the owner, 12.12.: not a jump.

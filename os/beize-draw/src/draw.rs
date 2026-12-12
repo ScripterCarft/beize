@@ -508,6 +508,30 @@ impl Scene {
         self.quads.len()
     }
 
+    /// What was drawn since the scene had `start` quads (`len`), faded to
+    /// `alpha`: each quad's colour – premultiplied, all four channels – and
+    /// a gradient's second, a multiplication each, as the module's content
+    /// fades by its palette. Overlapping quads fade each on its own, not as
+    /// one layer: no further pass.
+    pub fn fade_since(&mut self, start: usize, alpha: f32) {
+        let alpha = alpha.clamp(0.0, 1.0);
+        if alpha >= 1.0 {
+            return;
+        }
+        let start = start.min(self.quads.len());
+        for (quad, blend) in self.quads[start..].iter_mut().zip(&mut self.blend[start..]) {
+            // A clearing quad (`clear`) shows nothing and stays as it is.
+            if quad.color[3] == 0.0 && !*blend {
+                continue;
+            }
+            quad.color = quad.color.map(|c| c * alpha);
+            if quad.flags & GRADIENT != 0 {
+                quad.bottom = quad.bottom.map(|c| c * alpha);
+            }
+            *blend = true;
+        }
+    }
+
     /// Per quad: drawn with blending.
     pub fn blend(&self) -> &[bool] {
         &self.blend

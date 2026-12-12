@@ -117,6 +117,17 @@
       </description>
       <arg name="shadow" type="uint" enum="shadow"/>
     </request>
+
+    <request name="set_opacity">
+      <description summary="how much of a shape shows">
+        The opacity, 0 to 1, of the shape the last set_shape or add_shape
+        described, its shadow with it: the control center's tiles fade out
+        as a module grows over them and in as it goes back. 1 until set;
+        nothing if that request described no shape. Double-buffered as the
+        shape.
+      </description>
+      <arg name="opacity" type="fixed"/>
+    </request>
   </interface>
 
   <interface name="beize_menu_manager_v1" version="1">

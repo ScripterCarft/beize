@@ -22,13 +22,14 @@ use smithay::wayland::shell::xdg::XDG_TOPLEVEL_ROLE;
 
 use crate::state::{ClientState, State};
 
-/// A glass: in the surface's coordinates, with round corners, and whether
-/// a rim of light runs along it.
+/// A glass: in the surface's coordinates, with round corners, whether a
+/// rim of light runs along it, and how much of it shows, 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub rect: Rectangle<i32, Logical>,
     pub radius: f32,
     pub rim: bool,
+    pub opacity: f32,
 }
 
 /// What a glass shows: Beize glass at one of its densities
@@ -159,6 +160,9 @@ pub struct GlassState {
     pub shadow: Height,
     /// An app's: its shapes are cut to its surface when drawn.
     pub confined: bool,
+    /// The last set_shape or add_shape described a shape: set_opacity is
+    /// its.
+    pub last_kept: bool,
 }
 
 impl Cacheable for GlassState {
@@ -197,6 +201,7 @@ impl Dispatch<BeizeGlassV1, WlSurface> for State {
                 rect: Rectangle::new((x, y).into(), (width, height).into()),
                 radius: (radius as f32).max(0.0),
                 rim: rim != 0,
+                opacity: 1.0,
             })
         };
         match request {
@@ -209,7 +214,10 @@ impl Dispatch<BeizeGlassV1, WlSurface> for State {
                 rim,
             } => {
                 let shape = shape(x, y, width, height, radius, rim);
-                set_pending(surface, |state| state.shapes = shape.into_iter().collect());
+                set_pending(surface, |state| {
+                    state.last_kept = shape.is_some();
+                    state.shapes = shape.into_iter().collect();
+                });
             }
             beize_glass_v1::Request::AddShape {
                 x,
@@ -221,6 +229,7 @@ impl Dispatch<BeizeGlassV1, WlSurface> for State {
             } => {
                 let shape = shape(x, y, width, height, radius, rim);
                 set_pending(surface, |state| {
+                    state.last_kept = shape.is_some() && state.shapes.len() < MAX_SHAPES;
                     if state.shapes.len() < MAX_SHAPES {
                         state.shapes.extend(shape);
                     }
@@ -233,6 +242,20 @@ impl Dispatch<BeizeGlassV1, WlSurface> for State {
                     _ => Material::Thin,
                 };
                 set_pending(surface, |state| state.material = material);
+            }
+            beize_glass_v1::Request::SetOpacity { opacity } => {
+                let opacity = if opacity.is_finite() {
+                    (opacity as f32).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                set_pending(surface, |state| {
+                    if state.last_kept
+                        && let Some(last) = state.shapes.last_mut()
+                    {
+                        last.opacity = opacity;
+                    }
+                });
             }
             beize_glass_v1::Request::SetShadow { shadow } => {
                 let shadow = match shadow {

@@ -43,12 +43,27 @@ pub enum Shadow {
 }
 
 /// One place of a glass: a rectangle in the window's coordinates with round
-/// corners, and whether a rim of light runs along its edge.
+/// corners, whether a rim of light runs along its edge, and how much of it
+/// shows, 0 to 1 (`GlassShape::new`: all), its shadow with it – the
+/// compositor multiplies it in as it draws, no further pass.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlassShape {
     pub rect: Rect,
     pub radius: f32,
     pub rim: bool,
+    pub opacity: f32,
+}
+
+impl GlassShape {
+    /// Shown whole.
+    pub fn new(rect: Rect, radius: f32, rim: bool) -> GlassShape {
+        GlassShape {
+            rect,
+            radius,
+            rim,
+            opacity: 1.0,
+        }
+    }
 }
 
 /// How much of what lies behind a glass shows: one glass, three densities
@@ -68,7 +83,7 @@ impl Glass {
     /// Glass in one place, without a shadow.
     pub fn one(rect: Rect, radius: f32, rim: bool, density: Density) -> Glass {
         Glass {
-            shapes: vec![GlassShape { rect, radius, rim }],
+            shapes: vec![GlassShape::new(rect, radius, rim)],
             density,
             shadow: Shadow::None,
         }
@@ -371,6 +386,9 @@ impl Glasses {
                 proxy.set_shape(x, y, w, h, radius, rim);
             } else {
                 proxy.add_shape(x, y, w, h, radius, rim);
+            }
+            if shape.opacity < 1.0 {
+                proxy.set_opacity(f64::from(shape.opacity.max(0.0)));
             }
         }
         proxy.set_density(match glass.density {

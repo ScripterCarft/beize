@@ -312,6 +312,7 @@ impl Backdrop {
                 radius: 0.0,
                 rim: [0.0; 4],
                 edge: 0.0,
+                opacity: 1.0,
             }],
             bounds: rect,
             shows: glass::Material::Dense,
@@ -345,6 +346,7 @@ impl Backdrop {
                 // The glass's light line (`PREVIEW_WHITE`).
                 rim: self.appearance.rim(),
                 edge: 0.0,
+                opacity: 1.0,
             }],
             bounds: rect,
             shows: glass::Material::Preview,
@@ -519,7 +521,9 @@ impl Backdrop {
                 } else {
                     0.0
                 },
+                opacity: shape.opacity,
             })
+            .filter(|piece| piece.opacity > 0.0)
             .collect();
         let bounds = pieces.iter().map(|p| p.rect).reduce(|a, b| a.merge(b))?;
         let reads = if pose.is_still() {
@@ -544,7 +548,7 @@ impl Backdrop {
                 .zip(shadow_ids)
                 .map(|(p, id)| {
                     Shadow::below_glass(id, commit, p.rect, p.radius, state.shadow, self.scale)
-                        .faded(pose.opacity)
+                        .faded(pose.opacity * p.opacity)
                 })
                 .collect()
         };
@@ -728,6 +732,8 @@ struct Piece {
     rim: [f32; 4],
     /// The hairline outside it (black's alpha; 0 for none).
     edge: f32,
+    /// How much of it shows, 0 to 1, times the glass's `opacity`.
+    opacity: f32,
 }
 
 /// The glass below a panel or a popup of one, in one place or more: drawn
@@ -844,7 +850,8 @@ impl Element for Glass {
         }
         let origin = self.geometry(scale).loc;
         let mut regions = Vec::new();
-        for piece in &self.pieces {
+        // A piece fading shows what lies below.
+        for piece in self.pieces.iter().filter(|p| p.opacity >= 1.0) {
             let (w, h) = (piece.rect.size.w, piece.rect.size.h);
             let c = corner_extent(piece.radius, w as f32, h as f32).ceil() as i32;
             if 2 * c >= w || 2 * c >= h {
@@ -914,7 +921,7 @@ impl<R: Effects> RenderElement<R> for Glass {
                 piece.rim,
                 piece.edge,
                 flat,
-                self.opacity,
+                self.opacity * piece.opacity,
             );
         }
         Ok(())
