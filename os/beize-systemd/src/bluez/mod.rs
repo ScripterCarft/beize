@@ -112,7 +112,9 @@ pub struct Bluez {
     /// The adapter searching and visible for an open list.
     browsing: Option<String>,
     /// A device forgotten to be paired anew (`pair_anew`): paired as soon
-    /// as the search finds it, while the list is open.
+    /// as a search finds it – not only the one that was on when it was
+    /// forgotten (0.5.139: the owner went back from the list and opened it
+    /// again; the AirPods came as a stranger).
     pair_when_found: Option<String>,
 }
 
@@ -258,9 +260,10 @@ impl Bluez {
 
     /// Pairs `device` anew: its old pairing – a link key the device no
     /// longer has – is forgotten (`Adapter1.RemoveDevice`), and the device
-    /// is paired once the search finds it again, which needs it to be
-    /// pairable (AirPods: the case open, its button held). Only while the
-    /// list is open (`browse`).
+    /// is paired once a search finds it again (`browse`), which needs it to
+    /// be pairable (AirPods: the case open, its button held). Until then
+    /// `pairing_anew` names it; another `pair_anew` or `forget_anew`
+    /// ends that.
     pub fn pair_anew(&mut self, device: &str) {
         let Some(adapter) = self.objects().device(device).map(|d| d.adapter.clone()) else {
             return;
@@ -276,13 +279,22 @@ impl Bluez {
         }
     }
 
-    /// The device to pair anew, once it is there unpaired.
+    /// The device forgotten to be paired anew, until its pairing begins.
+    pub fn pairing_anew(&self) -> Option<&str> {
+        self.pair_when_found.as_deref()
+    }
+
+    /// No longer pairs anew the device `pairing_anew` names.
+    pub fn forget_anew(&mut self) {
+        self.pair_when_found = None;
+    }
+
+    /// The device to pair anew, once a search finds it there unpaired.
     fn pair_found(&mut self) {
         let Some(path) = &self.pair_when_found else {
             return;
         };
         if self.browsing.is_none() {
-            self.pair_when_found = None;
             return;
         }
         if self

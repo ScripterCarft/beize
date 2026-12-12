@@ -776,7 +776,6 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
          systemd-run --user --quiet --unit={PEER_UNIT} {PEER} {THEIRS}; \
          for i in $(seq 300); do [ $(journalctl --user -b -u {PEER_UNIT} -o cat \
          | grep -c '^BEIZE-PEER ready') -gt {readies} ] && break; sleep 0.2; done; \
-         busctl set-property org.bluez {THEIRS} org.bluez.Adapter1 Discoverable b true && \
          echo FORGOTTEN"
     ))?;
     ensure!(
@@ -812,6 +811,22 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     click(qmp, SCREEN, at, 1)?;
     // One press: the shell forgets the old key and pairs anew.
     wait_for_shell_count(shell, ANEW, anew + 1)?;
+    // Not findable yet: back from the list and into it again, as the owner
+    // in 0.5.139 – its row stays the user's, pairing, and it pairs once
+    // found (there the AirPods came back as a stranger).
+    let back = shell_count(shell, "control center: back from module Devices")?;
+    keys(qmp, &["esc"])?;
+    wait_for_shell_count(shell, "control center: back from module Devices", back + 1)?;
+    click(qmp, SCREEN, tile, 1)?;
+    wait_for_shell_count(shell, "control center: module Devices", modules + 2)?;
+    let said = bluetooth_said(shell, "on", "beize (Pairing…)")?;
+    ensure!(
+        said.contains("nearby 0"),
+        "the device paired anew should stay among the user's, not show as nearby: {said}"
+    );
+    shell.capture(&format!(
+        "busctl set-property org.bluez {THEIRS} org.bluez.Adapter1 Discoverable b true"
+    ))?;
     wait_for_shell_count(shell, ASKED, asked + 1)?;
     wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
     keys(qmp, &["ret"])?;

@@ -36,7 +36,11 @@
 //! BlueZ' `br-connection-key-missing`, the controller's Authentication
 //! Failure on Beize's key) is paired anew by the same press that tried to
 //! connect it: the old key forgotten, then paired once the search finds it,
-//! with the usual question (the owner, 12.12.: one press). Only after the
+//! with the usual question (the owner, 12.12.: one press). Until it pairs,
+//! its row stays among the user's devices, "Pairing…", even while BlueZ
+//! has forgotten it and when the list closes and opens again: in 0.5.139
+//! its row went, the AirPods came back as a stranger among the nearby ones
+//! and the owner paired them by hand. Only after the
 //! user's press, never on a connection the device began – a device that
 //! merely claims the address must not make Beize forget a pairing on its
 //! own (Android keeps the bond on an authentication failure,
@@ -54,6 +58,7 @@ use std::time::Duration;
 use beize_systemd::bluez::{Ask, Bluez, Device, Doing, Event, Question, Reply};
 use beize_ui::dialog::{self, Dialog, Note};
 use beize_ui::field::Field;
+use beize_ui::text::printable;
 use beize_ui::{App, Appearance, Events, Overlay, WindowId};
 
 use crate::control_center::{Row, heading, line};
@@ -188,6 +193,9 @@ pub struct Bluetooth {
     /// The device the user's press connects: only its failure may make
     /// Beize forget a key, not the connection after a pairing.
     pressed: Option<String>,
+    /// The device paired anew, as it was before BlueZ forgot it: its row
+    /// until its pairing ends (`Bluez::pairing_anew`).
+    anew: Option<Device>,
 }
 
 impl Bluetooth {
@@ -200,6 +208,7 @@ impl Bluetooth {
             asking: None,
             failed: Vec::new(),
             pressed: None,
+            anew: None,
         }
     }
 
@@ -279,17 +288,24 @@ impl Bluetooth {
             Power::Off
         };
         let ours = |d: &&Device| d.adapter == adapter.path;
+        let anew = |d: &&Device| self.anew.as_ref().is_some_and(|a| a.path == d.path);
         let mut paired: Vec<&Device> = bluez
             .devices()
             .iter()
             .filter(ours)
-            .filter(|d| d.paired)
+            .filter(|d| d.paired || anew(d))
             .collect();
+        // Forgotten by BlueZ and not found again yet: as it was.
+        if let Some(a) = &self.anew
+            && bluez.device(&a.path).is_none()
+        {
+            paired.push(a);
+        }
         paired.sort_by(|a, b| a.alias.cmp(&b.alias));
         let connected = paired
             .iter()
-            .filter(|d| shown(d, self.failure(&d.path)).1)
-            .map(|d| d.alias.clone())
+            .filter(|d| !anew(d) && shown(d, self.failure(&d.path)).1)
+            .map(|d| printable(&d.alias))
             .collect();
         let mut rows = Vec::new();
         if power != Power::On {
@@ -309,7 +325,7 @@ impl Bluetooth {
             .devices()
             .iter()
             .filter(ours)
-            .filter(|d| !d.paired && d.named)
+            .filter(|d| !d.paired && d.named && !anew(d))
             .take(NEARBY)
             .map(|d| self.row(d));
         let before = rows.len();
@@ -326,10 +342,14 @@ impl Bluetooth {
 
     /// A device's row.
     fn row(&self, d: &Device) -> Row {
-        let (state, on) = shown(d, self.failure(&d.path));
+        let (state, on) = if self.anew.as_ref().is_some_and(|a| a.path == d.path) {
+            (Some("Pairing…".to_owned()), false)
+        } else {
+            shown(d, self.failure(&d.path))
+        };
         Row {
             target: Some(d.path.clone()),
-            label: d.alias.clone(),
+            label: printable(&d.alias),
             symbol: Some(symbol(d.icon.as_deref())),
             on,
             state,
@@ -447,6 +467,17 @@ impl Bluetooth {
                         None => false,
                     });
                 }
+                // Paired anew no more: neither waiting to be found nor
+                // pairing (BlueZ restarted, or the pairing began elsewhere).
+                if let Some(bluez) = &self.bluez
+                    && let Some(a) = &self.anew
+                    && bluez.pairing_anew() != Some(a.path.as_str())
+                    && bluez
+                        .device(&a.path)
+                        .is_none_or(|d| d.doing != Some(Doing::Pairing))
+                {
+                    self.anew = None;
+                }
                 // A code to type shows until its device is paired.
                 if let Some(bluez) = &self.bluez {
                     let paired: Vec<String> = bluez
@@ -492,6 +523,9 @@ impl Bluetooth {
             } => {
                 let name = self.name(&device);
                 self.failed.retain(|f| f.path != device);
+                if doing == Doing::Pairing {
+                    self.anew.take_if(|a| a.path == device);
+                }
                 let pressed =
                     doing == Doing::Connecting && self.pressed.take_if(|p| *p == device).is_some();
                 match result {
@@ -505,6 +539,7 @@ impl Bluetooth {
                             && let Some(bluez) = &mut self.bluez
                         {
                             info!("Bluetooth: pairing {name} anew, it lost Beize's key");
+                            self.anew = bluez.device(&device).cloned();
                             bluez.pair_anew(&device);
                             self.failed.push(Failed {
                                 path: device.clone(),
@@ -542,7 +577,7 @@ impl Bluetooth {
         self.bluez
             .as_ref()
             .and_then(|b| b.device(path))
-            .map_or_else(|| "A device".to_owned(), |d| d.alias.clone())
+            .map_or_else(|| "A device".to_owned(), |d| printable(&d.alias))
     }
 
     /// Closes the codes shown for the devices `done` picks: their pairing
