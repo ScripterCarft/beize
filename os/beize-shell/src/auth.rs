@@ -487,6 +487,7 @@ fn open(
         namespace: "authentication",
         size: dialog.size(app.text()),
         keyboard: true,
+        right: None,
     };
     let window = match app.overlay(&overlay) {
         Ok(window) => window,

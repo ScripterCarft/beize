@@ -454,6 +454,7 @@ impl Wifi {
             namespace: "wifi-password",
             size: dialog.size(app.text()),
             keyboard: true,
+            right: None,
         };
         match app.overlay(&overlay) {
             Ok(window) => {

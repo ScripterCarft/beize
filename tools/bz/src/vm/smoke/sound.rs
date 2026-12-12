@@ -419,6 +419,8 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 /// both: set elsewhere, by the keys, by a press on the slider.
 fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     sound_said(shell, " on ")?;
+    let shown = shell_count(shell, "level display: Volume shown")?;
+    let gone = shell_count(shell, "level display gone")?;
     pactl(shell, "set-sink-volume @DEFAULT_SINK@ 50%")?;
     let said = sound_said(shell, "50 % on ")?;
     ensure!(
@@ -429,6 +431,10 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
     // A sixteenth down from 8/16: 7/16, 44 %.
     keys(qmp, &["volumedown"])?;
+    // With the control center closed, the level shows a moment (the
+    // shell's `hud`) – already for the volume set elsewhere –, then goes
+    // by itself.
+    wait_for_shell_count(shell, "level display: Volume shown", shown + 1)?;
     let said = sound_said(shell, "44 % on ")?;
     ensure!(
         server(shell)? == (44, false),
@@ -447,7 +453,11 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         server(shell)? == (50, false),
         "the volume key up should unmute and leave 8/16 (50 %): {said}"
     );
-    say!("  ok: the volume keys step by a sixteenth and mute, up unmutes: {said}");
+    wait_for_shell_count(shell, "level display gone", gone + 1)?;
+    say!(
+        "  ok: the volume keys step by a sixteenth and mute, up unmutes, the level shown a \
+         moment: {said}"
+    );
 
     // The sound tile, the fourth row below the network's, the Bluetooth's
     // and the light/dark tile's, four cells wide; its slider below its

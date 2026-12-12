@@ -163,6 +163,20 @@ fn pictures(
             }
         }
         modules(&shell, &qmp, screen, &mut shot)?;
+        // The level shown a moment with the control center closed (the
+        // shell's `hud`): caught while it stays, not after `SETTLE`.
+        for look in ["light", "dark"] {
+            set_dark(&shell, &qmp, screen, look == "dark")?;
+            let shown = shell_count(&shell, "level display: Volume shown")?;
+            let gone = shell_count(&shell, "level display gone")?;
+            keys(&qmp, &["volumedown"])?;
+            wait_for_shell_count(&shell, "level display: Volume shown", shown + 1)?;
+            thread::sleep(Duration::from_millis(500));
+            self::screen(&machine, "gallery")?
+                .write_png(&dir.join(format!("control-center-level-{look}.png")))?;
+            taken += 1;
+            wait_for_shell_count(&shell, "level display gone", gone + 1)?;
+        }
         shell.stop()?;
         remove_screens(&machine.logs)?;
         machine.remove()?;

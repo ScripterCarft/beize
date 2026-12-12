@@ -622,6 +622,7 @@ impl Bluetooth {
                 size: dialog.size(app.text()),
                 // A code to type goes to the device, not here.
                 keyboard: !ask.question.shows(),
+                right: None,
             };
             match app.overlay(&overlay) {
                 Ok(window) => {

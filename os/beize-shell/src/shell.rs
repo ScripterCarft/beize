@@ -11,6 +11,7 @@ use beize_ui::{Motion, Spring};
 use control_center::{Level, Module, Opened};
 
 mod control;
+mod hud;
 
 /// What one dispatch brought: each window's events and the watches ready.
 struct Turn {
@@ -36,6 +37,7 @@ struct Turn {
     submenu: Option<beize_ui::Events>,
     asking: Option<beize_ui::Events>,
     switching: Option<beize_ui::Events>,
+    hud: Option<beize_ui::Events>,
     auth: Option<beize_ui::Events>,
     bluetooth: Option<beize_ui::Events>,
     wifi: Option<beize_ui::Events>,
@@ -117,6 +119,13 @@ pub(crate) struct Shell {
     /// (`glide`).
     volume_shown: Motion,
     brightness_shown: Motion,
+    /// The level shown a moment with the control center closed (`hud`):
+    /// its window, which level, how far faded in, until when it stays.
+    hud: Option<WindowId>,
+    hud_level: Level,
+    hud_shows: Motion,
+    hud_until: std::time::Duration,
+    redraw_hud: bool,
     since: Instant,
     slower: f64,
     hover: Option<usize>,
@@ -253,6 +262,11 @@ impl Shell {
             bubble_shows: Motion::new(0.0, 0.001),
             volume_shown: Motion::new(0.0, 0.001),
             brightness_shown: Motion::new(0.0, 0.001),
+            hud: None,
+            hud_level: Level::Volume,
+            hud_shows: Motion::new(0.0, 0.001),
+            hud_until: std::time::Duration::ZERO,
+            redraw_hud: false,
             since: Instant::now(),
             slower: std::env::var("BEIZE_ANIMATIONS_SLOWER")
                 .ok()
@@ -364,6 +378,7 @@ impl Shell {
             self.bluetooth.timeout(),
             self.media.timeout(),
             auth_timeout,
+            self.hud_timeout(),
         ]
         .into_iter()
         .flatten()
@@ -384,6 +399,7 @@ impl Shell {
             submenu: self.submenu.as_ref().map(|(id, ..)| dispatched.take(*id)),
             asking: self.asking.as_ref().map(|(id, ..)| dispatched.take(*id)),
             switching: self.switching.as_ref().map(|(id, _)| dispatched.take(*id)),
+            hud: self.hud.map(|id| dispatched.take(id)),
             auth: self
                 .auth
                 .as_ref()
@@ -413,6 +429,7 @@ impl Shell {
         self.media_changed(&turn);
         self.wifi_changed(&mut turn);
         self.brightness_changed(&turn);
+        self.hud_turn(&turn);
         self.look_changes();
         let active_changed = self.desktop_changed(&turn);
         self.switcher(&turn);
@@ -618,6 +635,7 @@ impl Shell {
                         namespace: "switcher",
                         size: switcher.size(),
                         keyboard: false,
+                        right: None,
                     };
                     match self.app.overlay(&overlay) {
                         Ok(id) => {
@@ -1270,6 +1288,7 @@ impl Shell {
         self.bluetooth.draw(&mut self.app, self.appearance)?;
         self.wifi.draw(&mut self.app, self.appearance)?;
         self.draw_switcher()?;
+        self.draw_hud()?;
         self.dock_shown |= turn.dock.configured;
         if self.dock_shown && self.redraw_dock && self.app.ready(self.dock_panel) {
             self.redraw_dock = false;

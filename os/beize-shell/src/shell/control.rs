@@ -92,6 +92,17 @@ impl Shell {
         {
             info!("sound input: {said}");
         }
+        // The same output louder, softer, muted or heard again from
+        // elsewhere – a key, the AirPods' own buttons –: shown a moment,
+        // gliding from where it was (`hud`). Not another output's level.
+        if let (Some(was), Some(is)) = (&self.sound_now, &now)
+            && was.chosen.and_then(|i| was.outputs.get(i))
+                == is.chosen.and_then(|i| is.outputs.get(i))
+            && (was.volume != is.volume || was.muted != is.muted)
+            && self.drag.is_none()
+        {
+            self.show_hud(Level::Volume);
+        }
         let module = self.shown_module();
         self.sound_now = now;
         let volume = self.sound_now.as_ref().map(|n| n.volume);
@@ -510,7 +521,8 @@ impl Shell {
         let Some(to) = to.map(f64::from) else {
             return;
         };
-        let open = self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
+        let open = self.open.is_some_and(|(o, _)| o == Open::ControlCenter)
+            || (self.hud.is_some() && self.hud_level == level);
         let at_once = !open || self.drag == Some(level);
         let (spring, now) = (Spring::new(GLIDE * self.slower, 0.0), self.since.elapsed());
         let shown = match level {

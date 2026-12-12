@@ -366,6 +366,83 @@ const LAYOUT: [(Tile, u32, u32, u32, u32); 6] = [
     (Tile::Sound, 0, 4, 4, 1),
 ];
 
+/// The level shown a moment when it changes with the control center closed
+/// – the keys, the AirPods' own buttons –, as macOS 26 shows it at the top
+/// right below the menu bar, where the control center opens: the control
+/// center's tile of that slider alone, its value above the knob as while
+/// dragged. One system: the same tile, slider, value and glass, nothing of
+/// its own.
+pub struct Hud;
+
+impl Hud {
+    /// Its window: a tile as wide as the control center, the gap above it.
+    pub fn size() -> (u32, u32) {
+        let w = 4.0 * CELL + 3.0 * GAP;
+        (w as u32, (GAP + CELL) as u32)
+    }
+
+    fn tile() -> Rect {
+        let (w, _) = Hud::size();
+        Rect {
+            x: 0.0,
+            y: GAP,
+            w: w as f32,
+            h: CELL,
+        }
+    }
+
+    /// Its glass, `shown` faded in.
+    pub fn glass(shown: f32) -> Glass {
+        Glass {
+            shapes: vec![GlassShape {
+                opacity: shown.clamp(0.0, 1.0),
+                ..GlassShape::new(Hud::tile(), tokens::RADIUS_SURFACE, true)
+            }],
+            density: Density::Dense,
+            shadow: Shadow::Resting,
+        }
+    }
+
+    /// `level` at `value`, 0 to 1 – the volume `muted` or not –, `shown`
+    /// faded in.
+    pub fn draw(
+        text: &mut Text,
+        (level, value, muted): (Level, f32, bool),
+        shown: f32,
+        appearance: Appearance,
+    ) -> Scene {
+        let p = tokens::palette(appearance);
+        let (w, h) = Hud::size();
+        let mut scene = Scene::new();
+        scene.clear(Rect {
+            x: 0.0,
+            y: 0.0,
+            w: w as f32,
+            h: h as f32,
+        });
+        let start = scene.len();
+        let r = Hud::tile();
+        // No button for the outputs: it takes no press.
+        let s = Slider::of(Level::Brightness, r);
+        let (name, symbols, fill) = match level {
+            Level::Volume if muted => ("Sound", ["speaker-slash", "speaker-high"], p.ink_secondary),
+            Level::Volume => ("Sound", ["speaker-none", "speaker-high"], p.accent),
+            Level::Brightness => ("Display", ["sun-dim", "sun"], p.accent),
+        };
+        let after = title(&mut scene, text, r, name, &p);
+        slider(
+            &mut scene,
+            text,
+            s,
+            symbols,
+            (value, fill, Some(1.0)),
+            (&p, ON_ACCENT, after),
+        );
+        scene.fade_since(start, shown);
+        scene
+    }
+}
+
 /// What a slider sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {

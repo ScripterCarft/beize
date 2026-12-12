@@ -197,10 +197,11 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
     ersten Bild erscheinen, ohne Verzögerung. Was nachlud, ist nicht belegt (das Journal zeigt es
     nicht); Kandidat war die Helligkeit, die bei jedem Öffnen neu gelesen wird – sie gleitet jetzt
     statt zu springen. Beim nächsten Messbau fragen, was genau, oder mit langsamen Animationen filmen.
-  - Lautstärke-Anzeige bei geschlossenem Kontrollzentrum: Ändert sich die Lautstärke, erscheint kurz
-    ein kleines, modernes Glas-Popup mit Lautsprecher-Symbol, Regler (gleitet vom alten zum neuen
-    Wert) und der Zahl, dann blendet es aus. Wie macOS 26s Anzeige oben rechts unter der Menüleiste
-    (Ort und Form an `D:\beize-ref\` und HIG prüfen); dasselbe für die Helligkeit.
+  - Lautstärke-Anzeige gebaut (`shell/hud.rs`, `control_center::Hud`, Galerie
+    `control-center-level-*`): die Ton-Kachel allein oben rechts, wo das Kontrollzentrum öffnet,
+    Zahl über dem Knopf, gleitet, bleibt 1,5 s, Klicks gehen durch. Auf Hardware ungesehen; ob
+    macOS 26 genau so aussieht, ist nicht an einem Bild belegt (in `D:\beize-ref\` keins). Die
+    Helligkeit nutzt dasselbe, sobald Tasten sie ändern (Laptops).
   - Beim Trennen der AirPods springt die Vorgabe kurz über den HyperX (47 %) zum EDIFIER (WirePlumber
     wählt neu); mit dem Gleiten sieht man es kaum, prüfen, ob die Shell Zwischenstände zeigen muss.
 - Zur Entscheidung des Besitzers: Tinte der transparenten Menüleiste (weiß auf hellem Grund

@@ -51,6 +51,7 @@ pub(super) fn show_dialog(
         namespace: "confirmation",
         size: dialog.size(app.text()),
         keyboard: true,
+        right: None,
     };
     match app.overlay(&overlay) {
         Ok(id) => {
