@@ -7,7 +7,9 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (12.12.2026)
 
 - **M3 Compositor:** Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6. Letzter Messbau **0.5.139** (12.12., ausgewertet 12.12.,
+  2560×1440 @ 240 Hz). `main` ist 0.6. Messbau **0.5.140** gebaut (13.12., auf dem Stick, noch nicht
+  gemessen: Koppeln mit Modulwechsel, Lautstärke-Anzeige, Modul schließen, Ränder, Weggehen, iPhone als
+  Central, AirPods-Akku, Lautstärke je Gerät nach Neustart). Davor **0.5.139** (12.12., ausgewertet 12.12.,
   `~/hw-logs/results-20261212-221103`): WLAN fragt nach geändertem Hotspot-Passwort neu und
   verbindet (iwd-Patch 0002 auf Hardware bestätigt); Ton über die AirPods, Play/Pause an ihnen
   (18 Passthrough), Kontrollzentrum zurück zum Raster, Knopf/Zahl/Schatten abgenommen; jedes
