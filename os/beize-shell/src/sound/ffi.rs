@@ -16,19 +16,22 @@ pub const CONTEXT_FAILED: c_int = 5;
 pub const CONTEXT_TERMINATED: c_int = 6;
 /// `PA_CONTEXT_NOFAIL`: wait for the server instead of failing at once.
 pub const CONTEXT_NOFAIL: c_int = 0x2;
-/// `pa_subscription_mask_t`: sinks and the server (its default sink). Not
-/// cards: a jack plugged in changes its device's route, and pipewire-pulse
-/// then reports the sink of that route as changed too (`manager.c`,
-/// `device_event_param`).
-pub const SUBSCRIPTION_MASK: c_int = 0x0001 | 0x0080;
+/// `pa_subscription_mask_t`: sinks, sources and the server (its defaults).
+/// Not cards: a jack plugged in changes its device's route, and
+/// pipewire-pulse then reports the sink or source of that route as changed
+/// too (`manager.c`, `device_event_param`).
+pub const SUBSCRIPTION_MASK: c_int = 0x0001 | 0x0002 | 0x0080;
 /// `pa_subscription_event_type_t`: which facility, and what happened.
 pub const FACILITY_MASK: c_int = 0x000F;
 pub const FACILITY_SINK: c_int = 0x0000;
+pub const FACILITY_SOURCE: c_int = 0x0001;
 pub const FACILITY_SERVER: c_int = 0x0007;
 pub const TYPE_MASK: c_int = 0x0030;
 pub const TYPE_REMOVE: c_int = 0x0020;
 /// `PA_PORT_AVAILABLE_NO`: nothing is plugged into the jack.
 pub const PORT_AVAILABLE_NO: c_int = 1;
+/// `PA_INVALID_INDEX`: a source that is no sink's monitor has it there.
+pub const INVALID_INDEX: u32 = u32::MAX;
 
 #[repr(C)]
 pub struct Context {
@@ -62,7 +65,8 @@ pub struct ChannelMap {
     map: [c_int; CHANNELS_MAX],
 }
 
-/// `pa_sink_port_info`, up to `available`.
+/// `pa_sink_port_info`, up to `available`; `pa_source_port_info` is the
+/// same.
 #[repr(C)]
 pub struct SinkPortInfo {
     pub name: *const c_char,
@@ -71,7 +75,9 @@ pub struct SinkPortInfo {
     pub available: c_int,
 }
 
-/// `pa_sink_info`, up to `active_port`.
+/// `pa_sink_info`, up to `active_port`. `pa_source_info` has the same
+/// fields of the same types in the same order; there `monitor` is
+/// `monitor_of_sink`, the sink a monitor source listens to.
 #[repr(C)]
 pub struct SinkInfo {
     pub name: *const c_char,
@@ -82,7 +88,7 @@ pub struct SinkInfo {
     owner_module: u32,
     pub volume: Cvolume,
     pub mute: c_int,
-    monitor_source: u32,
+    pub monitor: u32,
     monitor_source_name: *const c_char,
     latency: u64,
     driver: *const c_char,
@@ -98,7 +104,7 @@ pub struct SinkInfo {
     pub active_port: *mut SinkPortInfo,
 }
 
-/// `pa_server_info`, up to `default_sink_name`.
+/// `pa_server_info`, up to `default_source_name`.
 #[repr(C)]
 pub struct ServerInfo {
     user_name: *const c_char,
@@ -107,6 +113,7 @@ pub struct ServerInfo {
     server_name: *const c_char,
     sample_spec: SampleSpec,
     pub default_sink_name: *const c_char,
+    pub default_source_name: *const c_char,
 }
 
 pub type StateCb = unsafe extern "C" fn(*mut Context, *mut c_void);
@@ -153,6 +160,30 @@ unsafe extern "C" {
     pub fn pa_context_get_sink_info_list(
         c: *mut Context,
         cb: Option<SinkInfoCb>,
+        ud: *mut c_void,
+    ) -> *mut Operation;
+    pub fn pa_context_get_source_info_by_index(
+        c: *mut Context,
+        index: u32,
+        cb: Option<SinkInfoCb>,
+        ud: *mut c_void,
+    ) -> *mut Operation;
+    pub fn pa_context_get_source_info_list(
+        c: *mut Context,
+        cb: Option<SinkInfoCb>,
+        ud: *mut c_void,
+    ) -> *mut Operation;
+    pub fn pa_context_set_source_port_by_name(
+        c: *mut Context,
+        name: *const c_char,
+        port: *const c_char,
+        cb: Option<SuccessCb>,
+        ud: *mut c_void,
+    ) -> *mut Operation;
+    pub fn pa_context_set_default_source(
+        c: *mut Context,
+        name: *const c_char,
+        cb: Option<SuccessCb>,
         ud: *mut c_void,
     ) -> *mut Operation;
     pub fn pa_context_set_sink_volume_by_name(
@@ -213,8 +244,11 @@ mod tests {
         assert_eq!(offset_of!(SinkInfo, n_ports), 376);
         assert_eq!(offset_of!(SinkInfo, ports), 384);
         assert_eq!(offset_of!(SinkInfo, active_port), 392);
-        // four pointers, sample_spec 32 (12), default_sink_name 48.
+        assert_eq!(offset_of!(SinkInfo, monitor), 308);
+        // four pointers, sample_spec 32 (12), default_sink_name 48,
+        // default_source_name 56.
         assert_eq!(offset_of!(ServerInfo, default_sink_name), 48);
+        assert_eq!(offset_of!(ServerInfo, default_source_name), 56);
         assert_eq!(offset_of!(SinkPortInfo, available), 20);
     }
 }

@@ -1,15 +1,23 @@
 //! Sound in the control center (ADR 0035 §5): the default output's volume
-//! and mute, and which output plays – over libpulse to `pipewire-pulse`, the
-//! way GNOME Shell (libgvc) and KDE (plasma-pa) go. Nothing of the sound
-//! passes the shell, only commands.
+//! and mute, which output plays and which input records – over libpulse to
+//! `pipewire-pulse`, the way GNOME Shell (libgvc) and KDE (plasma-pa) go.
+//! Nothing of the sound passes the shell, only commands.
 //!
 //! libpulse runs on the shell's loop (`mainloop`), with no thread and no
-//! timer of the shell's. At the start the shell reads the server and every
-//! sink once; then it hears what changed (a subscription to sinks and the
-//! server) and asks for that alone – the one sink by its index, as libgvc
-//! does –, and a sink removed goes by its index. An output is a sink, or
-//! each port of a sink that has several (speakers and headphones of one
-//! card), as GNOME lists them; a port with nothing plugged in is none.
+//! timer of the shell's. At the start the shell reads the server, every
+//! sink and every source once; then it hears what changed (a subscription
+//! to sinks, sources and the server) and asks for that alone – the one sink
+//! or source by its index, as libgvc does –, and one removed goes by its
+//! index. An output is a sink, or each port of a sink that has several
+//! (speakers and headphones of one card), as GNOME lists them; a port with
+//! nothing plugged in is none. An input is a source the same way; a sink's
+//! monitor is none (GNOME, macOS list only microphones and line-ins).
+//!
+//! Headphones that connect over Bluetooth play at once, as on macOS: a
+//! Bluetooth output that comes while the shell runs becomes the default.
+//! When they go, WirePlumber falls back to the output chosen before. Their
+//! microphone does not become the input by itself: recording through it
+//! switches them to the headset profile, which plays worse (ADR 0035 §2).
 //!
 //! The volume while a finger drags it: each new value goes out at once, but
 //! one at a time – while one is on its way, only the newest waits, and goes
@@ -36,13 +44,29 @@ pub use mainloop::Wait;
 /// A step of the volume keys: 1/16, as macOS' sixteen.
 const STEPS: f32 = 16.0;
 
-/// One place sound can go.
+/// One place sound can go, or come from (an input).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Output {
     /// As the control center says it: the port and its sink, or the sink.
     pub label: String,
     sink: String,
     port: Option<String>,
+}
+
+impl Output {
+    /// Its symbol (Phosphor): Bluetooth headphones, a screen's sound over
+    /// HDMI or DisplayPort, a microphone, else a speaker.
+    pub fn symbol(&self, input: bool) -> &'static str {
+        if self.sink.starts_with("bluez_") {
+            "headphones"
+        } else if input {
+            "microphone"
+        } else if self.sink.contains("hdmi") || self.label.contains("HDMI") {
+            "monitor"
+        } else {
+            "speaker-high"
+        }
+    }
 }
 
 /// The sound now, as the control center shows it.
@@ -54,6 +78,9 @@ pub struct Now {
     pub outputs: Vec<Output>,
     /// Which of `outputs` plays.
     pub chosen: Option<usize>,
+    /// The inputs, and which records.
+    pub inputs: Vec<Output>,
+    pub input: Option<usize>,
 }
 
 impl fmt::Display for Now {
@@ -93,9 +120,14 @@ struct Shared {
     failed: bool,
     default_sink: Option<String>,
     sinks: Vec<Sink>,
-    /// The list being read whole – at the start –, and whether to read it
-    /// once more after it (a sink changed meanwhile).
+    default_source: Option<String>,
+    /// The sources that are inputs (no monitors).
+    sources: Vec<Sink>,
+    /// The lists being read whole – at the start, the sinks, then the
+    /// sources –, and whether to read them once more after (one changed
+    /// meanwhile).
     gathering: Option<Vec<Sink>>,
+    gathering_sources: Option<Vec<Sink>>,
     again: bool,
     changed: bool,
     /// A volume on its way, and the newest waiting behind it.
@@ -120,7 +152,10 @@ impl Sound {
                 failed: false,
                 default_sink: None,
                 sinks: Vec::new(),
+                default_source: None,
+                sources: Vec::new(),
                 gathering: None,
+                gathering_sources: None,
                 again: false,
                 changed: false,
                 sending: false,
@@ -210,7 +245,10 @@ impl Sound {
         shared.ready = false;
         shared.sinks.clear();
         shared.default_sink = None;
+        shared.sources.clear();
+        shared.default_source = None;
         shared.gathering = None;
+        shared.gathering_sources = None;
         shared.sending = false;
         shared.waiting = None;
     }
@@ -226,7 +264,8 @@ impl Sound {
 
     fn now(&self) -> Option<Now> {
         let default = self.default()?;
-        let (outputs, chosen) = listed(&self.shared.sinks, default);
+        let (outputs, chosen) = listed(&self.shared.sinks, Some(&default.name));
+        let (inputs, input) = listed(&self.shared.sources, self.shared.default_source.as_deref());
         // SAFETY: a valid volume.
         let max = unsafe { ffi::pa_cvolume_max(&default.volume) };
         Some(Now {
@@ -234,6 +273,8 @@ impl Sound {
             muted: default.muted,
             outputs,
             chosen,
+            inputs,
+            input,
         })
     }
 
@@ -349,6 +390,49 @@ impl Sound {
     }
 }
 
+impl Sound {
+    /// Records from `input`: its port on its source, and that source the
+    /// default (WirePlumber moves what records there).
+    pub fn choose_input(&mut self, input: &Output) {
+        let Ok(source) = CString::new(input.sink.clone()) else {
+            return;
+        };
+        let context = self.shared.context;
+        if context.is_null() {
+            return;
+        }
+        // SAFETY: a context; the operations are dropped at once.
+        unsafe {
+            if let Some(port) = input
+                .port
+                .as_ref()
+                .and_then(|p| CString::new(p.clone()).ok())
+            {
+                unref(ffi::pa_context_set_source_port_by_name(
+                    context,
+                    source.as_ptr(),
+                    port.as_ptr(),
+                    None,
+                    ptr::null_mut(),
+                ));
+            }
+            unref(ffi::pa_context_set_default_source(
+                context,
+                source.as_ptr(),
+                None,
+                ptr::null_mut(),
+            ));
+        }
+    }
+}
+
+/// Whether a sink that came while the shell runs becomes the default: one
+/// of Bluetooth (pipewire-pulse names them `bluez_output.<address>.<n>`),
+/// as macOS plays on headphones as they connect.
+fn follows(name: &str) -> bool {
+    name.starts_with("bluez_output.")
+}
+
 impl Drop for Sound {
     fn drop(&mut self) {
         // The context before the loop it runs on.
@@ -455,7 +539,7 @@ unsafe extern "C" fn subscribed(
     let shared = shared.cast::<Shared>();
     // SAFETY: as `state_changed`.
     unsafe {
-        if (*shared).gathering.is_some() {
+        if (*shared).gathering.is_some() || (*shared).gathering_sources.is_some() {
             (*shared).again = true;
             return;
         }
@@ -469,6 +553,17 @@ unsafe extern "C" fn subscribed(
                 context,
                 index,
                 Some(sink_changed),
+                shared.cast(),
+            )),
+            (ffi::FACILITY_SOURCE, ffi::TYPE_REMOVE) => {
+                let before = (*shared).sources.len();
+                (*shared).sources.retain(|s| s.index != index);
+                (*shared).changed |= (*shared).sources.len() != before;
+            }
+            (ffi::FACILITY_SOURCE, _) => unref(ffi::pa_context_get_source_info_by_index(
+                context,
+                index,
+                Some(source_changed),
                 shared.cast(),
             )),
             (ffi::FACILITY_SERVER, _) => unref(ffi::pa_context_get_server_info(
@@ -498,13 +593,19 @@ unsafe extern "C" fn server_changed(
             (*shared).default_sink = default;
             (*shared).changed = true;
         }
+        let default = text((*info).default_source_name);
+        if (*shared).default_source != default {
+            (*shared).default_source = default;
+            (*shared).changed = true;
+        }
     }
 }
 
 /// One sink, after it changed or came: in its place, or added. Unchanged –
 /// the answer to the shell's own volume, already shown – it is nothing new.
+/// Bluetooth headphones that came play at once ([`follows`]).
 unsafe extern "C" fn sink_changed(
-    _: *mut ffi::Context,
+    context: *mut ffi::Context,
     info: *const ffi::SinkInfo,
     eol: c_int,
     shared: *mut c_void,
@@ -533,6 +634,18 @@ unsafe extern "C" fn sink_changed(
                 (*shared).changed = true;
             }
             None => {
+                if follows(&sink.name)
+                    && !context.is_null()
+                    && let Ok(name) = CString::new(sink.name.clone())
+                {
+                    info!("sound: {} connected, it plays", sink.description);
+                    unref(ffi::pa_context_set_default_sink(
+                        context,
+                        name.as_ptr(),
+                        None,
+                        ptr::null_mut(),
+                    ));
+                }
                 sinks.push(sink);
                 (*shared).changed = true;
             }
@@ -540,29 +653,64 @@ unsafe extern "C" fn sink_changed(
     }
 }
 
-/// The outputs to choose from, and which plays: a sink, or each of its
-/// ports if it has several; nothing plugged in, none (ADR 0035 §5).
-fn listed(sinks: &[Sink], default: &Sink) -> (Vec<Output>, Option<usize>) {
+/// One source, after it changed or came: in its place, or added; a sink's
+/// monitor is no input.
+unsafe extern "C" fn source_changed(
+    _: *mut ffi::Context,
+    info: *const ffi::SinkInfo,
+    eol: c_int,
+    shared: *mut c_void,
+) {
+    let shared = shared.cast::<Shared>();
+    // SAFETY: as `server_info`; libpulse's source info has the sink info's
+    // layout (`ffi::SinkInfo`).
+    unsafe {
+        if eol != 0 || info.is_null() || (*info).monitor != ffi::INVALID_INDEX {
+            return;
+        }
+        let Some(source) = sink_of(&*info) else {
+            return;
+        };
+        let sources = &mut (*shared).sources;
+        match sources.iter_mut().find(|s| s.index == source.index) {
+            Some(known) if *known == source => {}
+            Some(known) => {
+                *known = source;
+                (*shared).changed = true;
+            }
+            None => {
+                sources.push(source);
+                (*shared).changed = true;
+            }
+        }
+    }
+}
+
+/// The outputs (or inputs) to choose from, and which plays: a sink, or
+/// each of its ports if it has several; nothing plugged in, none (ADR 0035
+/// §5).
+fn listed(sinks: &[Sink], default: Option<&str>) -> (Vec<Output>, Option<usize>) {
     let mut outputs = Vec::new();
     let mut chosen = None;
     for sink in sinks.iter().filter(|s| !s.unplugged) {
+        let default = Some(sink.name.as_str()) == default;
         if sink.ports.len() <= 1 {
-            if sink.name == default.name {
+            if default {
                 chosen = Some(outputs.len());
             }
             outputs.push(Output {
-                label: sink.description.clone(),
+                label: plain(&sink.description).to_owned(),
                 sink: sink.name.clone(),
                 port: None,
             });
             continue;
         }
         for (port, description) in &sink.ports {
-            if sink.name == default.name && sink.active_port.as_ref() == Some(port) {
+            if default && sink.active_port.as_ref() == Some(port) {
                 chosen = Some(outputs.len());
             }
             outputs.push(Output {
-                label: format!("{description} – {}", sink.description),
+                label: format!("{description} – {}", plain(&sink.description)),
                 sink: sink.name.clone(),
                 port: Some(port.clone()),
             });
@@ -571,15 +719,25 @@ fn listed(sinks: &[Sink], default: &Sink) -> (Vec<Output>, Option<usize>) {
     (outputs, chosen)
 }
 
-/// Asks for the default sink, then all sinks; once more after the answer
-/// if something changed meanwhile.
+/// A device's name without what ALSA's profile adds to every one of them
+/// ("EDIFIER M60 Analog Stereo"): the device, as macOS names it.
+fn plain(description: &str) -> &str {
+    [" Analog Stereo", " Analog Mono", " Mono"]
+        .iter()
+        .find_map(|suffix| description.strip_suffix(suffix))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(description)
+}
+
+/// Asks for the defaults, then all sinks and sources; once more after the
+/// answer if something changed meanwhile.
 ///
 /// # Safety
 /// `shared` is the live box of a ready context.
 unsafe fn gather(shared: *mut Shared) {
     // SAFETY: the caller's.
     unsafe {
-        if (*shared).gathering.is_some() {
+        if (*shared).gathering.is_some() || (*shared).gathering_sources.is_some() {
             (*shared).again = true;
             return;
         }
@@ -603,6 +761,7 @@ unsafe extern "C" fn server_info(
     unsafe {
         if !info.is_null() {
             (*shared).default_sink = text((*info).default_sink_name);
+            (*shared).default_source = text((*info).default_source_name);
         }
         unref(ffi::pa_context_get_sink_info_list(
             context,
@@ -613,7 +772,7 @@ unsafe extern "C" fn server_info(
 }
 
 unsafe extern "C" fn sink_info(
-    _: *mut ffi::Context,
+    context: *mut ffi::Context,
     info: *const ffi::SinkInfo,
     eol: c_int,
     shared: *mut c_void,
@@ -624,10 +783,13 @@ unsafe extern "C" fn sink_info(
         if eol != 0 {
             let gathered = (*shared).gathering.take().unwrap_or_default();
             (*shared).sinks = gathered;
-            (*shared).changed = true;
-            if (*shared).again {
-                gather(shared);
-            }
+            // Then the sources.
+            (*shared).gathering_sources = Some(Vec::new());
+            unref(ffi::pa_context_get_source_info_list(
+                context,
+                Some(source_info),
+                shared.cast(),
+            ));
             return;
         }
         if info.is_null() {
@@ -635,6 +797,36 @@ unsafe extern "C" fn sink_info(
         }
         if let (Some(sink), Some(gathering)) = (sink_of(&*info), &mut (*shared).gathering) {
             gathering.push(sink);
+        }
+    }
+}
+
+/// Each source while the list is read; a sink's monitor is no input. At
+/// its end the lists are read.
+unsafe extern "C" fn source_info(
+    _: *mut ffi::Context,
+    info: *const ffi::SinkInfo,
+    eol: c_int,
+    shared: *mut c_void,
+) {
+    let shared = shared.cast::<Shared>();
+    // SAFETY: as `sink_info`; the source info has the sink info's layout.
+    unsafe {
+        if eol != 0 {
+            let gathered = (*shared).gathering_sources.take().unwrap_or_default();
+            (*shared).sources = gathered;
+            (*shared).changed = true;
+            if (*shared).again {
+                gather(shared);
+            }
+            return;
+        }
+        if info.is_null() || (*info).monitor != ffi::INVALID_INDEX {
+            return;
+        }
+        if let (Some(source), Some(gathering)) = (sink_of(&*info), &mut (*shared).gathering_sources)
+        {
+            gathering.push(source);
         }
     }
 }
@@ -700,6 +892,8 @@ mod tests {
             muted: false,
             outputs: vec![output("Speakers"), output("HDMI")],
             chosen: Some(1),
+            inputs: Vec::new(),
+            input: None,
         };
         assert_eq!(now.to_string(), "75 % on HDMI");
         let muted = Now {
@@ -760,6 +954,9 @@ mod tests {
                 sending,
                 default_sink: Some("speakers".into()),
                 sinks: vec![said(c"speakers", &[true], 80)],
+                default_source: None,
+                sources: Vec::new(),
+                gathering_sources: None,
                 context: ptr::null_mut(),
                 ready: true,
                 failed: false,
@@ -787,9 +984,31 @@ mod tests {
             said(c"both", &[false, false], 1),
             said(c"network", &[], 1),
         ];
-        let (outputs, chosen) = listed(&sinks, &speakers);
+        let (outputs, chosen) = listed(&sinks, Some(&speakers.name));
         let labels: Vec<_> = outputs.iter().map(|o| o.label.as_str()).collect();
         assert_eq!(labels, ["speakers", "network"]);
         assert_eq!(chosen, Some(0));
+    }
+
+    /// Bluetooth headphones play as they connect; nothing else takes the
+    /// sound away from the output chosen.
+    #[test]
+    fn bluetooth_headphones_play_as_they_come() {
+        assert!(follows("bluez_output.30_0E_43_3A_DD_2B.1"));
+        assert!(!follows(
+            "alsa_output.usb-bestechnic_EDIFIER_M60-00.analog-stereo"
+        ));
+        assert!(!follows("bluez_input.30:0E:43:3A:DD:2B"));
+    }
+
+    #[test]
+    fn names_say_the_device() {
+        assert_eq!(plain("EDIFIER M60 Analog Stereo"), "EDIFIER M60");
+        assert_eq!(
+            plain("Corsair ST100 Headset Output Mono"),
+            "Corsair ST100 Headset Output"
+        );
+        assert_eq!(plain("USB Audio S/PDIF Output"), "USB Audio S/PDIF Output");
+        assert_eq!(plain("Mono"), "Mono");
     }
 }

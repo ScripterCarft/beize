@@ -5,7 +5,10 @@
 //! it and it is ready for a frame.
 
 use super::*;
-use control_center::{Level, Module};
+use std::time::Instant;
+
+use beize_ui::{Motion, Spring};
+use control_center::{Level, Module, Opened};
 
 mod control;
 
@@ -97,8 +100,15 @@ pub(crate) struct Shell {
     // The screen's brightness (ADR 0035 §5); the control center open, for it.
     brightness: brightness::Brightness,
     brightness_browsing: bool,
-    // The control center's list open, and where its rows were said to be.
+    // The control center's module open, how far it has grown out of its
+    // tile (timed from `since`, slower by `BEIZE_ANIMATIONS_SLOWER`), its
+    // row under the pointer, and where its rows were said to be.
     module_open: Option<Module>,
+    module_grows: Motion,
+    module_growing: bool,
+    since: Instant,
+    slower: f64,
+    hover: Option<usize>,
     rows_said: Vec<(i32, i32)>,
     // The adapter searches for the open list.
     browsing: bool,
@@ -225,6 +235,15 @@ impl Shell {
             brightness: brightness::Brightness::new(),
             brightness_browsing: false,
             module_open: None,
+            module_grows: Motion::new(1.0, 0.001),
+            module_growing: false,
+            since: Instant::now(),
+            slower: std::env::var("BEIZE_ANIMATIONS_SLOWER")
+                .ok()
+                .and_then(|factor| factor.trim().parse::<f64>().ok())
+                .filter(|factor| factor.is_finite() && *factor >= 1.0)
+                .unwrap_or(1.0),
+            hover: None,
             rows_said: Vec::new(),
             browsing: false,
             look,
@@ -443,6 +462,7 @@ impl Shell {
             self.brightness.browse(browse);
             if browse {
                 self.sound.again();
+                self.wifi.again();
                 // The device service's subscription, ended for good: asked
                 // again, perhaps it is there now.
                 if self.devices.is_none() {
@@ -470,6 +490,7 @@ impl Shell {
         // The control center opens again with its grid, as macOS'.
         if which == Open::ControlCenter {
             self.drag = None;
+            self.hover = None;
             if self.module_open.take().is_some() {
                 self.control_center_changed();
             }
@@ -670,8 +691,12 @@ impl Shell {
             }
         }
         for input in &events.input {
-            if let Input::Pointer(Pointer::Enter(x, y) | Pointer::Motion(x, y)) = input {
-                self.on_menu = Some((*x, *y));
+            match input {
+                Input::Pointer(Pointer::Enter(x, y) | Pointer::Motion(x, y)) => {
+                    self.on_menu = Some((*x, *y));
+                }
+                Input::Pointer(Pointer::Leave) => self.on_menu = None,
+                _ => {}
             }
             match which {
                 Open::BeizeMenu => match self.beize_menu.input(input, width) {
@@ -1129,8 +1154,20 @@ impl Shell {
                         info!("control center rows: {}", at.join(" "));
                         self.rows_said = rows;
                     }
+                    let live = self.live();
+                    // It grows: again once it is ready. Grown, the tests
+                    // see it whole.
+                    let moving = self.module_grows.moving();
+                    if self.module_growing
+                        && !moving
+                        && let Some(module) = self.control_center.module()
+                    {
+                        info!("control center: module {module:?} shown");
+                    }
+                    self.module_growing = moving;
+                    self.redraw_open |= moving;
                     Some((
-                        self.control_center.glass(),
+                        self.control_center.glass(live.grown),
                         self.control_center.draw(
                             self.app.text(),
                             self.network,
@@ -1142,6 +1179,7 @@ impl Shell {
                                 media: self.media_now.as_ref(),
                                 brightness: self.brightness.level(),
                             },
+                            live,
                             appearance,
                         ),
                     ))

@@ -157,6 +157,15 @@ impl Wifi {
     }
 
     /// The connections to wait on until readable.
+    /// The service's subscription, ended for good – the service was not
+    /// there yet, or failed –: asked again, perhaps it is there now (the
+    /// control center opens).
+    pub fn again(&mut self) {
+        if self.watch.is_none() {
+            self.watch = subscribe();
+        }
+    }
+
     pub fn fds(&self) -> Vec<BorrowedFd<'_>> {
         let watch = self.watch.as_ref().and_then(Watch::fd);
         let doing = self.doing.as_ref().map(|(_, _, r)| r.fd());

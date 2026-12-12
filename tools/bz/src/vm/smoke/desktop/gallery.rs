@@ -162,6 +162,7 @@ fn pictures(
                 close(&shell, &qmp, "ControlCenter closed")?;
             }
         }
+        modules(&shell, &qmp, screen, &mut shot)?;
         shell.stop()?;
         remove_screens(&machine.logs)?;
         machine.remove()?;
@@ -291,6 +292,7 @@ fn pictures(
         close(&shell, &qmp, "ControlCenter closed")?;
     }
     bluetooth(&shell, &qmp, screen, &mut shot)?;
+    modules(&shell, &qmp, screen, &mut shot)?;
     shell.stop()?;
     remove_screens(&machine.logs)?;
     machine.remove()?;
@@ -316,6 +318,51 @@ fn close(shell: &Shell, qmp: &Path, closed: &str) -> Result<()> {
     let before = shell_count(shell, closed)?;
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, closed, before + 1)
+}
+
+/// The control center's modules, grown out of their tiles, in each look:
+/// the sound's – its slider, outputs and inputs –, Bluetooth's with its
+/// switch, the network's – here without Wi-Fi, with the cable.
+fn modules(
+    shell: &Shell,
+    qmp: &Path,
+    screen: (usize, usize),
+    shot: &mut dyn FnMut(&str) -> Result<()>,
+) -> Result<()> {
+    let (left, top) = control_center_at(screen);
+    let row = |n: usize| top + n * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP);
+    // The sound tile's button for its module (`bluetooth`); the Bluetooth
+    // and the network tile beside their buttons.
+    let sound = (left + CONTROL_CENTER_WIDTH - 32, row(3) + 48);
+    let tile = |n: usize| {
+        (
+            left + 2 * CONTROL_CENTER_TILE,
+            row(n) + CONTROL_CENTER_TILE / 2,
+        )
+    };
+    let modules = [
+        ("18-sound-module", "Outputs", sound),
+        ("19-bluetooth-module", "Devices", tile(1)),
+        ("20-network-module", "Networks", tile(0)),
+    ];
+    for look in ["light", "dark"] {
+        set_dark(shell, qmp, screen, look == "dark")?;
+        for (name, module, (x, y)) in modules {
+            let (_, centre) = bar_buttons(shell)?;
+            open(shell, qmp, screen, centre, "ControlCenter open")?;
+            let at = (i32::try_from(x)?, i32::try_from(y)?);
+            open(
+                shell,
+                qmp,
+                screen,
+                at,
+                &format!("control center: module {module} shown"),
+            )?;
+            shot(&format!("{name}-{look}"))?;
+            close(shell, qmp, "ControlCenter closed")?;
+        }
+    }
+    Ok(())
 }
 
 /// Bluetooth (ADR 0035 §2): the test's two controllers, the other one named

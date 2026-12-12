@@ -27,7 +27,9 @@
 //! The shell's volume (ADR 0035 §5): it hears a volume set elsewhere
 //! (libpulse's subscription); the volume keys, which the compositor takes for
 //! it, step by a sixteenth and mute (up unmutes, as macOS'); a press on the
-//! control center's slider sets the volume the server then has.
+//! control center's slider sets the volume the server then has. The sound's
+//! module lists the inputs: a microphone that comes is there, and a press on
+//! it makes it the one that records (`pactl get-default-source`).
 //!
 //! The shell's Bluetooth (ADR 0035 §2, §5), as BlueZ' functional test pairs
 //! two hosts (`test_agent_pair_bredr`): the shell's adapter finds the other
@@ -352,6 +354,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     media(shell, qmp)?;
     brightness(shell, qmp)?;
     radio::switch_off(shell, qmp)?;
+    input(shell, qmp)?;
 
     // All of it without a warning: no plugin missing, no request refused.
     let (_, lines) = shell.capture(&format!(
@@ -497,6 +500,89 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     wait_for_shell_count(shell, "ControlCenter closed", 1)?;
     say!("  ok: a press on the speaker muted at {shown} %, a second one or the slider unmuted");
     Ok(())
+}
+
+/// Two microphones that come – virtual sources, as PipeWire's own recipe
+/// makes them – are listed among the sound's inputs; with the first
+/// recording, a press on the second's row makes it the input: the server's
+/// default source, as the shell says.
+fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    for name in ["A", "B"] {
+        pactl(
+            shell,
+            &format!(
+                "load-module module-null-sink media.class=Audio/Source/Virtual \
+                 sink_name=beize-microphone-{name} channel_map=front-left,front-right \
+                 sink_properties=device.description=Microphone-{name}"
+            ),
+        )?;
+    }
+    pactl(shell, "set-default-source beize-microphone-A")?;
+    let listed = said_input(shell, "Microphone-A of ")?;
+    // The sound's module: the button at the end of the sound tile, the
+    // fourth row (`volume`). Its rows: "Output", the outputs, "Input", the
+    // inputs – the second microphone, the last to come, the last.
+    let (_, button) = bar_buttons(shell)?;
+    let opened = shell_count(shell, "ControlCenter open")?;
+    click(qmp, SCREEN, button, 1)?;
+    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
+    let left = SCREEN.0 - BAR_MARGIN - width;
+    let top = MENU_BAR + CONTROL_CENTER_GAP;
+    let outputs = (
+        i32::try_from(left + width - 32)?,
+        i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?,
+    );
+    let shown = shell_count(shell, "control center: module Outputs shown")?;
+    click(qmp, SCREEN, outputs, 1)?;
+    wait_for_shell_count(shell, "control center: module Outputs shown", shown + 1)?;
+    let rows = rows_said(shell, 5)?;
+    let row = rows.last().context("the sound's module has no rows")?;
+    let at = (
+        i32::try_from(left)? + row.0,
+        i32::try_from(MENU_BAR)? + row.1,
+    );
+    click(qmp, SCREEN, at, 1)?;
+    let said = said_input(shell, "Microphone-B of ")?;
+    let (_, lines) = shell.capture(&format!("{PACTL} get-default-source"))?;
+    ensure!(
+        lines.iter().any(|l| l == "beize-microphone-B"),
+        "a press on the second microphone should make it the server's input: {lines:?} \
+         (the shell: {listed}, then {said})"
+    );
+    let closed = shell_count(shell, "ControlCenter closed")?;
+    keys(qmp, &["esc"])?;
+    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+    say!(
+        "  ok: the sound's module listed both microphones; a press made the second the input: {said}"
+    );
+    let (status, lines) = shell.capture(&format!(
+        "{PACTL} list short modules | grep module-null-sink | cut -f1 \
+         | while read m; do {PACTL} unload-module $m; done; echo GONE"
+    ))?;
+    ensure!(
+        status == 0 && lines.iter().any(|l| l == "GONE"),
+        "could not take the microphones away: {lines:?}"
+    );
+    Ok(())
+}
+
+/// The shell's last `sound input:` line once it holds `part`.
+fn said_input(shell: &Shell, part: &str) -> Result<String> {
+    let (_, lines) = shell.capture(&format!(
+        "said() {{ journalctl --user -b -u beize-shell.service -o cat \
+         | grep '^sound input: ' | tail -n 1; }}; \
+         for i in $(seq 300); do said | grep -qF -- '{part}' && break; sleep 0.2; done; said"
+    ))?;
+    let line = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("sound input: "))
+        .with_context(|| format!("the shell said nothing of the input: {lines:?}"))?;
+    ensure!(
+        line.contains(part),
+        "the shell's input should hold {part:?}: {line}"
+    );
+    Ok(line.to_owned())
 }
 
 /// The real service: the machine's screen has no DDC/CI, so it has no

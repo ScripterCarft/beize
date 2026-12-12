@@ -155,7 +155,18 @@ die Firmware für sie.
 ### 5. Die Shell: direkt an den Diensten
 
 - **Ton über libpulse:** Lautstärke, Stumm, Ausgabe wählen (Lautsprecher, Kopfhörer, HDMI,
-  AirPods) und Ereignisse, wenn sich etwas ändert. GNOME Shell (libgvc) und KDE (plasma-pa)
+  AirPods), **Eingang wählen** (Mikrofon, Line-in, Headset; ergänzt 12.12., nachdem der Besitzer
+  auf 0.5.137 sein Mikrofon nirgends wählen konnte) und Ereignisse, wenn sich etwas ändert. Ein
+  Eingang ist eine Source, je Anschluss wie bei den Ausgaben; der Monitor eines Sinks ist keiner
+  (GNOME und macOS zeigen nur Mikrofone und Line-ins). Gewählt wird wie die Ausgabe: Anschluss,
+  dann `pa_context_set_default_source`; WirePlumber merkt sich die Wahl und verschiebt, was
+  aufnimmt. **Bluetooth-Kopfhörer spielen, sobald sie verbinden,** wie bei macOS: Ein Sink von
+  BlueZ (`bluez_output.*`), der kommt, während die Shell läuft, wird Vorgabe; gehen sie, fällt
+  WirePlumber auf die zuvor gewählte Ausgabe zurück (auf 0.5.137 belegt: nach dem
+  Verbindungsabbruch „40 % on EDIFIER M60“). WirePlumber allein tut das nicht, solange der Nutzer
+  einmal eine Ausgabe gewählt hat (`default.configured.audio.sink` geht vor; auf 0.5.137 spielten
+  verbundene AirPods deshalb nicht). Ihr Mikrofon wird nicht von selbst Eingang: Aufnehmen schaltet
+  sie ins Headset-Profil, das schlechter klingt (§2); wer es will, wählt es im Modul. GNOME Shell (libgvc) und KDE (plasma-pa)
   gehen denselben Weg. Ein eigener Weg über libpipewire müsste nachbauen, wie WirePlumber die
   Lautstärke auf Gerät und Knoten verteilt; über `pipewire-pulse` ist genau das der
   meistgetestete Pfad des Linux-Desktops. libpulse hängt am Ereigniskreis der Shell (`turn()`,
@@ -266,15 +277,20 @@ die Firmware für sie.
   ist der Lautsprecher der Schnelleinstellungen von Windows 11; stumm ist er durchgestrichen.
   Ein Druck oder Ziehen auf dem Regler setzt die Lautstärke, die Anzeige folgt dem Finger.
   Beim Ziehen geht immer nur ein Wert hinaus; der neueste wartet, bis der Server geantwortet
-  hat (ein Ereignis, kein Timer). Fürs Facelift: in Ruhe nur der Balken, beim Ziehen der
-  Knopf als Kapsel, wie macOS 26.
+  hat (ein Ereignis, kein Timer). In Ruhe nur der Balken, beim Ziehen der Knopf als Kapsel,
+  wie macOS 26 (12.12.).
 - **Module** (Besitzer, 1.12., macOS 26: „auf ein Objekt klicken, um weitere Optionen zu
   zeigen“): Was mehr zeigt als eine Kachel – Bluetooths Geräte, die Ausgaben, WLANs Netze
   (Schritt 4.5) –, öffnet ein Modul über dem Kontrollzentrum: Titel und Zeilen, so breit wie
   das Raster und an seiner Stelle; das Raster weicht, das Kontrollzentrum behält seine Größe,
   außer das Modul ist höher. Eines zugleich; ein Klick daneben schließt das Kontrollzentrum,
-  das wieder mit dem Raster aufgeht, wie macOS. Das Aufzoomen aus der Kachel und der
-  Schalter im Kopf des Moduls kommen mit dem Facelift.
+  das wieder mit dem Raster aufgeht, wie macOS. Seit 12.12. (vorgezogen aus dem Facelift): das
+  Modul wächst aus der Kachel, die es öffnet (Feder 0,25 s ohne Federn wie das Öffnen an Ort,
+  ADR 0032; der Inhalt blendet in der zweiten Hälfte ein), im Kopf der Schalter des Funks
+  (Bluetooth, WLAN), die Zeile unter dem Zeiger hell; das Ton-Modul trägt den Regler und
+  „Output“/„Input“, das Netzwerk-Modul WLAN (oder warum es keins gibt) und Ethernet – die
+  Netzwerk-Kachel öffnet es immer, auch ohne WLAN-Gerät (auf 0.5.137 tat sie ohne
+  `beize-wireless` nichts).
 - Kacheln im Kontrollzentrum, im Layout des Besitzers (28.10., wie macOS 26):
   - Netzwerk oben links (2 × 1), mit WLAN;
   - darunter Bluetooth (2 × 1), Geräte im Modul;

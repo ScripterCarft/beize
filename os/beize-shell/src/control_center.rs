@@ -34,21 +34,29 @@
 //! the speaker in Windows 11's quick settings; muted, it is slashed –, the
 //! loud one at its end, and after it the button for the outputs. A press
 //! or drag on the slider sets the volume. The brightness (`brightness`) is a
-//! slider too, "Display", between two suns, as macOS'. Bluetooth's button switches it
-//! on and off, the rest of its tile opens its devices (`bluetooth`); the
-//! network tile, with a Wi-Fi device, is Wi-Fi's the same way (`wifi`).
+//! slider too, "Display", between two suns, as macOS'. A slider at rest is
+//! its bar alone, filled up to the level; while a finger drags it, the knob
+//! shows as a capsule, as macOS 26's. Bluetooth's button switches it on and
+//! off, the rest of its tile opens its devices (`bluetooth`); the network
+//! tile's button switches Wi-Fi, the rest opens the network's module –
+//! Wi-Fi's networks and the cable –, with or without a Wi-Fi device.
 //!
 //! A module (macOS 26: "click an item to show more options") opens over
-//! the control center: the outputs' or Bluetooth's devices, under a title,
-//! as wide as the grid and in its place – the tiles give way to it, the
-//! popup keeps its size unless the module is taller. One is open at a time;
-//! a click beside it closes the control center, which opens again with its
-//! grid, as macOS'. Later modules (Wi-Fi's networks, 4.5) are one more
-//! `Module`. Their looks and the zoom out of the tile are the facelift's
-//! (Phase D).
+//! the control center: the sound's outputs and inputs, Bluetooth's devices,
+//! the network's, as wide as the grid and in its place – the tiles give way
+//! to it, the popup keeps its size unless the module is taller. It grows out
+//! of the tile that opened it, its content fading in as it reaches its size
+//! (the shell draws it, on its frames: [`Live`]). One is open at a time; a
+//! click beside it closes the control center, which opens again with its
+//! grid, as macOS'. A module is macOS 26's: its title, and the switch of
+//! its radio at the end of the title's row; the sound's slider below the
+//! title; then its sections, each under a line and a heading, a row for each
+//! device or network – its symbol on a disc, the accent's while it is the one
+//! that plays, records or is connected, its name, what goes on at the end.
+//! The row under the pointer is lit, as a menu's, if a press does something.
 
 use beize_ui::menu::fitted;
-use beize_ui::tokens::{self, ON_ACCENT};
+use beize_ui::tokens::{self, ON_ACCENT, Palette};
 use beize_ui::{
     Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Style, Text,
 };
@@ -76,25 +84,50 @@ const ARTWORK: f32 = 14.0 * tokens::GRID;
 const TOGGLE_SYMBOL: u32 = 7 * tokens::GRID as u32;
 /// Between a title and the line below it.
 const LINE_GAP: f32 = 2.0;
-/// A slider's track and its knob.
+/// A slider's bar, and the knob along it: its reach, and the capsule it
+/// shows as while it is dragged (macOS 26's).
 const TRACK: f32 = 2.0 * tokens::GRID;
 const KNOB: f32 = 5.0 * tokens::GRID;
+const KNOB_WIDTH: f32 = 8.0 * tokens::GRID;
 /// The sound tile's margin at its sides – the capsules' buttons' – and the
 /// button for the outputs at its end, smaller than a capsule's: it shares
 /// the tile with the title (macOS 26's).
 const SIDE: f32 = 4.0 * tokens::GRID;
 const OUTPUTS: f32 = 8.0 * tokens::GRID;
-/// A row of a list: a menu's row (`beize_ui::menu`).
-const LIST_ROW: f32 = 7.0 * tokens::GRID;
+
+/// A module's rows (macOS 26's, on Beize's grid): the title's, a slider's,
+/// a heading's, a device's or network's, a line of text's, and the line
+/// between sections with the room around it.
+const HEADER: f32 = 11.0 * tokens::GRID;
+const SLIDER_ROW: f32 = 10.0 * tokens::GRID;
+const HEADING: f32 = 7.0 * tokens::GRID;
+const ITEM: f32 = 10.0 * tokens::GRID;
+const TEXT_ROW: f32 = 7.0 * tokens::GRID;
+const DIVIDER: f32 = 3.0 * tokens::GRID;
+/// Below the last row, as far as a lit row's edge from the module's.
+const BOTTOM: f32 = tokens::INSET;
+/// A device's disc and its symbol.
+const DISC: f32 = 7.0 * tokens::GRID;
+const DISC_SYMBOL: u32 = 4 * tokens::GRID as u32;
+/// Where text and discs begin in a module: a lit row's margin (concentric
+/// to the module's corners, ADR 0033 §3) plus its padding – free text at
+/// 20, as everywhere.
+const TEXT: f32 = tokens::INSET + tokens::CAPSULE_PADDING;
+/// The switch in the title's row: its track and knob (macOS' proportions).
+const SWITCH_WIDTH: f32 = 9.0 * tokens::GRID;
+const SWITCH_HEIGHT: f32 = 5.0 * tokens::GRID;
+const SWITCH_KNOB: f32 = 4.0 * tokens::GRID;
 
 /// A row of a module's list: a heading, something a press acts on – a
-/// device, a network – or a line.
+/// device, a network, an output – or a line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
-    /// What a press acts on: a device's or a network's path.
+    /// What a press acts on: a device's or a network's path, an output's
+    /// or input's place (`sound_rows`).
     pub target: Option<String>,
     pub label: String,
-    /// Its symbol (Phosphor); in the accent while `on` (connected).
+    /// Its symbol (Phosphor), on a disc – the accent's while `on`
+    /// (connected, playing, recording).
     pub symbol: Option<&'static str>,
     pub on: bool,
     /// At the row's end: what goes on, or the battery.
@@ -120,6 +153,47 @@ pub fn line(label: &str) -> Row {
     }
 }
 
+/// The rows of the sound's module: the outputs, then the inputs, each
+/// under its heading, the one that plays or records on the accent. A row's
+/// target says which: `output <i>` or `input <i>` of `now`.
+pub fn sound_rows(now: &sound::Now) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let lists = [
+        ("Output", "output", &now.outputs, now.chosen, false),
+        ("Input", "input", &now.inputs, now.input, true),
+    ];
+    for (title, kind, list, chosen, input) in lists {
+        if list.is_empty() {
+            continue;
+        }
+        rows.push(heading(title));
+        rows.extend(list.iter().enumerate().map(|(i, o)| Row {
+            target: Some(format!("{kind} {i}")),
+            label: o.label.clone(),
+            symbol: Some(o.symbol(input)),
+            on: chosen == Some(i),
+            state: None,
+            heading: false,
+        }));
+    }
+    rows
+}
+
+/// The cable's section of the network's module: whether the computer is
+/// online by it.
+pub fn cable(network: Status) -> [Row; 2] {
+    let wired = network.connected && network.kind == Some(Kind::Ethernet);
+    [
+        heading("Ethernet"),
+        Row {
+            symbol: Some("network"),
+            on: wired,
+            state: Some(if wired { "Connected" } else { "Not Connected" }.to_owned()),
+            ..line("Ethernet")
+        },
+    ]
+}
+
 /// The tiles there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tile {
@@ -138,22 +212,122 @@ enum Tile {
 /// A module the control center opens over its grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Module {
-    /// The sound's outputs, from the volume's button.
+    /// The sound's outputs and inputs, from the volume's button.
     Outputs,
     /// Bluetooth's devices, from its tile.
     Devices,
-    /// Wi-Fi's networks, from the network tile.
+    /// The network's: Wi-Fi's networks and the cable, from its tile.
     Networks,
 }
 
 impl Module {
-    /// Its title, as macOS 26's.
-    fn title(self) -> &'static str {
+    /// The tile it grows out of.
+    fn tile(self) -> Tile {
         match self {
-            Module::Outputs => "Sound Output",
-            Module::Devices => "Bluetooth",
-            Module::Networks => "Wi-Fi",
+            Module::Outputs => Tile::Sound,
+            Module::Devices => Tile::Bluetooth,
+            Module::Networks => Tile::Network,
         }
+    }
+}
+
+/// A module as it shows: which, its title, its rows, and its switch –
+/// on or off – if it has one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opened {
+    pub which: Module,
+    pub title: &'static str,
+    pub rows: Vec<Row>,
+    pub switch: Option<bool>,
+}
+
+/// What a module's row is, for its height.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowKind {
+    Heading,
+    Item,
+    Text,
+}
+
+fn kind_of(row: &Row) -> RowKind {
+    if row.heading {
+        RowKind::Heading
+    } else if row.symbol.is_some() {
+        RowKind::Item
+    } else {
+        RowKind::Text
+    }
+}
+
+/// Where a module's parts lie: the title's row, the slider's, each row's
+/// rectangle and the lines between sections (their y).
+#[derive(Debug, PartialEq)]
+struct Layout {
+    header: Rect,
+    slider: Option<Rect>,
+    rows: Vec<Rect>,
+    dividers: Vec<f32>,
+    height: f32,
+}
+
+/// A module's layout in `r` (its height is what it needs): below the
+/// title – and the slider, for the sound's –, a line before the first row
+/// and before every later heading.
+fn layout(r: Rect, which: Module, rows: &[Row]) -> Layout {
+    let header = Rect { h: HEADER, ..r };
+    let mut y = r.y + HEADER;
+    let slider = (which == Module::Outputs).then(|| {
+        let row = Rect {
+            y,
+            h: SLIDER_ROW,
+            ..r
+        };
+        y += SLIDER_ROW;
+        row
+    });
+    let mut rects = Vec::new();
+    let mut dividers = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let kind = kind_of(row);
+        if i == 0 || kind == RowKind::Heading {
+            dividers.push(y + DIVIDER / 2.0);
+            y += DIVIDER;
+        }
+        let h = match kind {
+            RowKind::Heading => HEADING,
+            RowKind::Item => ITEM,
+            RowKind::Text => TEXT_ROW,
+        };
+        rects.push(Rect { y, h, ..r });
+        y += h;
+    }
+    Layout {
+        header,
+        slider,
+        rows: rects,
+        dividers,
+        height: y + BOTTOM - r.y,
+    }
+}
+
+/// The switch's rectangle in a module's title row: at its end, where text
+/// would end.
+fn switch_rect(header: Rect) -> Rect {
+    Rect {
+        x: header.x + header.w - TEXT - SWITCH_WIDTH,
+        y: (header.y + (header.h - SWITCH_HEIGHT) / 2.0).round(),
+        w: SWITCH_WIDTH,
+        h: SWITCH_HEIGHT,
+    }
+}
+
+/// A lit row: inside the module by its corners' margin, an element's
+/// corners – concentric to the module's (ADR 0033 §3).
+fn lit(row: Rect) -> Rect {
+    Rect {
+        x: row.x + tokens::INSET,
+        w: row.w - 2.0 * tokens::INSET,
+        ..row
     }
 }
 
@@ -207,10 +381,30 @@ pub enum Action {
     Devices,
     /// Switch Wi-Fi on or off.
     WifiPower,
-    /// Open Wi-Fi's networks.
+    /// Open the network's module.
     Networks,
     /// A press on this row of the open module.
     Row(usize),
+}
+
+/// What changes from frame to frame and is no model's: the module's row
+/// under the pointer, the slider being dragged, and how far the module has
+/// grown out of its tile, 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Live {
+    pub hover: Option<usize>,
+    pub drag: Option<Level>,
+    pub grown: f32,
+}
+
+impl Default for Live {
+    fn default() -> Live {
+        Live {
+            hover: None,
+            drag: None,
+            grown: 1.0,
+        }
+    }
 }
 
 /// Where a slider's parts lie in its tile, below its title: the centres of
@@ -237,7 +431,23 @@ impl Slider {
             ),
             Level::Brightness => (None, side),
         };
-        let much = [right - half, y];
+        Slider::between(little, [right - half, y], outputs)
+    }
+
+    /// The sound's slider in its module's row: from where text begins to
+    /// where it ends, no button after it.
+    fn in_module(row: Rect) -> Slider {
+        let y = row.y + row.h / 2.0;
+        let half = SYMBOL as f32 / 2.0;
+        Slider::between(
+            [row.x + TEXT + half, y],
+            [row.x + row.w - TEXT - half, y],
+            None,
+        )
+    }
+
+    fn between(little: [f32; 2], much: [f32; 2], outputs: Option<[f32; 2]>) -> Slider {
+        let half = SYMBOL as f32 / 2.0;
         let start = little[0] + half + tokens::INSET + KNOB / 2.0;
         let end = much[0] - half - tokens::INSET - KNOB / 2.0;
         Slider {
@@ -245,7 +455,7 @@ impl Slider {
             much,
             track: Rect {
                 x: start,
-                y: (y - TRACK / 2.0).round(),
+                y: (little[1] - TRACK / 2.0).round(),
                 w: end - start,
                 h: TRACK,
             },
@@ -263,6 +473,10 @@ impl Slider {
 fn within(centre: [f32; 2], size: f32, (x, y): (f32, f32)) -> bool {
     let (dx, dy) = (x - centre[0], y - centre[1]);
     dx * dx + dy * dy <= (size / 2.0) * (size / 2.0)
+}
+
+fn inside(r: Rect, (x, y): (f32, f32)) -> bool {
+    x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
 }
 
 /// What the tiles show and a press depends on, as it is now.
@@ -289,15 +503,16 @@ pub struct ControlCenter {
     /// Each tile there is, with its rectangle in the popup and its corners;
     /// while a module is open, only the module.
     tiles: Vec<(Tile, Rect, f32)>,
-    /// The module open, and its rows.
-    module: Option<(Module, usize)>,
+    /// The module open, and the rectangle and corners of the tile it grows
+    /// out of.
+    module: Option<(Opened, Rect, f32)>,
     size: (u32, u32),
 }
 
 impl ControlCenter {
     /// The tiles – the brightness' if the screen's can be set –, or the
-    /// `module` open with its rows.
-    pub fn new(module: Option<(Module, usize)>, brightness: bool) -> ControlCenter {
+    /// module `opened` over them.
+    pub fn new(opened: Option<&Opened>, brightness: bool) -> ControlCenter {
         let shown: Vec<_> = LAYOUT
             .into_iter()
             .filter(|t| t.0 != Tile::Brightness || brightness)
@@ -330,16 +545,28 @@ impl ControlCenter {
             .collect();
         let width = columns * (CELL + GAP) - GAP;
         let mut height = GAP + rows * (CELL + GAP) - GAP;
-        // The module in the grid's place, its title a row above its rows,
-        // a surface's corners; taller than the grid, the popup grows.
-        if let Some((_, rows)) = module {
-            let rect = Rect {
+        // The module in the grid's place, a surface's corners; taller than
+        // the grid, the popup grows.
+        let mut module = None;
+        if let Some(opened) = opened {
+            let full = Rect {
                 x: 0.0,
                 y: GAP,
                 w: width,
-                h: (rows + 1) as f32 * LIST_ROW + 2.0 * tokens::INSET,
+                h: 0.0,
+            };
+            let rect = Rect {
+                h: layout(full, opened.which, &opened.rows).height,
+                ..full
             };
             height = height.max(GAP + rect.h);
+            let (from, radius) = tiles
+                .iter()
+                .find(|(t, ..)| *t == opened.which.tile())
+                .map_or((rect, tokens::RADIUS_SURFACE), |&(_, r, radius)| {
+                    (r, radius)
+                });
+            module = Some((opened.clone(), from, radius));
             tiles = vec![(Tile::Module, rect, tokens::RADIUS_SURFACE)];
         }
         ControlCenter {
@@ -351,21 +578,44 @@ impl ControlCenter {
 
     /// The module open, if any.
     pub fn module(&self) -> Option<Module> {
-        self.module.map(|(which, _)| which)
+        self.module.as_ref().map(|(opened, ..)| opened.which)
+    }
+
+    /// The open module's rows.
+    pub fn module_rows(&self) -> &[Row] {
+        self.module
+            .as_ref()
+            .map_or(&[], |(opened, ..)| opened.rows.as_slice())
+    }
+
+    fn layout(&self) -> Option<(Layout, &Opened)> {
+        let r = self.tile(Tile::Module)?;
+        let (opened, ..) = self.module.as_ref()?;
+        Some((layout(r, opened.which, &opened.rows), opened))
     }
 
     /// The centres of the open module's rows, in the popup: where to click,
     /// for the tests.
     pub fn rows(&self) -> Vec<(i32, i32)> {
-        let (Some(r), Some((_, rows))) = (self.tile(Tile::Module), self.module) else {
+        let Some((layout, _)) = self.layout() else {
             return Vec::new();
         };
-        (0..rows)
-            .map(|i| {
-                let y = r.y + tokens::INSET + (i as f32 + 1.5) * LIST_ROW;
-                ((r.x + r.w / 2.0) as i32, y as i32)
-            })
+        layout
+            .rows
+            .iter()
+            .map(|r| ((r.x + r.w / 2.0) as i32, (r.y + r.h / 2.0) as i32))
             .collect()
+    }
+
+    /// The open module's row under `at` that a press acts on.
+    pub fn hovered(&self, at: Option<(f64, f64)>) -> Option<usize> {
+        let at = at.map(|(x, y)| (x as f32, y as f32))?;
+        let (layout, opened) = self.layout()?;
+        layout
+            .rows
+            .iter()
+            .zip(&opened.rows)
+            .position(|(r, row)| row.target.is_some() && inside(lit(*r), at))
     }
 
     /// The popup's size: the grid, and the space above it below the bar.
@@ -374,21 +624,45 @@ impl ControlCenter {
     }
 
     /// Where it takes the pointer: its tiles. Beside them a click goes to
-    /// what lies below, and closes it.
+    /// what lies below, and closes it. A module takes it in its whole
+    /// place while it grows (ADR 0032 §2: clicks hit the model).
     pub fn input(&self) -> Vec<Rect> {
         self.tiles.iter().map(|&(_, rect, _)| rect).collect()
     }
 
-    /// The tiles' glass: dense, each with a rim and the resting shadow.
-    pub fn glass(&self) -> Glass {
+    /// A tile's rectangle and corners as drawn: the module's between its
+    /// tile and its place, as far as it has `grown`.
+    fn drawn(&self, tile: Tile, rect: Rect, radius: f32, grown: f32) -> (Rect, f32) {
+        match (&self.module, tile) {
+            (Some((_, from, from_radius)), Tile::Module) if grown < 1.0 => {
+                let t = grown.clamp(0.0, 1.0);
+                let mix = |a: f32, b: f32| a + (b - a) * t;
+                let r = Rect {
+                    x: mix(from.x, rect.x),
+                    y: mix(from.y, rect.y),
+                    w: mix(from.w, rect.w),
+                    h: mix(from.h, rect.h),
+                };
+                (r, mix(*from_radius, radius).min(r.h / 2.0))
+            }
+            _ => (rect, radius),
+        }
+    }
+
+    /// The tiles' glass: dense, each with a rim and the resting shadow; the
+    /// module's as far as it has `grown`.
+    pub fn glass(&self, grown: f32) -> Glass {
         Glass {
             shapes: self
                 .tiles
                 .iter()
-                .map(|&(_, rect, radius)| GlassShape {
-                    rect,
-                    radius,
-                    rim: true,
+                .map(|&(tile, rect, radius)| {
+                    let (rect, radius) = self.drawn(tile, rect, radius, grown);
+                    GlassShape {
+                        rect,
+                        radius,
+                        rim: true,
+                    }
                 })
                 .collect(),
             density: Density::Dense,
@@ -418,10 +692,7 @@ impl ControlCenter {
         }: Shown<'_>,
     ) -> Option<Action> {
         let at = (x as f32, y as f32);
-        let (tile, r, _) = *self
-            .tiles
-            .iter()
-            .find(|(_, r, _)| at.0 >= r.x && at.0 < r.x + r.w && at.1 >= r.y && at.1 < r.y + r.h)?;
+        let (tile, r, _) = *self.tiles.iter().find(|(_, r, _)| inside(*r, at))?;
         match tile {
             Tile::Appearance => Some(Action::Appearance(match appearance {
                 Appearance::Light => Appearance::Dark,
@@ -455,10 +726,39 @@ impl ControlCenter {
                     .find(|&((_, can), centre)| can && within(centre, OUTPUTS, at))
                     .map(|((press, _), _)| Action::Media(press))
             }
-            // Below the title, a row.
             Tile::Module => {
-                let row = ((at.1 - r.y - tokens::INSET) / LIST_ROW).floor() - 1.0;
-                (row >= 0.0).then_some(Action::Row(row as usize))
+                let (layout, opened) = self.layout()?;
+                // The switch, with the title's row around it as its reach.
+                if opened.switch.is_some() && inside(layout.header, at) {
+                    let s = switch_rect(layout.header);
+                    let reach = Rect {
+                        x: s.x - tokens::INSET,
+                        w: s.w + 2.0 * tokens::INSET,
+                        ..layout.header
+                    };
+                    if inside(reach, at) {
+                        return match opened.which {
+                            Module::Devices => Some(Action::BluetoothPower),
+                            Module::Networks => Some(Action::WifiPower),
+                            Module::Outputs => None,
+                        };
+                    }
+                }
+                if let Some(row) = layout.slider.filter(|row| inside(*row, at)) {
+                    let sound = sound?;
+                    let slider = Slider::in_module(row);
+                    return if within(slider.little, OUTPUTS, at) {
+                        Some(Action::Mute(!sound.muted))
+                    } else {
+                        slide(Level::Volume, &slider, at)
+                    };
+                }
+                layout
+                    .rows
+                    .iter()
+                    .zip(&opened.rows)
+                    .position(|(r, row)| row.target.is_some() && inside(*r, at))
+                    .map(Action::Row)
             }
             // Without BlueZ there is nothing to switch or list.
             Tile::Bluetooth if bluetooth.power == Power::Unavailable => None,
@@ -466,23 +766,31 @@ impl ControlCenter {
                 Some(Action::BluetoothPower)
             }
             Tile::Bluetooth => Some(Action::Devices),
-            // With a Wi-Fi device: its button switches Wi-Fi, the rest opens
-            // its networks; without, there is nothing to press.
-            Tile::Network if !wifi.present => None,
-            Tile::Network if within(capsule_button(r), BUTTON, at) => Some(Action::WifiPower),
+            // With a Wi-Fi device its button switches Wi-Fi; the rest – the
+            // whole tile without one – opens the network's module.
+            Tile::Network if wifi.present && within(capsule_button(r), BUTTON, at) => {
+                Some(Action::WifiPower)
+            }
             Tile::Network => Some(Action::Networks),
         }
     }
 
-    /// The level a drag that began on a slider is at, at `x`.
+    /// The level a drag that began on a slider is at, at `x`: the volume's
+    /// in the sound's module while it is open.
     pub fn level_at(&self, level: Level, x: f64) -> Option<f32> {
+        if level == Level::Volume
+            && let Some((layout, _)) = self.layout()
+            && let Some(row) = layout.slider
+        {
+            return Some(Slider::in_module(row).level_at(x as f32));
+        }
         let r = self.tile(level.tile())?;
         Some(Slider::of(level, r).level_at(x as f32))
     }
 
     /// The tiles' content for the `network`, the devices' `chain`, what
-    /// else is `Shown` and the `appearance`; the rest is transparent, the
-    /// glass below shows.
+    /// else is `Shown`, what is `Live` and the `appearance`; the rest is
+    /// transparent, the glass below shows.
     pub fn draw(
         &self,
         text: &mut Text,
@@ -495,6 +803,7 @@ impl ControlCenter {
             media,
             brightness,
         }: Shown<'_>,
+        live: Live,
         appearance: Appearance,
     ) -> Scene {
         let p = tokens::palette(appearance);
@@ -506,6 +815,7 @@ impl ControlCenter {
             w,
             h,
         });
+        let dragged = |level: Level| live.drag == Some(level);
         for &(tile, r, _) in &self.tiles {
             match tile {
                 Tile::Network => {
@@ -515,14 +825,14 @@ impl ControlCenter {
                 Tile::Media => player(&mut scene, text, r, media, appearance),
                 Tile::Brightness => {
                     if let Some(level) = brightness {
+                        let s = Slider::of(Level::Brightness, r);
+                        title(&mut scene, text, r, "Display", &p);
                         slider(
                             &mut scene,
-                            text,
-                            Slider::of(Level::Brightness, r),
-                            (r, "Display"),
+                            s,
                             ["sun-dim", "sun"],
-                            (level, p.accent),
-                            appearance,
+                            (level, p.accent, dragged(Level::Brightness)),
+                            &p,
                         );
                     }
                 }
@@ -531,7 +841,14 @@ impl ControlCenter {
                     if chain.stage(devices::Kind::Sound) == Some(Stage::Up) && sound.is_some() =>
                 {
                     if let Some(sound) = sound {
-                        volume(&mut scene, text, r, sound, appearance);
+                        title(&mut scene, text, r, "Sound", &p);
+                        volume(
+                            &mut scene,
+                            Slider::of(Level::Volume, r),
+                            sound,
+                            dragged(Level::Volume),
+                            &p,
+                        );
                     }
                 }
                 // Bluetooth, once BlueZ has the adapter: on – the accent –
@@ -583,35 +900,14 @@ impl ControlCenter {
                     greyed(&mut scene, text, r, button, title, state, appearance);
                 }
                 Tile::Module => {
-                    let Some(module) = self.module() else {
-                        continue;
-                    };
-                    // The title, a row above the rows.
-                    let p = tokens::palette(appearance);
-                    let title = text.layout(
-                        module.title(),
-                        &style(tokens::TEXT, tokens::SEMIBOLD, p.ink),
-                        None,
-                    );
-                    let middle = r.y + tokens::INSET + LIST_ROW / 2.0;
-                    let top = (middle - title.height() / 2.0).round();
-                    scene.text(&title, r.x + tokens::INSET, top);
-                    let rows = Rect {
-                        y: r.y + LIST_ROW,
-                        h: r.h - LIST_ROW,
-                        ..r
-                    };
-                    match module {
-                        Module::Outputs => {
-                            if let Some(sound) = sound {
-                                outputs(&mut scene, text, rows, sound, appearance);
-                            }
-                        }
-                        Module::Devices => {
-                            list_rows(&mut scene, text, rows, &bluetooth.rows, appearance);
-                        }
-                        Module::Networks => {
-                            list_rows(&mut scene, text, rows, &wifi.rows, appearance);
+                    if let Some((opened, ..)) = &self.module {
+                        // Its content fades in over the second half of its
+                        // growing, as it reaches its size.
+                        let shown = ((live.grown - 0.5) * 2.0).clamp(0.0, 1.0);
+                        if shown > 0.0 {
+                            let p = faded(&p, shown);
+                            let on_accent = fade(ON_ACCENT, shown);
+                            module(&mut scene, text, (r, opened), sound, live, (&p, on_accent));
                         }
                     }
                 }
@@ -637,6 +933,159 @@ impl ControlCenter {
         }
         scene
     }
+}
+
+/// `c` at `alpha` of its own alpha.
+fn fade(c: Color, alpha: f32) -> Color {
+    Color {
+        a: (f32::from(c.a) * alpha).round() as u8,
+        ..c
+    }
+}
+
+/// The palette at `alpha`: a module's content as it fades in.
+fn faded(p: &Palette, alpha: f32) -> Palette {
+    Palette {
+        ink: fade(p.ink, alpha),
+        ink_secondary: fade(p.ink_secondary, alpha),
+        ink_disabled: fade(p.ink_disabled, alpha),
+        fill: fade(p.fill, alpha),
+        fill_chosen: fade(p.fill_chosen, alpha),
+        accent: fade(p.accent, alpha),
+        danger: fade(p.danger, alpha),
+        line: fade(p.line, alpha),
+        field: fade(p.field, alpha),
+        field_rim: fade(p.field_rim, alpha),
+    }
+}
+
+/// An open module's content in `r`: the title and the switch, the sound's
+/// slider, the lines between sections and each row – lit under the
+/// pointer if a press acts on it.
+fn module(
+    scene: &mut Scene,
+    text: &mut Text,
+    (r, opened): (Rect, &Opened),
+    sound: Option<&sound::Now>,
+    live: Live,
+    (p, on_accent): (&Palette, Color),
+) {
+    let layout = layout(r, opened.which, &opened.rows);
+    let header = layout.header;
+    let title = text.layout(
+        opened.title,
+        &style(tokens::TEXT, tokens::SEMIBOLD, p.ink),
+        None,
+    );
+    let middle = header.y + header.h / 2.0;
+    scene.text(&title, r.x + TEXT, (middle - title.height() / 2.0).round());
+    if let Some(on) = opened.switch {
+        switch(scene, switch_rect(header), on, (p, on_accent));
+    }
+    if let (Some(row), Some(sound)) = (layout.slider, sound) {
+        volume(
+            scene,
+            Slider::in_module(row),
+            sound,
+            live.drag == Some(Level::Volume),
+            p,
+        );
+    }
+    for y in &layout.dividers {
+        scene.fill(
+            Rect {
+                x: r.x + TEXT,
+                y: y.round(),
+                w: r.w - 2.0 * TEXT,
+                h: 1.0,
+            },
+            p.line,
+        );
+    }
+    for (i, (rect, row)) in layout.rows.iter().zip(&opened.rows).enumerate() {
+        if live.hover == Some(i) && row.target.is_some() {
+            scene.rounded(lit(*rect), tokens::RADIUS_ELEMENT, p.fill);
+        }
+        module_row(scene, text, *rect, row, (p, on_accent));
+    }
+}
+
+/// A module's row: a heading, a line, or a device with its disc, its name
+/// – cut to fit – and at the end what goes on with it.
+fn module_row(
+    scene: &mut Scene,
+    text: &mut Text,
+    r: Rect,
+    row: &Row,
+    (p, on_accent): (&Palette, Color),
+) {
+    let middle = r.y + r.h / 2.0;
+    let mut left = r.x + TEXT;
+    let (size, weight, ink) = match kind_of(row) {
+        RowKind::Heading => (tokens::TEXT_SMALL, tokens::SEMIBOLD, p.ink_secondary),
+        RowKind::Text => (tokens::TEXT, tokens::REGULAR, p.ink_secondary),
+        RowKind::Item => (tokens::TEXT, tokens::REGULAR, p.ink),
+    };
+    if let Some(symbol) = row.symbol {
+        let centre = [left + DISC / 2.0, middle];
+        let (disc, ink) = if row.on {
+            (p.accent, on_accent)
+        } else {
+            (p.fill_chosen, p.ink)
+        };
+        scene.circle(centre, DISC / 2.0, disc);
+        let half = DISC_SYMBOL as f32 / 2.0;
+        scene.symbol(
+            symbol,
+            (centre[0] - half).round(),
+            (centre[1] - half).round(),
+            DISC_SYMBOL,
+            ink,
+        );
+        left += DISC + tokens::INSET;
+    }
+    // The state first: the name gets the room left of it.
+    let mut right = r.x + r.w - TEXT;
+    if let Some(state) = &row.state {
+        let state = text.layout(
+            state,
+            &style(tokens::TEXT_SMALL, tokens::REGULAR, p.ink_secondary),
+            None,
+        );
+        right -= state.width();
+        scene.text(
+            &state,
+            right.round(),
+            (middle - state.height() / 2.0).round(),
+        );
+        right -= tokens::INSET;
+    }
+    let style = style(size, weight, ink);
+    let label = fitted(text, &row.label, &style, right - left);
+    let label = text.layout(&label, &style, None);
+    scene.text(&label, left, (middle - label.height() / 2.0).round());
+}
+
+/// A switch, macOS' and Windows 11's: on, the accent with the knob at its
+/// end; off, a neutral track with the knob at its start.
+fn switch(scene: &mut Scene, r: Rect, on: bool, (p, on_accent): (&Palette, Color)) {
+    let track = if on { p.accent } else { p.fill_chosen };
+    scene.rounded(r, r.h / 2.0, track);
+    let margin = (r.h - SWITCH_KNOB) / 2.0;
+    let x = if on {
+        r.x + r.w - margin - SWITCH_KNOB / 2.0
+    } else {
+        r.x + margin + SWITCH_KNOB / 2.0
+    };
+    let knob = Rect {
+        x: x - SWITCH_KNOB / 2.0,
+        y: r.y + margin,
+        w: SWITCH_KNOB,
+        h: SWITCH_KNOB,
+    };
+    scene.rounded(knob, SWITCH_KNOB / 2.0, on_accent);
+    // Its edge, as the slider's capsule: white on a light track stays seen.
+    scene.ring(knob, SWITCH_KNOB / 2.0, 1.0, p.line);
 }
 
 /// The network tile. With a Wi-Fi device it is Wi-Fi's, as macOS' and
@@ -701,10 +1150,9 @@ fn button(scene: &mut Scene, centre: [f32; 2], disc: Color, symbol: &str, color:
     scene.symbol(symbol, centre[0] - half, centre[1] - half, SYMBOL, color);
 }
 
-/// The sound tile's slider: the small speaker – slashed when muted –, the
-/// loud one, the track – grey when muted, as macOS'.
-fn volume(scene: &mut Scene, text: &mut Text, r: Rect, sound: &sound::Now, appearance: Appearance) {
-    let p = tokens::palette(appearance);
+/// The volume's slider: the small speaker – slashed when muted –, the
+/// loud one, the bar – grey when muted, as macOS'.
+fn volume(scene: &mut Scene, s: Slider, sound: &sound::Now, dragging: bool, p: &Palette) {
     let (speaker, fill) = if sound.muted {
         ("speaker-slash", p.ink_secondary)
     } else {
@@ -712,13 +1160,17 @@ fn volume(scene: &mut Scene, text: &mut Text, r: Rect, sound: &sound::Now, appea
     };
     slider(
         scene,
-        text,
-        Slider::of(Level::Volume, r),
-        (r, "Sound"),
+        s,
         [speaker, "speaker-high"],
-        (sound.volume, fill),
-        appearance,
+        (sound.volume, fill, dragging),
+        p,
     );
+}
+
+/// A slider's title, at the top of its tile.
+fn title(scene: &mut Scene, text: &mut Text, r: Rect, title: &str, p: &Palette) {
+    let title = text.layout(title, &style(tokens::TEXT, tokens::SEMIBOLD, p.ink), None);
+    scene.text(&title, r.x + SIDE, r.y + tokens::INSET);
 }
 
 /// A press on a slider sets its level; on the symbol at its end nothing:
@@ -728,46 +1180,49 @@ fn slide(level: Level, slider: &Slider, at: (f32, f32)) -> Option<Action> {
     (!symbol).then(|| Action::Slide(level, slider.level_at(at.0)))
 }
 
-/// A slider's tile: its title, the symbols at its ends, the track filled up
-/// to the knob, and the outputs' button if it has one.
+/// A slider: the symbols at its ends, the bar filled up to the level, and
+/// the outputs' button if it has one. At rest the bar is all (its fill's
+/// round end is the level); while `dragging`, the knob shows over it as a
+/// capsule, white with a hairline, as macOS 26's.
 fn slider(
     scene: &mut Scene,
-    text: &mut Text,
     s: Slider,
-    (r, title): (Rect, &str),
     [little, much]: [&str; 2],
-    (level, fill): (f32, Color),
-    appearance: Appearance,
+    (level, fill, dragging): (f32, Color, bool),
+    p: &Palette,
 ) {
-    let p = tokens::palette(appearance);
-    let title = text.layout(title, &style(tokens::TEXT, tokens::SEMIBOLD, p.ink), None);
-    scene.text(&title, r.x + SIDE, r.y + tokens::INSET);
     let half = SYMBOL as f32 / 2.0;
     for (symbol, at) in [(little, s.little), (much, s.much)] {
         let (x, y) = ((at[0] - half).round(), (at[1] - half).round());
         scene.symbol(symbol, x, y, SYMBOL, p.ink);
     }
     let t = s.track;
-    let knob = t.x + level * t.w;
+    let knob = t.x + level.clamp(0.0, 1.0) * t.w;
+    let bar = Rect {
+        x: t.x - KNOB / 2.0,
+        w: t.w + KNOB,
+        ..t
+    };
+    scene.rounded(bar, TRACK / 2.0, p.fill_chosen);
+    // The fill over the whole bar: a dot at none, the bar at all.
     scene.rounded(
         Rect {
-            x: t.x - KNOB / 2.0,
-            w: t.w + KNOB,
-            ..t
-        },
-        TRACK / 2.0,
-        p.fill_chosen,
-    );
-    scene.rounded(
-        Rect {
-            x: t.x - KNOB / 2.0,
-            w: knob - t.x + KNOB / 2.0,
-            ..t
+            w: TRACK + level.clamp(0.0, 1.0) * (bar.w - TRACK),
+            ..bar
         },
         TRACK / 2.0,
         fill,
     );
-    scene.circle([knob, t.y + TRACK / 2.0], KNOB / 2.0, fill);
+    if dragging {
+        let capsule = Rect {
+            x: (knob - KNOB_WIDTH / 2.0).round(),
+            y: (t.y + TRACK / 2.0 - KNOB / 2.0).round(),
+            w: KNOB_WIDTH,
+            h: KNOB,
+        };
+        scene.rounded(capsule, KNOB / 2.0, ON_ACCENT);
+        scene.ring(capsule, KNOB / 2.0, 1.0, p.line);
+    }
     if let Some(at) = s.outputs {
         scene.circle(at, OUTPUTS / 2.0, p.fill_chosen);
         let (x, y) = ((at[0] - half).round(), (at[1] - half).round());
@@ -839,84 +1294,6 @@ fn player(
         let ink = if can { p.ink } else { p.ink_disabled };
         let (x, y) = ((at[0] - half).round(), (at[1] - half).round());
         scene.symbol(symbol, x, y, SYMBOL, ink);
-    }
-}
-
-/// The outputs' list: each output, cut to fit, the one playing checked.
-fn outputs(
-    scene: &mut Scene,
-    text: &mut Text,
-    r: Rect,
-    sound: &sound::Now,
-    appearance: Appearance,
-) {
-    let p = tokens::palette(appearance);
-    let x = r.x + tokens::INSET;
-    for (i, output) in sound.outputs.iter().enumerate() {
-        let y = r.y + tokens::INSET + i as f32 * LIST_ROW;
-        let middle = y + LIST_ROW / 2.0;
-        if sound.chosen == Some(i) {
-            let half = SYMBOL as f32 / 2.0;
-            scene.symbol("check-bold", x, (middle - half).round(), SYMBOL, p.ink);
-        }
-        // Cut to fit, as the devices' names.
-        let left = x + SYMBOL as f32 + tokens::INSET / 2.0;
-        let style = style(tokens::TEXT, tokens::REGULAR, p.ink);
-        let label = fitted(
-            text,
-            &output.label,
-            &style,
-            r.x + r.w - tokens::INSET - left,
-        );
-        let label = text.layout(&label, &style, None);
-        scene.text(&label, left, (middle - label.height() / 2.0).round());
-    }
-}
-
-/// A module's list – Bluetooth's devices, Wi-Fi's networks –: headings,
-/// each device or network with its symbol – the accent's while it is
-/// connected –, its name, cut to fit, and at the end what goes on with it
-/// or its battery; and lines.
-fn list_rows(scene: &mut Scene, text: &mut Text, r: Rect, rows: &[Row], appearance: Appearance) {
-    let p = tokens::palette(appearance);
-    let x = r.x + tokens::INSET;
-    let half = SYMBOL as f32 / 2.0;
-    for (i, row) in rows.iter().enumerate() {
-        let y = r.y + tokens::INSET + i as f32 * LIST_ROW;
-        let middle = y + LIST_ROW / 2.0;
-        let (size, weight, ink) = if row.heading {
-            (tokens::TEXT_SMALL, tokens::SEMIBOLD, p.ink_secondary)
-        } else if row.target.is_some() {
-            (tokens::TEXT, tokens::REGULAR, p.ink)
-        } else {
-            (tokens::TEXT, tokens::REGULAR, p.ink_secondary)
-        };
-        let mut left = x;
-        if let Some(symbol) = row.symbol {
-            let color = if row.on { p.accent } else { p.ink };
-            scene.symbol(symbol, x, (middle - half).round(), SYMBOL, color);
-            left += SYMBOL as f32 + tokens::INSET / 2.0;
-        }
-        // The state first: the name gets the room left of it.
-        let mut right = r.x + r.w - tokens::INSET;
-        if let Some(state) = &row.state {
-            let state = text.layout(
-                state,
-                &style(tokens::TEXT_SMALL, tokens::REGULAR, p.ink_secondary),
-                None,
-            );
-            right -= state.width();
-            scene.text(
-                &state,
-                right.round(),
-                (middle - state.height() / 2.0).round(),
-            );
-            right -= tokens::INSET;
-        }
-        let style = style(size, weight, ink);
-        let label = fitted(text, &row.label, &style, right - left);
-        let label = text.layout(&label, &style, None);
-        scene.text(&label, left, (middle - label.height() / 2.0).round());
     }
 }
 
@@ -1023,6 +1400,151 @@ mod tests {
                 let at = open.level_at(level, f64::from(x)).unwrap();
                 assert!((at - to).abs() < 0.001, "{level:?} at {x}: {at}");
             }
+        }
+    }
+
+    fn device(label: &str, on: bool) -> Row {
+        Row {
+            target: Some(label.to_owned()),
+            symbol: Some("headphones"),
+            on,
+            ..line(label)
+        }
+    }
+
+    fn bluetooth() -> Opened {
+        Opened {
+            which: Module::Devices,
+            title: "Bluetooth",
+            rows: vec![
+                heading("My Devices"),
+                device("AirPods", true),
+                heading("Nearby Devices"),
+                line("Searching…"),
+            ],
+            switch: Some(true),
+        }
+    }
+
+    /// Its rows lie one below the other, a line before each section, and a
+    /// press finds the row it was on – a device, not a heading – and the
+    /// switch in the title's row.
+    #[test]
+    fn a_press_finds_the_row_and_the_switch() {
+        let open = ControlCenter::new(Some(&bluetooth()), true);
+        let rows = open.rows();
+        assert_eq!(rows.len(), 4);
+        assert!(rows.windows(2).all(|w| w[0].1 < w[1].1));
+        let (layout, _) = open.layout().unwrap();
+        assert_eq!(layout.dividers.len(), 2);
+        let shown = |press| {
+            open.press(
+                press,
+                Appearance::Light,
+                Shown {
+                    sound: None,
+                    bluetooth: &bluetooth::Now {
+                        power: Power::On,
+                        connected: Vec::new(),
+                        rows: Vec::new(),
+                    },
+                    wifi: &wifi::Now {
+                        present: false,
+                        powered: false,
+                        connected: None,
+                        rows: Vec::new(),
+                    },
+                    media: None,
+                    brightness: None,
+                },
+            )
+        };
+        let at = |(x, y): (i32, i32)| (f64::from(x), f64::from(y));
+        assert_eq!(shown(at(rows[1])), Some(Action::Row(1)));
+        assert_eq!(shown(at(rows[0])), None);
+        assert_eq!(shown(at(rows[3])), None);
+        let s = switch_rect(layout.header);
+        let middle = (f64::from(s.x + s.w / 2.0), f64::from(s.y + s.h / 2.0));
+        assert_eq!(shown(middle), Some(Action::BluetoothPower));
+        assert_eq!(open.hovered(Some(at(rows[1]))), Some(1));
+        assert_eq!(open.hovered(Some(at(rows[3]))), None);
+        // Taller than the grid's free room or not, it fits in the popup.
+        let module = open.tile(Tile::Module).unwrap();
+        assert!(module.y + module.h <= open.size().1 as f32);
+    }
+
+    /// It grows out of its tile: there at first, in its place at the end.
+    #[test]
+    fn a_module_grows_out_of_its_tile() {
+        let grid = ControlCenter::new(None, true);
+        let open = ControlCenter::new(Some(&bluetooth()), true);
+        let tile = grid.tile(Tile::Bluetooth).unwrap();
+        let module = open.tile(Tile::Module).unwrap();
+        let shape = |grown| open.glass(grown).shapes[0].rect;
+        assert_eq!(shape(0.0), tile);
+        assert_eq!(shape(1.0), module);
+        let half = shape(0.5);
+        assert!(half.h > tile.h && half.h < module.h);
+    }
+
+    /// The sound's module: its slider sets the volume, its rows say which
+    /// output and which input.
+    #[test]
+    fn the_sound_module_has_its_slider_and_both_lists() {
+        let rows = vec![
+            heading("Output"),
+            device("output 0", true),
+            heading("Input"),
+            device("input 0", false),
+        ];
+        let opened = Opened {
+            which: Module::Outputs,
+            title: "Sound",
+            rows,
+            switch: None,
+        };
+        let open = ControlCenter::new(Some(&opened), true);
+        let (layout, _) = open.layout().unwrap();
+        let track = Slider::in_module(layout.slider.unwrap()).track;
+        let middle = open
+            .level_at(Level::Volume, f64::from(track.x + track.w / 2.0))
+            .unwrap();
+        assert!((middle - 0.5).abs() < 0.001);
+        assert_eq!(layout.rows.len(), 4);
+        assert!(layout.rows[0].y > layout.slider.unwrap().y);
+    }
+
+    /// Without a Wi-Fi device – or its service – the network tile still
+    /// opens its module (on 0.5.137 it did nothing).
+    #[test]
+    fn the_network_tile_opens_without_wifi() {
+        let grid = ControlCenter::new(None, false);
+        let r = grid.tile(Tile::Network).unwrap();
+        let wifi = wifi::Now {
+            present: false,
+            powered: false,
+            connected: None,
+            rows: Vec::new(),
+        };
+        let bluetooth = bluetooth::Now {
+            power: Power::Unavailable,
+            connected: Vec::new(),
+            rows: Vec::new(),
+        };
+        let shown = Shown {
+            sound: None,
+            bluetooth: &bluetooth,
+            wifi: &wifi,
+            media: None,
+            brightness: None,
+        };
+        let button = capsule_button(r);
+        for at in [button, [r.x + r.w - 20.0, r.y + r.h / 2.0]] {
+            let at = (f64::from(at[0]), f64::from(at[1]));
+            assert_eq!(
+                grid.press(at, Appearance::Light, shown),
+                Some(Action::Networks)
+            );
         }
     }
 }

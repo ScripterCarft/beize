@@ -4,6 +4,10 @@
 
 use super::*;
 
+/// A module grows out of its tile as a window opens in place (ADR 0032
+/// §5: 0.25 s, no bounce).
+const MODULE_OPENS: f64 = 0.25;
+
 impl Shell {
     /// The devices' chain as the device service sends it: the control center
     /// gets the tiles for the hardware there. A subscription the service
@@ -63,6 +67,19 @@ impl Shell {
             Some(now) if self.drag != Some(Level::Volume) => info!("sound: {now}"),
             None => info!("sound: none"),
             Some(_) => {}
+        }
+        // The input on a line of its own: `sound:` says the output.
+        let input = |now: &Option<sound::Now>| {
+            now.as_ref().map(|n| {
+                let chosen = n.input.and_then(|i| n.inputs.get(i));
+                let label = chosen.map_or("none", |o| o.label.as_str());
+                format!("{label} of {}", n.inputs.len())
+            })
+        };
+        if let Some(said) = input(&now)
+            && input(&self.sound_now).as_ref() != Some(&said)
+        {
+            info!("sound input: {said}");
         }
         let module = self.shown_module();
         self.sound_now = now;
@@ -183,26 +200,63 @@ impl Shell {
     }
 
     /// The module as shown, with its rows: none while it is closed, or the
-    /// outputs' while the sound server has none, Wi-Fi's without a device.
-    pub(super) fn shown_module(&self) -> Option<(Module, usize)> {
-        match self.module_open? {
-            Module::Outputs => match &self.sound_now {
-                Some(now) if !now.outputs.is_empty() => Some((Module::Outputs, now.outputs.len())),
-                _ => None,
-            },
-            Module::Devices => Some((Module::Devices, self.bluetooth_now.rows.len())),
-            Module::Networks => self
-                .wifi_now
-                .present
-                .then_some((Module::Networks, self.wifi_now.rows.len())),
-        }
+    /// sound's while the sound server has neither outputs nor inputs. The
+    /// network's always: Wi-Fi's networks – or why there is no Wi-Fi –, and
+    /// the cable.
+    pub(super) fn shown_module(&self) -> Option<Opened> {
+        let which = self.module_open?;
+        let (title, rows, switch) = match which {
+            Module::Outputs => {
+                let now = self.sound_now.as_ref()?;
+                let rows = control_center::sound_rows(now);
+                if rows.is_empty() {
+                    return None;
+                }
+                ("Sound", rows, None)
+            }
+            Module::Devices => {
+                let now = &self.bluetooth_now;
+                let switch = (now.power != bluetooth::Power::Unavailable)
+                    .then_some(now.power == bluetooth::Power::On);
+                ("Bluetooth", now.rows.clone(), switch)
+            }
+            Module::Networks => {
+                let wifi = &self.wifi_now;
+                let mut rows = if wifi.present {
+                    wifi.rows.clone()
+                } else {
+                    // Where the hardware's chain breaks, as the tiles say.
+                    let why = match self.chain.stage(beize_devices::Kind::WiFi) {
+                        Some(beize_devices::Stage::NoDriver) => "Wi-Fi has no driver.",
+                        Some(beize_devices::Stage::CannotStart) => "Wi-Fi can't start.",
+                        Some(beize_devices::Stage::Up) => "Wi-Fi is not available.",
+                        None => "No Wi-Fi.",
+                    };
+                    vec![control_center::heading("Wi-Fi"), control_center::line(why)]
+                };
+                rows.extend(control_center::cable(self.network));
+                let title = if wifi.present { "Wi-Fi" } else { "Network" };
+                (title, rows, wifi.present.then_some(wifi.powered))
+            }
+        };
+        Some(Opened {
+            which,
+            title,
+            rows,
+            switch,
+        })
     }
 
-    /// Opens `module` over the grid; it closes with the control center, as
-    /// macOS 26's.
+    /// Opens `module` over the grid, growing out of its tile; it closes with
+    /// the control center, as macOS 26's.
     pub(super) fn open_module(&mut self, module: Module) {
         self.module_open = Some(module);
         info!("control center: module {module:?}");
+        let spring = Spring::new(MODULE_OPENS * self.slower, 0.0);
+        self.module_grows.jump(0.0);
+        self.module_grows.to(1.0, spring, self.since.elapsed());
+        self.module_growing = true;
+        self.hover = None;
         self.control_center_changed();
     }
 
@@ -211,7 +265,7 @@ impl Shell {
     /// configures it.
     pub(super) fn control_center_changed(&mut self) {
         let brightness = self.brightness.level().is_some();
-        let control_center = ControlCenter::new(self.shown_module(), brightness);
+        let control_center = ControlCenter::new(self.shown_module().as_ref(), brightness);
         let resized = control_center.size() != self.control_center.size();
         self.control_center = control_center;
         let Some((Open::ControlCenter, id)) = self.open else {
@@ -233,6 +287,8 @@ impl Shell {
         }
         self.app.set_input(id, Some(&self.control_center.input()));
         self.redraw_open = true;
+        // The rows moved or changed under the pointer.
+        self.hovered();
     }
 
     /// A press, a drag or a release in the open control center: the
@@ -286,10 +342,30 @@ impl Shell {
                     }
                     Some(control_center::Action::Row(i)) => match self.control_center.module() {
                         Some(Module::Outputs) => {
-                            let output = self.sound_now.as_ref().and_then(|n| n.outputs.get(i));
-                            if let Some(output) = output.cloned() {
-                                info!("control center: output {}", output.label);
-                                self.sound.choose(&output);
+                            let target = self.control_center.module_rows().get(i);
+                            let target = target.and_then(|r| r.target.as_deref());
+                            let (kind, at) = target
+                                .and_then(|t| t.split_once(' '))
+                                .and_then(|(kind, at)| Some((kind, at.parse::<usize>().ok()?)))
+                                .unwrap_or_default();
+                            let now = self.sound_now.as_ref();
+                            match kind {
+                                "output" => {
+                                    if let Some(output) =
+                                        now.and_then(|n| n.outputs.get(at)).cloned()
+                                    {
+                                        info!("control center: output {}", output.label);
+                                        self.sound.choose(&output);
+                                    }
+                                }
+                                "input" => {
+                                    if let Some(input) = now.and_then(|n| n.inputs.get(at)).cloned()
+                                    {
+                                        info!("control center: input {}", input.label);
+                                        self.sound.choose_input(&input);
+                                    }
+                                }
+                                _ => {}
                             }
                         }
                         Some(Module::Devices) => {
@@ -298,13 +374,14 @@ impl Shell {
                                 self.bluetooth_shown();
                             }
                         }
-                        Some(Module::Networks) => {
+                        // Wi-Fi's rows come first; the cable's take no press.
+                        Some(Module::Networks) if self.wifi_now.present => {
                             if let Some(row) = self.wifi_now.rows.get(i).cloned() {
                                 self.wifi.press(&mut self.app, &row);
                                 self.wifi_shown();
                             }
                         }
-                        None => {}
+                        Some(Module::Networks) | None => {}
                     },
                     None => {}
                 }
@@ -315,7 +392,9 @@ impl Shell {
                 {
                     self.slide(level, to);
                 }
+                self.hovered();
             }
+            Input::Pointer(Pointer::Enter(..) | Pointer::Leave) => self.hovered(),
             Input::Pointer(Pointer::Button {
                 button: Button::Left,
                 pressed: false,
@@ -324,11 +403,39 @@ impl Shell {
                     if let Some(now) = &self.sound_now {
                         info!("sound: {now}");
                     }
+                    // Without the capsule.
+                    self.redraw_open = true;
                 }
-                Some(Level::Brightness) => info!("brightness: {}", self.brightness),
+                Some(Level::Brightness) => {
+                    info!("brightness: {}", self.brightness);
+                    self.redraw_open = true;
+                }
                 None => {}
             },
             _ => {}
+        }
+    }
+
+    /// The module's row under the pointer, lit; none while a slider is
+    /// dragged.
+    fn hovered(&mut self) {
+        let hover = match self.drag {
+            None => self.control_center.hovered(self.on_menu),
+            Some(_) => None,
+        };
+        if hover != self.hover {
+            self.hover = hover;
+            self.redraw_open = true;
+        }
+    }
+
+    /// What changes from frame to frame: the row lit, the slider dragged,
+    /// how far the module has grown.
+    pub(super) fn live(&mut self) -> control_center::Live {
+        control_center::Live {
+            hover: self.hover,
+            drag: self.drag,
+            grown: self.module_grows.at(self.since.elapsed()) as f32,
         }
     }
 
