@@ -55,9 +55,16 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem
      Menü, relative-pointer und pointer-constraints für Spiele.
-   - **Stufe 5, zweiter Messbau 0.5.138** (nach 0.5.137, s. o.). Am Messskript
-     (`measure/hw-test.sh`) zuerst: Firmware heißt `ibt-1040-0041` (nicht `0040`), AVRCP mit
-     `grep -ci 'passthrough'` zählen (btmon schreibt „Passthrough“). Schritte am Rechner:
+   - **Stufe 5, zweiter Messbau 0.5.138:** gebaut, signiert, auf dem Stick (12.12.; Tag
+     `measure/desktop-0.5.138`, Skript fragt alles unten ab). Ergebnisse auswerten, dann:
+     - **Selbst heilen** (Besitzer 12.12.: keine stillen Fehler): `beize-boot-health` prüft, dass
+       jeder Benutzer aus `sysusers.d` existiert, legt fehlende an und sagt es im Journal; die
+       Shell fragt einen abgestürzten Dienst auf Abruf (Helligkeit, WLAN) mit wachsender Pause
+       neu statt aufzugeben; was nicht heilt, zeigt das Modul mit Grund, später als Mitteilung (C1).
+     - **Supervision Timeout upstream:** Antwort in Chen Zhangs Thread vorbereiten (`docs/upstream.md`),
+       vorher BlueZ' `mgmt-tester`/`l2cap-tester` mit Patch 0005, neuer Testfall in `mgmt-tester`.
+     - **Apples Wert** aus Schritt 9 in `system/usr/lib/beize/bluetooth.conf` (Besitzer will Apples).
+     Schritte am Rechner:
      1. **Antenne am Strix Z790-F anschrauben**, vor dem Start.
      2. Das Update von 0.5.137 aus einspielen (nicht neu installieren): danach muss
         `getent passwd beize-brightness beize-wireless rtkit` alle drei zeigen, `systemctl --failed`
