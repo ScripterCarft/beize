@@ -4,8 +4,9 @@
 //! itself. Inter is the sans-serif and the interface's face, JetBrains Mono
 //! the monospace.
 
+use std::collections::HashSet;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use beize_vulkan::error::{Context, Result, error};
 /// Laid out text (`Text::layout`), for those that keep it to draw later.
@@ -127,6 +128,7 @@ impl Text {
         let mut layout = builder.build(text);
         // Aligned to the start as it breaks (parley 0.13's default).
         layout.break_all_lines(width);
+        said_unseen(text, &layout);
         layout
     }
 
@@ -164,6 +166,54 @@ impl Text {
             baseline: metrics.baseline.round(),
         })
     }
+}
+
+/// Says in the journal, once per text, what of `text` would not show as
+/// itself: a character no font here has – Parley's glyph 0, the font's box
+/// (.notdef) – or one that is invisible in a string of the interface (a
+/// soft hyphen, a zero-width space, a control character). The smoke looks
+/// for it after drawing every state, the hardware test with the warnings
+/// (0.5.138: a black box in "Output", 12.12.).
+fn said_unseen(text: &str, layout: &Layout<Color>) {
+    static SAID: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+    let mut glyphs = Vec::new();
+    for line in layout.lines() {
+        for item in line.items() {
+            if let PositionedLayoutItem::GlyphRun(run) = item {
+                glyphs.extend(run.positioned_glyphs().map(|g| g.id));
+            }
+        }
+    }
+    let Some(why) = unseen(text, glyphs) else {
+        return;
+    };
+    let mut said = SAID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if said.get_or_insert_default().insert(text.to_owned()) {
+        tracing::warn!("text {text:?} {why}");
+    }
+}
+
+/// Why `text`, laid out as `glyphs`, would not show as itself; none if it
+/// does.
+fn unseen(text: &str, glyphs: impl IntoIterator<Item = u32>) -> Option<String> {
+    if let Some(c) = text.chars().find(|&c| invisible(c)) {
+        return Some(format!("holds the invisible U+{:04X}", u32::from(c)));
+    }
+    let boxes = glyphs.into_iter().filter(|&g| g == 0).count();
+    (boxes > 0).then(|| format!("has {boxes} character(s) without a glyph"))
+}
+
+/// A character that shows nothing, or something else, inside a line of the
+/// interface: controls but the line's breaks, soft hyphens, the zero-width
+/// and direction marks, the byte order mark.
+fn invisible(c: char) -> bool {
+    (c.is_control() && c != '\n' && c != '\t')
+        || matches!(
+            c,
+            '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'
+        )
 }
 
 /// A monospace face for a grid of cells, as terminals draw it: one glyph
@@ -261,4 +311,26 @@ fn collect(dir: &Path, files: &mut Vec<std::path::PathBuf>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Glyph 0 is the box of a character no font has; an invisible
+    /// character hides in the string itself (0.5.138: "Outpu▮t").
+    #[test]
+    fn text_that_would_not_show_as_itself_is_found() {
+        assert_eq!(unseen("Output", [52, 87, 88, 85, 87, 88]), None);
+        assert_eq!(
+            unseen("Output", [52, 87, 88, 85, 0, 88]).as_deref(),
+            Some("has 1 character(s) without a glyph")
+        );
+        assert_eq!(
+            unseen("Outpu\u{AD}t", [52, 87, 88, 85, 87, 88]).as_deref(),
+            Some("holds the invisible U+00AD")
+        );
+        assert!(unseen("Out\u{200B}put", []).is_some());
+        assert!(unseen("Joe’s iPhone – 100 %\nnext line", [1]).is_none());
+    }
 }

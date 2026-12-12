@@ -399,6 +399,18 @@ pub(super) fn still_and_signed_out(
         "the compositor warned: {unexpected:?}"
     );
     say!("  ok: no warnings from the compositor (but Smithay's known ones)");
+    // Every text drawn so far – menus, the control center, dialogs, the
+    // terminal's title – shows as itself: no box for a character without a
+    // glyph, no invisible character in a string (beize-draw `said_unseen`).
+    let (_, lines) = shell.capture(
+        "journalctl --user -b -p warning -o cat | grep -E '^text \".*\" (holds|has)' ; true",
+    )?;
+    let unseen: Vec<&String> = lines.iter().filter(|l| l.starts_with("text \"")).collect();
+    ensure!(
+        unseen.is_empty(),
+        "text that does not show as itself: {unseen:?}"
+    );
+    say!("  ok: every text drawn has its glyphs and no invisible characters");
 
     // Still, nothing of the desktop wakes (ADR 0027 §6: events, no
     // polling): for IDLE_SECONDS the compositor, the shell and the terminal
