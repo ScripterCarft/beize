@@ -15,6 +15,14 @@
     `quellen/<projekt>` (je Projekt **ein** Quellbaum mit unseren Zweigen, auch zum Lesen).
     Gesendet: Entwurf weg, Patch bleibt bis zur Antwort. Angenommen oder abgelehnt: alles weg.
     Bauordner weg, wenn der Punkt erledigt ist.
+  - Upstream-Tests: systemd-Integrationstests mit mkosi aus `~/upstream/mkosi` (Klon); in WSL
+    vorher die tote `resolv.conf` im Tools-Tree durch eine leere Datei ersetzen und
+    `/mnt/wsl/resolv.conf` über den Link `/etc/resolv.conf` kopieren (`~/scratch/cs-test70.sh`).
+    iwds Autotests unter UML: Kernel `~/scratch/linux-uml` (v7.3-rc6, regulatory.db per
+    `CONFIG_EXTRA_FIRMWARE_DIR`), hostapd aus Beizes Testbau mit Wrapper
+    (`~/scratch/iwd-test.sh`), `-S` ohne `.py`; `tools/hwsim` (mehr als zwei Adressen) und
+    `tools/run-tests` (Python 3.14: `fork`) brauchen lokale Änderungen (git stash
+    `local-test-hacks` in `quellen/iwd`), nie committen.
   - `~/scratch`: Wegwerf-Arbeit.
 - **Platz:** `tools/platz.ps1` (unter Windows, Aufruf im Kopf) zeigt, wie groß Beize und seine Chats
   sind und was weg kann; `-Aufraeumen` löscht nur das. Nach jedem großen Schritt. Alte Bildschirmfotos

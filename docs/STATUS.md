@@ -7,10 +7,29 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (12.12.2026)
 
 - **M3 Compositor:** Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6. Messbau **0.5.140** gebaut (13.12., auf dem Stick, noch nicht
-  gemessen: Koppeln mit Modulwechsel, Lautstärke-Anzeige, Modul schließen, Ränder, Weggehen, iPhone als
-  Central, AirPods-Akku, Lautstärke je Gerät nach Neustart). Davor **0.5.139** (12.12., ausgewertet 12.12.,
-  `~/hw-logs/results-20261212-221103`): WLAN fragt nach geändertem Hotspot-Passwort neu und
+  2560×1440 @ 240 Hz). `main` ist 0.6. Messbau **0.5.140** (13.12., ausgewertet 13.12.,
+  `D:\beize-test\results-20261213-004054`): 0 fehlgeschlagene Units, alle Systembenutzer da, rtkit
+  findet seinen Benutzer. Abgenommen: Lautstärke-Anzeige (Kachel, Knopf beim Darüberfahren, Zahl
+  beim Ziehen), Modul schließen ohne leeren Moment, Titel und Symbole der Regler-Kacheln, Koppeln
+  mit dem iPhone und Verbinden vom iPhone aus. **Apples Wert gemessen:** Das iPhone setzt als
+  Central 5000 ms Supervision Timeout (btmon `Link Supervision Timeout Changed` 00:52:17 nach dem
+  Rollenwechsel und 00:53:22 bei seiner eigenen Verbindung; Beize schrieb dort nichts, Patch 0005
+  hält sich an „nur der Central“) – derselbe Wert wie Beizes 5 s. Belegt und behoben:
+  (1) Die Anzeige kam beim Drehen an den AirPods spät und sprang: Zwischen AVRCP-Meldung der
+  AirPods (btmon) und der Shell liegen stets ~206 ms, davon 200 ms fest in PipeWire
+  (`TRANSPORT_VOLUME_TIMEOUT_MSEC`, `bluez5-dbus.c`, wartet nach jeder A2DP-Lautstärke), dazu
+  antworteten die AirPods einmal 447 ms spät (btmon #1335). Die Shell startete das Einblenden ab
+  der Anforderung der Fläche, gezeichnet wurde erst nach der Antwort des Compositors: das erste
+  Bild war schon halb eingeblendet, und der Regler glitt gleichzeitig. Jetzt starten Einblenden,
+  Knopf und die 1,5 s mit dem ersten Bild, der Regler zeigt bis dahin den alten Wert und gleitet
+  erst danach (Smoke `sound` prüft beides über Journalzeilen). (2) Beim ersten Öffnen des
+  Kontrollzentrums glitt der Helligkeitsregler von 0: Der erste bekannte Wert gleitet nicht mehr,
+  er steht. Nicht gemessen: AirPods neu koppeln mit verlorenem Schlüssel (Beize hatte die
+  Schlüssel noch, die AirPods verbanden einfach; sie nennen sich dabei selbst „AirPods Pro - Find
+  My“), Weggehen (geht am Platz des Besitzers nicht). AirPods-Akku: BlueZ hat für sie kein
+  `Battery1` (nur A2DP, kein HFP); das iPhone liefert seinen Akku. Davor **0.5.139** (12.12.,
+  ausgewertet 12.12., `~/hw-logs/results-20261212-221103`): WLAN fragt nach geändertem
+  Hotspot-Passwort neu und
   verbindet (iwd-Patch 0002 auf Hardware bestätigt); Ton über die AirPods, Play/Pause an ihnen
   (18 Passthrough), Kontrollzentrum zurück zum Raster, Knopf/Zahl/Schatten abgenommen; jedes
   Gerät behält seine Lautstärke (AirPods 91 % nach Neuverbinden, EDIFIER 100 %; WirePlumber), der
@@ -77,15 +96,16 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      - **iwd 0004/0005** (`~/upstream/vorgaenge/iwd-sae-ask-again/`): iwds Autotests laufen lassen,
        dann dem Besitzer zum Senden vorlegen.
      Für den nächsten Messbau (`hw-test.sh` auf dem Messzweig):
-     1. **AirPods neu koppeln** noch einmal (Etui-Knopf, dann ein Druck in Beize, das Modul dazwischen
-        verlassen): Zeile bleibt unter „My Devices“, „Pairing…“, dann verbunden.
-     2. **Weggehen** weiter als in 0.5.139 (dort überall Empfang): btmon `Disconnect Complete` etwa 5 s
-        nach dem Abreißen, Ton zurück auf dem EDIFIER.
-     3. Messzeilen: `AVRCP: SetAbsoluteVolume` zählen (so schreibt es btmon), nicht „Set Absolute Volume“.
-     4. **Apples Wert** neu messen. 0.5.139 maß nichts: Den Timeout setzt nur der Central eines Links
-        (Patch 0005: nur der Central darf); Beize war Central und schrieb auch ohne `-f` 5000 ms
-        (22:24:12, `def_br_lsto` bleibt im Kernel bis zum nächsten Setzen). Also die Verbindung **vom
-        iPhone aus** aufbauen (iPhone ist Central), in btmon `Link Supervision Timeout Changed` suchen.
+     1. **AirPods neu koppeln mit verlorenem Schlüssel:** 0.5.140 hatte die Schlüssel noch. Erst in
+        Beize das Gerät vergessen lassen geht nicht (gibt es noch nicht); also an den AirPods
+        zurücksetzen (Etui-Knopf 15 s, bis es orange, dann weiß blinkt), dann in Beize drücken, das
+        Modul dazwischen verlassen: Zeile bleibt unter „My Devices“, „Pairing…“, dann verbunden.
+     2. **Weggehen** braucht einen anderen Ort (am Platz des Besitzers überall Empfang): btmon
+        `Disconnect Complete` etwa 5 s nach dem Abreißen, Ton zurück auf dem EDIFIER.
+     3. **Lautstärke-Anzeige** an den AirPods-Tasten und an der Tastatur: kommt sie ruhig, erst die
+        Kachel, dann gleitet der Regler? Im Journal `level display: first frame, faded in 0.00`.
+     4. Die AVRCP-Zählung im Skript sucht `SetAbsoluteVolume`; die AirPods melden ihre Änderungen
+        aber als `EVENT_VOLUME_CHANGED` (0.5.140: 0 gezählt, ~40 Meldungen): danach zählen.
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Bedienung erst
@@ -137,7 +157,7 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   IMA-ADPCM), erreichbar erst, wenn ein Programm im Image Dateien darüber öffnet – dann neu prüfen.
 - **Bluetooth:** „Gerät vergessen“ mit den Einstellungen; eingehendes Koppeln prüft der Smoke
   nicht; kein UPower (kein Akkustand fürs Headset; mit Laptops neu prüfen). Supervision Timeout: Beize setzt
-  5 s (wie Android, bis Apples Wert gemessen ist), Kernel-Patch 0005 bringt ihn zum Controller;
+  5 s (wie Android und das iPhone, gemessen 0.5.140), Kernel-Patch 0005 bringt ihn zum Controller;
   der Smoke prüft es mit btvirt (BlueZ-Patch 0003), Gegenprobe ohne 0005 rot. Upstream: siehe
   `docs/upstream.md`; vor dem Senden BlueZ' `mgmt-tester` mit dem Patch laufen lassen und einen
   Testfall dafür schreiben. Dass die Shell neue Bluetooth-Ausgaben zur Vorgabe
@@ -195,23 +215,24 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
     Elementen, ohne Gummi.
 - Vom Besitzer nach Messbau 0.5.139 (erledigt seither: Zahl beim Drücken, Gleiten bei Änderung von
   selbst; jedes Gerät behält seine Lautstärke schon):
-  - Das Kontrollzentrum erscheint, während Elemente noch nachladen: Es soll erst mit dem fertigen
-    ersten Bild erscheinen, ohne Verzögerung. Was nachlud, ist nicht belegt (das Journal zeigt es
-    nicht); Kandidat war die Helligkeit, die bei jedem Öffnen neu gelesen wird – sie gleitet jetzt
-    statt zu springen. Beim nächsten Messbau fragen, was genau, oder mit langsamen Animationen filmen.
+  - Das Kontrollzentrum erscheint, während Elemente noch nachladen: 0.5.140 beantwortet, es waren
+    die Regler beim ersten Öffnen (glitten von 0, behoben, siehe Stand). Ob das Kontrollzentrum
+    selbst beim ersten Öffnen „schnell reinfliegt“ (Besitzer, „ähnlich wie das Popup“), ist nicht
+    belegt: beim nächsten Messbau ansehen, sonst mit langsamen Animationen filmen.
   - Idee (Besitzer 12.12., für später): ein Status oben in der Mitte, wie die Dynamic Island,
     für Laufendes: Timer, AirDrop, Aufnahme, beim Verbinden der AirPods ihr Name mit Akku. Am
     Monitor ohne Aussparung reine Oberfläche, muss sich durch Inhalt lohnen; mit den
-    Mitteilungen (C1) und eigenem ADR planen. Lautstärke bleibt oben rechts. Ob Beize den Akku
-    der AirPods bekommt, ist ungemessen: nächster Messbau `bluetoothctl info` → „Battery
-    Percentage“ (Gesamtwert über PipeWire/HFP); links/rechts/Case nur aus Apples BLE-Werbung.
+    Mitteilungen (C1) und eigenem ADR planen. Lautstärke bleibt oben rechts. Den Akku der AirPods
+    bekommt Beize heute nicht (0.5.140: kein `Battery1`, nur A2DP); einen Gesamtwert gäbe es über
+    HFP (PipeWire), links/rechts/Case nur aus Apples BLE-Werbung.
   - Eigenes Symbol für In-Ears (Besitzer 12.12., „morgen vielleicht“): zwei Ohrhörer nebeneinander,
     voneinander weggedreht, inspiriert von AirPods, nicht Apples Zeichen.
   - Lautstärke-Anzeige gebaut (`shell/hud.rs`, `control_center::Hud`, Galerie
     `control-center-level-*`): die Ton-Kachel allein oben rechts, wo das Kontrollzentrum öffnet,
-    Zahl über dem Knopf, gleitet, bleibt 1,5 s, Klicks gehen durch. Auf Hardware ungesehen; ob
-    macOS 26 genau so aussieht, ist nicht an einem Bild belegt (in `D:\beize-ref\` keins). Die
-    Helligkeit nutzt dasselbe, sobald Tasten sie ändern (Laptops).
+    Zahl über dem Knopf, gleitet, bleibt 1,5 s, Klicks gehen durch. Auf Hardware abgenommen
+    (0.5.140); ob macOS 26 genau so aussieht, ist nicht an einem Bild belegt (in `D:\beize-ref\`
+    keins). Die Helligkeit nutzt dasselbe, sobald Tasten sie ändern (Laptops). Der Besitzer fand
+    den Wechsel des Symbols im Knopf zum Kopfhörer „hektisch“: im Facelift überblenden.
   - Beim Trennen der AirPods springt die Vorgabe kurz über den HyperX (47 %) zum EDIFIER (WirePlumber
     wählt neu); mit dem Gleiten sieht man es kaum, prüfen, ob die Shell Zwischenstände zeigen muss.
 - Zur Entscheidung des Besitzers: Tinte der transparenten Menüleiste (weiß auf hellem Grund
@@ -223,6 +244,13 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
 - Die Bilder in `D:\beize-ref\` sind Anregung, keine Vorlage.
 
 ## Offen, mit Ort
+
+- **PipeWire:** eine Lautstärke-Änderung an Bluetooth-Kopfhörern (AVRCP) kommt 200 ms später an
+  (`TRANSPORT_VOLUME_TIMEOUT_MSEC`, `spa/plugins/bluez5/bluez5-dbus.c` ~3930, nur A2DP-Sink und
+  BAP als Initiator; der Zeitgeber startet bei jeder Meldung neu). Seit „bluez5: add hardware
+  volume support“ (80f6ddf52, 2021), ohne Begründung in Nachricht oder Code; vermutlich fasst er
+  schnelle Folgen zusammen. Vor einer Frage an PipeWire belegen, was ohne ihn passiert (Echo der
+  eigenen SetAbsoluteVolume?).
 
 - **logind:** `session_stop()` wählt das Display neu und speichert nur die gehende Sitzung, nicht
   die neue (`logind-session.c` ~1033, systemd main); prüfen, ob es nach einem logind-Neustart

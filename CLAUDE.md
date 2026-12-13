@@ -58,5 +58,10 @@ Diese Datei gilt für alle, die an Beize arbeiten, mit oder ohne Claude. Immer z
 - **Nie signieren oder veröffentlichen:** kein `op`, `bz secureboot`, `sign`, `release`, `install`.
 - **Upstream sendet ein Mensch:** Claude bereitet vor. Bei systemd auch keine fertigen Kommentare
   und keinen KI-Co-Autor (deren Regel), nur Fakten.
+- **Jeder Patch für Upstream geht erst durch einen Review-Agenten**, bevor er dem Besitzer vorliegt
+  (Besitzer 13.12.). Der prüft wie ein Maintainer nur die geänderten Funktionen und ihre direkten
+  Aufrufer: jeden Fehlerweg (auch -ENOMEM), Lebensdauer und Freigabe, Grenzfälle, den Stil des
+  Projekts, ob ein Test den neuen Weg abdeckt und ob dieselbe Regel woanders fehlt. Jeden Fund
+  prüft Claude am Quelltext nach und behebt ihn; was bewusst bleibt, steht mit Grund in der Vorlage.
 - Hardware-Schritte für Menschen nummeriert: wo, was zu sehen ist, was ein Fehlschlag bedeutet.
   Der Hardware-Test misst nur und bleibt kurz; Aussehen prüft der Besitzer selbst.
