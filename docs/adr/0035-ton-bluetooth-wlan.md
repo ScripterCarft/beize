@@ -474,7 +474,9 @@ gilt §6.3 auch hier: die Shell ist nur Oberfläche.
   selbst zurück (`CancelCheckAuthorization`, wie libpolkit). polkitd setzt keine eigene
   Frist. Dienste folgen iwd/BlueZ über `beize_systemd::follow` und ihre Clients einem Abo
   über `beize_varlink::follow::Following` – je ein Baustein.
-  **Ein Abo gibt nie auf** (Regel 3 aus dem Audit 13.12.): endet eins, das mindestens 10 s lief
+  **Kein Client gibt einen Dienst auf** (Regel 3 aus dem Audit 13.12., einmal in
+  `beize_varlink::retry`; so folgen die Abos, die Busse der Shell zu BlueZ und den Medien und
+  `beize_systemd::follow` beim Lesen der Objekte): endet eins, das mindestens 10 s lief
   (systemds `StartLimitIntervalSec`), wird sofort neu gefragt; fehlt der Dienst, verweigert er
   oder endet er vor oder kurz nach der ersten Antwort, nach einer Pause von 1 s, die sich je
   Fehlschlag bis 60 s verdoppelt (wie systemd Units neu startet). So kommt ein Dienst wieder,

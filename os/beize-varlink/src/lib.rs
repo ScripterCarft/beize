@@ -6,6 +6,7 @@
 
 pub mod follow;
 pub mod json;
+pub mod retry;
 mod secret;
 
 use std::io::{self, Read, Write};

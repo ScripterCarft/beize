@@ -505,6 +505,8 @@ impl Shell {
             if browse {
                 self.sound.again();
                 self.devices.ask_now();
+                self.bluetooth.ask_now();
+                self.media.ask_now();
             }
         }
         self.draw()

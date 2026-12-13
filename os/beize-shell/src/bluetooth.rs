@@ -60,6 +60,7 @@ use beize_ui::dialog::{self, Dialog, Note};
 use beize_ui::field::Field;
 use beize_ui::text::printable;
 use beize_ui::{App, Appearance, Events, Overlay, WindowId};
+use beize_varlink::retry::Retry;
 
 use crate::control_center::{Row, heading, line};
 use tracing::{info, warn};
@@ -184,7 +185,10 @@ struct Asking {
 }
 
 pub struct Bluetooth {
+    /// BlueZ on the system bus; none while the bus is not there, asked
+    /// again by Beize's rule for services (`beize_varlink::retry`).
     bluez: Option<Bluez>,
+    retry: Retry,
     waiting: VecDeque<Ask>,
     asking: Option<Asking>,
     /// What last failed for a device (`Failed`).
@@ -198,11 +202,12 @@ pub struct Bluetooth {
 }
 
 impl Bluetooth {
-    /// BlueZ followed; without the system bus, Bluetooth stays unavailable,
-    /// which the journal says.
+    /// BlueZ followed, from the first turn; without the system bus
+    /// Bluetooth is unavailable until it comes, which the journal says.
     pub fn new() -> Bluetooth {
         Bluetooth {
-            bluez: Bluez::new().inspect_err(|e| warn!("Bluetooth: {e}")).ok(),
+            bluez: None,
+            retry: Retry::new(),
             waiting: VecDeque::new(),
             asking: None,
             failed: Vec::new(),
@@ -220,7 +225,15 @@ impl Bluetooth {
 
     /// When BlueZ' calls must be looked at even if nothing arrives.
     pub fn timeout(&self) -> Option<Duration> {
-        self.bluez.as_ref().and_then(Bluez::timeout)
+        match &self.bluez {
+            Some(bluez) => bluez.timeout(),
+            None => self.retry.timeout(),
+        }
+    }
+
+    /// The control center opens: without the bus, asked at once.
+    pub fn ask_now(&mut self) {
+        self.retry.ask_now();
     }
 
     /// The question's window, while it shows.
@@ -247,7 +260,10 @@ impl Bluetooth {
                 }
                 Err(e) => {
                     // The system bus is gone; so is the agent.
-                    warn!("Bluetooth: {e}");
+                    match self.retry.ended(true) {
+                        Ok(()) => warn!("Bluetooth: {e}; asked again"),
+                        Err(pause) => warn!("Bluetooth: {e}{pause}"),
+                    }
                     self.bluez = None;
                     self.waiting.clear();
                     if let Some(asking) = self.asking.take() {
@@ -255,6 +271,16 @@ impl Bluetooth {
                     }
                     changed = true;
                 }
+            }
+        }
+        if self.bluez.is_none() && self.retry.due() {
+            match Bluez::new() {
+                Ok(bluez) => {
+                    self.bluez = Some(bluez);
+                    self.retry.began();
+                    changed = true;
+                }
+                Err(e) => warn!("Bluetooth: {e}{}", self.retry.failed()),
             }
         }
         if let Some(events) = events {

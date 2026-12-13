@@ -3,18 +3,10 @@
 //! following them.
 //!
 //! The client ([`Following`]) keeps one subscription open on its own loop
-//! and never gives up on it. A service that ends a subscription that ran a
-//! while was stopped (an update, a restart) and is asked again at once. One
-//! that is not there, refuses, ends before its first answer or soon after
-//! it is asked again after a pause that doubles each time, from a second up
-//! to a minute, as systemd restarts a unit: it may come once its hardware
-//! or its system user does, a broken one costs a call a minute, and one
-//! that dies after each answer cannot run into its socket's trigger limit.
-//! Something the person does (the control center opens) asks at once
-//! ([`Following::ask_now`]), the pause kept. The caller waits on
-//! [`Following::fd`] and at most [`Following::timeout`], and calls
-//! [`Following::take`] each turn: it reads without blocking, and asks
-//! again when the pause is over.
+//! and never gives up on it: it is asked again by Beize's rule for
+//! services ([`crate::retry`]). The caller waits on [`Following::fd`] and at
+//! most [`Following::timeout`], and calls [`Following::take`] each turn: it
+//! reads without blocking, and asks again when the pause is over.
 //!
 //! The service ([`subscriber_left`]): a subscriber sends nothing while it
 //! is followed, so whatever its connection shows ends the subscription – it
@@ -27,18 +19,11 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::Replies;
+use crate::retry::Retry;
 
 /// How a reply reads: what it carries, and whether more follow
 /// (`continues`); an error for one the client does not know.
 pub type Reader<T> = fn(&str) -> Result<(T, bool), String>;
-
-/// The first pause before asking a service again that failed, and the
-/// longest.
-const FIRST_PAUSE: Duration = Duration::from_secs(1);
-const LONGEST_PAUSE: Duration = Duration::from_secs(60);
-/// How long a subscription runs before its end counts as a stop, not a
-/// failure: systemd's `StartLimitIntervalSec`.
-const STEADY: Duration = Duration::from_secs(10);
 
 /// A subscription a client follows, asked again whenever it ended.
 pub struct Following<T> {
@@ -48,12 +33,7 @@ pub struct Following<T> {
     read: Reader<T>,
     /// The subscription; none while it waits to ask again.
     replies: Option<Replies>,
-    /// When it asks again, while there is no subscription; when it asked,
-    /// while there is one.
-    again_at: Instant,
-    since: Instant,
-    /// The pause after the next failure.
-    pause: Duration,
+    retry: Retry,
     delivered: bool,
 }
 
@@ -72,9 +52,7 @@ impl<T> Following<T> {
             max,
             read,
             replies: None,
-            again_at: Instant::now(),
-            since: Instant::now(),
-            pause: FIRST_PAUSE,
+            retry: Retry::new(),
             delivered: false,
         }
     }
@@ -86,22 +64,18 @@ impl<T> Following<T> {
 
     /// How long until it asks again, while it waits to.
     pub fn timeout(&self) -> Option<Duration> {
-        self.timeout_at(Instant::now())
+        self.retry.timeout()
     }
 
+    #[cfg(test)]
     fn timeout_at(&self, now: Instant) -> Option<Duration> {
-        match self.replies {
-            Some(_) => None,
-            None => Some(self.again_at.saturating_duration_since(now)),
-        }
+        self.retry.timeout_at(now)
     }
 
     /// Asks again with the next `take` if it waits to, as something the
     /// person did may have brought the service; the pause stays as it was.
     pub fn ask_now(&mut self) {
-        if self.replies.is_none() {
-            self.again_at = self.again_at.min(Instant::now());
-        }
+        self.retry.ask_now();
     }
 
     /// Whether it gave anything since it last asked: the first answer is
@@ -118,17 +92,10 @@ impl<T> Following<T> {
 
     fn take_at(&mut self, now: Instant) -> Result<Option<T>, String> {
         let Some(replies) = &mut self.replies else {
-            if now < self.again_at {
+            if !self.retry.due_at(now) {
                 return Ok(None);
             }
-            return match Replies::send(&self.socket, &self.call, self.max) {
-                Ok(replies) => {
-                    self.replies = Some(replies);
-                    self.since = now;
-                    Ok(None)
-                }
-                Err(e) => Err(self.wait(now, e.to_string())),
-            };
+            return self.ask(now, String::new()).map(|()| None);
         };
         let ended = match replies.take() {
             Ok((replies, closed)) => {
@@ -159,33 +126,34 @@ impl<T> Following<T> {
         Err(self.end(now, ended))
     }
 
+    /// Subscribes; `why` the one before ended, if it did.
+    fn ask(&mut self, now: Instant, why: String) -> Result<(), String> {
+        match Replies::send(&self.socket, &self.call, self.max) {
+            Ok(replies) => {
+                self.replies = Some(replies);
+                self.retry.began_at(now);
+                Ok(())
+            }
+            Err(e) if why.is_empty() => Err(format!("{e}{}", self.retry.failed_at(now))),
+            Err(e) => Err(format!(
+                "{why}; asking again: {e}{}",
+                self.retry.failed_at(now)
+            )),
+        }
+    }
+
     /// The subscription ended for `why`: asked again at once if it had
     /// worked a while, else after the pause.
     fn end(&mut self, now: Instant, why: String) -> String {
         self.replies = None;
-        if !std::mem::take(&mut self.delivered) {
-            return self.wait(now, format!("{why}, before its first answer"));
+        let worked = std::mem::take(&mut self.delivered);
+        if let Err(pause) = self.retry.ended_at(now, worked) {
+            return format!("{why}{pause}");
         }
-        if now.saturating_duration_since(self.since) < STEADY {
-            return self.wait(now, format!("{why}, soon after it answered"));
+        match self.ask(now, why.clone()) {
+            Ok(()) => format!("{why}; asked again"),
+            Err(said) => said,
         }
-        self.pause = FIRST_PAUSE;
-        match Replies::send(&self.socket, &self.call, self.max) {
-            Ok(replies) => {
-                self.replies = Some(replies);
-                self.since = now;
-                format!("{why}; asked again")
-            }
-            Err(e) => self.wait(now, format!("{why}; asking again: {e}")),
-        }
-    }
-
-    /// Asks again after the pause, which doubles for the next time.
-    fn wait(&mut self, now: Instant, why: String) -> String {
-        self.again_at = now + self.pause;
-        let said = format!("{why}; asked again in {} s", self.pause.as_secs());
-        self.pause = (self.pause * 2).min(LONGEST_PAUSE);
-        said
     }
 }
 

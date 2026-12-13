@@ -152,7 +152,10 @@ impl Bluez {
 
     /// When `process` must run even if nothing arrives.
     pub fn timeout(&self) -> Option<Duration> {
-        self.bus.timeout()
+        [self.bus.timeout(), self.followed.timeout()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// The default adapter: the lowest `hciN` (bluetoothctl's first).
@@ -172,6 +175,7 @@ impl Bluez {
     /// Handles what arrived; what happened, in order. An error: the
     /// connection is gone.
     pub fn process(&mut self) -> Result<Vec<Event>, String> {
+        self.followed.tick(&mut self.bus);
         let arrived = self
             .bus
             .process()

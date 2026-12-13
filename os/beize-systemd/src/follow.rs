@@ -10,12 +10,18 @@
 //! every change before it and the signals every one after
 //! (`InterfacesAdded`, `InterfacesRemoved`, `PropertiesChanged`). When the
 //! owner goes, its objects go with it, and replies meant for it count no
-//! more (`generation`).
+//! more (`generation`). Objects that could not be read are read again by
+//! Beize's rule for services (`beize_varlink::retry`): the caller waits at
+//! most [`Follower::timeout`] and calls [`Follower::tick`].
 //!
 //! Nothing here waits: the calls go out with `call_async`, the matches
 //! with `add_match` (`sd_bus_add_match_async`), and the caller's loop
 //! hands every event of its bus to [`Follower::handle`], which takes its
 //! own and gives the others back.
+
+use std::time::Duration;
+
+use beize_varlink::retry::Retry;
 
 use super::bus::{Bus, Error, Event, Value, Wait};
 
@@ -73,6 +79,8 @@ pub struct Follower<M> {
     /// The owner asked for, and its objects read, once.
     ready: bool,
     pending: Vec<(u64, u64, Pending)>,
+    /// While the owner's objects could not be read: when to read again.
+    objects_again: Option<Retry>,
     model: M,
 }
 
@@ -110,6 +118,7 @@ impl<M: Model> Follower<M> {
             generation: 0,
             ready: false,
             pending: Vec::new(),
+            objects_again: None,
             model: M::default(),
         };
         let cookie = bus
@@ -138,6 +147,18 @@ impl<M: Model> Follower<M> {
     /// Whether the owner is known and, if there is one, its objects read.
     pub fn ready(&self) -> bool {
         self.ready
+    }
+
+    /// How long until the objects are read again, while they could not be.
+    pub fn timeout(&self) -> Option<Duration> {
+        self.objects_again.as_ref().and_then(Retry::timeout)
+    }
+
+    /// Reads the objects again if they could not be read and it is time.
+    pub fn tick(&mut self, bus: &mut Bus) {
+        if self.objects_again.as_ref().is_some_and(Retry::due) {
+            self.read_objects(bus);
+        }
     }
 
     pub fn model(&self) -> &M {
@@ -201,6 +222,7 @@ impl<M: Model> Follower<M> {
                 Followed::Nothing
             }
             (Pending::Objects, Ok(values)) => {
+                self.objects_again = None;
                 self.model = M::default();
                 if let Some(objects) = values.first() {
                     for (path, interfaces) in objects.entries() {
@@ -213,8 +235,7 @@ impl<M: Model> Follower<M> {
                 Followed::Loaded
             }
             (Pending::Objects, Err(e)) => {
-                tracing::warn!("{}'s objects: {e}", self.service);
-                self.ready = true;
+                self.objects_failed(&e.to_string());
                 Followed::Loaded
             }
         }
@@ -232,22 +253,37 @@ impl<M: Model> Follower<M> {
         self.pending.retain(|(.., p)| matches!(p, Pending::Owner));
         self.model = M::default();
         self.ready = self.owner.is_none();
+        self.objects_again = None;
         if self.owner.is_some() {
-            match bus.call_async(
-                (&self.service, &self.manager, OBJECT_MANAGER),
-                "GetManagedObjects",
-                &[],
-                Wait::Default,
-            ) {
-                Ok(cookie) => self
-                    .pending
-                    .push((cookie, self.generation, Pending::Objects)),
-                Err(e) => {
-                    tracing::warn!("{}'s objects: {e}", self.service);
-                    self.ready = true;
-                }
-            }
+            self.read_objects(bus);
         }
         Followed::Owner(self.owner.clone())
+    }
+
+    /// Asks the owner for its objects.
+    fn read_objects(&mut self, bus: &mut Bus) {
+        match bus.call_async(
+            (&self.service, &self.manager, OBJECT_MANAGER),
+            "GetManagedObjects",
+            &[],
+            Wait::Default,
+        ) {
+            Ok(cookie) => {
+                if let Some(retry) = &mut self.objects_again {
+                    retry.began();
+                }
+                self.pending
+                    .push((cookie, self.generation, Pending::Objects));
+            }
+            Err(e) => self.objects_failed(&e.to_string()),
+        }
+    }
+
+    /// The objects could not be read: what is shown is empty, and they are
+    /// read again after the pause.
+    fn objects_failed(&mut self, why: &str) {
+        let retry = self.objects_again.get_or_insert_with(Retry::new);
+        tracing::warn!("{}'s objects: {why}{}", self.service, retry.failed());
+        self.ready = true;
     }
 }

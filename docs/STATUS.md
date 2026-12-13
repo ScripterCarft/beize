@@ -68,13 +68,20 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         fragt ein Abo (Geräte, WLAN, Helligkeit) immer wieder, nach 1 s bis 60 s wachsender Pause
         (ADR 0035); die Shell legt keins mehr beim Öffnen des Kontrollzentrums neu an. Smoke: der
         Gerätedienst geht samt Socket und kommt wieder, die Shell meldet die Kette erneut;
-        Gegenprobe (altes Aufgeben) im Unit-Test rot. **Offen:** Bluetooth und Medien bleiben
-        `None`, wenn der Bus einmal weg ist; `beize-systemd/src/follow.rs` liest nach gescheitertem
-        `GetManagedObjects` nie neu; Netzwerk und Ton ohne Neuverbindung (Ton fragt nur beim Öffnen
-        des Kontrollzentrums neu, `sound.again`). Richtig wie bei den Abos: neu fragen mit wachsender
-        Pause, ein Fehler ist ein Zustand mit Grund, nie „nichts da“. `boot-health` zählt nur `failed`
-        (eine Neustart-Schleife, eine nie gestartete Unit und die `@`-Instanzen der Dienste gelten
-        als gesund).
+        Gegenprobe (altes Aufgeben) im Unit-Test rot. **Teil 2 gebaut (13.12.):** die Regel steht
+        einmal in `beize_varlink::retry` (getestet); nach ihr verbinden sich auch Bluetooth und Medien
+        neu, wenn ihr Bus wegbrach (vorher für immer `None`), und `Follower` liest BlueZ' und iwds
+        Objekte nach gescheitertem `GetManagedObjects` wieder. Diese Wege haben keinen eigenen Test
+        (ein Bus müsste wegbrechen); getestet ist die Regel selbst. **Offen:** Netzwerk und Ton (Ton
+        fragt nur beim Öffnen des Kontrollzentrums neu, `sound.again`), ein Fehler als Zustand mit
+        Grund statt „nichts da“, und `boot-health`. **Vorschlag für `boot-health`** (entscheidet
+        über das Zurückrollen eines Updates, darum dem Besitzer vorlegen): heute zählt nur `failed`.
+        Neu ebenso schlecht: eine Unit der Liste in einer Neustart-Schleife (`activating`/
+        `auto-restart`) und eine, die nie lief, obwohl ihre Bedingung erfüllt war (`inactive` mit
+        `ConditionResult=yes`); eine wegen ihrer Bedingung übersprungene (etwa der Start-Bericht ohne
+        Test-Credential) bleibt gut. Test, der vorher rot ist: im Smoke `updates` ein Credential, das
+        eine Unit der Liste in die Neustart-Schleife schickt, wie heute `FAILING_NTP_CREDENTIAL`.
+        Fehlende Systembenutzer gehören zum Selbst-Heilen (Stufe 5 unten).
       - **Regel 4 – eine Quelle je Wert:** die Lautstärke liegt dreifach vor (`Sound`,
         `sound_now`, `volume_shown`) und wird von Hand abgeglichen; mit Regel 1.
    2. **Umsetzen** in dieser Reihenfolge (2 fertig, 3 zur Hälfte, dann 1, 4), je mit Test, der vor dem Fix rot
@@ -101,9 +108,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      Menü, relative-pointer und pointer-constraints für Spiele.
    - **Stufe 5:** Messbau 0.5.141 ausgewertet. Offen danach:
      - **Selbst heilen** (Besitzer 12.12.: keine stillen Fehler): `beize-boot-health` prüft, dass
-       jeder Benutzer aus `sysusers.d` existiert, legt fehlende an und sagt es im Journal; die
-       Shell fragt einen abgestürzten Dienst auf Abruf (Helligkeit, WLAN) mit wachsender Pause
-       neu statt aufzugeben; was nicht heilt, zeigt das Modul mit Grund, später als Mitteilung (C1).
+       jeder Benutzer aus `sysusers.d` existiert, legt fehlende an und sagt es im Journal (das
+       neu Fragen der Shell ist mit Regel 3 gebaut); was nicht heilt, zeigt das Modul mit Grund, später als Mitteilung (C1).
      - **Supervision Timeout upstream:** Antwort in Chen Zhangs Thread vorbereiten (`docs/upstream.md`),
        vorher BlueZ' `mgmt-tester`/`l2cap-tester` mit Patch 0005, neuer Testfall in `mgmt-tester`.
      Für den nächsten Messbau (`hw-test.sh` auf dem Messzweig): die drei Popup-Fehler (Punkt 0)

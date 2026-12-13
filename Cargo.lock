@@ -258,6 +258,7 @@ dependencies = [
 name = "beize-systemd"
 version = "0.1.0"
 dependencies = [
+ "beize-varlink",
  "rustix 1.1.6",
  "tracing",
 ]

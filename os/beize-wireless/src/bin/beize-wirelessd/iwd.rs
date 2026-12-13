@@ -142,7 +142,10 @@ impl Iwd {
     /// When `process` must run even if the socket shows nothing: zero while
     /// sd-bus holds messages it read already, or a call's timeout.
     pub fn timeout(&self) -> Option<Duration> {
-        self.bus.timeout()
+        [self.bus.timeout(), self.followed.timeout()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Whether iwd's owner is known and its objects read and ranked: what
@@ -155,6 +158,7 @@ impl Iwd {
     /// caller's calls. An error: the connection is gone.
     pub fn process(&mut self) -> Result<Vec<Reply>, String> {
         let mut theirs = Vec::new();
+        self.followed.tick(&mut self.bus);
         for event in self.bus.process()? {
             let event = match self.followed.handle(&mut self.bus, event) {
                 Handled::Took(Followed::Owner(_)) => {

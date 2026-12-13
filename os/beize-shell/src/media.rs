@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use beize_systemd::mpris::{Mpris, Playback, Press};
 use beize_ui::{IconFiles, MediaKey};
+use beize_varlink::retry::Retry;
 use tracing::{info, warn};
 
 /// What plays, as the control center shows it.
@@ -35,15 +36,19 @@ impl fmt::Display for Now {
 }
 
 pub struct Media {
+    /// The players on the session bus; none while the bus is not there,
+    /// asked again by Beize's rule for services (`beize_varlink::retry`).
     mpris: Option<Mpris>,
+    retry: Retry,
 }
 
 impl Media {
-    /// The players followed; without the session bus nothing ever plays,
-    /// which the journal says.
+    /// The players followed, from the first turn; without the session bus
+    /// nothing plays until it comes, which the journal says.
     pub fn new() -> Media {
         Media {
-            mpris: Mpris::new().inspect_err(|e| warn!("media: {e}")).ok(),
+            mpris: None,
+            retry: Retry::new(),
         }
     }
 
@@ -56,19 +61,46 @@ impl Media {
 
     /// When the bus must be looked at even if nothing arrives.
     pub fn timeout(&self) -> Option<Duration> {
-        self.mpris.as_ref().and_then(Mpris::timeout)
+        match &self.mpris {
+            Some(mpris) => mpris.timeout(),
+            None => self.retry.timeout(),
+        }
+    }
+
+    /// The control center opens: without the bus, asked at once.
+    pub fn ask_now(&mut self) {
+        self.retry.ask_now();
     }
 
     /// What the players said, if `ready` or due (as `Bluetooth::handle`):
     /// whether what is shown may have changed.
     pub fn handle(&mut self, ready: bool) -> bool {
+        if self.mpris.is_none() {
+            if !self.retry.due() {
+                return false;
+            }
+            return match Mpris::new() {
+                Ok(mpris) => {
+                    self.mpris = Some(mpris);
+                    self.retry.began();
+                    true
+                }
+                Err(e) => {
+                    warn!("media: {e}{}", self.retry.failed());
+                    false
+                }
+            };
+        }
         let due = self.timeout().is_some_and(|t| t.is_zero());
         let Some(mpris) = self.mpris.as_mut().filter(|_| ready || due) else {
             return false;
         };
         mpris.process().unwrap_or_else(|e| {
             // The session bus is gone, and the players with it.
-            warn!("media: {e}");
+            match self.retry.ended(true) {
+                Ok(()) => warn!("media: {e}; asked again"),
+                Err(pause) => warn!("media: {e}{pause}"),
+            }
             self.mpris = None;
             true
         })
