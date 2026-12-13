@@ -126,6 +126,10 @@ pub(crate) struct Shell {
     hud_shows: Motion,
     hud_until: std::time::Duration,
     redraw_hud: bool,
+    /// Made but not drawn yet: it fades in with its first frame.
+    hud_entering: bool,
+    /// Where its level glides once it has faded in.
+    hud_glide: Option<f64>,
     /// The pointer over it, and its knob faded in so far.
     hud_hover: bool,
     hud_x: f64,
@@ -276,6 +280,8 @@ impl Shell {
             hud_shows: Motion::new(0.0, 0.001),
             hud_until: std::time::Duration::ZERO,
             redraw_hud: false,
+            hud_entering: false,
+            hud_glide: None,
             hud_hover: false,
             hud_x: 0.0,
             hud_knob: Motion::new(0.0, 0.001),

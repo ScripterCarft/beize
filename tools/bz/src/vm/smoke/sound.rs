@@ -58,7 +58,8 @@ use anyhow::{Context, Result, ensure};
 
 use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
-    shell_count, wait_for_compositor_count, wait_for_compositor_line, wait_for_shell_count,
+    shell_count, shell_lines, wait_for_compositor_count, wait_for_compositor_line,
+    wait_for_shell_count,
 };
 use super::{Installed, radio};
 use crate::paths::Paths;
@@ -457,6 +458,31 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     say!(
         "  ok: the volume keys step by a sixteenth and mute, up unmutes, the level shown a \
          moment: {said}"
+    );
+    // One movement after the other (os/beize-shell `hud`): the display fades
+    // in from its first frame, not from when it was asked for – the
+    // compositor's answer takes a while –, and its slider glides only once
+    // it is in. Owner, 0.5.140: late, both at once, it jumped.
+    let lines = shell_lines(shell)?;
+    let faded = |prefix: &str| -> Vec<f64> {
+        lines
+            .iter()
+            .filter_map(|l| l.strip_prefix(prefix)?.parse().ok())
+            .collect()
+    };
+    let first = faded("level display: first frame, faded in ");
+    let glides = faded("level display: glides, faded in ");
+    ensure!(
+        !first.is_empty() && first.iter().all(|&f| f < 0.01),
+        "the level display should start faded out with its first frame: {first:?}"
+    );
+    ensure!(
+        !glides.is_empty() && glides.iter().all(|&f| f > 0.99),
+        "the slider should glide only once the level display is in: {glides:?}"
+    );
+    say!(
+        "  ok: the level display fades in from its first frame ({first:?}), its slider glides \
+         once it is in ({glides:?})"
     );
 
     // The sound tile, the fourth row below the network's, the Bluetooth's

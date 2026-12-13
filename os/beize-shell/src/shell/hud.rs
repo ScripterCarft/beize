@@ -50,6 +50,8 @@ impl Shell {
                     self.hud_hover = false;
                     self.hud_drag = false;
                     self.hud_knob.jump(0.0);
+                    self.hud_entering = true;
+                    self.hud_glide = None;
                 }
                 Err(e) => {
                     warn!("the level's display: {e}");
@@ -57,6 +59,18 @@ impl Shell {
                 }
             }
         }
+        self.redraw_hud = true;
+        // New, it starts with its first frame (`draw_hud`): fading in from
+        // the request, it would show up half faded in, the compositor's
+        // answer and the frame having taken that long.
+        if !self.hud_entering {
+            self.hud_appears(now);
+        }
+    }
+
+    /// It fades in or stays shown, the control center's button lit with
+    /// the device's symbol, its time starting now.
+    fn hud_appears(&mut self, now: std::time::Duration) {
         let spring = Spring::new(HUD_IN * self.slower, 0.0);
         self.hud_shows.to(1.0, spring, now);
         self.bar_symbol = self.hud_symbol();
@@ -146,6 +160,10 @@ impl Shell {
         let center = self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
         if center {
             self.hud_shows.jump(0.0);
+            self.hud_entering = false;
+        } else if self.hud_entering {
+            // Not drawn yet: its time has not started.
+            return;
         } else if self.hud_shows.target() > 0.0 && now >= self.hud_until {
             let spring = Spring::new(HUD_OUT * self.slower, 0.0);
             self.hud_shows.to(0.0, spring, now);
@@ -157,6 +175,11 @@ impl Shell {
             self.redraw_bar = true;
         }
         if self.hud_shows.target() == 0.0 && !self.hud_shows.moving() {
+            // A glide it held back: the slider is there at once.
+            if let Some(to) = self.hud_glide.take() {
+                let level = self.hud_level;
+                self.level_shown(level).jump(to);
+            }
             self.app.close(id);
             info!("level display gone");
             self.hud = None;
@@ -168,6 +191,7 @@ impl Shell {
     /// center's slider sets it.
     fn hud_slide(&mut self, x: f64) {
         let to = Hud::level_at(x);
+        self.hud_glide = None;
         match self.hud_level {
             Level::Volume => {
                 if to > 0.0 && self.sound_now.as_ref().is_some_and(|n| n.muted) {
@@ -190,7 +214,7 @@ impl Shell {
 
     /// When its time runs out: the turn must look then.
     pub(super) fn hud_timeout(&self) -> Option<std::time::Duration> {
-        (self.hud.is_some() && self.hud_shows.target() > 0.0)
+        (self.hud.is_some() && !self.hud_entering && self.hud_shows.target() > 0.0)
             .then(|| self.hud_until.saturating_sub(self.since.elapsed()))
     }
 
@@ -202,7 +226,20 @@ impl Shell {
             return Ok(());
         }
         let now = self.since.elapsed();
+        // Its first frame: now it fades in, and its time starts.
+        let first = self.hud_entering;
+        if first {
+            self.hud_entering = false;
+            self.hud_appears(now);
+        }
         let shown = self.hud_shows.at(now) as f32;
+        if first {
+            info!("level display: first frame, faded in {shown:.2}");
+        }
+        // Faded in: the level glides to where it changed to (`glide`).
+        if self.hud_glide.is_some() && self.hud_shows.target() == 1.0 && !self.hud_shows.moving() {
+            self.glide_held();
+        }
         let knob = self.hud_knob.at(now) as f32;
         let bubble = self.hud_bubble.at(now) as f32;
         let (value, muted, gliding) = match self.hud_level {
@@ -231,6 +268,7 @@ impl Shell {
         self.redraw_hud = self.hud_shows.moving()
             || self.hud_knob.moving()
             || self.hud_bubble.moving()
+            || self.hud_glide.is_some()
             || gliding;
         Ok(())
     }
