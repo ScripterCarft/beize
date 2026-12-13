@@ -59,6 +59,7 @@ use anyhow::{Context, Result, ensure};
 use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
     shell_count, wait_for_compositor_count, wait_for_compositor_line, wait_for_shell_count,
+    wait_for_shell_line,
 };
 use super::{Installed, radio};
 use crate::paths::Paths;
@@ -120,19 +121,19 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
     );
-    // polkit asks for the owner's password nine times: run0 to mount the
+    // polkit asks for the owner's password eleven times: run0 to mount the
     // test medium and bring up Bluetooth and Wi-Fi test devices, to call
     // the Wi-Fi service outside any session (`radio::wifi`), to slow udev
     // down for systemd-rfkill (`radio::switch_off`), to start the WPA3 access point
     // (`radio::wifi_changed`), to give Beize another Bluetooth key
-    // (`lost_key`), to release
+    // (`lost_key`), to stop the device service and start it again, to release
     // the sound card's driver, and to bind it again; and powering off for
     // the file system's error, the restart – the serial console's session is not the seat's active
     // one (the desktop on tty1 is), and logind's power-off asks such a
     // session for an administrator.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 9]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 11]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -259,6 +260,26 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
          and neither Bluetooth nor Wi-Fi: {said:?}"
     );
     say!("  ok: the shell sees the sound card up, a chip without a driver as such");
+
+    // The device service goes, its socket first, and comes again: the shell
+    // asks again with growing pauses until it answers (beize_varlink::
+    // follow), not only once the control center opens.
+    let chain = format!("devices: {}", said.join(", "));
+    let before = shell_count(shell, &chain)?;
+    let (status, lines) = shell.capture(
+        "run0 sh -c 'systemctl stop beize-devices.socket \
+         && systemctl stop \"beize-devices@*.service\"'",
+    )?;
+    ensure!(status == 0, "could not stop the device service: {lines:?}");
+    let failed = wait_for_shell_line(shell, |l| {
+        l.contains("the device service: ") && l.ends_with("asked again in 2 s")
+    })?;
+    let (status, lines) = shell.capture("run0 systemctl start beize-devices.socket")?;
+    ensure!(status == 0, "could not start the device service: {lines:?}");
+    wait_for_shell_count(shell, &chain, before + 1)?;
+    say!(
+        "  ok: the device service went and came again; the shell asked until it answered: {failed}"
+    );
 
     no_brightness(shell)?;
 

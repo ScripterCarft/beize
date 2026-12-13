@@ -474,6 +474,14 @@ gilt §6.3 auch hier: die Shell ist nur Oberfläche.
   selbst zurück (`CancelCheckAuthorization`, wie libpolkit). polkitd setzt keine eigene
   Frist. Dienste folgen iwd/BlueZ über `beize_systemd::follow` und ihre Clients einem Abo
   über `beize_varlink::follow::Following` – je ein Baustein.
+  **Ein Abo gibt nie auf** (Regel 3 aus dem Audit 13.12.): endet eins, das mindestens 10 s lief
+  (systemds `StartLimitIntervalSec`), wird sofort neu gefragt; fehlt der Dienst, verweigert er
+  oder endet er vor oder kurz nach der ersten Antwort, nach einer Pause von 1 s, die sich je
+  Fehlschlag bis 60 s verdoppelt (wie systemd Units neu startet). So kommt ein Dienst wieder,
+  sobald seine Hardware oder sein Systembenutzer da ist; ein kaputter kostet einen Aufruf je
+  Minute und läuft nicht ins Trigger-Limit seines Sockets. Öffnet der Mensch das Kontrollzentrum,
+  wird sofort gefragt, die Pause bleibt. Bis dahin zeigt die Shell kein WLAN und keine
+  Helligkeit, die Geräte-Kette bleibt, wie sie war; das Journal sagt, warum.
 - **Passwort ansehen:** iwd gibt Passphrasen über D-Bus nie heraus; die Netzdatei
   (`iwd.network(5)`, `[Security] Passphrase=`) ist zum Lesen durch den Verwalter gedacht.
   Nur dafür hat der Dienst `CAP_DAC_READ_SEARCH`, und er sieht vom Dateisystem nur

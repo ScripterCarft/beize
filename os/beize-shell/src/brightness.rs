@@ -13,6 +13,7 @@
 
 use std::fmt;
 use std::os::fd::BorrowedFd;
+use std::time::Duration;
 
 use beize_brightness::{Call, Connection, Screen, Watch};
 use tracing::{info, warn};
@@ -25,8 +26,8 @@ enum Asked {
 }
 
 pub struct Brightness {
-    /// The service's subscription; none without the service.
-    watch: Option<Watch>,
+    /// The service's subscription.
+    watch: Watch,
     /// The screen and its level as shown; none that can be set.
     screen: Option<Screen>,
     /// The control center is open, and its connection for calls.
@@ -52,9 +53,7 @@ impl fmt::Display for Brightness {
 impl Brightness {
     pub fn new() -> Brightness {
         Brightness {
-            watch: beize_brightness::watch()
-                .inspect_err(|e| warn!("the brightness service: {e}"))
-                .ok(),
+            watch: beize_brightness::watch(),
             screen: None,
             open: false,
             line: None,
@@ -65,7 +64,7 @@ impl Brightness {
 
     /// The connections to wait on until readable.
     pub fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        let watch = self.watch.as_ref().and_then(Watch::fd);
+        let watch = self.watch.fd();
         let line = self.line.as_ref().map(Connection::fd);
         [watch, line].into_iter().flatten().collect()
     }
@@ -76,17 +75,21 @@ impl Brightness {
         Some((f32::from(screen.value) / f32::from(screen.max)).clamp(0.0, 1.0))
     }
 
-    /// What the service said, if one of its connections was ready: whether
-    /// what the control center shows changed.
+    /// How long until the subscription is asked again, while it waits to.
+    pub fn timeout(&self) -> Option<Duration> {
+        self.watch.timeout()
+    }
+
+    /// What the service said; `ready` if the connection for calls was:
+    /// whether what the control center shows changed.
     pub fn handle(&mut self, ready: bool) -> bool {
-        if !ready {
-            return false;
-        }
         let before = self.screen.clone();
-        let first = self.watch.as_ref().is_some_and(|w| !w.delivered());
+        let first = !self.watch.delivered();
         self.watched();
-        self.answered();
-        let delivered = self.watch.as_ref().is_some_and(Watch::delivered);
+        if ready {
+            self.answered();
+        }
+        let delivered = self.watch.delivered();
         let changed = self.screen != before;
         if changed || (first && delivered) {
             info!("brightness: {self}");
@@ -94,21 +97,14 @@ impl Brightness {
         changed
     }
 
-    /// The subscription's news. One the service ended is asked again if it
-    /// had worked (`beize_varlink::follow`); one that never answered is
-    /// broken (the journal says why), and there is no slider.
+    /// The subscription's news. Until the service answers again
+    /// (`beize_varlink::follow`) there is no slider; the journal says why.
     fn watched(&mut self) {
-        let Some(watch) = &mut self.watch else {
-            return;
-        };
-        match watch.take() {
+        match self.watch.take() {
             Ok(Some(screens)) => self.screen = screens.into_iter().next(),
             Ok(None) => {}
             Err(e) => {
                 warn!("the brightness service: {e}");
-                if watch.fd().is_none() {
-                    self.watch = None;
-                }
                 self.screen = None;
             }
         }
@@ -183,14 +179,12 @@ impl Brightness {
     /// The control center opened or closed: opened, the level is read anew.
     pub fn browse(&mut self, open: bool) {
         self.open = open;
-        // A subscription that ended for good (the service failed to come
-        // back) is asked again as it opens: perhaps it is there now.
-        if open && self.watch.is_none() {
-            self.watch = beize_brightness::watch()
-                .inspect_err(|e| warn!("the brightness service: {e}"))
-                .ok();
+        if open {
+            self.watch.ask_now();
         }
-        if open && self.watch.is_some() && self.asked.is_none() {
+        // A monitor's own buttons tell nothing: the level is read anew. Until
+        // the subscription's first answer, that answer brings it.
+        if open && self.watch.delivered() && self.asked.is_none() {
             self.send(Asked::Level, &Call::Watch { more: false });
         }
         self.go_on();

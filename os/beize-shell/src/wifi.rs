@@ -35,6 +35,7 @@
 
 use std::fmt;
 use std::os::fd::BorrowedFd;
+use std::time::Duration;
 
 use beize_ui::dialog::{self, Dialog, Note};
 use beize_ui::field::Field;
@@ -126,8 +127,8 @@ struct Asking {
 }
 
 pub struct Wifi {
-    /// The service's subscription; none without the service.
-    watch: Option<Watch>,
+    /// The service's subscription.
+    watch: Watch,
     /// The Wi-Fi as the service last said it.
     said: beize_wireless::Wifi,
     /// The action under way, for its network, and the scan.
@@ -146,7 +147,7 @@ impl Wifi {
     /// the journal says.
     pub fn new() -> Wifi {
         Wifi {
-            watch: subscribe(),
+            watch: beize_wireless::watch(),
             said: beize_wireless::Wifi::default(),
             doing: None,
             scan: None,
@@ -156,18 +157,14 @@ impl Wifi {
         }
     }
 
-    /// The service's subscription, ended for good – the service was not
-    /// there yet, or failed –: asked again, perhaps it is there now (the
-    /// control center opens).
-    pub fn again(&mut self) {
-        if self.watch.is_none() {
-            self.watch = subscribe();
-        }
+    /// How long until the subscription is asked again, while it waits to.
+    pub fn timeout(&self) -> Option<Duration> {
+        self.watch.timeout()
     }
 
     /// The connections to wait on until readable.
     pub fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        let watch = self.watch.as_ref().and_then(Watch::fd);
+        let watch = self.watch.fd();
         let doing = self.doing.as_ref().map(|(_, _, r)| r.fd());
         let scan = self.scan.as_ref().map(Request::fd);
         let switching = self.switching.as_ref().map(|(_, _, r)| r.fd());
@@ -200,9 +197,8 @@ impl Wifi {
     /// What the service said, if one of its connections was `ready`, and
     /// the dialog's input: whether what the control center shows changed.
     pub fn handle(&mut self, app: &mut App, ready: bool, events: Option<Events>) -> bool {
-        let mut changed = false;
+        let mut changed = self.watched();
         if ready {
-            changed |= self.watched();
             changed |= self.done(app);
             if let Some(Some(outcome)) = self.scan.as_mut().map(Request::take) {
                 self.scan = None;
@@ -227,15 +223,11 @@ impl Wifi {
         changed
     }
 
-    /// The subscription's news. A subscription the service ended is asked
-    /// again if it had worked (`beize_varlink::follow`); one that never
-    /// answered is broken (the journal says why). Meanwhile there is no
-    /// Wi-Fi to show.
+    /// The subscription's news. Until the service answers again
+    /// (`beize_varlink::follow`) there is no Wi-Fi to show; the journal says
+    /// why.
     fn watched(&mut self) -> bool {
-        let Some(watch) = &mut self.watch else {
-            return false;
-        };
-        match watch.take() {
+        match self.watch.take() {
             Ok(Some(now)) => {
                 let changed = now != self.said;
                 self.said = now;
@@ -244,9 +236,6 @@ impl Wifi {
             Ok(None) => false,
             Err(e) => {
                 warn!("the Wi-Fi service: {e}");
-                if watch.fd().is_none() {
-                    self.watch = None;
-                }
                 self.said = beize_wireless::Wifi::default();
                 true
             }
@@ -392,10 +381,7 @@ impl Wifi {
             self.failed = None;
             return;
         }
-        // Ended for good (the service failed to come back): asked again.
-        if self.watch.is_none() {
-            self.watch = subscribe();
-        }
+        self.watch.ask_now();
         if self.scan.is_some() || !self.said.powered {
             return;
         }
@@ -555,12 +541,6 @@ fn radio_name(radio: Radio) -> &'static str {
         Radio::Wifi => "Wi-Fi",
         Radio::Bluetooth => "Bluetooth",
     }
-}
-
-fn subscribe() -> Option<Watch> {
-    beize_wireless::watch()
-        .inspect_err(|e| warn!("the Wi-Fi service: {e}"))
-        .ok()
 }
 
 /// The symbol for a signal of 0 to 4 bars (Phosphor's three arcs).

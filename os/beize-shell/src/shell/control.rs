@@ -21,26 +21,16 @@ const GLIDE: f64 = 0.25;
 
 impl Shell {
     /// The devices' chain as the device service sends it: the control center
-    /// gets the tiles for the hardware there. A subscription the service
-    /// ended is asked again if it had worked (`beize_varlink::follow`); one
-    /// that never answered is broken (the journal says why), and the chain
-    /// stays as it was.
-    pub(super) fn devices_changed(&mut self, turn: &Turn) {
-        let Some(watch) = &mut self.devices else {
-            return;
-        };
-        if !turn.devices_at.is_some_and(|i| turn.ready.contains(&i)) {
-            return;
-        }
-        let first = !watch.delivered();
-        let now = match watch.take() {
+    /// gets the tiles for the hardware there. Until the service answers
+    /// again (`beize_varlink::follow`) the chain stays as it was; the
+    /// journal says why.
+    pub(super) fn devices_changed(&mut self) {
+        let first = !self.devices.delivered();
+        let now = match self.devices.take() {
             Ok(Some(now)) => now,
             Ok(None) => return,
             Err(e) => {
                 warn!("the device service: {e}");
-                if watch.fd().is_none() {
-                    self.devices = None;
-                }
                 return;
             }
         };

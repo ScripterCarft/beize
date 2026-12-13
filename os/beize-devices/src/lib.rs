@@ -23,7 +23,6 @@
 
 use beize_varlink::follow::Following;
 use std::fmt;
-use std::io;
 use std::path::Path;
 
 use beize_varlink::json::{self, Json, Object};
@@ -254,12 +253,12 @@ fn device(object: Object) -> Option<Device> {
 /// stopped (`beize_varlink::follow`).
 pub type Watch = Following<Chain>;
 
-/// Subscribes at the service's socket.
-pub fn watch() -> io::Result<Watch> {
+/// Subscribes at the service's socket, with the first `take`.
+pub fn watch() -> Watch {
     watch_at(Path::new(SOCKET))
 }
 
-fn watch_at(socket: &Path) -> io::Result<Watch> {
+fn watch_at(socket: &Path) -> Watch {
     let call = format!("{{\"method\":\"{INTERFACE}.Watch\",\"parameters\":{{}},\"more\":true}}");
     Following::new(socket, call, MAX_REPLY, parse_reply)
 }
@@ -380,7 +379,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("io.beize.Devices");
         let listener = UnixListener::bind(&socket).unwrap();
-        let mut watch = watch_at(&socket).unwrap();
+        let mut watch = watch_at(&socket);
+        assert_eq!(watch.take(), Ok(None));
         let (mut service, _) = listener.accept().unwrap();
         let sent = beize_varlink::read_message(&mut service, MAX_CALL)
             .unwrap()

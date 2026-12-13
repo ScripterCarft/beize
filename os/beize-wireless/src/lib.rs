@@ -498,12 +498,12 @@ fn wifi(p: Object) -> Option<Wifi> {
 /// stopped (`beize_varlink::follow`).
 pub type Watch = Following<Wifi>;
 
-/// Subscribes at the service's socket.
-pub fn watch() -> io::Result<Watch> {
+/// Subscribes at the service's socket, with the first `take`.
+pub fn watch() -> Watch {
     watch_at(Path::new(SOCKET))
 }
 
-fn watch_at(socket: &Path) -> io::Result<Watch> {
+fn watch_at(socket: &Path) -> Watch {
     let call = message(&Call::Watch {
         more: true,
         oneway: false,
@@ -750,7 +750,8 @@ mod tests {
         let socket = dir.join("io.beize.Wireless");
         let listener = UnixListener::bind(&socket).unwrap();
 
-        let mut watch = watch_at(&socket).unwrap();
+        let mut watch = watch_at(&socket);
+        assert_eq!(watch.take(), Ok(None));
         let (mut service, _) = listener.accept().unwrap();
         let sent = beize_varlink::read_message(&mut service, MAX_CALL)
             .unwrap()
@@ -779,10 +780,10 @@ mod tests {
         beize_varlink::write_message(&mut service, &reply(&now, true)).unwrap();
         assert_eq!(watch.take(), Ok(Some(now)));
         assert!(watch.delivered());
-        // Stopped after it worked: it subscribes again.
+        // Stopped: an error says why; when it asks again is
+        // beize_varlink::follow's.
         drop(service);
         assert!(watch.take().is_err());
-        let (_again, _) = listener.accept().unwrap();
         drop(watch);
 
         let mut request = Request::at(&socket, &Call::Disconnect).unwrap();

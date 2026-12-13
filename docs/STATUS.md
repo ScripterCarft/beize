@@ -64,18 +64,20 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         `was.volume != is.volume`; `glide_or_set` kennt „bekannt“ nicht je Ausgang (ein neues
         Gerät gleitet vom alten Pegel); `sound/mod.rs` `follows()` errät neue Bluetooth-Karten;
         die Echo-Abwehr `own`; der Smoke `sound.rs` verlangt die Anzeige nach `pactl`.
-      - **Regel 3 – kein stilles Aufgeben: offen.** `beize-varlink/src/follow.rs` gibt ein Abo,
-        das nie antwortete, für immer auf (Helligkeit, WLAN, Geräte; so wirkt ein fehlender
-        Systembenutzer); Bluetooth und Medien bleiben `None`, wenn der Bus einmal weg ist;
-        `beize-systemd/src/follow.rs` liest nach gescheitertem `GetManagedObjects` nie neu;
-        Netzwerk und Ton ohne Neuverbindung; neu gefragt wird heute nur beim Öffnen des
-        Kontrollzentrums. Richtig: Neuverbindung mit wachsender Pause aus Ereignissen des Dienstes,
-        ein Fehler ist ein Zustand mit Grund, nie „nichts da“. `boot-health` zählt nur `failed`
+      - **Regel 3 – kein stilles Aufgeben: Teil 1 gebaut (13.12.).** `beize_varlink::follow`
+        fragt ein Abo (Geräte, WLAN, Helligkeit) immer wieder, nach 1 s bis 60 s wachsender Pause
+        (ADR 0035); die Shell legt keins mehr beim Öffnen des Kontrollzentrums neu an. Smoke: der
+        Gerätedienst geht samt Socket und kommt wieder, die Shell meldet die Kette erneut;
+        Gegenprobe (altes Aufgeben) im Unit-Test rot. **Offen:** Bluetooth und Medien bleiben
+        `None`, wenn der Bus einmal weg ist; `beize-systemd/src/follow.rs` liest nach gescheitertem
+        `GetManagedObjects` nie neu; Netzwerk und Ton ohne Neuverbindung (Ton fragt nur beim Öffnen
+        des Kontrollzentrums neu, `sound.again`). Richtig wie bei den Abos: neu fragen mit wachsender
+        Pause, ein Fehler ist ein Zustand mit Grund, nie „nichts da“. `boot-health` zählt nur `failed`
         (eine Neustart-Schleife, eine nie gestartete Unit und die `@`-Instanzen der Dienste gelten
         als gesund).
       - **Regel 4 – eine Quelle je Wert:** die Lautstärke liegt dreifach vor (`Sound`,
         `sound_now`, `volume_shown`) und wird von Hand abgeglichen; mit Regel 1.
-   2. **Umsetzen** in dieser Reihenfolge (2 fertig, dann 3, 1, 4), je mit Test, der vor dem Fix rot
+   2. **Umsetzen** in dieser Reihenfolge (2 fertig, 3 zur Hälfte, dann 1, 4), je mit Test, der vor dem Fix rot
       ist (Smoke: keine Anzeige beim Start der Sitzung, kein Regler nach dem ersten Bild,
       abgestürzter Dienst kommt wieder). Review-Regel aus CLAUDE.md für jeden Patch.
    3. **Messbau** mit allem davon; im Messskript die Anleitung je Teil vor der Frage zeigen (der
@@ -254,14 +256,24 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   schnelle Folgen zusammen. Vor einer Frage an PipeWire belegen, was ohne ihn passiert (Echo der
   eigenen SetAbsoluteVolume?).
 
-- **PipeWire, Bluetooth, einmal (13.12., Gate, Smoke `sound`):** 2,3 s nachdem der Smoke Bluetooth aus- und
+- **PipeWire, Bluetooth, zweimal (13.12., Smoke `sound`, auch auf dem Stand vor Regel 3):** 2,3 s nachdem der Smoke Bluetooth aus- und
   wieder einschaltete, warnte WirePlumber `spa.bluez5: device …: unexpected call, connected_profiles:00000004
   connected:0` (`bluez5-dbus.c` `device_connected` aus `spa_bt_device_add_profile` mit `BT_DEVICE_INIT`: ein
   Gerät hatte schon ein Profil verbunden, war aber noch nicht `added`; `-EINVAL`, das Gerät wird nicht
-  angelegt). In 95 Starts einmal; der Code der Änderung berührt den Weg nicht. Nicht belegt, welches Gerät
-  und welche Reihenfolge: das Journal des Nutzers einer roten Maschine ist über `bz debug` nicht lesbar.
-  Beim nächsten Mal: WirePlumber mit `spa.bluez5:4` im Smoke, dann upstream.
+  angelegt). Zweimal in fünf Läufen an diesem Tag, in den 95 Start-Logs davor nie; Beizes Code ist
+  nicht auf dem Weg. Welches Gerät und welche Reihenfolge, ist nicht belegt: gleich nach dem roten Lauf
+  das Journal mit `bz debug --machine smoke-sound` und `journalctl -b <Boot-ID>` lesen (jeder
+  `bz debug` ist ein neuer Start; der nächste Smoke installiert neu). Dann WirePlumber mit
+  `spa.bluez5:4` im Smoke, dann upstream.
 
+- **Bluetooth neu koppeln, Wettlauf (Smoke `sound` `lost_key`, 13.12. zweimal in sieben Läufen):**
+  bluetoothd verbindet nach dem neuen Schlüssel selbst Profile (44,068 s „Device Security Level
+  Changed“, A2DP/HFP-Versuche); 11 ms später ruft die Shell `Pair` („found again, pairing“), das nach
+  17 ms mit `org.bluez.Error.AuthenticationFailed` endet; die Gegenseite koppelt dann ohne Beizes
+  Dialog, und das Gerät ist verbunden. Der Smoke erwartet die zweite Frage und wird rot. Vermutlich
+  derselbe Weg wie beim AirPods-Fall („Pairing…“ blieb stehen). Richtig wäre: `Pair` erst, wenn
+  bluetoothd mit dem Gerät fertig ist, oder `AuthenticationFailed` bei laufender Verbindung als
+  „verbunden“ werten – mit Regel 3/4 ansehen. Logs: `~/scratch/lost-key-authfailed.log`.
 - **logind:** `session_stop()` wählt das Display neu und speichert nur die gehende Sitzung, nicht
   die neue (`logind-session.c` ~1033, systemd main); prüfen, ob es nach einem logind-Neustart
   falsch wird, dann upstream.

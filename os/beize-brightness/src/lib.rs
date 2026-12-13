@@ -162,8 +162,8 @@ fn message(call: &Call) -> String {
 /// The shell's subscription to the screens (`beize_varlink::follow`).
 pub type Watch = Following<Vec<Screen>>;
 
-/// Subscribes at the service's socket.
-pub fn watch() -> io::Result<Watch> {
+/// Subscribes at the service's socket, with the first `take`.
+pub fn watch() -> Watch {
     let call = message(&Call::Watch { more: true });
     Following::new(Path::new(SOCKET), call, MAX_REPLY, parse_reply)
 }

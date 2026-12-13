@@ -19,7 +19,6 @@ struct Turn {
     /// Which of `ready` are networkd's watches (its state files, the
     /// answer under way) and the device service's.
     network_at: (Option<usize>, Option<usize>),
-    devices_at: Option<usize>,
     /// Where libpulse's watches begin in `ready`, and how many.
     sound_at: (usize, usize),
     /// BlueZ' connection's watches: to read, and to write while it wants.
@@ -81,7 +80,7 @@ pub(crate) struct Shell {
     // The chain of sound, Bluetooth and Wi-Fi devices (ADR 0035 §6), as the
     // device service sends it; none until its first answer, and as it was
     // last without the service.
-    devices: Option<beize_devices::Watch>,
+    devices: beize_devices::Watch,
     chain: beize_devices::Chain,
     // Sound (ADR 0035 §5): libpulse on this loop; the sound as last said,
     // none without a server or an output; the slider dragged.
@@ -224,9 +223,7 @@ impl Shell {
         let minutes = clock::Minutes::new().map_err(|e| format!("the minute's timer: {e}"))?;
         let network_watch = network::Watch::new();
         // The chain comes with the service's first answer, in a turn.
-        let devices = beize_devices::watch()
-            .inspect_err(|e| warn!("the device service: {e}"))
-            .ok();
+        let devices = beize_devices::watch();
         let chain = beize_devices::Chain::default();
         let look = BarLook::from_environment();
         info!("menu bar {look:?}");
@@ -326,10 +323,9 @@ impl Shell {
                 *at = Some(watches.len() - 1);
             }
         }
-        let devices_at = self.devices.as_ref().and_then(|m| m.fd()).map(|fd| {
+        if let Some(fd) = self.devices.fd() {
             watches.push(Watch::Read(fd));
-            watches.len() - 1
-        });
+        }
         let sound_watches = self.sound.watches();
         let sound_at = (watches.len(), sound_watches.len());
         for (fd, wait) in sound_watches {
@@ -385,6 +381,9 @@ impl Shell {
             self.media.timeout(),
             auth_timeout,
             self.hud_timeout(),
+            self.devices.timeout(),
+            self.wifi.timeout(),
+            self.brightness.timeout(),
         ]
         .into_iter()
         .flatten()
@@ -415,7 +414,6 @@ impl Shell {
             wifi: self.wifi.window().map(|id| dispatched.take(id)),
             ready: std::mem::take(&mut dispatched.ready),
             network_at,
-            devices_at,
             sound_at,
             bluetooth_at,
             media_at,
@@ -429,7 +427,7 @@ impl Shell {
             return Err("the compositor closed a panel".into());
         }
         self.timers(&turn)?;
-        self.devices_changed(&turn);
+        self.devices_changed();
         self.sound_changed(&turn);
         self.bluetooth_changed(&mut turn);
         self.media_changed(&turn);
@@ -506,14 +504,7 @@ impl Shell {
             self.brightness.browse(browse);
             if browse {
                 self.sound.again();
-                self.wifi.again();
-                // The device service's subscription, ended for good: asked
-                // again, perhaps it is there now.
-                if self.devices.is_none() {
-                    self.devices = beize_devices::watch()
-                        .inspect_err(|e| warn!("the device service: {e}"))
-                        .ok();
-                }
+                self.devices.ask_now();
             }
         }
         self.draw()
