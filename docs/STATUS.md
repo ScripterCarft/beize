@@ -78,9 +78,9 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    - **Offen aus der Untersuchung 11.12.:**
      1. **Start**: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
         ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
-     2. **Upstream gesendet (12.12.), auf Antworten warten:** iwd-Serie (3 Patches, b4 im Zweig `sae-ask-again-v2`;
-        iwds testSAE grün, der neue Test ohne Fix rot), systemd-PRs #45396 `cryptsetup-recovery-key` und
-        #45397 `udev-wait-stale-db` (je ein Zweig auf main c25958a09f, ohne Warnung gebaut). Im Smoke beobachtet, nicht
+     2. **Upstream (Stand 13.12., Einzelheiten `docs/upstream.md`):** iwd v1 ohne Antwort, v2 (6 Patches)
+        fertig, beim Besitzer; #45396 nach dem Review-Bot behoben, wartet auf seinen Force-Push; #45397
+        ersetzt durch yuwatas #45405 (deckt unseren Fall ab). Im Smoke beobachtet, nicht
         Beizes Sache: iwds AP-Modus ließ nach Stop/Start das alte Passwort zu; ein bekanntes WPA3-Netz nimmt iwd
         nicht als WPA2. Echter Router beim Messbau: Handy-Hotspot mit WPA3, Passwort am Handy ändern.
      Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
@@ -93,8 +93,6 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
        neu statt aufzugeben; was nicht heilt, zeigt das Modul mit Grund, später als Mitteilung (C1).
      - **Supervision Timeout upstream:** Antwort in Chen Zhangs Thread vorbereiten (`docs/upstream.md`),
        vorher BlueZ' `mgmt-tester`/`l2cap-tester` mit Patch 0005, neuer Testfall in `mgmt-tester`.
-     - **iwd 0004/0005** (`~/upstream/vorgaenge/iwd-sae-ask-again/`): iwds Autotests laufen lassen,
-       dann dem Besitzer zum Senden vorlegen.
      Für den nächsten Messbau (`hw-test.sh` auf dem Messzweig):
      1. **AirPods neu koppeln mit verlorenem Schlüssel:** 0.5.140 hatte die Schlüssel noch. Erst in
         Beize das Gerät vergessen lassen geht nicht (gibt es noch nicht); also an den AirPods
