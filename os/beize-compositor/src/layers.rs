@@ -126,7 +126,13 @@ pub fn committed(state: &mut State, surface: &WlSurface) {
                 .and_then(|data| data.lock().ok().map(|d| d.initial_configure_sent))
                 .unwrap_or(true)
         });
-        if !initial_sent
+        let asked_anew = asked_anew(surface);
+        // The first configure; and an answer to every new request (size,
+        // anchor, margin), also one that changes nothing – a size larger
+        // than the screen is cut to it, as it was –, so the client knows
+        // which of its requests the size it has answers (Smithay's arrange
+        // configures only a changed size).
+        if (!initial_sent || asked_anew)
             && let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
         {
             layer.layer_surface().send_configure();
@@ -140,21 +146,70 @@ pub fn committed(state: &mut State, surface: &WlSurface) {
     overlay_opened(state, &output, surface);
 }
 
+/// What a panel's client asked for last: its size, anchor and margin.
+type Asked = (
+    smithay::utils::Size<i32, Logical>,
+    smithay::wayland::shell::wlr_layer::Anchor,
+    (i32, i32, i32, i32),
+);
+
+/// What a panel's client asked for, as last seen (`asked_anew`).
+struct LastAsked(std::sync::Mutex<Option<Asked>>);
+
+/// Whether the panel's client asked for something new with this commit;
+/// the first commit counts as new.
+fn asked_anew(surface: &WlSurface) -> bool {
+    use smithay::wayland::shell::wlr_layer::LayerSurfaceCachedState;
+    with_states(surface, |states| {
+        let asked = {
+            let mut cached = states.cached_state.get::<LayerSurfaceCachedState>();
+            let c = cached.current();
+            (
+                c.size,
+                c.anchor,
+                (c.margin.top, c.margin.right, c.margin.bottom, c.margin.left),
+            )
+        };
+        states
+            .data_map
+            .insert_if_missing_threadsafe(|| LastAsked(std::sync::Mutex::new(None)));
+        let Some(Ok(mut last)) = states.data_map.get::<LastAsked>().map(|l| l.0.lock()) else {
+            return true;
+        };
+        let anew = last.as_ref() != Some(&asked);
+        *last = Some(asked);
+        anew
+    })
+}
+
 /// Marks a panel whose first picture came.
 struct PanelShown;
 
 /// A panel's first picture: from now on it is on the screen and takes
 /// clicks – a shell started anew replaces the old panels so. Said once, for
-/// the tests' waits (`panel shown <namespace>`).
+/// the tests' waits (`panel shown <namespace>`), with the picture's size and
+/// the panel's place, in points: a test reads where it first showed from
+/// this line, without taking pictures of the screen.
 fn panel_shown(output: &Output, surface: &WlSurface) {
-    let has_picture =
-        with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false);
-    if !has_picture || !with_states(surface, |s| s.data_map.insert_if_missing(|| PanelShown)) {
+    let Some(drawn) = with_renderer_surface_state(surface, |s| s.surface_size()).flatten() else {
+        return;
+    };
+    if !with_states(surface, |s| s.data_map.insert_if_missing(|| PanelShown)) {
         return;
     }
     let map = layer_map_for_output(output);
     if let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL) {
-        info!("panel shown {}", layer.namespace());
+        let place = map.layer_geometry(layer).unwrap_or_default();
+        info!(
+            "panel shown {} {}x{} at {},{} in {}x{}",
+            layer.namespace(),
+            drawn.w,
+            drawn.h,
+            place.loc.x,
+            place.loc.y,
+            place.size.w,
+            place.size.h,
+        );
     }
 }
 
@@ -164,15 +219,14 @@ struct Opened;
 /// An overlay's first showing: one that takes the keyboard has it, and the
 /// pointer is over it now, so a click goes to it and not to what it hides.
 fn overlay_opened(state: &mut State, output: &Output, surface: &WlSurface) {
-    let (overlay, takes, switcher) = {
+    let (overlay, takes) = {
         let map = layer_map_for_output(output);
         match map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL) {
             Some(layer) => (
                 layer.layer() == Layer::Overlay,
                 layer.can_receive_keyboard_focus(),
-                layer.namespace() == "switcher",
             ),
-            None => (false, false, false),
+            None => (false, false),
         }
     };
     let shows = with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false);
@@ -187,8 +241,8 @@ fn overlay_opened(state: &mut State, output: &Output, surface: &WlSurface) {
         if crate::animation::is_dialog(surface) && state.shows() {
             state.animations.appear(surface);
         }
-        // Since 0.5.131 (the owner): the switcher fades in.
-        if switcher && state.shows() {
+        // The switcher (since 0.5.131, the owner), the level display.
+        if crate::animation::fades(surface).is_some() && state.shows() {
             state.animations.fade_in(surface);
         }
         if takes {

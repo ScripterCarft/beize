@@ -77,7 +77,7 @@ mod picture;
 mod reshape;
 mod window;
 
-pub use dialog::{centre, grows, is_dialog, mark_dialog, mark_grows};
+pub use dialog::{centre, fades, grows, is_dialog, mark_dialog, mark_fades, mark_grows};
 #[cfg(test)]
 use minimize::genie_unseen;
 use picture::scaled;
@@ -130,6 +130,8 @@ const SMALL: f64 = 0.94;
 /// The switcher and the snap preview fade in, without a scale: shown at
 /// once until 0.5.130, they felt hard (the owner on hardware).
 const FADE_IN: Spring = Spring::new(0.1, 0.0);
+/// A surface that fades (`fades`) goes as fast as a dialog.
+const FADE_OUT: Spring = DIALOG_CLOSE;
 /// Below half an 8-bit step of its opacity nothing more shows: there the
 /// motion ends. Its size moves less: 6 % of a window's half.
 const UNSEEN: f64 = 0.5 / 255.0;
@@ -260,6 +262,10 @@ struct GrowsMark;
 
 /// Marks a surface of the shell's as a dialog (`beize_shell_v1.dialog`).
 struct DialogMark;
+
+/// Marks a surface of the shell's as fading in, and out if it holds true
+/// (`beize_shell_v1.fades`); the shell may change that until it goes.
+struct FadesMark(std::sync::atomic::AtomicBool);
 
 struct Opening {
     window: Window,
@@ -686,15 +692,16 @@ impl Animations {
         self.preview.at(at).clamp(0.0, 1.0) as f32
     }
 
-    /// The switcher shows for the first time: it fades in.
+    /// A surface that fades (the switcher, the level display) shows for
+    /// the first time: it fades in.
     pub fn fade_in(&mut self, surface: &WlSurface) {
         if self.dialogs.iter().any(|d| d.surface == *surface) {
             return;
         }
-        info!("animation: switcher appears");
+        info!("animation: fades in");
         self.dialogs.push(Dialog {
             surface: surface.clone(),
-            what: "switcher",
+            what: "surface",
             small: 1.0,
             about: None,
             open: FADE_IN,

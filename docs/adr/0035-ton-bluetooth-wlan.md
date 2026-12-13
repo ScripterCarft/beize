@@ -256,6 +256,34 @@ die Firmware für sie.
   macOS. Ein Druck ist ein Sechzehntel, wie die 16 Stufen von macOS; lauter hebt Stumm auf.
   Gehaltene Tasten wiederholen noch nicht (der Compositor wiederholt keine Tasten; kommt mit
   der Rückmeldung). Die Rückmeldung auf dem Bildschirm gestaltet das Facelift.
+- **Wann die Lautstärke-Anzeige erscheint** (entschieden 13.12., gebaut mit Regel 1 aus
+  STATUS „Als Nächstes“ 0; Besitzer: nach der Ursache, nicht nach dem Wert; 0.5.141 zeigte sie beim Start der Sitzung, weil WirePlumber die gespeicherte Lautstärke
+  wiederherstellte und die Shell jede Änderung des Werts zeigte):
+  - **Die Regel:** Sie erscheint, wenn sich die Lautstärke oder Stumm der gewählten Ausgabe
+    ändert und die Änderung **vom Nutzer gewollt** ist – außer er zieht gerade an Beizes Regler.
+    Dazu die Tasten selbst, auch an der Grenze (100 % und lauter), wie macOS. Nie für einen
+    Anfangswert: der erste Wert eines Geräts ist keine Änderung.
+  - **Woher „vom Nutzer gewollt“ kommt:** aus PipeWire selbst. Jede Route eines Geräts trägt
+    `save` – „vom Nutzer verlangt, der Session-Manager soll es speichern“; WirePlumber speichert
+    genau deshalb nur solche Änderungen (`state-routes.lua`). Gesetzt wird es von den Tasten eines
+    Bluetooth-Geräts über AVRCP (`bluez5-device.c`: „changes from the headset as requested by the
+    user“) und von jeder App über `pipewire-pulse` (`pulse-server.c`); nicht gesetzt vom
+    Wiederherstellen (`apply-routes.lua`, `state-routes.lua`) und vom Stummschalten beim
+    Umstecken (`automute-alsa-routes.lua`). Kein Patch, kein Raten über Zeit oder Werte.
+    Vorbild ist Androids `FLAG_SHOW_UI`: wer die Lautstärke ändert, sagt, ob sie gezeigt wird.
+  - **Ein Ort:** `save` liest nur das Ton-Modell der Shell. Es meldet der Oberfläche eine
+    Änderung der Lautstärke mit „vom Nutzer gewollt: ja/nein“; woraus das abgeleitet ist, sieht
+    die Oberfläche nicht. Kommt später eine bessere Quelle (etwa ein eigenes Signal von BlueZ),
+    ändert sich nur diese eine Ableitung.
+  - **Weg:** über das Pulse-Protokoll ist `save` nicht zu sehen. Die Shell liest dafür die
+    Routen der Geräte zusätzlich direkt bei PipeWire, nur lesend; alles andere bleibt bei
+    libpulse (oben). Apps ändert das nichts. Ob über `pipewire-rs` oder eigene FFI wie bei
+    libpulse, entscheidet der Bau (libpipewires Aufrufe sind großteils Makros und Inline-
+    Funktionen; `pipewire-rs` braucht bindgen im Buildroot) – mit Abwägung hier nachgetragen.
+  - **Lücke:** Drehknöpfe, die ihren Wert über den ALSA-Mixer melden, setzen `save` nicht
+    (`alsa-acp-device.c` nimmt es vom Anschluss); dort erscheint die Anzeige nicht. Viele Knöpfe
+    senden Medientasten (dann zeigen es die Tasten) oder regeln analog (dann sieht kein System
+    etwas). Nicht prüfbar beim Besitzer (kein solches Gerät).
 - **Medien über MPRIS** (`beize-systemd::mpris`, Sitzungsbus): Die Shell folgt den Namen
   `org.mpris.MediaPlayer2.*` und liest je Spieler einmal alles, danach nur `PropertiesChanged`;
   einen ObjectManager wie bei BlueZ kennt MPRIS nicht. Gezeigt wird, wer zuletzt zu spielen

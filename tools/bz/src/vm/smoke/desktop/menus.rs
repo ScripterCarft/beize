@@ -274,7 +274,7 @@ pub(super) fn app_menus(
     let before = said(before);
     let drawn = "ready: menu bar and dock drawn";
     let ready = shell_count(shell, drawn)?;
-    let bars = compositor_count(shell, "panel shown menu-bar")?;
+    let bars = compositor_count(shell, "panel shown menu-bar .*")?;
     shell.capture("systemctl --user kill -s KILL beize-shell.service")?;
     let mut now = before;
     let deadline = Instant::now() + DEADLINE;
@@ -296,7 +296,7 @@ pub(super) fn app_menus(
     // Until the new bar's first picture the compositor shows the old
     // panels, which hear no click.
     wait_for_shell_count(shell, drawn, ready + 1)?;
-    wait_for_compositor_count(shell, "panel shown menu-bar", bars + 1)?;
+    wait_for_compositor_count(shell, "panel shown menu-bar .*", bars + 1)?;
     system_menus(shell, machine, qmp, screen, places(5)?)
 }
 

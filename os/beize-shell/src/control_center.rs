@@ -417,26 +417,23 @@ impl Hud {
         Slider::of(Level::Brightness, Hud::tile()).level_at(x as f32)
     }
 
-    /// Its glass, `shown` faded in.
-    pub fn glass(shown: f32) -> Glass {
+    /// Its glass; the compositor fades it with the tile (`fades`).
+    pub fn glass() -> Glass {
         Glass {
-            shapes: vec![GlassShape {
-                opacity: shown.clamp(0.0, 1.0),
-                ..GlassShape::new(Hud::tile(), tokens::RADIUS_SURFACE, true)
-            }],
+            shapes: vec![GlassShape::new(Hud::tile(), tokens::RADIUS_SURFACE, true)],
             density: Density::Dense,
             shadow: Shadow::Resting,
         }
     }
 
     /// The device `name` – the volume's, else the screen's brightness –
-    /// at `value`, 0 to 1, muted or not; `shown` faded in, its knob
-    /// `knob` and the number above it `bubble`.
+    /// at `value`, 0 to 1, muted or not; its knob `knob` shown and the
+    /// number above it `bubble`.
     pub fn draw(
         text: &mut Text,
         (level, name): (Level, &str),
         (value, muted): (f32, bool),
-        (shown, knob, bubble): (f32, f32, f32),
+        (knob, bubble): (f32, f32),
         appearance: Appearance,
     ) -> Scene {
         let p = tokens::palette(appearance);
@@ -448,7 +445,6 @@ impl Hud {
             w: w as f32,
             h: h as f32,
         });
-        let start = scene.len();
         let r = Hud::tile();
         let name = fitted(
             text,
@@ -483,7 +479,6 @@ impl Hud {
             (value, fill, Some(bubble)),
             (&p, fade(ON_ACCENT, knob), after),
         );
-        scene.fade_since(start, shown);
         scene
     }
 }

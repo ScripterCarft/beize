@@ -14,13 +14,10 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   EDID 384 Bytes (3 Blöcke) über DP-1, nichts fehlt – Antwort an Dave steht aus (`docs/upstream.md`).
   **AirPods neu koppeln mit verlorenem Schlüssel** (an den AirPods zurückgesetzt): Zeile blieb unter
   „My Devices“ mit „Pairing…“, dann verbunden; die Anleitung im Skript nannte Escape zu spät.
-  AVRCP: 51 `EVENT_VOLUME_CHANGED` gezählt. **Nicht behoben, Messbau zeigte es:**
-  (1) Die Lautstärke-Anzeige blitzt beim Erscheinen ~3 cm tiefer auf und steht dann ohne Einblenden
-  oben – obwohl das Journal `first frame, faded in 0.00` sagt (der Fix aus 0.5.140 prüfte nur die
-  Deckkraft, nicht den Ort). (2) Sie erscheint beim Start der Sitzung von selbst (Journal 21 s
-  `level display: Volume shown`): `shell/control.rs` zeigt sie bei jeder Änderung des gelesenen
-  Werts, auch wenn WirePlumber die gespeicherte Lautstärke wiederherstellt. (3) Beim ersten Öffnen
-  des Kontrollzentrums kam ein Regler erst nach dem Öffnen. Alle drei: „Als Nächstes“, Punkt 0.
+  AVRCP: 51 `EVENT_VOLUME_CHANGED` gezählt. Der Messbau zeigte drei Fehler der Lautstärke-Anzeige
+  und des Kontrollzentrums; (1) „blitzt ~3 cm tiefer auf, dann ohne Einblenden“ ist behoben
+  (Regel 2 unten: ihr erstes Bild entstand vor dem Configure in 800×600), (2) „erscheint beim
+  Start der Sitzung“ und (3) „ein Regler kam nach dem Öffnen“ sind offen (Regeln 1 und 3).
   Weggehen weiter nicht gemessen (am Platz des Besitzers überall Empfang).
 - **Fertig und auf Hardware abgenommen:** Animationen (ADR 0032, Werte von 0.5.131),
   Anmeldedialog (ADR 0031), Fokus (ADR 0030), Einrasten (0.5.134), Glas (B3.1, 0.5.133),
@@ -49,31 +46,38 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
 0. **Auftrag für den nächsten Chat (Besitzer 13.12.): Stufe 1 ganz fertig, von den Ursachen her.**
    Nicht Fehler einzeln flicken, sondern die wenigen Regeln finden, die einmal richtig umgesetzt viele
    Fehler unmöglich machen (Kettenreaktion): Beize soll stabil laufen, weil der Code es so vorgibt.
-   1. **Erst suchen, nichts ändern:** ein Agent durchsucht Shell, Compositor und Dienste nach jeder
-      Stelle eines dieser Muster und belegt jede mit Datei:Zeile und einem Ablauf, der schiefgeht:
-      - *Ereignis aus Wertänderung erraten* – `shell/control.rs` `show_hud` bei `was.volume !=
-        is.volume`; zeigte die Lautstärke-Anzeige beim Start (0.5.141, Journal 21 s). Richtig: nur
-        eine Ursache löst aus (Lautstärke-Taste, AVRCP-Meldung der AirPods; vorher klären, woran
-        Beize die erkennt, Kandidat `MediaTransport1.Volume` in BlueZ, und ob Beizes eigenes Setzen
-        sie auch ändert); der erste Wert eines Geräts ist neu, nicht geändert. Vorbild Android
-        (`FLAG_SHOW_UI` je Aufrufer), GNOME (Anzeige im Code der Taste).
-      - *Popup zeigt sich vor seinem fertigen Bild oder blendet sich selbst ein* – Dialoge und
-        Wechsler blendet der Compositor ein (`animation::appear`, `fade_in`), die Lautstärke-Anzeige
-        sich selbst (`hud_entering`, `hud_shows`); sie blitzt ~3 cm tiefer auf und steht dann ohne
-        Einblenden oben; das Kontrollzentrum zeigt sich vor seinen Werten (ein Regler kam nach).
-        Richtig: ein Popup erscheint erst mit vollständigem ersten Bild (echte Werte, Ort steht),
-        das Einblenden macht immer der Compositor. Woher das tiefe Bild kommt, in der VM Bild für
-        Bild belegen, bevor es behoben wird.
-      - *Stille Fehler und Aufgeben* – Dienst stürzt ab und die Shell fragt nie wieder,
-        fehlender Systembenutzer, `boot-health` scheitert ohne dass es jemand erfährt (siehe
-        „Selbst heilen“ unten und „Offen aus der Untersuchung 11.12.“).
-      - Weitere Muster, die der Agent dabei findet, mit Beleg.
-      Ergebnis: eine Liste Regel → alle Stellen → was dadurch wegfällt. Dem Besitzer vorlegen.
-   2. **Dann umsetzen**, Regel für Regel (Agent oder selbst), je mit Test, der vor dem Fix rot ist
-      (Smoke: keine Anzeige beim Start der Sitzung, kein Bild außerhalb des Orts, kein Regler nach
-      dem ersten Bild, abgestürzter Dienst kommt wieder); Sonderwege und Flicken, die die Regel
-      überflüssig macht, fallen weg (etwa die eigene Einblendung der Lautstärke-Anzeige, Fix aus
-      0.5.140). Review-Regel aus CLAUDE.md für jeden Patch.
+   1. **Gesucht (13.12., Audit eines Agenten, am Quelltext nachgeprüft), vier Regeln:**
+      - **Regel 2 – erstes Bild vollständig, Einblenden nur durch den Compositor: gebaut (13.12.).**
+        Beize UI gibt eine Fläche erst nach ihrem Configure frei, nach einem Verschieben oder einer
+        neuen Größe erst nach dem Configure, das darauf antwortet (`wl_display.sync`); der
+        Compositor trennt einen Client, der vorher zeichnet, und beantwortet jede neue Anfrage
+        eines Panels. `beize_shell_v1.fades` statt Namens-Erkennung und eigener Einblendung
+        (ADR 0032). Weggefallen: `bar_shown`, `dock_shown`, `open_moved`, `configured` der
+        Dialoge, die eigene Einblendung der Anzeige samt Fix aus 0.5.140. Smoke prüft die Zeile
+        `panel shown level 340x88 at 920,32`; Gegenprobe ohne die Regel rot (Protokollfehler).
+        Offen daraus: das Kontrollzentrum öffnet vor seinen Werten (`shell.rs` startet
+        `brightness.browse`, `sound.again`, `wifi.again` erst nach `open_next`) – mit Regel 3.
+      - **Regel 1 – nur eine Ursache löst aus: entschieden, nicht gebaut.** Die Anzeige erscheint
+        bei einer vom Nutzer gewollten Änderung (PipeWires `save` an der Route), nie beim
+        Wiederherstellen oder für einen Anfangswert; die Tasten zeigen sie selbst, auch an der
+        Grenze. Abgeleitet an einer Stelle im Ton-Modell (ADR 0035 §5). Stellen: `control.rs`
+        `was.volume != is.volume`; `glide_or_set` kennt „bekannt“ nicht je Ausgang (ein neues
+        Gerät gleitet vom alten Pegel); `sound/mod.rs` `follows()` errät neue Bluetooth-Karten;
+        die Echo-Abwehr `own`; der Smoke `sound.rs` verlangt die Anzeige nach `pactl`.
+      - **Regel 3 – kein stilles Aufgeben: offen.** `beize-varlink/src/follow.rs` gibt ein Abo,
+        das nie antwortete, für immer auf (Helligkeit, WLAN, Geräte; so wirkt ein fehlender
+        Systembenutzer); Bluetooth und Medien bleiben `None`, wenn der Bus einmal weg ist;
+        `beize-systemd/src/follow.rs` liest nach gescheitertem `GetManagedObjects` nie neu;
+        Netzwerk und Ton ohne Neuverbindung; neu gefragt wird heute nur beim Öffnen des
+        Kontrollzentrums. Richtig: Neuverbindung mit wachsender Pause aus Ereignissen des Dienstes,
+        ein Fehler ist ein Zustand mit Grund, nie „nichts da“. `boot-health` zählt nur `failed`
+        (eine Neustart-Schleife, eine nie gestartete Unit und die `@`-Instanzen der Dienste gelten
+        als gesund).
+      - **Regel 4 – eine Quelle je Wert:** die Lautstärke liegt dreifach vor (`Sound`,
+        `sound_now`, `volume_shown`) und wird von Hand abgeglichen; mit Regel 1.
+   2. **Umsetzen** in dieser Reihenfolge (2 fertig, dann 3, 1, 4), je mit Test, der vor dem Fix rot
+      ist (Smoke: keine Anzeige beim Start der Sitzung, kein Regler nach dem ersten Bild,
+      abgestürzter Dienst kommt wieder). Review-Regel aus CLAUDE.md für jeden Patch.
    3. **Messbau** mit allem davon; im Messskript die Anleitung je Teil vor der Frage zeigen (der
       Besitzer sah „Escape“ zu spät). Danach ist Stufe 1 fertig, weiter mit Punkt 2.
 
@@ -249,6 +253,14 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   volume support“ (80f6ddf52, 2021), ohne Begründung in Nachricht oder Code; vermutlich fasst er
   schnelle Folgen zusammen. Vor einer Frage an PipeWire belegen, was ohne ihn passiert (Echo der
   eigenen SetAbsoluteVolume?).
+
+- **PipeWire, Bluetooth, einmal (13.12., Gate, Smoke `sound`):** 2,3 s nachdem der Smoke Bluetooth aus- und
+  wieder einschaltete, warnte WirePlumber `spa.bluez5: device …: unexpected call, connected_profiles:00000004
+  connected:0` (`bluez5-dbus.c` `device_connected` aus `spa_bt_device_add_profile` mit `BT_DEVICE_INIT`: ein
+  Gerät hatte schon ein Profil verbunden, war aber noch nicht `added`; `-EINVAL`, das Gerät wird nicht
+  angelegt). In 95 Starts einmal; der Code der Änderung berührt den Weg nicht. Nicht belegt, welches Gerät
+  und welche Reihenfolge: das Journal des Nutzers einer roten Maschine ist über `bz debug` nicht lesbar.
+  Beim nächsten Mal: WirePlumber mit `spa.bluez5:4` im Smoke, dann upstream.
 
 - **logind:** `session_stop()` wählt das Display neu und speichert nur die gehende Sitzung, nicht
   die neue (`logind-session.c` ~1033, systemd main); prüfen, ob es nach einem logind-Neustart

@@ -118,6 +118,18 @@ impl App {
         }
     }
 
+    /// The shell's window `id` fades in with its first frame, and with
+    /// `out` fades out when closed – the compositor fades it, never the
+    /// app (the switcher, the level display). Before its first content.
+    pub fn mark_fades(&mut self, id: WindowId, out: bool) {
+        if let (Some(wl), Some(desktop)) = (
+            self.state.surface(id).map(|s| s.wl.clone()),
+            &self.state.desktop,
+        ) {
+            desktop.fades(&wl, out);
+        }
+    }
+
     /// While `hold`, a press outside the shell's grabbing popup `id` does
     /// not close it: it is taken, and `take_pressed_outside` says so (the
     /// control center's module goes back to its grid, as macOS').

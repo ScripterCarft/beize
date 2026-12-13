@@ -404,8 +404,8 @@ pub(super) use self::gallery::{control_center_pictures, gallery};
 pub(super) use self::glass::{BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE};
 pub(super) use self::menus::bar_buttons;
 pub(super) use self::wait::{
-    compositor_count, shell_count, shell_lines, wait_for_compositor_count,
-    wait_for_compositor_line, wait_for_shell_count, wait_for_shell_line,
+    compositor_count, shell_count, wait_for_compositor_count, wait_for_compositor_line,
+    wait_for_shell_count, wait_for_shell_line,
 };
 
 pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {

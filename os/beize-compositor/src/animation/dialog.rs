@@ -63,6 +63,29 @@ pub fn mark_dialog(surface: &WlSurface) {
     });
 }
 
+/// `surface` fades in, and out too with `out` (`beize_shell_v1.fades`).
+pub fn mark_fades(surface: &WlSurface, out: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    with_states(surface, |states| {
+        states
+            .data_map
+            .insert_if_missing_threadsafe(|| FadesMark(AtomicBool::new(out)));
+        if let Some(mark) = states.data_map.get::<FadesMark>() {
+            mark.0.store(out, Ordering::Relaxed);
+        }
+    });
+}
+
+/// Whether `surface` fades in: none if not, else whether it fades out too.
+pub fn fades(surface: &WlSurface) -> Option<bool> {
+    with_states(surface, |states| {
+        states
+            .data_map
+            .get::<FadesMark>()
+            .map(|m| m.0.load(std::sync::atomic::Ordering::Relaxed))
+    })
+}
+
 pub fn is_dialog(surface: &WlSurface) -> bool {
     with_states(surface, |states| {
         states.data_map.get::<DialogMark>().is_some()
@@ -170,6 +193,8 @@ impl Animations {
 
     /// A dialog closed at `place`: its content drawn into `picture`, its
     /// glass's `ghost`, its buffers `kept` until the picture is drawn.
+    /// A dialog shrinks as it fades; a surface that only fades (`faded`)
+    /// keeps its size.
     pub fn close_dialog(
         &mut self,
         picture: Picture,
@@ -177,13 +202,19 @@ impl Animations {
         from: Option<Motion>,
         place: Rectangle<i32, Logical>,
         kept: Vec<Held>,
+        faded: bool,
     ) {
-        info!("animation: dialog closes");
+        let (what, small, spring) = if faded {
+            ("surface", 1.0, FADE_OUT)
+        } else {
+            ("dialog", SMALL, DIALOG_CLOSE)
+        };
+        info!("animation: {what} closes");
         self.dialogs_closing.push(DialogClosing {
-            what: "dialog",
-            small: SMALL,
+            what,
+            small,
             about: None,
-            spring: DIALOG_CLOSE,
+            spring,
             shown: from.unwrap_or_else(|| Motion::new(1.0, UNSEEN)),
             started: false,
             picture,

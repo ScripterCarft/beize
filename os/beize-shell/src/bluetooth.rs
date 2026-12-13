@@ -180,7 +180,6 @@ struct Asking {
     name: String,
     window: WindowId,
     dialog: Dialog,
-    configured: bool,
     redraw: bool,
 }
 
@@ -435,7 +434,7 @@ impl Bluetooth {
         let Some(asking) = &mut self.asking else {
             return Ok(());
         };
-        if !(asking.configured && asking.redraw && app.ready(asking.window)) {
+        if !(asking.redraw && app.ready(asking.window)) {
             return Ok(());
         }
         asking.redraw = false;
@@ -633,7 +632,6 @@ impl Bluetooth {
                         name,
                         window,
                         dialog,
-                        configured: false,
                         redraw: false,
                     });
                 }
@@ -649,7 +647,6 @@ impl Bluetooth {
         let Some(asking) = &mut self.asking else {
             return;
         };
-        asking.configured |= events.configured;
         asking.redraw |= events.configured;
         let mut reply = events.closed.then_some(Reply::Cancel);
         let size = app.size(asking.window);
@@ -668,9 +665,7 @@ impl Bluetooth {
                                 error: true,
                             }));
                             let size = asking.dialog.size(app.text());
-                            if size != app.size(asking.window) {
-                                app.set_panel_size(asking.window, size);
-                            }
+                            app.set_panel_size(asking.window, size);
                             asking.redraw = true;
                         }
                     }

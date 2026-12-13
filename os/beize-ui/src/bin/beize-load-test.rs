@@ -86,7 +86,6 @@ fn options() -> Result<Options, String> {
 struct Load {
     id: WindowId,
     index: u32,
-    configured: bool,
     drawn: Vec<Instant>,
 }
 
@@ -103,7 +102,6 @@ fn run() -> Result<(), String> {
         windows.push(Load {
             id,
             index,
-            configured: false,
             drawn: Vec::new(),
         });
     }
@@ -122,14 +120,13 @@ fn run() -> Result<(), String> {
             if events.closed {
                 return Err(format!("window {} was closed", window.index));
             }
-            window.configured |= events.configured;
         }
         let t = start.elapsed().as_secs_f32();
         let count = windows.len();
         let mut drew = false;
         for n in 0..count {
             let window = &mut windows[(first + n) % count];
-            if !(window.configured && app.ready(window.id)) {
+            if !app.ready(window.id) {
                 continue;
             }
             drew = true;

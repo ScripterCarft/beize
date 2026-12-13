@@ -341,7 +341,6 @@ impl Shell {
                 self.close_menu();
                 return;
             }
-            self.open_moved = true;
         }
         self.app.set_input(id, Some(&self.control_center.input()));
         self.redraw_open = true;
@@ -517,25 +516,16 @@ impl Shell {
 
     /// A slider's level is `to` now: shown there at once while dragged or
     /// while the control center is closed, else it glides there from where
-    /// it shows (macOS 26's sound slider, moved by the keys). While the
-    /// level display still fades in, it shows the level it had and glides
-    /// once it is in (`hud`): one movement after the other.
+    /// it shows (macOS 26's sound slider, moved by the keys); the level
+    /// display's too once it is on the screen – before, it comes with the
+    /// level as it is: one movement after the other (owner, 0.5.140).
     pub(super) fn glide(&mut self, level: Level, to: Option<f32>) {
         let Some(to) = to.map(f64::from) else {
             return;
         };
         let center = self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
-        let hud = self.hud.is_some() && self.hud_level == level;
+        let hud = self.hud_seen() && self.hud_level == level;
         let at_once = !(center || hud) || self.drag == Some(level);
-        let fading_in = hud
-            && !center
-            && (self.hud_entering || self.hud_shows.target() < 1.0 || self.hud_shows.moving());
-        if !at_once && fading_in {
-            self.hud_glide = Some(to);
-            self.redraw_hud = true;
-            return;
-        }
-        self.hud_glide = None;
         let (spring, now) = (Spring::new(GLIDE * self.slower, 0.0), self.since.elapsed());
         let shown = self.level_shown(level);
         if at_once {
@@ -543,20 +533,8 @@ impl Shell {
         } else if shown.target() != to {
             shown.to(to, spring, now);
             self.redraw_open = true;
-            if hud && !center {
-                self.redraw_hud = true;
-                self.hud_glides(now);
-            }
+            self.redraw_hud |= hud && !center;
         }
-    }
-
-    /// The journal: how far the level display had faded in as its slider
-    /// began to glide – all the way (`glide`).
-    fn hud_glides(&mut self, now: std::time::Duration) {
-        info!(
-            "level display: glides, faded in {:.2}",
-            self.hud_shows.at(now)
-        );
     }
 
     /// As `glide`, but a level not known before – the first the service
@@ -573,17 +551,6 @@ impl Shell {
         match level {
             Level::Volume => &mut self.volume_shown,
             Level::Brightness => &mut self.brightness_shown,
-        }
-    }
-
-    /// A glide held back while the level display faded in: now.
-    pub(super) fn glide_held(&mut self) {
-        if let Some(to) = self.hud_glide.take() {
-            let (spring, now) = (Spring::new(GLIDE * self.slower, 0.0), self.since.elapsed());
-            let level = self.hud_level;
-            self.level_shown(level).to(to, spring, now);
-            self.redraw_hud = true;
-            self.hud_glides(now);
         }
     }
 

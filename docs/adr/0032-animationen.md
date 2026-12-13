@@ -269,6 +269,26 @@ Elements. Smithays Schadensverfolgung sah deshalb eine Änderung nur der Deckkra
 der Rauch blieb im letzten Schritt des Einblendens stehen (295 Pixel um 1 daneben). Jetzt meldet
 das Glas sie, wie der Schatten.
 
+**Einblenden macht immer der Compositor (13.12.):** Eine Fläche der Shell blendet sich nie
+selbst ein oder aus. Sie sagt vor ihrem ersten Inhalt, wie sie erscheint, je mit einer Anfrage:
+`dialog`, `grows` oder `fades` (`in`: der Umschalter, geht sofort wie bei macOS; `in_out`: die
+Lautstärke-Anzeige, blendet beim Schließen aus wie bei macOS). Früher erkannte der Compositor den
+Umschalter an seinem Namen, und die Lautstärke-Anzeige blendete sich selbst ein. Auf 0.5.141
+stand sie deshalb ohne Einblenden da, nachdem sie kurz tiefer aufgeblitzt war: Ihr erstes Bild
+entstand vor dem ersten Configure in Standardgröße, und ihr Einblenden lief schon, bevor das
+richtige Bild kam. Seitdem gilt: Beize UI gibt eine Fläche erst zum Zeichnen frei, wenn ihr
+Configure angewendet ist, auch nach einem Verschieben oder einer neuen Größe (`App::ready`). Ein
+Puffer vor dem ersten Configure ist im Compositor ein Protokollfehler, der den Client trennt
+(Smithays `ensure_configured`; xdg-shell nennt ihn `unconfigured_buffer`). Ein Panel bekommt auf
+jede neue Anfrage (Größe, Anker, Rand) ein Configure, auch wenn sich nichts ändert; Beize UI
+nimmt nach einer Anfrage nur das Configure als Antwort, das vor dem `done` eines danach
+geschickten `wl_display.sync` kam. Die Zeit der Lautstärke-Anzeige läuft ab ihrem ersten Bild auf dem Schirm (dessen
+Frame-Callback); bis dahin kommt sie mit dem Wert, wie er ist, und gleitet erst, wenn sie zu
+sehen ist – eine Bewegung nach der anderen (Besitzer nach 0.5.140). Öffnet das Kontrollzentrum,
+ist sie sofort weg (`fades` noch einmal mit `in`): es nimmt ihren Platz ein. Das erste Bild jeder Fläche ist damit vollständig und steht
+an seinem Ort. Der Compositor schreibt Größe und Ort ins Journal (`panel shown …`), und der Smoke
+prüft diese Zeile statt Bilder.
+
 **Alt+Tab-Ring, gebaut (18.11.):** Die Shell führt die vier Kanten der Hervorhebung auf Federn
 (`switcher.rs`, 0,1 s / 0; 0.5.132 auf Hardware, der Besitzer: 0,1 s) und zeichnet den Umschalter neu, sobald er bereit ist (seine
 Frame-Callbacks), bis der Ring ruht. Mit dem Umschalter und bei Kacheln, die sich verschieben

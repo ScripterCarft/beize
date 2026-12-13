@@ -120,16 +120,12 @@ pub(crate) struct Shell {
     volume_shown: Motion,
     brightness_shown: Motion,
     /// The level shown a moment with the control center closed (`hud`):
-    /// its window, which level, how far faded in, until when it stays.
+    /// its window, which level, until when it stays – none until its
+    /// first frame is on the screen.
     hud: Option<WindowId>,
     hud_level: Level,
-    hud_shows: Motion,
-    hud_until: std::time::Duration,
+    hud_until: Option<std::time::Duration>,
     redraw_hud: bool,
-    /// Made but not drawn yet: it fades in with its first frame.
-    hud_entering: bool,
-    /// Where its level glides once it has faded in.
-    hud_glide: Option<f64>,
     /// The pointer over it, and its knob faded in so far.
     hud_hover: bool,
     hud_x: f64,
@@ -149,11 +145,8 @@ pub(crate) struct Shell {
     appearance: Appearance,
     backdrop: Appearance,
 
-    // Each panel is drawn once the compositor has configured it, and the
-    // dock again only in the size it asked for last. Once both are drawn,
-    // the compositor shows the desktop (ADR 0028 §6).
-    bar_shown: bool,
-    dock_shown: bool,
+    // Once the bar and the dock are drawn, the compositor shows the
+    // desktop (ADR 0028 §6).
     bar_drawn: bool,
     dock_drawn: bool,
     ready: bool,
@@ -183,9 +176,6 @@ pub(crate) struct Shell {
     // Resize), its popup and whether it waits to be drawn.
     open: Option<(Open, WindowId)>,
     redraw_open: bool,
-    /// The open menu moved along the bar (`open_next`): drawn only once
-    /// the compositor configures its new size, not in the old one.
-    open_moved: bool,
     beize_menu: Menu,
     control_center: ControlCenter,
     dock_menu: Option<(Menu, Vec<Option<dock::Command>>)>,
@@ -277,11 +267,8 @@ impl Shell {
             brightness_shown: Motion::new(0.0, 0.001),
             hud: None,
             hud_level: Level::Volume,
-            hud_shows: Motion::new(0.0, 0.001),
-            hud_until: std::time::Duration::ZERO,
+            hud_until: None,
             redraw_hud: false,
-            hud_entering: false,
-            hud_glide: None,
             hud_hover: false,
             hud_x: 0.0,
             hud_knob: Motion::new(0.0, 0.001),
@@ -299,8 +286,6 @@ impl Shell {
             rows_said: Vec::new(),
             browsing: false,
             look,
-            bar_shown: false,
-            dock_shown: false,
             bar_drawn: false,
             dock_drawn: false,
             ready: false,
@@ -316,7 +301,6 @@ impl Shell {
             dock,
             open: None,
             redraw_open: false,
-            open_moved: false,
             beize_menu: Menu::new(beize_menu_entries()),
             dock_menu: None,
             on_menu: None,
@@ -532,7 +516,7 @@ impl Shell {
                 }
             }
         }
-        self.draw(&turn)
+        self.draw()
     }
 
     /// Closes the open menu with its submenu; the bar draws its button
@@ -546,7 +530,6 @@ impl Shell {
         }
         info!("{which:?} closed");
         self.app.close(id);
-        self.open_moved = false;
         // The control center opens again with its grid, as macOS'.
         if which == Open::ControlCenter {
             self.drag = None;
@@ -661,6 +644,8 @@ impl Shell {
                     };
                     match self.app.overlay(&overlay) {
                         Ok(id) => {
+                            // In at its first frame, gone at once (macOS').
+                            self.app.mark_fades(id, false);
                             self.switching = Some((id, switcher));
                             self.redraw_switching = false;
                         }
@@ -671,9 +656,7 @@ impl Shell {
                     let before = switcher.size();
                     self.redraw_switching |= switcher.update(news.entries, news.selected);
                     if switcher.size() != before {
-                        // Drawn once the compositor configures the new size.
                         self.app.set_panel_size(*id, switcher.size());
-                        self.redraw_switching = false;
                     }
                 }
                 (None, None) => {}
@@ -718,7 +701,6 @@ impl Shell {
             return Ok(None);
         };
         self.redraw_open |= events.configured;
-        self.open_moved &= !events.configured;
         let mut close = events.closed;
         let mut chosen = None;
         let mut tile_command = None;
@@ -1077,9 +1059,6 @@ impl Shell {
                 self.dock_menu = commands.map(|(entries, list)| (Menu::new(entries), list));
                 self.open = Some((to, id));
                 self.on_menu = None;
-                // Drawn once the compositor configures its new size.
-                self.redraw_open = false;
-                self.open_moved = true;
                 self.redraw_bar = true;
                 return;
             }
@@ -1177,19 +1156,16 @@ impl Shell {
             }
         }
         if self.dock.width() != self.dock_width {
-            // Drawn once the compositor configures the new width.
             self.dock_width = self.dock.width();
             self.app
                 .set_panel_size(self.dock_panel, (self.dock_width, dock::HEIGHT));
-            self.redraw_dock = false;
         }
     }
 
     /// Draws what changed, each window once it is ready; tells the
     /// compositor once the bar and the dock are drawn.
-    fn draw(&mut self, turn: &Turn) -> Result<(), String> {
-        self.bar_shown |= turn.bar.configured;
-        if self.bar_shown && self.redraw_bar && self.app.ready(self.bar) {
+    fn draw(&mut self) -> Result<(), String> {
+        if self.redraw_bar && self.app.ready(self.bar) {
             self.draw_bar()?;
         }
         // Back in its tile: the grid again.
@@ -1203,7 +1179,6 @@ impl Shell {
         }
         if let Some((which, id)) = self.open
             && self.redraw_open
-            && !self.open_moved
             && self.app.ready(id)
         {
             self.redraw_open = false;
@@ -1311,8 +1286,7 @@ impl Shell {
         self.wifi.draw(&mut self.app, self.appearance)?;
         self.draw_switcher()?;
         self.draw_hud()?;
-        self.dock_shown |= turn.dock.configured;
-        if self.dock_shown && self.redraw_dock && self.app.ready(self.dock_panel) {
+        if self.redraw_dock && self.app.ready(self.dock_panel) {
             self.redraw_dock = false;
             let size = self.app.size(self.dock_panel);
             self.app.set_glass(self.dock_panel, Some(Dock::glass(size)));

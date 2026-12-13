@@ -1,6 +1,7 @@
 //! An app's windows: toplevels, panels, overlays, popups, their size,
 //! glass and input region, and drawing a frame into one.
 
+use super::wayland::Answered;
 use super::*;
 
 impl App {
@@ -76,6 +77,7 @@ impl App {
             Ok(Role::Panel {
                 _layer_shell: layer_shell,
                 layer,
+                size: (panel.width, panel.height),
             })
         })
     }
@@ -114,6 +116,7 @@ impl App {
             Ok(Role::Panel {
                 _layer_shell: layer_shell,
                 layer,
+                size: overlay.size,
             })
         })
     }
@@ -179,6 +182,7 @@ impl App {
         // the configure that follows it, which is all this waits for.
         xdg_popup.reposition(&positioner, 0);
         positioner.destroy();
+        self.ask_place(id);
         true
     }
 
@@ -309,6 +313,8 @@ impl App {
             fullscreen: false,
             events: Events::default(),
             next: Next::default(),
+            placed: false,
+            asking: 0,
             on_its_way: Cell::new(None),
             frames: Cell::new(0),
             shown: Cell::new(0),
@@ -322,15 +328,27 @@ impl App {
         self.windows.iter_mut().find(|w| w.id == id)
     }
 
-    /// A panel's new size: the compositor configures it, then it is drawn
-    /// in it.
+    /// A panel's new size: the compositor configures it, and its next frame
+    /// is drawn in it – none before (`ready`), so no frame shows new
+    /// content cut to the old size.
     pub fn set_panel_size(&mut self, id: WindowId, size: (u32, u32)) {
-        let Some(wl) = self.state.surface(id).map(|s| s.wl.clone()) else {
+        if !self.window(id).is_some_and(|w| w.set_panel_size(size)) {
             return;
-        };
-        if let Some(window) = self.window(id) {
-            window.set_panel_size(size);
-            wl.commit();
+        }
+        if let Some(surface) = self.state.surface(id) {
+            surface.wl.commit();
+        }
+        self.ask_place(id);
+    }
+
+    /// `id` asked for a new place or size: no frame until the configure
+    /// that answers it is taken (`Surface::asking`).
+    fn ask_place(&mut self, id: WindowId) {
+        let qh = self.queue.handle();
+        if let Some(surface) = self.state.surfaces.iter_mut().find(|s| s.id == id) {
+            surface.placed = false;
+            surface.asking += 1;
+            self.connection.display().sync(&qh, Answered(id));
         }
     }
 
@@ -452,7 +470,9 @@ impl App {
             .context("no such window")?;
         let surface = state.surface(id).context("no such window")?;
         if !surface.ready() {
-            return Err(error("drawn while the window's last frame is on its way"));
+            return Err(error(
+                "drawn while the window is not ready: not placed, or its last frame on its way",
+            ));
         }
         window.draw(
             scene,

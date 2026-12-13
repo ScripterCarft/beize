@@ -50,8 +50,6 @@ struct Asking {
     answer: Option<Zeroizing<String>>,
     /// PAM said what went wrong in this attempt.
     pam_error: bool,
-    /// Configured, and drawn again when something changed.
-    configured: bool,
     redraw: bool,
     /// A paste on its way: the clipboard's pipe and what came so far.
     paste: Option<(OwnedFd, Zeroizing<Vec<u8>>)>,
@@ -193,7 +191,7 @@ impl Auth {
         let Some(asking) = &mut self.asking else {
             return Ok(());
         };
-        if !(asking.configured && asking.redraw && app.ready(asking.window)) {
+        if !(asking.redraw && app.ready(asking.window)) {
             return Ok(());
         }
         asking.redraw = false;
@@ -326,7 +324,6 @@ impl Auth {
         let Some(asking) = &mut self.asking else {
             return;
         };
-        asking.configured |= events.configured;
         asking.redraw |= events.configured;
         if events.closed {
             info!("authentication: dismissed");
@@ -427,10 +424,7 @@ fn note(app: &mut App, asking: &mut Asking, note: Option<(String, bool)>) {
         .dialog
         .set_note(note.map(|(text, error)| Note { text, error }));
     let size = asking.dialog.size(app.text());
-    if size != app.size(asking.window) {
-        // Drawn once the compositor configures the new size.
-        app.set_panel_size(asking.window, size);
-    }
+    app.set_panel_size(asking.window, size);
     asking.redraw = true;
 }
 
@@ -504,7 +498,6 @@ fn open(
         prompted: false,
         answer: None,
         pam_error: false,
-        configured: false,
         redraw: false,
         paste: None,
     })

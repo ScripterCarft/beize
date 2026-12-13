@@ -56,6 +56,36 @@ impl Dispatch<WlCallback, (WindowId, u32)> for State {
     }
 }
 
+/// The sync sent after a window asked for a new place or size
+/// (`App::ask_place`).
+pub(crate) struct Answered(pub(crate) WindowId);
+
+/// The compositor has handled the request: the configure answering it came
+/// before this. Taken already, the window is placed; held, it is placed
+/// once taken (`State::apply_configures`).
+impl Dispatch<WlCallback, Answered> for State {
+    fn event(
+        state: &mut State,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        Answered(id): &Answered,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        let wl_callback::Event::Done { .. } = event else {
+            return;
+        };
+        let Some(surface) = state.surface_mut(*id) else {
+            return;
+        };
+        surface.asking = surface.asking.saturating_sub(1);
+        if surface.asking == 0 && surface.next.ack.is_none() {
+            surface.placed = true;
+            surface.events.ready = true;
+        }
+    }
+}
+
 impl Dispatch<XdgSurface, WindowId> for State {
     fn event(
         state: &mut State,

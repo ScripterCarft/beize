@@ -82,7 +82,7 @@ fn window(seconds: u64) -> Result<(), String> {
         for input in &events.input {
             println!("{input:?}");
         }
-        if events.configured {
+        if events.configured && app.ready(window) {
             let (w, h) = app.size(window);
             println!("configure {w}x{h}");
             let scene = sample(app.text(), w, h);

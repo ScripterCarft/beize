@@ -272,6 +272,18 @@ impl Desktop {
         self.shell.grows(surface);
     }
 
+    /// `surface` fades in, and with `out` out too (`beize_shell_v1.fades`).
+    pub(crate) fn fades(&self, surface: &WlSurface, out: bool) {
+        self.shell.fades(
+            surface,
+            if out {
+                beize_shell_v1::Fade::InOut
+            } else {
+                beize_shell_v1::Fade::In
+            },
+        );
+    }
+
     /// A press outside the popup on `surface` goes to the app while `hold`
     /// (`beize_shell_v1.hold_outside`).
     pub(crate) fn hold_outside(&self, surface: &WlSurface, hold: bool) {

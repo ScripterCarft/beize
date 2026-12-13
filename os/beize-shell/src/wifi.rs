@@ -122,7 +122,6 @@ struct Asking {
     network: String,
     window: WindowId,
     dialog: Dialog,
-    configured: bool,
     redraw: bool,
 }
 
@@ -467,7 +466,6 @@ impl Wifi {
                     network,
                     window,
                     dialog,
-                    configured: false,
                     redraw: false,
                 });
             }
@@ -479,7 +477,6 @@ impl Wifi {
         let Some(asking) = &mut self.asking else {
             return;
         };
-        asking.configured |= events.configured;
         asking.redraw |= events.configured;
         let mut close = events.closed;
         let mut password = None;
@@ -502,9 +499,7 @@ impl Wifi {
                             error: true,
                         }));
                         let size = asking.dialog.size(app.text());
-                        if size != app.size(asking.window) {
-                            app.set_panel_size(asking.window, size);
-                        }
+                        app.set_panel_size(asking.window, size);
                         asking.redraw = true;
                     }
                 }
@@ -537,7 +532,7 @@ impl Wifi {
         let Some(asking) = &mut self.asking else {
             return Ok(());
         };
-        if !(asking.configured && asking.redraw && app.ready(asking.window)) {
+        if !(asking.redraw && app.ready(asking.window)) {
             return Ok(());
         }
         asking.redraw = false;

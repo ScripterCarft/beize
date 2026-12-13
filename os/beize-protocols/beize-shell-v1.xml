@@ -215,6 +215,24 @@
       <arg name="surface" type="object" interface="wl_surface"/>
     </request>
 
+    <enum name="fade">
+      <entry name="in" value="0" summary="fades in, goes at once: the window switcher, as macOS'"/>
+      <entry name="in_out" value="1" summary="fades in and out: the level display, as macOS'"/>
+    </enum>
+
+    <request name="fades">
+      <description summary="a surface of the shell's fades in">
+        It fades in with its first content, its glass with it (ADR 0032), and
+        with in_out fades out where it lay when destroyed. The shell never
+        fades its own surfaces: drawn while it fades in, its content is
+        complete, its place settled. Sent before the surface's first content;
+        sent again, it says how the surface goes when destroyed (in: at once
+        – the level display giving way to the control center).
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="fade" type="uint" enum="fade"/>
+    </request>
+
     <request name="hold_outside">
       <description summary="a press outside the popup goes to the shell">
         While held (1), a press outside the shell's grabbing popup on this

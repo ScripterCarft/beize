@@ -247,6 +247,17 @@ pub(crate) struct Surface {
     /// The compositor's latest configure, held while a frame is on its way
     /// (`State::apply_configures`).
     next: Next,
+    /// The compositor gave it its size and place: a configure is taken
+    /// since it was made, or the one that answers its last move or new size
+    /// (`App::move_popup`, `App::set_panel_size`). Before, it takes no frame
+    /// – one would be drawn at a size and place it does not have, and the
+    /// compositor refuses a buffer before the first configure.
+    placed: bool,
+    /// Moves or new sizes asked for whose answer is not known yet: the
+    /// compositor answers a request with a configure before the
+    /// wl_display.sync sent after it is done (`Answered`), so the latest
+    /// configure by then answers them all; one taken earlier may be older.
+    asking: u32,
     /// The frame on its way: presented, its wl_surface.frame callback not
     /// come yet. Numbered, so a callback of a frame given up (a present
     /// that failed) does not free the next one.
@@ -258,9 +269,15 @@ pub(crate) struct Surface {
 }
 
 impl Surface {
-    /// The window takes a frame now: none is on its way (`App::ready`).
-    pub(crate) fn ready(&self) -> bool {
+    /// No frame is on its way: the next configure can be taken.
+    fn idle(&self) -> bool {
         self.on_its_way.get().is_none()
+    }
+
+    /// The window takes a frame now (`App::ready`): it is placed, and none
+    /// is on its way.
+    pub(crate) fn ready(&self) -> bool {
+        self.placed && self.idle()
     }
 }
 
@@ -339,7 +356,7 @@ impl State {
     /// drawn as a configure.
     fn apply_configures(&mut self) {
         for surface in &mut self.surfaces {
-            if !surface.ready() {
+            if !surface.idle() {
                 continue;
             }
             if let Some(scale) = surface.next_scale.take()
@@ -360,6 +377,7 @@ impl State {
             surface.activated = next.activated;
             surface.maximized = next.maximized;
             surface.fullscreen = next.fullscreen;
+            surface.placed |= surface.asking == 0;
             surface.events.configured = true;
         }
     }

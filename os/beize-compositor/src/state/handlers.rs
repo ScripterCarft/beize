@@ -37,6 +37,9 @@ impl CompositorHandler for State {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        if self.unconfigured_buffer(surface) {
+            return;
+        }
         // A window's commit without a buffer closes it (`shell::committed`):
         // its picture first, while the renderer still has its buffer.
         if let Some(window) = self.window_for(surface)
@@ -78,6 +81,58 @@ impl CompositorHandler for State {
         crate::layers::committed(self, surface);
         self.cursor.committed(surface);
         self.changed();
+    }
+}
+
+impl State {
+    /// A buffer on a window, popup or panel before the client acknowledged
+    /// its first configure: a protocol error, posted by Smithay's
+    /// `ensure_configured` (what xdg-shell calls `unconfigured_buffer`), and
+    /// the client is disconnected, as Mutter and KWin do. The buffer would be drawn at
+    /// a size and place the surface does not have yet – the level display
+    /// flashed so (0.5.141).
+    fn unconfigured_buffer(&self, surface: &WlSurface) -> bool {
+        use smithay::wayland::compositor::BufferAssignment;
+        let attached = smithay::wayland::compositor::with_states(surface, |states| {
+            matches!(
+                states
+                    .cached_state
+                    .get::<SurfaceAttributes>()
+                    .current()
+                    .buffer,
+                Some(BufferAssignment::NewBuffer(_))
+            )
+        });
+        if !attached {
+            return false;
+        }
+        let configured = if let Some(layer) = self
+            .layer_shell
+            .layer_surfaces()
+            .find(|l| l.wl_surface() == surface)
+        {
+            layer.ensure_configured()
+        } else if let Some(toplevel) = self
+            .xdg_shell
+            .toplevel_surfaces()
+            .iter()
+            .find(|t| t.wl_surface() == surface)
+        {
+            toplevel.ensure_configured()
+        } else if let Some(popup) = self
+            .xdg_shell
+            .popup_surfaces()
+            .iter()
+            .find(|p| p.wl_surface() == surface)
+        {
+            popup.ensure_configured()
+        } else {
+            true
+        };
+        if !configured {
+            warn!("a client drew before its first configure: disconnected");
+        }
+        !configured
     }
 }
 

@@ -123,11 +123,11 @@ pub(super) fn switcher(
     // switcher is on the screen (its first picture), not when the compositor
     // asked for it.
     let shown = compositor_count("switcher shown")?;
-    let pictures = compositor_count("panel shown switcher")?;
+    let pictures = compositor_count("panel shown switcher .*")?;
     hold(qmp, "alt", true)?;
     keys(qmp, &["tab"])?;
     wait_for_said(shell, "switcher shown", shown + 1)?;
-    wait_for_said(shell, "panel shown switcher", pictures + 1)?;
+    wait_for_said(shell, "panel shown switcher .*", pictures + 1)?;
     let step = picture.2 + 16 + 10;
     let tile = (i32::try_from(cx + 2 * step)?, i32::try_from(cy)?);
     let chosen = compositor_count(&chose("beize-terminal"))?;

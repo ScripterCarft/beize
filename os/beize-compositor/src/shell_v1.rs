@@ -478,6 +478,10 @@ impl Dispatch<BeizeShellV1, ()> for State {
             beize_shell_v1::Request::Grows { surface } => {
                 crate::animation::mark_grows(&surface);
             }
+            beize_shell_v1::Request::Fades { surface, fade } => {
+                let out = matches!(fade, WEnum::Value(beize_shell_v1::Fade::InOut));
+                crate::animation::mark_fades(&surface, out);
+            }
             beize_shell_v1::Request::HoldOutside { surface, hold } => {
                 with_states(&surface, |s| {
                     s.data_map

@@ -9,12 +9,6 @@ pub(in crate::vm::smoke) fn shell_count(shell: &Shell, line: &str) -> Result<usi
     Ok(lines.iter().filter(|l| *l == line).count())
 }
 
-/// What the shell said in this boot, line by line.
-pub(in crate::vm::smoke) fn shell_lines(shell: &Shell) -> Result<Vec<String>> {
-    let (_, lines) = shell.capture(SHELL_SAID)?;
-    Ok(lines)
-}
-
 /// Waits until the shell said `line` at least `count` times in this boot.
 pub(in crate::vm::smoke) fn wait_for_shell_count(
     shell: &Shell,

@@ -83,6 +83,8 @@ pub(crate) enum Role {
     Panel {
         _layer_shell: ZwlrLayerShellV1,
         layer: ZwlrLayerSurfaceV1,
+        /// The size last asked of the compositor (`set_panel_size`).
+        size: (u32, u32),
     },
     /// A popup of another window: a menu, the control center.
     Popup {
@@ -196,9 +198,16 @@ impl Window {
     }
 
     /// A panel's size, with the surface's next commit.
-    pub(crate) fn set_panel_size(&self, (w, h): (u32, u32)) {
-        if let Role::Panel { layer, .. } = &self.role {
-            layer.set_size(w, h);
+    /// Asks the compositor for the panel's new size; false if it has it
+    /// already (no configure follows) or is no panel.
+    pub(crate) fn set_panel_size(&mut self, (w, h): (u32, u32)) -> bool {
+        match &mut self.role {
+            Role::Panel { layer, size, .. } if *size != (w, h) => {
+                layer.set_size(w, h);
+                *size = (w, h);
+                true
+            }
+            _ => false,
         }
     }
 

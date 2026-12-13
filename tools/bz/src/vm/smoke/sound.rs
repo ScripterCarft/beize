@@ -58,8 +58,7 @@ use anyhow::{Context, Result, ensure};
 
 use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
-    shell_count, shell_lines, wait_for_compositor_count, wait_for_compositor_line,
-    wait_for_shell_count,
+    shell_count, wait_for_compositor_count, wait_for_compositor_line, wait_for_shell_count,
 };
 use super::{Installed, radio};
 use crate::paths::Paths;
@@ -422,6 +421,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     sound_said(shell, " on ")?;
     let shown = shell_count(shell, "level display: Volume shown")?;
     let gone = shell_count(shell, "level display gone")?;
+    let faded = compositor_count(shell, "animation: fades in")?;
     pactl(shell, "set-sink-volume @DEFAULT_SINK@ 50%")?;
     let said = sound_said(shell, "50 % on ")?;
     ensure!(
@@ -459,30 +459,27 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "  ok: the volume keys step by a sixteenth and mute, up unmutes, the level shown a \
          moment: {said}"
     );
-    // One movement after the other (os/beize-shell `hud`): the display fades
-    // in from its first frame, not from when it was asked for – the
-    // compositor's answer takes a while –, and its slider glides only once
-    // it is in. Owner, 0.5.140: late, both at once, it jumped.
-    let lines = shell_lines(shell)?;
-    let faded = |prefix: &str| -> Vec<f64> {
-        lines
-            .iter()
-            .filter_map(|l| l.strip_prefix(prefix)?.parse().ok())
-            .collect()
-    };
-    let first = faded("level display: first frame, faded in ");
-    let glides = faded("level display: glides, faded in ");
-    ensure!(
-        !first.is_empty() && first.iter().all(|&f| f < 0.01),
-        "the level display should start faded out with its first frame: {first:?}"
+    // Its first frame is complete and in its place (0.5.141: it flashed
+    // lower, drawn before the compositor configured it), and the compositor
+    // fades it in, not the shell: the compositor says where each panel's
+    // first picture lay (`layers.rs` `panel_shown`). The tile as wide as
+    // the control center, the gap above it; at the top right below the bar.
+    wait_for_compositor_count(shell, "animation: fades in", faded + 1)?;
+    let w = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
+    let h = CONTROL_CENTER_GAP + CONTROL_CENTER_TILE;
+    let want = format!(
+        "panel shown level {w}x{h} at {},{MENU_BAR} in {w}x{h}",
+        SCREEN.0 - BAR_MARGIN - w
     );
+    let (_, firsts) = shell.capture(
+        "journalctl --user -b -u beize-compositor.service -o cat | grep '^panel shown level '",
+    )?;
     ensure!(
-        !glides.is_empty() && glides.iter().all(|&f| f > 0.99),
-        "the slider should glide only once the level display is in: {glides:?}"
+        !firsts.is_empty() && firsts.iter().all(|l| *l == want),
+        "the level display's first picture should be \"{want}\": {firsts:?}"
     );
     say!(
-        "  ok: the level display fades in from its first frame ({first:?}), its slider glides \
-         once it is in ({glides:?})"
+        "  ok: the level display shows first complete, in its place, faded in by the compositor: {want}"
     );
 
     // The sound tile, the fourth row below the network's, the Bluetooth's

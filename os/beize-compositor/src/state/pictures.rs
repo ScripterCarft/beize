@@ -129,12 +129,17 @@ impl State {
         })
     }
 
-    /// A dialog of the shell's goes (its panel destroyed, `layers`), at
-    /// `place`: its content drawn into a picture while its buffer is there,
-    /// its glass's shapes kept, both fading out (`animation`).
+    /// A dialog of the shell's, or a surface that fades out (`fades`),
+    /// goes (its panel destroyed, `layers`), at `place`: its content drawn
+    /// into a picture while its buffer is there, its glass's shapes kept,
+    /// both fading out (`animation`).
     pub fn close_dialog_picture(&mut self, surface: &WlSurface, place: Rectangle<i32, Logical>) {
         let from = self.animations.stop_dialog(surface);
-        if !surface.is_alive() || !crate::animation::is_dialog(surface) {
+        if !surface.is_alive() {
+            return;
+        }
+        let faded = crate::animation::fades(surface) == Some(true);
+        if !faded && !crate::animation::is_dialog(surface) {
             return;
         }
         let scale = self.scale();
@@ -172,7 +177,7 @@ impl State {
             |_, _, &()| true,
         );
         self.animations
-            .close_dialog(picture, ghost, from, place, kept);
+            .close_dialog(picture, ghost, from, place, kept, faded);
         self.changed();
     }
 
