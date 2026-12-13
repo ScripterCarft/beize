@@ -4,50 +4,24 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs` (ausgewertete in `archiv/`). Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (12.12.2026)
+## Stand (13.12.2026)
 
 - **M3 Compositor:** Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6. Messbau **0.5.140** (13.12., ausgewertet 13.12.,
-  `D:\beize-test\results-20261213-004054`): 0 fehlgeschlagene Units, alle Systembenutzer da, rtkit
-  findet seinen Benutzer. Abgenommen: Lautstärke-Anzeige (Kachel, Knopf beim Darüberfahren, Zahl
-  beim Ziehen), Modul schließen ohne leeren Moment, Titel und Symbole der Regler-Kacheln, Koppeln
-  mit dem iPhone und Verbinden vom iPhone aus. **Apples Wert gemessen:** Das iPhone setzt als
-  Central 5000 ms Supervision Timeout (btmon `Link Supervision Timeout Changed` 00:52:17 nach dem
-  Rollenwechsel und 00:53:22 bei seiner eigenen Verbindung; Beize schrieb dort nichts, Patch 0005
-  hält sich an „nur der Central“) – derselbe Wert wie Beizes 5 s. Belegt und behoben:
-  (1) Die Anzeige kam beim Drehen an den AirPods spät und sprang: Zwischen AVRCP-Meldung der
-  AirPods (btmon) und der Shell liegen stets ~206 ms, davon 200 ms fest in PipeWire
-  (`TRANSPORT_VOLUME_TIMEOUT_MSEC`, `bluez5-dbus.c`, wartet nach jeder A2DP-Lautstärke), dazu
-  antworteten die AirPods einmal 447 ms spät (btmon #1335). Die Shell startete das Einblenden ab
-  der Anforderung der Fläche, gezeichnet wurde erst nach der Antwort des Compositors: das erste
-  Bild war schon halb eingeblendet, und der Regler glitt gleichzeitig. Jetzt starten Einblenden,
-  Knopf und die 1,5 s mit dem ersten Bild, der Regler zeigt bis dahin den alten Wert und gleitet
-  erst danach (Smoke `sound` prüft beides über Journalzeilen). (2) Beim ersten Öffnen des
-  Kontrollzentrums glitt der Helligkeitsregler von 0: Der erste bekannte Wert gleitet nicht mehr,
-  er steht. Nicht gemessen: AirPods neu koppeln mit verlorenem Schlüssel (Beize hatte die
-  Schlüssel noch, die AirPods verbanden einfach; sie nennen sich dabei selbst „AirPods Pro - Find
-  My“), Weggehen (geht am Platz des Besitzers nicht). AirPods-Akku: BlueZ hat für sie kein
-  `Battery1` (nur A2DP, kein HFP); das iPhone liefert seinen Akku. Davor **0.5.139** (12.12.,
-  ausgewertet 12.12., `~/hw-logs/results-20261212-221103`): WLAN fragt nach geändertem
-  Hotspot-Passwort neu und
-  verbindet (iwd-Patch 0002 auf Hardware bestätigt); Ton über die AirPods, Play/Pause an ihnen
-  (18 Passthrough), Kontrollzentrum zurück zum Raster, Knopf/Zahl/Schatten abgenommen; jedes
-  Gerät behält seine Lautstärke (AirPods 91 % nach Neuverbinden, EDIFIER 100 %; WirePlumber), der
-  Regler folgt. Belegt und behoben:
-  (1) Das Kästchen in „Outpu▮t“: Die USB-Firmware des Corsair-ST100-Ständers nennt sich
-  „Corsa\x1Cir … Outpu\x1Ct“ (Kernel `usb 1-10.4.1`, ALSA, PipeWire geben es weiter, Journal
-  „holds the invisible U+001C“). Namen von außen (Ton, Bluetooth, WLAN) gehen jetzt durch
-  `beize_draw::text::printable`.
-  (2) AirPods neu koppeln: Die Absicht ging verloren, als der Besitzer das Modul verließ (`pair_found`
-  vergaß sie ohne Suche); die AirPods kamen als Fremde unter „Nearby“. Jetzt bleibt die Zeile unter
-  „My Devices“ mit „Pairing…“, und es koppelt, sobald eine Suche sie findet (Smoke `lost_key` geht
-  dafür aus dem Modul und wieder hinein, erst dann wird die Gegenseite sichtbar).
-  (3) Die Zahl am Regler kam beim Drücken ohne Ziehen nicht: Ein Druck, der den Wert nicht ändert,
-  zeichnete kein Bild. (4) Ändert sich ein Wert von selbst, gleitet der Regler (0,25 s), statt zu springen.
-  Kein Fehler: Die AirPods wurden lauter (btmon `SetAbsoluteVolume` bis 97 %, dann 91 %); das
-  Messskript suchte „Set Absolute Volume“ und zählte 0. Der ST100 ist ein Kopfhörer-Ständer, kein
-  Mikrofon; die Wahl eines anderen Eingangs geht auf Hardware (`wpctl`: Stern dort, Aufnahme von ihm).
-  Nicht gemessen: Weggehen (überall Empfang), Apples Wert (siehe Stufe 5).
+  2560×1440 @ 240 Hz). `main` ist 0.6. Messbau **0.5.141** (13.12., ausgewertet 13.12.,
+  `D:\beize-test\results-20261213-171305`, Zweig `measure/desktop-0.5.141`): 0 fehlgeschlagene
+  Units, alle Systembenutzer da, rtkit findet seinen Benutzer. **Daves Patch** (nouveau
+  `no_zero_sized` für alle DP-Connectoren, statt unseres `kernel/patches/0001`) auf Hardware: 240 Hz,
+  EDID 384 Bytes (3 Blöcke) über DP-1, nichts fehlt – Antwort an Dave steht aus (`docs/upstream.md`).
+  **AirPods neu koppeln mit verlorenem Schlüssel** (an den AirPods zurückgesetzt): Zeile blieb unter
+  „My Devices“ mit „Pairing…“, dann verbunden; die Anleitung im Skript nannte Escape zu spät.
+  AVRCP: 51 `EVENT_VOLUME_CHANGED` gezählt. **Nicht behoben, Messbau zeigte es:**
+  (1) Die Lautstärke-Anzeige blitzt beim Erscheinen ~3 cm tiefer auf und steht dann ohne Einblenden
+  oben – obwohl das Journal `first frame, faded in 0.00` sagt (der Fix aus 0.5.140 prüfte nur die
+  Deckkraft, nicht den Ort). (2) Sie erscheint beim Start der Sitzung von selbst (Journal 21 s
+  `level display: Volume shown`): `shell/control.rs` zeigt sie bei jeder Änderung des gelesenen
+  Werts, auch wenn WirePlumber die gespeicherte Lautstärke wiederherstellt. (3) Beim ersten Öffnen
+  des Kontrollzentrums kam ein Regler erst nach dem Öffnen. Alle drei: „Als Nächstes“, Punkt 0.
+  Weggehen weiter nicht gemessen (am Platz des Besitzers überall Empfang).
 - **Fertig und auf Hardware abgenommen:** Animationen (ADR 0032, Werte von 0.5.131),
   Anmeldedialog (ADR 0031), Fokus (ADR 0030), Einrasten (0.5.134), Glas (B3.1, 0.5.133),
   Skalierung je Bildschirm (C0, ADR 0034). Fertig: Phase A, Phase B (B1, B3, B4), ADR 0035
@@ -72,39 +46,64 @@ die Systeme. Nach jeder Stufe läuft Beize (`bz gate` grün). Beize wird erst fe
 einmal von Grund auf gestaltet (Phase D, Auftrag in `docs/facelift.md`; der Besitzer startet
 dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht gestaltet.
 
+0. **Auftrag für den nächsten Chat (Besitzer 13.12.): Stufe 1 ganz fertig, von den Ursachen her.**
+   Nicht Fehler einzeln flicken, sondern die wenigen Regeln finden, die einmal richtig umgesetzt viele
+   Fehler unmöglich machen (Kettenreaktion): Beize soll stabil laufen, weil der Code es so vorgibt.
+   1. **Erst suchen, nichts ändern:** ein Agent durchsucht Shell, Compositor und Dienste nach jeder
+      Stelle eines dieser Muster und belegt jede mit Datei:Zeile und einem Ablauf, der schiefgeht:
+      - *Ereignis aus Wertänderung erraten* – `shell/control.rs` `show_hud` bei `was.volume !=
+        is.volume`; zeigte die Lautstärke-Anzeige beim Start (0.5.141, Journal 21 s). Richtig: nur
+        eine Ursache löst aus (Lautstärke-Taste, AVRCP-Meldung der AirPods; vorher klären, woran
+        Beize die erkennt, Kandidat `MediaTransport1.Volume` in BlueZ, und ob Beizes eigenes Setzen
+        sie auch ändert); der erste Wert eines Geräts ist neu, nicht geändert. Vorbild Android
+        (`FLAG_SHOW_UI` je Aufrufer), GNOME (Anzeige im Code der Taste).
+      - *Popup zeigt sich vor seinem fertigen Bild oder blendet sich selbst ein* – Dialoge und
+        Wechsler blendet der Compositor ein (`animation::appear`, `fade_in`), die Lautstärke-Anzeige
+        sich selbst (`hud_entering`, `hud_shows`); sie blitzt ~3 cm tiefer auf und steht dann ohne
+        Einblenden oben; das Kontrollzentrum zeigt sich vor seinen Werten (ein Regler kam nach).
+        Richtig: ein Popup erscheint erst mit vollständigem ersten Bild (echte Werte, Ort steht),
+        das Einblenden macht immer der Compositor. Woher das tiefe Bild kommt, in der VM Bild für
+        Bild belegen, bevor es behoben wird.
+      - *Stille Fehler und Aufgeben* – Dienst stürzt ab und die Shell fragt nie wieder,
+        fehlender Systembenutzer, `boot-health` scheitert ohne dass es jemand erfährt (siehe
+        „Selbst heilen“ unten und „Offen aus der Untersuchung 11.12.“).
+      - Weitere Muster, die der Agent dabei findet, mit Beleg.
+      Ergebnis: eine Liste Regel → alle Stellen → was dadurch wegfällt. Dem Besitzer vorlegen.
+   2. **Dann umsetzen**, Regel für Regel (Agent oder selbst), je mit Test, der vor dem Fix rot ist
+      (Smoke: keine Anzeige beim Start der Sitzung, kein Bild außerhalb des Orts, kein Regler nach
+      dem ersten Bild, abgestürzter Dienst kommt wieder); Sonderwege und Flicken, die die Regel
+      überflüssig macht, fallen weg (etwa die eigene Einblendung der Lautstärke-Anzeige, Fix aus
+      0.5.140). Review-Regel aus CLAUDE.md für jeden Patch.
+   3. **Messbau** mit allem davon; im Messskript die Anleitung je Teil vor der Frage zeigen (der
+      Besitzer sah „Escape“ zu spät). Danach ist Stufe 1 fertig, weiter mit Punkt 2.
+
 1. **ADR 0035 zu Ende** (Board des Besitzers: ASUS ROG Strix Z790-F, ALC4080 per USB,
    AX211). Bausteine sind geprüft (`follow`, `Following`, `polkit::Check`; Gutachten 2.12. ganz
    eingearbeitet, kein zweites am Ende der Stufe).
    - **Offen aus der Untersuchung 11.12.:**
      1. **Start**: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
         ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
-     2. **Upstream (13.12. alles gesendet, Einzelheiten `docs/upstream.md`):** iwd v2 an die Liste;
-        #45396 neue Fassung hochgeladen, Bot-Anmerkungen aufgelöst; #45397 geschlossen, unser Test
-        von yuwatas #45405 dort kommentiert; #44842 wird nach dem nächsten Release gemergt. Jetzt
-        nur warten (Antworten frühestens nach 4–6 Wochen nachfassen). Im Smoke beobachtet, nicht
+     2. **Upstream (Einzelheiten `docs/upstream.md`):** iwd v2 an die Liste (13.12.); #45397
+        geschlossen, unser Test von yuwatas #45405 dort kommentiert; #44842 wird nach dem nächsten
+        Release gemergt. **Beim Besitzer:** #45396 dritte Fassung hochladen (siehe upstream.md),
+        Dave antworten (240 Hz mit seinem Patch). Danach warten (frühestens nach 4–6 Wochen nachfassen).
+        In Beize danach `recipes/patches/systemd/0003` auf die dritte Fassung bringen (mit Gate). Im Smoke beobachtet, nicht
         Beizes Sache: iwds AP-Modus ließ nach Stop/Start das alte Passwort zu; ein bekanntes WPA3-Netz nimmt iwd
         nicht als WPA2. Echter Router beim Messbau: Handy-Hotspot mit WPA3, Passwort am Handy ändern.
      Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
      Mit C3: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des Klicks oder aus einem
      Menü, relative-pointer und pointer-constraints für Spiele.
-   - **Stufe 5:** Messbau 0.5.139 ausgewertet. Offen danach:
+   - **Stufe 5:** Messbau 0.5.141 ausgewertet. Offen danach:
      - **Selbst heilen** (Besitzer 12.12.: keine stillen Fehler): `beize-boot-health` prüft, dass
        jeder Benutzer aus `sysusers.d` existiert, legt fehlende an und sagt es im Journal; die
        Shell fragt einen abgestürzten Dienst auf Abruf (Helligkeit, WLAN) mit wachsender Pause
        neu statt aufzugeben; was nicht heilt, zeigt das Modul mit Grund, später als Mitteilung (C1).
      - **Supervision Timeout upstream:** Antwort in Chen Zhangs Thread vorbereiten (`docs/upstream.md`),
        vorher BlueZ' `mgmt-tester`/`l2cap-tester` mit Patch 0005, neuer Testfall in `mgmt-tester`.
-     Für den nächsten Messbau (`hw-test.sh` auf dem Messzweig):
-     1. **AirPods neu koppeln mit verlorenem Schlüssel:** 0.5.140 hatte die Schlüssel noch. Erst in
-        Beize das Gerät vergessen lassen geht nicht (gibt es noch nicht); also an den AirPods
-        zurücksetzen (Etui-Knopf 15 s, bis es orange, dann weiß blinkt), dann in Beize drücken, das
-        Modul dazwischen verlassen: Zeile bleibt unter „My Devices“, „Pairing…“, dann verbunden.
-     2. **Weggehen** braucht einen anderen Ort (am Platz des Besitzers überall Empfang): btmon
-        `Disconnect Complete` etwa 5 s nach dem Abreißen, Ton zurück auf dem EDIFIER.
-     3. **Lautstärke-Anzeige** an den AirPods-Tasten und an der Tastatur: kommt sie ruhig, erst die
-        Kachel, dann gleitet der Regler? Im Journal `level display: first frame, faded in 0.00`.
-     4. Die AVRCP-Zählung im Skript sucht `SetAbsoluteVolume`; die AirPods melden ihre Änderungen
-        aber als `EVENT_VOLUME_CHANGED` (0.5.140: 0 gezählt, ~40 Meldungen): danach zählen.
+     Für den nächsten Messbau (`hw-test.sh` auf dem Messzweig): die drei Popup-Fehler (Punkt 0)
+     erneut; **Weggehen** an einem anderen Ort (btmon `Disconnect Complete` etwa 5 s nach dem
+     Abreißen, Ton zurück auf dem EDIFIER). `kernel/patches/0001` ist auf `main` noch drin; ob Daves
+     Patch es ersetzt, entscheidet seine Antwort.
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
 2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Bedienung erst
