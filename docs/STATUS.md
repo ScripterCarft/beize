@@ -78,9 +78,10 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    - **Offen aus der Untersuchung 11.12.:**
      1. **Start**: scheitert `boot-health`, sagt es niemand (kommt mit den Mitteilungen, C1); ein Hänger
         ohne Panik braucht den Hardware-Watchdog (nach dem Messbau prüfen, ADR 0020).
-     2. **Upstream (Stand 13.12., Einzelheiten `docs/upstream.md`):** iwd v1 ohne Antwort, v2 (6 Patches)
-        fertig, beim Besitzer; #45396 nach dem Review-Bot behoben, wartet auf seinen Force-Push; #45397
-        ersetzt durch yuwatas #45405 (deckt unseren Fall ab). Im Smoke beobachtet, nicht
+     2. **Upstream (13.12. alles gesendet, Einzelheiten `docs/upstream.md`):** iwd v2 an die Liste;
+        #45396 neue Fassung hochgeladen, Bot-Anmerkungen aufgelöst; #45397 geschlossen, unser Test
+        von yuwatas #45405 dort kommentiert; #44842 wird nach dem nächsten Release gemergt. Jetzt
+        nur warten (Antworten frühestens nach 4–6 Wochen nachfassen). Im Smoke beobachtet, nicht
         Beizes Sache: iwds AP-Modus ließ nach Stop/Start das alte Passwort zu; ein bekanntes WPA3-Netz nimmt iwd
         nicht als WPA2. Echter Router beim Messbau: Handy-Hotspot mit WPA3, Passwort am Handy ändern.
      Später, für den Release (Firmen): WPA2/WPA3-Enterprise (802.1X), heute tut ein Klick nichts (`wifi.rs` `press`).
