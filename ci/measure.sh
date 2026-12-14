@@ -63,7 +63,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
     ./bz smoke </dev/null
     rm -rf "$stick_dir"
     mkdir -p "$stick_dir"
-    cp build/sysroot/usr/lib/beize/test/{beize-testclient,beize-ui-test,beize-load-test,beize-terminal-sample,beize-media-player,btmon,pacat} build/sysroot/usr/bin/wpctl \
+    cp build/sysroot/usr/lib/beize/test/{beize-testclient,beize-ui-test,beize-load-test,beize-terminal-sample,beize-media-player,btmon,pacat,pactl} build/sysroot/usr/bin/wpctl \
         measure/hw-test.sh "$stick_dir/"
     (cd "$stick_dir" && sha256sum -- * > SHA256SUMS)
     echo "measure/desktop-$version built and smoked; stick files in $stick_dir."

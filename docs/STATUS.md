@@ -104,8 +104,17 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    2. **Umsetzen** in dieser Reihenfolge (alle vier fertig), je mit Test, der vor dem Fix rot
       ist (Smoke: keine Anzeige beim Start der Sitzung, kein Regler nach dem ersten Bild,
       abgestürzter Dienst kommt wieder). Review-Regel aus CLAUDE.md für jeden Patch.
-   3. **Messbau** mit allem davon; im Messskript die Anleitung je Teil vor der Frage zeigen (der
-      Besitzer sah „Escape“ zu spät). Danach ist Stufe 1 fertig, weiter mit Punkt 2.
+   3. **Messbau 0.5.142 gebaut (14.12.)**, Zweig und Tag `measure/desktop-0.5.142` (nur lokal):
+      `main` mit allen vier Regeln, Kernel wie `main` (Daves Patch ist gemessen, ohne ihn).
+      `ci/measure.sh finish` lief durch (Bau, ganzer Smoke grün); das Skript ist mit `bash -n`
+      geprüft, nicht in der VM durchgespielt (es fragt). `hw-test.sh` zeigt je Teil alle
+      Schritte vor dem ersten und misst: (1) keine Anzeige beim Start der Sitzung, (2) das
+      Kontrollzentrum öffnet mit seinen Werten, (3) die Anzeige bei Stiel, Tasten (auch bei
+      100 %) und App (`pactl`, jetzt auf dem Stick), nicht beim Kommen der AirPods, (4) Weggehen.
+      **Als Nächstes der Besitzer:** `git switch measure/desktop-0.5.142 && ./bz release`
+      (1Password), dann „Release fertig“ – Claude: `ci/measure.sh stick` (zurück auf `main`),
+      Ablauf `docs/hardware.md` ab B. Danach auswerten; ist alles gut, ist Stufe 1 fertig,
+      weiter mit Punkt 2.
 
 1. **ADR 0035 zu Ende** (Board des Besitzers: ASUS ROG Strix Z790-F, ALC4080 per USB,
    AX211). Bausteine sind geprüft (`follow`, `Following`, `polkit::Check`; Gutachten 2.12. ganz
