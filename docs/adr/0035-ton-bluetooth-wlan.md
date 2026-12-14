@@ -484,8 +484,10 @@ gilt §6.3 auch hier: die Shell ist nur Oberfläche.
   Fehlschlag bis 60 s verdoppelt (wie systemd Units neu startet). So kommt ein Dienst wieder,
   sobald seine Hardware oder sein Systembenutzer da ist; ein kaputter kostet einen Aufruf je
   Minute und läuft nicht ins Trigger-Limit seines Sockets. Öffnet der Mensch das Kontrollzentrum,
-  wird sofort gefragt, die Pause bleibt. Bis dahin zeigt die Shell kein WLAN und keine
-  Helligkeit, die Geräte-Kette bleibt, wie sie war; das Journal sagt, warum.
+  wird sofort gefragt, die Pause bleibt, ebenso bei einem Klick auf eine ausgegraute Kachel.
+  Antwortet ein Dienst nicht, sagt die Kachel es mit dem Grund (ADR 0028 §5; Journal: „not
+  responding: sound, network“); die Geräte-Kette bleibt, wie sie war, und die Helligkeit fehlt
+  wie ohne stellbaren Bildschirm.
 - **Passwort ansehen:** iwd gibt Passphrasen über D-Bus nie heraus; die Netzdatei
   (`iwd.network(5)`, `[Security] Passphrase=`) ist zum Lesen durch den Verwalter gedacht.
   Nur dafür hat der Dienst `CAP_DAC_READ_SEARCH`, und er sieht vom Dateisystem nur

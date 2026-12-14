@@ -337,7 +337,15 @@ Besitzer verwarf.
   Einstellungen.
 - Jede Kachel steht immer an ihrem Platz (Besitzer, 1.12.; wie macOS): an mit dem Akzent,
   aus grau, nicht nutzbar ausgegraut mit dem Grund – „Not Available“ (keine Hardware, oder ihr
-  Dienst hat sie nicht), „No Driver“, „Can't Start“ (ADR 0035 §6). Das Raster bewegt sich
+  Dienst hat sie nicht), „No Driver“, „Can't Start“ (ADR 0035 §6) – oder ihr Dienst antwortet
+  nicht (Besitzer, 14.12.): „Server Not Responding“ unter „Sound“, „Service Not Responding“
+  unter Netz, WLAN und Bluetooth, „Device Service Not Responding“, wenn der Gerätedienst fehlt
+  (`beize_varlink::retry` sagt „failing“ vom ersten Fehlschlag, bis er wieder antwortet, nicht
+  bei jedem neuen Versuch: nichts flackert). Ein Klick auf eine so ausgegraute Kachel fragt die
+  Dienste sofort, wie das Öffnen. Ist eine Zeile zu lang für ihre Kachel, endet sie mit „…“;
+  ruht der Zeiger eine Sekunde auf der Kachel, läuft sie durch (30 pt/s, 16 pt Abstand, an den
+  Kanten 8 pt ausgeblendet; `Scene::text_within` schneidet Glyphen auf ganze Pixel), wie macOS
+  einen zu langen Titel laufen lässt, und beginnt von vorn, solange der Zeiger bleibt. Das Raster bewegt sich
   nie, wenn ein Gerät kommt oder geht. Nur die Helligkeit fehlt, wenn der Bildschirm sich nicht stellen lässt (ADR 0035 §5). Medien kommen mit ihrem Dienst; bis
   dahin rücken ihre Reihen zusammen.
 - Die Schrift folgt dem Erscheinungsbild: dunkle Tinte im hellen, helle im dunklen Modus (ADR

@@ -7,6 +7,10 @@
 use super::*;
 use std::time::Instant;
 
+/// How long the pointer rests on a tile before its line, too long, scrolls
+/// (`control_center`).
+const SCROLL_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
 use beize_ui::{Motion, Spring};
 use control_center::{Level, Module, Opened};
 
@@ -138,6 +142,15 @@ pub(crate) struct Shell {
     slower: f64,
     hover: Option<usize>,
     rows_said: Vec<(i32, i32)>,
+    /// The services that do not answer, as the control center shows them.
+    failing: control_center::Failing,
+    /// The tile with a line under the pointer, and since when: its line
+    /// scrolls after `SCROLL_AFTER` if too long; whether that is still to
+    /// come.
+    tile_hover: Option<(control_center::Tile, std::time::Duration)>,
+    scroll_due: bool,
+    /// A line scrolled in the last frame: said once as it begins.
+    scrolling: bool,
     // The adapter searches for the open list.
     browsing: bool,
     look: BarLook,
@@ -281,6 +294,10 @@ impl Shell {
                 .unwrap_or(1.0),
             hover: None,
             rows_said: Vec::new(),
+            failing: control_center::Failing::default(),
+            tile_hover: None,
+            scroll_due: false,
+            scrolling: false,
             browsing: false,
             look,
             bar_drawn: false,
@@ -378,6 +395,7 @@ impl Shell {
         let timeout = [
             self.sound.timeout(),
             self.network_watch.timeout(),
+            self.scroll_timeout(),
             self.bluetooth.timeout(),
             self.media.timeout(),
             auth_timeout,
@@ -434,6 +452,7 @@ impl Shell {
         self.media_changed(&turn);
         self.wifi_changed(&mut turn);
         self.brightness_changed(&turn);
+        self.failing_changed();
         self.hud_turn(&turn);
         self.look_changes();
         let active_changed = self.desktop_changed(&turn);
@@ -504,10 +523,7 @@ impl Shell {
             self.brightness_browsing = browse;
             self.brightness.browse(browse);
             if browse {
-                self.sound.again();
-                self.devices.ask_now();
-                self.bluetooth.ask_now();
-                self.media.ask_now();
+                self.ask_again();
             }
         }
         self.draw()
@@ -528,6 +544,9 @@ impl Shell {
         if which == Open::ControlCenter {
             self.drag = None;
             self.hover = None;
+            self.tile_hover = None;
+            self.scroll_due = false;
+            self.scrolling = false;
             self.module_closing = false;
             self.bubble_of = None;
             self.bubble_shows.jump(0.0);
@@ -1171,6 +1190,15 @@ impl Shell {
                 self.control_center_changed();
             }
         }
+        // The line under the pointer begins to scroll.
+        if self.scroll_due
+            && self
+                .tile_hover
+                .is_some_and(|(_, since)| self.since.elapsed() >= since + SCROLL_AFTER)
+        {
+            self.scroll_due = false;
+            self.redraw_open = true;
+        }
         if let Some((which, id)) = self.open
             && self.redraw_open
             && self.app.ready(id)
@@ -1231,9 +1259,10 @@ impl Shell {
                         self.control_center.glass(live.grown),
                         self.control_center.draw(
                             self.app.text(),
-                            self.network,
-                            &self.chain,
                             control_center::Shown {
+                                network: self.network,
+                                chain: &self.chain,
+                                failing: self.failing,
                                 sound: sound.as_ref(),
                                 bluetooth: &self.bluetooth_now,
                                 wifi: &self.wifi_now,
@@ -1250,6 +1279,16 @@ impl Shell {
                 self.app.set_glass(id, Some(glass));
                 self.app.draw(id, &scene).map_err(|e| e.to_string())?;
             }
+            // A line scrolled: it moves on with the next frame.
+            let scrolls = which == Open::ControlCenter && self.control_center.scrolls();
+            if scrolls
+                && !self.scrolling
+                && let Some((tile, _)) = self.tile_hover
+            {
+                info!("control center: the line of {tile:?} scrolls");
+            }
+            self.scrolling = scrolls;
+            self.redraw_open |= scrolls;
         }
         if let Some((id, menu, _)) = &self.submenu
             && self.redraw_submenu

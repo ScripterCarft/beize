@@ -236,6 +236,11 @@ impl Bluetooth {
         self.retry.ask_now();
     }
 
+    /// Whether the system bus to BlueZ fails (`Retry::failing`).
+    pub fn failing(&self) -> bool {
+        self.retry.failing()
+    }
+
     /// The question's window, while it shows.
     pub fn window(&self) -> Option<WindowId> {
         self.asking.as_ref().map(|a| a.window)
@@ -278,6 +283,8 @@ impl Bluetooth {
                 Ok(bluez) => {
                     self.bluez = Some(bluez);
                     self.retry.began();
+                    // The bus answered: what Bluetooth gives comes over it.
+                    self.retry.answered();
                     changed = true;
                 }
                 Err(e) => warn!("Bluetooth: {e}{}", self.retry.failed()),

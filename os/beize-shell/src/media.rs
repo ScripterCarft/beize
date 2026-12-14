@@ -83,6 +83,7 @@ impl Media {
                 Ok(mpris) => {
                     self.mpris = Some(mpris);
                     self.retry.began();
+                    self.retry.answered();
                     true
                 }
                 Err(e) => {

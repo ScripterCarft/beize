@@ -182,6 +182,43 @@ struct Glyph {
     pub id: u32,
     pub x: f32,
     pub y: f32,
+    /// Cut at these left and right edges, in points (`text_within`).
+    pub within: Option<(f32, f32)>,
+}
+
+/// A strip text is drawn within (`Scene::text_within`), as a line that
+/// scrolls: its glyphs cut at `left` and `right`, each faded by where it
+/// is – out over `fade_left` points at the left edge and `fade_right` at
+/// the right one, as macOS fades a scrolling title.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strip {
+    pub left: f32,
+    pub right: f32,
+    pub fade_left: f32,
+    pub fade_right: f32,
+}
+
+impl Strip {
+    /// How much of a glyph whose middle is at `x` shows, 0 to 1.
+    fn shows(&self, x: f32) -> f32 {
+        let ramp = |inside: f32, fade: f32| {
+            if fade <= 0.0 {
+                if inside >= 0.0 { 1.0 } else { 0.0 }
+            } else {
+                (inside / fade).clamp(0.0, 1.0)
+            }
+        };
+        ramp(x - self.left, self.fade_left).min(ramp(self.right - x, self.fade_right))
+    }
+}
+
+/// Of a glyph's `width` pixels from `x`, what lies between the edges
+/// `left` and `right`: how many are cut at its start, and how many
+/// remain – none if it lies outside.
+fn cut(x: f32, width: f32, left: f32, right: f32) -> (f32, f32) {
+    let start = (left - x).clamp(0.0, width);
+    let end = (x + width - right).clamp(0.0, width);
+    (start, (width - start - end).max(0.0))
 }
 
 impl Scene {
@@ -308,6 +345,36 @@ impl Scene {
                 let color = glyphs.style().brush;
                 for glyph in glyphs.positioned_glyphs() {
                     self.glyph(index, glyph.id, x + glyph.x, y + glyph.y, color);
+                }
+            }
+        }
+    }
+
+    /// As `text`, within `strip`: what lies beyond its edges is cut, and
+    /// fades out before them.
+    pub fn text_within(&mut self, layout: &Layout<Color>, x: f32, y: f32, strip: Strip) {
+        for line in layout.lines() {
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(glyphs) = item else {
+                    continue;
+                };
+                let run = glyphs.run();
+                let index = self.run(run.font(), face(run));
+                let color = glyphs.style().brush;
+                for glyph in glyphs.positioned_glyphs() {
+                    let at = x + glyph.x;
+                    let shows = strip.shows(at + glyph.advance / 2.0);
+                    if shows <= 0.0 || at >= strip.right || at + glyph.advance <= strip.left {
+                        continue;
+                    }
+                    let color = Color {
+                        a: (f32::from(color.a) * shows).round() as u8,
+                        ..color
+                    };
+                    self.glyph(index, glyph.id, at, y + glyph.y, color);
+                    if let Some(last) = self.glyphs.last_mut() {
+                        last.within = Some((strip.left, strip.right));
+                    }
                 }
             }
         }
@@ -456,6 +523,7 @@ impl Scene {
             x,
             // Baselines on whole pixels, where hinting put the stems.
             y: y.round(),
+            within: None,
         });
         self.quads.push(Quad {
             color: color.linear(),
@@ -485,6 +553,7 @@ impl Scene {
             id: g.id,
             x: g.x,
             y: g.y + dy,
+            within: g.within,
         }));
         #[cfg(feature = "icons")]
         self.symbols.extend(other.symbols.iter().map(|s| Symbol {
@@ -625,6 +694,16 @@ impl Scene {
             quad.uv_y = [0.0, h];
             quad.texel = [texel, texel];
             quad.texture = atlases.coverage;
+            // Cut at a strip's edges, on whole pixels: the atlas holds the
+            // glyph pixel for pixel, so its texture is cut alike.
+            if let Some((left, right)) = glyph.within {
+                let (left, right) = ((left * scale).round(), (right * scale).round());
+                let (start, width) = cut(quad.pos[0], w, left, right);
+                quad.pos[0] += start;
+                quad.uv[0] += start;
+                quad.size[0] = width;
+                quad.uv_x = [width, 0.0];
+            }
         }
         #[cfg(feature = "icons")]
         self.place_icons(glyphs, quads, atlases, scale)?;
@@ -799,6 +878,29 @@ fn scaled(quad: Quad, kind: Kind, scale: f32) -> Quad {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_strip_cuts_its_glyphs_and_fades_them_at_its_edges() {
+        // Inside, cut at either edge, beyond either.
+        assert_eq!(cut(10.0, 8.0, 0.0, 100.0), (0.0, 8.0));
+        assert_eq!(cut(10.0, 8.0, 14.0, 100.0), (4.0, 4.0));
+        assert_eq!(cut(10.0, 8.0, 0.0, 15.0), (0.0, 5.0));
+        assert_eq!(cut(10.0, 8.0, 12.0, 15.0), (2.0, 3.0));
+        assert_eq!(cut(10.0, 8.0, 20.0, 100.0).1, 0.0);
+        assert_eq!(cut(10.0, 8.0, 0.0, 9.0).1, 0.0);
+        let strip = Strip {
+            left: 0.0,
+            right: 100.0,
+            fade_left: 0.0,
+            fade_right: 10.0,
+        };
+        assert_eq!(strip.shows(50.0), 1.0);
+        assert_eq!(strip.shows(95.0), 0.5);
+        assert_eq!(strip.shows(100.0), 0.0);
+        // Without a fade, whole up to the edge.
+        assert_eq!(strip.shows(0.0), 1.0);
+        assert_eq!(strip.shows(-1.0), 0.0);
+    }
 
     #[test]
     fn srgb_decodes_as_the_standard_says() {

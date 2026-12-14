@@ -66,6 +66,7 @@ use crate::paths::Paths;
 use crate::say;
 use crate::vm::console::{
     Answers, OWNER_CONSOLE_CREDENTIALS, SMOKE_PASSWORD, SMOKE_USER, click, german_presses, keys,
+    move_to,
 };
 use crate::vm::debug::Shell;
 use crate::vm::machine::{DESKTOP_MEMORY_MIB, test_medium};
@@ -267,6 +268,10 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // follow), not only once the control center opens.
     let chain = format!("devices: {}", said.join(", "));
     let before = shell_count(shell, &chain)?;
+    let (failing, answering) = (
+        shell_count(shell, "not responding: devices")?,
+        shell_count(shell, "not responding: none")?,
+    );
     let (status, lines) = shell.capture(
         "run0 sh -c 'systemctl stop beize-devices.socket \
          && systemctl stop \"beize-devices@*.service\"'",
@@ -275,13 +280,15 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let failed = wait_for_shell_line(shell, |l| {
         l.contains("the device service: ") && l.ends_with("asked again in 2 s")
     })?;
+    wait_for_shell_count(shell, "not responding: devices", failing + 1)?;
     let (status, lines) = shell.capture("run0 systemctl start beize-devices.socket")?;
     ensure!(status == 0, "could not start the device service: {lines:?}");
     wait_for_shell_count(shell, &chain, before + 1)?;
+    wait_for_shell_count(shell, "not responding: none", answering + 1)?;
     say!(
         "  ok: the device service went and came again; the shell asked until it answered: {failed}"
     );
-    networkd_goes(shell)?;
+    networkd_goes(shell, qmp)?;
 
     no_brightness(shell)?;
 
@@ -511,9 +518,13 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // title, 48 from the tile's top (os/beize-shell/src/control_center.rs:
     // `Slider`): the small speaker's centre 26 from its side, the track
     // from 64 to 232 (the knob, a capsule, flush with the bar's ends) – a press three quarters along it.
+    let (opened, closed) = (
+        shell_count(shell, "ControlCenter open")?,
+        shell_count(shell, "ControlCenter closed")?,
+    );
     let (_, button) = bar_buttons(shell)?;
     click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", 1)?;
+    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
     wait_for_compositor_line(shell, "animation: control center appeared")?;
     let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
     let left = SCREEN.0 - BAR_MARGIN - width;
@@ -561,7 +572,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "a press on the slider should unmute: {said}"
     );
     keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", 1)?;
+    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
     say!("  ok: a press on the speaker muted at {shown} %, a second one or the slider unmuted");
     Ok(())
 }
@@ -579,16 +590,22 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 /// itself, which one started by its socket never does.
 fn server_goes(shell: &Shell) -> Result<()> {
     let none = shell_count(shell, "sound: none")?;
+    let (failing, answering) = (
+        shell_count(shell, "not responding: sound")?,
+        shell_count(shell, "not responding: none")?,
+    );
     let (status, lines) =
         shell.capture("systemctl --user stop pipewire-pulse.socket pipewire-pulse.service")?;
     ensure!(status == 0, "could not stop pipewire-pulse: {lines:?}");
     wait_for_shell_count(shell, "sound: none", none + 1)?;
+    wait_for_shell_count(shell, "not responding: sound", failing + 1)?;
     let (status, lines) = shell.capture("systemctl --user start pipewire-pulse.socket")?;
     ensure!(
         status == 0,
         "could not start pipewire-pulse.socket: {lines:?}"
     );
     let back = sound_said(shell, " on ")?;
+    wait_for_shell_count(shell, "not responding: none", answering + 1)?;
     say!("  ok: the sound server went and its socket came again; the shell asked again: {back}");
     Ok(())
 }
@@ -597,7 +614,10 @@ fn server_goes(shell: &Shell) -> Result<()> {
 /// shell ask it in vain; then only its sockets come again, without a change
 /// of the files: the shell asks again by itself (beize_varlink::retry), and
 /// the call starts networkd – it does not wait for the next change.
-fn networkd_goes(shell: &Shell) -> Result<()> {
+/// Meanwhile the control center greys the network's tile and says why: the
+/// line, too long for the tile, scrolls while the pointer rests on it, and
+/// a press asks again.
+fn networkd_goes(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     const ONLINE: &str = "network: Status { kind: Some(Ethernet), connected: true }";
     // All of them: any one left starts networkd again (resolved calls its
     // hook), and the stop is cancelled.
@@ -608,6 +628,10 @@ fn networkd_goes(shell: &Shell) -> Result<()> {
          Connection refused (os error 111); asked again in 2 s";
     let online = shell_count(shell, ONLINE)?;
     let failed = shell_count(shell, FAILED)?;
+    let (failing, answering) = (
+        shell_count(shell, "not responding: network")?,
+        shell_count(shell, "not responding: none")?,
+    );
     let (status, lines) = shell.capture(&format!(
         "run0 sh -c 'systemctl stop {SOCKETS} systemd-networkd.service \
          && cp /run/systemd/netif/state /run/systemd/netif/.beize-state \
@@ -615,11 +639,51 @@ fn networkd_goes(shell: &Shell) -> Result<()> {
     ))?;
     ensure!(status == 0, "could not stop networkd: {lines:?}");
     wait_for_shell_count(shell, FAILED, failed + 1)?;
+    wait_for_shell_count(shell, "not responding: network", failing + 1)?;
+    greyed_network(shell, qmp)?;
     let (status, lines) = shell.capture(&format!("run0 systemctl start {SOCKETS}"))?;
     ensure!(status == 0, "could not start networkd's sockets: {lines:?}");
     wait_for_shell_count(shell, ONLINE, online + 1)?;
+    wait_for_shell_count(shell, "not responding: none", answering + 1)?;
     say!(
         "  ok: networkd went and its sockets came again; the shell asked until it answered: {FAILED}"
+    );
+    Ok(())
+}
+
+/// The network's tile, greyed while networkd does not answer: the pointer
+/// rests on it, its line ("Service Not Responding", longer than the
+/// tile) scrolls after a second; a press on it asks the services again.
+fn greyed_network(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    const SCROLLS: &str = "control center: the line of Network scrolls";
+    const ASKED: &str = "control center: asked the services again";
+    let (opened, closed, scrolls, asked) = (
+        shell_count(shell, "ControlCenter open")?,
+        shell_count(shell, "ControlCenter closed")?,
+        shell_count(shell, SCROLLS)?,
+        shell_count(shell, ASKED)?,
+    );
+    let (_, button) = bar_buttons(shell)?;
+    click(qmp, SCREEN, button, 1)?;
+    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    // The network's tile: top left, two cells wide.
+    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
+    let left = SCREEN.0 - BAR_MARGIN - width;
+    let tile = (
+        i32::try_from(left + CONTROL_CENTER_TILE + CONTROL_CENTER_GAP / 2)?,
+        i32::try_from(MENU_BAR + CONTROL_CENTER_GAP + CONTROL_CENTER_TILE / 2)?,
+    );
+    move_to(qmp, SCREEN, tile)?;
+    wait_for_shell_count(shell, SCROLLS, scrolls + 1)?;
+    click(qmp, SCREEN, tile, 1)?;
+    wait_for_shell_count(shell, ASKED, asked + 1)?;
+    keys(qmp, &["esc"])?;
+    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+    // Away from where the level display shows: under the pointer it stays.
+    move_to(qmp, SCREEN, (640, 600))?;
+    say!(
+        "  ok: the network's tile said networkd does not answer; resting on it, its line \
+         scrolled, a press asked again"
     );
     Ok(())
 }
@@ -979,10 +1043,15 @@ fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
     // The control center, its Bluetooth tile pressed beside the button: the
     // devices' list opens, and the adapter searches until it hears hci1.
+    let (opened, closed, appeared) = (
+        shell_count(shell, "ControlCenter open")?,
+        shell_count(shell, "ControlCenter closed")?,
+        compositor_count(shell, "animation: control center appeared")?,
+    );
     let (_, button) = bar_buttons(shell)?;
     click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", 2)?;
-    wait_for_compositor_count(shell, "animation: control center appeared", 2)?;
+    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
     let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
     let left = SCREEN.0 - BAR_MARGIN - width;
     let tile = (
@@ -1017,7 +1086,7 @@ fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     click(qmp, SCREEN, at, 1)?;
     // The shell asks whether the codes match; the dialog closed the control
     // center and has the keyboard.
-    wait_for_shell_count(shell, "ControlCenter closed", 2)?;
+    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
     let asked = shell_line(shell, "Bluetooth dialog: confirm ")?;
     wait_for_compositor_count(shell, "animation: dialog appeared", 1)?;
     keys(qmp, &["ret"])?;
@@ -1058,8 +1127,12 @@ fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         .enumerate()
     {
         click(qmp, SCREEN, button, 1)?;
-        wait_for_shell_count(shell, "ControlCenter open", 3 + n)?;
-        wait_for_compositor_count(shell, "animation: control center appeared", 3 + n)?;
+        wait_for_shell_count(shell, "ControlCenter open", opened + 2 + n)?;
+        wait_for_compositor_count(
+            shell,
+            "animation: control center appeared",
+            appeared + 2 + n,
+        )?;
         let power = (
             i32::try_from(left)? + (CONTROL_CENTER_TILE / 2) as i32,
             tile.1,
@@ -1076,7 +1149,7 @@ fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
              block {soft}): {said}, {lines:?}"
         );
         keys(qmp, &["esc"])?;
-        wait_for_shell_count(shell, "ControlCenter closed", 3 + n)?;
+        wait_for_shell_count(shell, "ControlCenter closed", closed + 2 + n)?;
     }
     say!("  ok: the tile's button switched Bluetooth off (rfkill) and on again");
     Ok(())

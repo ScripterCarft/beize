@@ -225,6 +225,9 @@ impl Sound {
     /// [`Retry`].
     pub fn dispatch(&mut self, ready: &[usize]) {
         self.mainloop.dispatch(ready);
+        if self.shared.ready {
+            self.retry.answered();
+        }
         if self.shared.failed && !self.shared.context.is_null() {
             let worked = self.shared.ready;
             self.disconnect();
@@ -237,6 +240,12 @@ impl Sound {
         if self.shared.context.is_null() && self.retry.due() {
             self.connect();
         }
+    }
+
+    /// Whether the server fails: from a failure until it is ready again
+    /// (`Retry::failing`).
+    pub fn failing(&self) -> bool {
+        self.retry.failing()
     }
 
     /// The control center opens: without a server, asked at once.

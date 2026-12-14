@@ -355,6 +355,9 @@ impl Shell {
                     at,
                     self.appearance,
                     control_center::Shown {
+                        network: self.network,
+                        chain: &self.chain,
+                        failing: self.failing,
                         sound: self.sound_now.as_ref(),
                         bluetooth: &self.bluetooth_now,
                         wifi: &self.wifi_now,
@@ -438,6 +441,10 @@ impl Shell {
                         }
                         Some(Module::Networks) | None => {}
                     },
+                    Some(control_center::Action::AskAgain) => {
+                        info!("control center: asked the services again");
+                        self.ask_again();
+                    }
                     None => {}
                 }
             }
@@ -481,14 +488,59 @@ impl Shell {
     /// The module's row under the pointer, lit; none while a slider is
     /// dragged.
     fn hovered(&mut self) {
-        let hover = match self.drag {
-            None => self.control_center.hovered(self.on_menu),
-            Some(_) => None,
+        let (hover, tile) = match self.drag {
+            None => (
+                self.control_center.hovered(self.on_menu),
+                self.control_center.tile_at(self.on_menu),
+            ),
+            Some(_) => (None, None),
         };
         if hover != self.hover {
             self.hover = hover;
             self.redraw_open = true;
         }
+        // Another tile: its line waits again, the one before back at its
+        // start.
+        if tile != self.tile_hover.map(|(t, _)| t) {
+            self.tile_hover = tile.map(|t| (t, self.since.elapsed()));
+            self.scroll_due = tile.is_some();
+            self.redraw_open = true;
+        }
+    }
+
+    /// How long until the line under the pointer may scroll.
+    pub(super) fn scroll_timeout(&self) -> Option<std::time::Duration> {
+        let (_, since) = self.tile_hover.filter(|_| self.scroll_due)?;
+        Some((since + SCROLL_AFTER).saturating_sub(self.since.elapsed()))
+    }
+
+    /// The services asked at once, as the control center opens and when a
+    /// tile greyed for one that does not answer is pressed.
+    pub(super) fn ask_again(&mut self) {
+        self.sound.again();
+        self.devices.ask_now();
+        self.bluetooth.ask_now();
+        self.media.ask_now();
+        self.wifi.ask_now();
+        self.network_watch.ask_now();
+    }
+
+    /// The services that do not answer, once each time that changes: the
+    /// control center greys their tiles.
+    pub(super) fn failing_changed(&mut self) {
+        let now = control_center::Failing {
+            devices: self.devices.failing(),
+            sound: self.sound.failing(),
+            bluetooth: self.bluetooth.failing(),
+            network: self.network_watch.failing(),
+            wifi: self.wifi.failing(),
+        };
+        if now == self.failing {
+            return;
+        }
+        info!("not responding: {now}");
+        self.failing = now;
+        self.redraw_open |= self.open.is_some_and(|(o, _)| o == Open::ControlCenter);
     }
 
     /// What changes from frame to frame: the row lit, the slider dragged,
@@ -501,6 +553,11 @@ impl Shell {
             bubble: self
                 .bubble_of
                 .map(|level| (level, self.bubble_shows.at(self.since.elapsed()) as f32)),
+            scroll: self.tile_hover.and_then(|(tile, since)| {
+                let since = since + SCROLL_AFTER;
+                let now = self.since.elapsed();
+                (now >= since).then(|| (tile, (now - since).as_secs_f32()))
+            }),
         }
     }
 

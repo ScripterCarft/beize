@@ -87,11 +87,12 @@ fn pictures(
     machine.screen = Some(size);
     machine.scale = scale.parse()?;
     // run0 asks for the owner's password: to unplug the screen before the
-    // login and plug it in after, to mount the test medium, and to bring up
-    // the Bluetooth test devices.
+    // login and plug it in after, to mount the test medium, to bring up
+    // the Bluetooth test devices, and to stop networkd and start it again
+    // (`failing`).
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 4]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 6]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -163,6 +164,7 @@ fn pictures(
             }
         }
         modules(&shell, &qmp, screen, &mut shot)?;
+        failing(&shell, &qmp, screen, &mut shot)?;
         // The level shown a moment with the control center closed (the
         // shell's `hud`): caught while it stays, not after `SETTLE`.
         for look in ["light", "dark"] {
@@ -351,6 +353,70 @@ fn close(shell: &Shell, qmp: &Path, closed: &str) -> Result<()> {
     let before = shell_count(shell, closed)?;
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, closed, before + 1)
+}
+
+/// Services that do not answer (os/beize-shell/src/control_center.rs): the
+/// sound server and networkd stopped with their sockets, their tiles
+/// greyed, saying why – the network's line, too long, cut; with the
+/// pointer resting on that tile, scrolled on – in each look; then both
+/// back.
+fn failing(
+    shell: &Shell,
+    qmp: &Path,
+    screen: (usize, usize),
+    shot: &mut dyn FnMut(&str) -> Result<()>,
+) -> Result<()> {
+    const NETWORKD: &str = "systemd-networkd.socket systemd-networkd-varlink.socket \
+         systemd-networkd-varlink-metrics.socket systemd-networkd-resolve-hook.socket";
+    const BOTH: &str = "not responding: sound, network";
+    let (failing, answering) = (
+        shell_count(shell, BOTH)?,
+        shell_count(shell, "not responding: none")?,
+    );
+    let (status, lines) = shell.capture(&format!(
+        "systemctl --user stop pipewire-pulse.socket pipewire-pulse.service && \
+         run0 sh -c 'systemctl stop {NETWORKD} systemd-networkd.service \
+         && cp /run/systemd/netif/state /run/systemd/netif/.beize-state \
+         && mv /run/systemd/netif/.beize-state /run/systemd/netif/state'"
+    ))?;
+    ensure!(
+        status == 0,
+        "could not stop the sound server and networkd: {lines:?}"
+    );
+    wait_for_shell_count(shell, BOTH, failing + 1)?;
+    let (left, top) = control_center_at(screen);
+    let network = (
+        i32::try_from(left + CONTROL_CENTER_TILE + CONTROL_CENTER_GAP / 2)?,
+        i32::try_from(top + CONTROL_CENTER_TILE / 2)?,
+    );
+    for look in ["light", "dark"] {
+        set_dark(shell, qmp, screen, look == "dark")?;
+        let (_, centre) = bar_buttons(shell)?;
+        open(shell, qmp, screen, centre, "ControlCenter open")?;
+        shot(&format!("control-center-failing-{look}"))?;
+        // Resting on the tile: after a second the line scrolls; caught on
+        // its way, `SETTLE` later.
+        let scrolls = "control center: the line of Network scrolls";
+        let before = shell_count(shell, scrolls)?;
+        drag(qmp, screen, network, network, false)?;
+        wait_for_shell_count(shell, scrolls, before + 1)?;
+        shot(&format!("control-center-failing-scrolled-{look}"))?;
+        park(qmp, screen)?;
+        close(shell, qmp, "ControlCenter closed")?;
+    }
+    let (status, lines) = shell.capture(&format!(
+        "systemctl --user start pipewire-pulse.socket && run0 systemctl start {NETWORKD}"
+    ))?;
+    ensure!(
+        status == 0,
+        "could not start the sound server and networkd: {lines:?}"
+    );
+    // Opening asks at once, not after the pause grown meanwhile.
+    let (_, centre) = bar_buttons(shell)?;
+    open(shell, qmp, screen, centre, "ControlCenter open")?;
+    wait_for_shell_count(shell, "not responding: none", answering + 1)?;
+    close(shell, qmp, "ControlCenter closed")?;
+    Ok(())
 }
 
 /// The control center's modules, grown out of their tiles, in each look:

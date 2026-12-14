@@ -78,15 +78,20 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         zeigte nach einer gescheiterten Frage „offline“ bis zur nächsten Änderung von networkds
         Dateien. Smoke `sound`: pipewire-pulse samt Socket weg und nur der Socket zurück, networkd
         samt seinen vier Sockets ebenso; beide mit dem alten Code rot. Ohne `CONTEXT_NOFAIL`: damit wartete libpulse
-        auf eine Ansage des Servers über D-Bus, die ein per Socket gestarteter nie macht. **Offen:** ein Fehler als
-        Zustand mit Grund statt „nichts da“ (oder „offline“). **`boot-health` gebaut (13.12., Besitzer: zurückrollen, wenn
+        auf eine Ansage des Servers über D-Bus, die ein per Socket gestarteter nie macht. **Teil 4 gebaut (14.12.,
+        Besitzer):** ein Dienst, der nicht antwortet, ist ein Zustand mit Grund – die Kachel
+        ausgegraut, „Service Not Responding“ (ADR 0028 §5), ein Klick fragt sofort; zu lange Zeilen
+        laufen nach 1 s Ruhen des Zeigers durch. Smoke `sound`: Gerätedienst, networkd und Ton
+        melden „not responding“ und zurück, die Netz-Kachel läuft und fragt per Klick; mit dem
+        alten Code rot. Galerie `control-center`: `control-center-failing*`. Regel 3 fertig bis auf
+        Medien (Sitzungsbus) und Helligkeit (ohne Dienst keine Reihe). **`boot-health` gebaut (13.12., Besitzer: zurückrollen, wenn
         wirklich etwas schiefläuft):** schlecht ist auch eine Unit der Liste in einer
         Neustart-Schleife, eine nie gestartete, die etwas Laufendes will, und eine gestoppte (ADR
         0020); Smoke `update` mit einer Neustart-Schleife, mit dem alten Skript rot.
         Fehlende Systembenutzer gehören zum Selbst-Heilen (Stufe 5 unten).
       - **Regel 4 – eine Quelle je Wert:** die Lautstärke liegt dreifach vor (`Sound`,
         `sound_now`, `volume_shown`) und wird von Hand abgeglichen; mit Regel 1.
-   2. **Umsetzen** in dieser Reihenfolge (2 fertig, 3 bis auf Fehler mit Grund, dann 1, 4), je mit Test, der vor dem Fix rot
+   2. **Umsetzen** in dieser Reihenfolge (2 und 3 fertig, dann 1, 4), je mit Test, der vor dem Fix rot
       ist (Smoke: keine Anzeige beim Start der Sitzung, kein Regler nach dem ersten Bild,
       abgestürzter Dienst kommt wieder). Review-Regel aus CLAUDE.md für jeden Patch.
    3. **Messbau** mit allem davon; im Messskript die Anleitung je Teil vor der Frage zeigen (der

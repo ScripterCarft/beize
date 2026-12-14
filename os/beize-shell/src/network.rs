@@ -78,17 +78,40 @@ impl Watch {
                 Err(e) => why.push(format!("watching the network: {e}")),
             }
         }
-        if let Err(e) = self.send() {
+        let asked = self.send();
+        if let Err(e) = &asked {
             why.push(format!("asking networkd: {e}"));
         }
         if !why.is_empty() {
             self.failed(&why.join("; "));
+        }
+        // The watch alone: tried again after the pause, but networkd, which
+        // was asked, does not fail – nothing greys for a moment.
+        if asked.is_ok()
+            && let Some(retry) = &mut self.retry
+        {
+            retry.answered();
         }
     }
 
     fn failed(&mut self, why: &str) {
         let retry = self.retry.get_or_insert_with(Retry::new);
         tracing::warn!("{why}{}", retry.failed());
+    }
+
+    /// Whether networkd fails: from a failed call until it answers
+    /// (`Retry::failing`); a watch that cannot be made is tried again, but
+    /// is no failure of networkd's.
+    pub fn failing(&self) -> bool {
+        self.retry.as_ref().is_some_and(Retry::failing)
+    }
+
+    /// Something the person did may have brought networkd: after a
+    /// failure, asked at once.
+    pub fn ask_now(&mut self) {
+        if let Some(retry) = &mut self.retry {
+            retry.ask_now();
+        }
     }
 
     /// How long until asking again, after a failure.
@@ -133,8 +156,12 @@ impl Watch {
         self.asking = None;
         let status = match answer {
             Ok(status) => {
-                if self.monitor.is_some() {
-                    self.retry = None;
+                // networkd answers; without the watch it is asked again
+                // all the same, but it does not fail.
+                match &mut self.retry {
+                    Some(_) if self.monitor.is_some() => self.retry = None,
+                    Some(retry) => retry.answered(),
+                    None => {}
                 }
                 status
             }

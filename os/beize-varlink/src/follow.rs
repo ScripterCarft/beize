@@ -78,6 +78,12 @@ impl<T> Following<T> {
         self.retry.ask_now();
     }
 
+    /// Whether the service fails: from a failure until it answers again
+    /// ([`Retry::failing`]).
+    pub fn failing(&self) -> bool {
+        self.retry.failing()
+    }
+
     /// Whether it gave anything since it last asked: the first answer is
     /// news even if it equals what the caller assumed.
     pub fn delivered(&self) -> bool {
@@ -112,6 +118,7 @@ impl<T> Following<T> {
                 }
                 if newest.is_some() {
                     self.delivered = true;
+                    self.retry.answered();
                     // An end that came with it shows on the next turn: the
                     // fd stays readable.
                     return Ok(newest);
@@ -213,9 +220,10 @@ mod tests {
         let mut following = Following::new(&socket, "watch".into(), 1024, read);
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
+        assert!(!following.failing());
         let why = following.take_at(at(0)).unwrap_err();
         assert!(why.ends_with("asked again in 1 s"), "{why}");
-        assert!(following.fd().is_none());
+        assert!(following.fd().is_none() && following.failing());
         assert_eq!(following.timeout_at(at(0)), Some(Duration::from_secs(1)));
         assert_eq!(following.take_at(at(0)), Ok(None));
         let why = following.take_at(at(1)).unwrap_err();
@@ -229,13 +237,17 @@ mod tests {
         let (mut service, _) = listener.accept().unwrap();
         crate::read_message(&mut service, 64).unwrap().unwrap();
         assert_eq!(following.take_at(at(3)), Ok(None));
+        // Connected, no answer yet: it still fails.
+        assert!(following.failing());
         answer(&mut service, "one+");
         answer(&mut service, "two+");
         assert_eq!(following.take_at(at(3)), Ok(Some("two".into())));
-        assert!(following.delivered());
+        assert!(following.delivered() && !following.failing());
         drop(service);
         let why = following.take_at(at(13)).unwrap_err();
         assert!(why.ends_with("asked again"), "{why}");
+        // A stop is no failure.
+        assert!(!following.failing());
         assert!(following.fd().is_some() && !following.delivered());
         let (service, _) = listener.accept().unwrap();
 

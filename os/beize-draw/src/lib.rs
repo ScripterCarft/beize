@@ -18,7 +18,7 @@ pub mod text;
 pub mod titlebar;
 pub mod tokens;
 
-pub use draw::{Atlases, Cap, Color, Rect, Scene};
+pub use draw::{Atlases, Cap, Color, Rect, Scene, Strip};
 pub use glyphs::Glyphs;
 #[cfg(feature = "icons")]
 pub use icon::AppIcon;

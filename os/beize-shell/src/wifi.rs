@@ -162,6 +162,16 @@ impl Wifi {
         self.watch.timeout()
     }
 
+    /// A press on a greyed tile: the service is asked at once.
+    pub fn ask_now(&mut self) {
+        self.watch.ask_now();
+    }
+
+    /// Whether the Wi-Fi service fails (`Following::failing`).
+    pub fn failing(&self) -> bool {
+        self.watch.failing()
+    }
+
     /// The connections to wait on until readable.
     pub fn fds(&self) -> Vec<BorrowedFd<'_>> {
         let watch = self.watch.fd();

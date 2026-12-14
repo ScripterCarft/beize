@@ -18,7 +18,17 @@
 //! is greyed and says why – not available (no hardware, or its service
 //! has not taken it), no driver, cannot start (`devices`, ADR 0035 §6) –,
 //! one switched off is grey, one on has the accent. So the grid never
-//! moves when a device comes or goes. One exception (the owner, 11.12.): the
+//! moves when a device comes or goes. A service that does not answer –
+//! the sound server, BlueZ' bus, networkd, or the Wi-Fi service while no
+//! cable is online (`beize_varlink::retry`'s failing, from a failure until
+//! it answers again) – greys its tile the same way, its line saying so
+//! ("Server Not Responding" below "Sound"); the device service failing
+//! greys nothing by itself – its chain is only why a tile is not usable,
+//! named so when a tile is not usable anyway; a press on it asks the services at once, as opening
+//! the control center does, besides the pauses they are asked again after.
+//! A line too long for its tile ends in an ellipsis; while the pointer
+//! rests on the tile a second, it scrolls through, its edges faded, as
+//! macOS scrolls a title too long, and starts over while the pointer stays. One exception (the owner, 11.12.): the
 //! brightness of a screen that cannot be set has no row at all.
 //!
 //! The media player (ADR 0035 §5), as macOS' Now Playing: the symbol of the
@@ -55,10 +65,13 @@
 //! that plays, records or is connected, its name, what goes on at the end.
 //! The row under the pointer is lit, as a menu's, if a press does something.
 
+use std::cell::Cell;
+use std::fmt;
+
 use beize_ui::menu::fitted;
 use beize_ui::tokens::{self, ON_ACCENT, Palette};
 use beize_ui::{
-    Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Style, Text,
+    Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Strip, Style, Text,
 };
 
 use crate::bluetooth::{self, Power};
@@ -221,7 +234,7 @@ pub fn cable(network: Status) -> [Row; 2] {
 
 /// The tiles there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tile {
+pub enum Tile {
     Network,
     Media,
     Bluetooth,
@@ -522,6 +535,9 @@ pub enum Action {
     Networks,
     /// A press on this row of the open module.
     Row(usize),
+    /// A press on a tile greyed for a service that does not answer: the
+    /// services are asked at once.
+    AskAgain,
 }
 
 /// What changes from frame to frame and is no model's: the module's row
@@ -534,6 +550,8 @@ pub struct Live {
     pub drag: Option<Level>,
     pub grown: f32,
     pub bubble: Option<(Level, f32)>,
+    /// The tile whose line scrolls, and for how many seconds it has.
+    pub scroll: Option<(Tile, f32)>,
 }
 
 impl Default for Live {
@@ -543,6 +561,7 @@ impl Default for Live {
             drag: None,
             grown: 1.0,
             bubble: None,
+            scroll: None,
         }
     }
 }
@@ -622,12 +641,108 @@ fn inside(r: Rect, (x, y): (f32, f32)) -> bool {
 /// What the tiles show and a press depends on, as it is now.
 #[derive(Clone, Copy)]
 pub struct Shown<'a> {
+    pub network: Status,
+    /// The devices' chains (`devices`).
+    pub chain: &'a Chain,
+    pub failing: Failing,
     pub sound: Option<&'a sound::Now>,
     pub bluetooth: &'a bluetooth::Now,
     pub wifi: &'a wifi::Now,
     pub media: Option<&'a media::Now>,
     /// The screen's brightness, 0 to 1.
     pub brightness: Option<f32>,
+}
+
+/// The services that do not answer (`beize_varlink::retry`'s failing).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Failing {
+    pub devices: bool,
+    pub sound: bool,
+    pub bluetooth: bool,
+    pub network: bool,
+    pub wifi: bool,
+}
+
+impl fmt::Display for Failing {
+    /// For the journal and the tests: `sound, network`, or `none`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names = [
+            (self.devices, "devices"),
+            (self.sound, "sound"),
+            (self.bluetooth, "bluetooth"),
+            (self.network, "network"),
+            (self.wifi, "wifi"),
+        ];
+        let failing: Vec<&str> = names.iter().filter(|(f, _)| *f).map(|(_, n)| *n).collect();
+        if failing.is_empty() {
+            return f.write_str("none");
+        }
+        f.write_str(&failing.join(", "))
+    }
+}
+
+/// What a greyed tile's line says of a service that does not answer: its
+/// title names the service ("Wi-Fi", "Not Connected" in macOS' way); the
+/// device service, another one, by its name.
+const SOUND_FAILS: &str = "Server Not Responding";
+const BLUETOOTH_FAILS: &str = "Service Not Responding";
+const NETWORK_FAILS: &str = "Service Not Responding";
+const WIFI_FAILS: &str = "Service Not Responding";
+const DEVICES_FAIL: &str = "Device Service Not Responding";
+
+/// A line too long scrolls this fast, in points a second, with this gap
+/// before it starts over, faded over this much at the edges (macOS' Now
+/// Playing title, by eye).
+const SCROLL_SPEED: f32 = 30.0;
+const SCROLL_GAP: f32 = 4.0 * tokens::GRID;
+const SCROLL_FADE: f32 = 2.0 * tokens::GRID;
+
+/// Whether the volume's slider shows: the sound server answered with an
+/// output, and the sound card is up – or the device service, failing,
+/// cannot say.
+fn volume_shows(chain: &Chain, sound: Option<&sound::Now>, failing: Failing) -> bool {
+    sound.is_some() && (chain.stage(devices::Kind::Sound) == Some(Stage::Up) || failing.devices)
+}
+
+/// Whether Bluetooth's tile can be used: BlueZ has the adapter, and the
+/// adapter is up – or the device service cannot say.
+fn bluetooth_usable(chain: &Chain, bluetooth: &bluetooth::Now, failing: Failing) -> bool {
+    bluetooth.power != Power::Unavailable
+        && (chain.stage(devices::Kind::Bluetooth) == Some(Stage::Up) || failing.devices)
+}
+
+/// Why a tile of hardware cannot be used: where the hardware's chain
+/// breaks, then its service (`fails`, saying so as `says`), then the
+/// device service, else not available – no such hardware, or its service
+/// has not taken it.
+fn why_not(
+    kind: devices::Kind,
+    chain: &Chain,
+    (fails, says): (bool, &'static str),
+    failing: Failing,
+) -> &'static str {
+    match chain.stage(kind) {
+        Some(stage) if stage != Stage::Up => stage.words(),
+        _ if fails => says,
+        _ if failing.devices => DEVICES_FAIL,
+        _ => "Not Available",
+    }
+}
+
+/// The network tile greyed, its symbol, title and line: networkd does not
+/// answer, or the Wi-Fi service while no cable is online.
+fn network_fails(
+    network: Status,
+    failing: Failing,
+) -> Option<(&'static str, &'static str, &'static str)> {
+    let wired = network.connected && network.kind == Some(Kind::Ethernet);
+    if failing.network {
+        Some(("globe-simple-x", "Network", NETWORK_FAILS))
+    } else if failing.wifi && !wired {
+        Some(("wifi-slash", "Wi-Fi", WIFI_FAILS))
+    } else {
+        None
+    }
 }
 
 /// The centres of the media player's buttons – the song before, play or
@@ -650,6 +765,8 @@ pub struct ControlCenter {
     /// and goes back, faded (`grid_shows`).
     grid: Vec<(Tile, Rect, f32)>,
     size: (u32, u32),
+    /// The last `draw` scrolled a line: the next frame moves it on.
+    scrolls: Cell<bool>,
 }
 
 /// How much of the grid shows below a module grown so far, 0 to 1: gone
@@ -730,7 +847,24 @@ impl ControlCenter {
             module,
             grid,
             size: (width as u32, height as u32),
+            scrolls: Cell::new(false),
         }
+    }
+
+    /// Whether the last `draw` scrolled a line: frames go on.
+    pub fn scrolls(&self) -> bool {
+        self.scrolls.get()
+    }
+
+    /// The tile with a line under `at`, whose line may scroll.
+    pub fn tile_at(&self, at: Option<(f64, f64)>) -> Option<Tile> {
+        let at = at.map(|(x, y)| (x as f32, y as f32))?;
+        self.tiles
+            .iter()
+            .find(|(tile, r, _)| {
+                matches!(tile, Tile::Network | Tile::Bluetooth | Tile::Sound) && inside(*r, at)
+            })
+            .map(|&(tile, ..)| tile)
     }
 
     /// The module open, if any.
@@ -853,6 +987,9 @@ impl ControlCenter {
         (x, y): (f64, f64),
         appearance: Appearance,
         Shown {
+            network,
+            chain,
+            failing,
             sound,
             bluetooth,
             wifi,
@@ -867,6 +1004,7 @@ impl ControlCenter {
                 Appearance::Light => Appearance::Dark,
                 Appearance::Dark => Appearance::Light,
             })),
+            Tile::Sound if !volume_shows(chain, sound, failing) => Some(Action::AskAgain),
             Tile::Sound => {
                 let sound = sound?;
                 let slider = Slider::of(Level::Volume, r);
@@ -929,15 +1067,21 @@ impl ControlCenter {
                     .position(|(r, row)| row.target.is_some() && inside(*r, at))
                     .map(Action::Row)
             }
-            // Without BlueZ there is nothing to switch or list.
-            Tile::Bluetooth if bluetooth.power == Power::Unavailable => None,
+            // Greyed, there is nothing to switch or list: asked again.
+            Tile::Bluetooth if !bluetooth_usable(chain, bluetooth, failing) => {
+                Some(Action::AskAgain)
+            }
             Tile::Bluetooth if within(capsule_button(r), BUTTON, at) => {
                 Some(Action::BluetoothPower)
             }
             Tile::Bluetooth => Some(Action::Devices),
+            Tile::Network if network_fails(network, failing).is_some() => Some(Action::AskAgain),
             // With a Wi-Fi device its button switches Wi-Fi; the rest – the
             // whole tile without one – opens the network's module.
-            Tile::Network if wifi.present && within(capsule_button(r), BUTTON, at) => {
+            // Not while the Wi-Fi service does not answer: nothing to switch.
+            Tile::Network
+                if wifi.present && !failing.wifi && within(capsule_button(r), BUTTON, at) =>
+            {
                 Some(Action::WifiPower)
             }
             Tile::Network => Some(Action::Networks),
@@ -957,15 +1101,15 @@ impl ControlCenter {
         Some(Slider::of(level, r).level_at(x as f32))
     }
 
-    /// The tiles' content for the `network`, the devices' `chain`, what
-    /// else is `Shown`, what is `Live` and the `appearance`; the rest is
-    /// transparent, the glass below shows.
+    /// The tiles' content for what is `Shown`, what is `Live` and the
+    /// `appearance`; the rest is transparent, the glass below shows.
     pub fn draw(
         &self,
         text: &mut Text,
-        network: Status,
-        chain: &Chain,
         Shown {
+            network,
+            chain,
+            failing,
             sound,
             bluetooth,
             wifi,
@@ -978,6 +1122,11 @@ impl ControlCenter {
         let p = tokens::palette(appearance);
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let mut scene = Scene::new();
+        self.scrolls.set(false);
+        let scroll = |tile: Tile| {
+            let at = live.scroll.filter(|s| s.0 == tile).map(|s| s.1);
+            (at, &self.scrolls)
+        };
         scene.clear(Rect {
             x: 0.0,
             y: 0.0,
@@ -1004,8 +1153,15 @@ impl ControlCenter {
             let start = scene.len();
             match tile {
                 Tile::Network => {
-                    let (button, title, state) = network_tile(network, wifi, appearance);
-                    capsule(&mut scene, text, r, button, title, Some(&state), appearance);
+                    if let Some((symbol, title, why)) = network_fails(network, failing) {
+                        let button = (p.fill_chosen, symbol, p.ink_secondary);
+                        let line = (why, scroll(tile));
+                        greyed(&mut scene, text, r, button, title, line, appearance);
+                    } else {
+                        let (button, title, state) = network_tile(network, wifi, appearance);
+                        let line = Some((state.as_str(), scroll(tile)));
+                        capsule(&mut scene, text, r, button, title, line, appearance);
+                    }
                 }
                 Tile::Media => player(&mut scene, text, r, media, appearance),
                 Tile::Brightness => {
@@ -1023,9 +1179,7 @@ impl ControlCenter {
                     }
                 }
                 // The volume, once the sound server answered with an output.
-                Tile::Sound
-                    if chain.stage(devices::Kind::Sound) == Some(Stage::Up) && sound.is_some() =>
-                {
+                Tile::Sound if volume_shows(chain, sound, failing) => {
                     if let Some(sound) = sound {
                         let after = title(&mut scene, text, r, "Sound", &p);
                         volume(
@@ -1041,10 +1195,7 @@ impl ControlCenter {
                 // Bluetooth, once BlueZ has the adapter: on – the accent –
                 // or off, slashed; the devices connected, or whether it is
                 // on.
-                Tile::Bluetooth
-                    if chain.stage(devices::Kind::Bluetooth) == Some(Stage::Up)
-                        && bluetooth.power != Power::Unavailable =>
-                {
+                Tile::Bluetooth if bluetooth_usable(chain, bluetooth, failing) => {
                     let on = bluetooth.power == Power::On;
                     let button = if on {
                         (p.accent, "bluetooth", ON_ACCENT)
@@ -1059,32 +1210,23 @@ impl ControlCenter {
                         // service that takes rfkill (ADR 0035 §2).
                         Power::Off | Power::Blocked | Power::Unavailable => "Off",
                     };
-                    capsule(
-                        &mut scene,
-                        text,
-                        r,
-                        button,
-                        "Bluetooth",
-                        Some(state),
-                        appearance,
-                    );
+                    let line = Some((state, scroll(tile)));
+                    capsule(&mut scene, text, r, button, "Bluetooth", line, appearance);
                 }
-                // Not usable: greyed, saying why – where the hardware's chain
-                // breaks (its symbol crossed out, as the network's without a
-                // connection), or not available: no such hardware, or its
-                // service has not taken it.
+                // Not usable: greyed, saying why (`why_not`), its symbol
+                // crossed out, as the network's without a connection.
                 Tile::Bluetooth | Tile::Sound => {
-                    let (kind, title, broken) = if tile == Tile::Bluetooth {
-                        (devices::Kind::Bluetooth, "Bluetooth", "bluetooth-x")
+                    let (kind, title, broken, service) = if tile == Tile::Bluetooth {
+                        let fails = (failing.bluetooth, BLUETOOTH_FAILS);
+                        (devices::Kind::Bluetooth, "Bluetooth", "bluetooth-x", fails)
                     } else {
-                        (devices::Kind::Sound, "Sound", "speaker-x")
+                        let fails = (failing.sound, SOUND_FAILS);
+                        (devices::Kind::Sound, "Sound", "speaker-x", fails)
                     };
-                    let state = match chain.stage(kind) {
-                        Some(stage) if stage != Stage::Up => stage.words(),
-                        _ => "Not Available",
-                    };
+                    let state = why_not(kind, chain, service, failing);
                     let button = (p.fill_chosen, broken, p.ink_secondary);
-                    greyed(&mut scene, text, r, button, title, state, appearance);
+                    let line = (state, scroll(tile));
+                    greyed(&mut scene, text, r, button, title, line, appearance);
                 }
                 Tile::Module => {
                     if let Some((opened, ..)) = &self.module {
@@ -1564,6 +1706,10 @@ fn player(
     }
 }
 
+/// A capsule's line and how it scrolls: for how many seconds it has, if
+/// it does, and where the control center hears that it did.
+type Line<'a> = (&'a str, (Option<f32>, &'a Cell<bool>));
+
 /// A capsule that cannot be used: its title in the secondary ink too.
 fn greyed(
     scene: &mut Scene,
@@ -1571,7 +1717,7 @@ fn greyed(
     r: Rect,
     button: (Color, &str, Color),
     title: &str,
-    line: &str,
+    line: Line<'_>,
     appearance: Appearance,
 ) {
     let ink = tokens::palette(appearance).ink_secondary;
@@ -1587,7 +1733,7 @@ fn capsule(
     r: Rect,
     button: (Color, &str, Color),
     title: &str,
-    line: Option<&str>,
+    line: Option<Line<'_>>,
     appearance: Appearance,
 ) {
     let ink = tokens::palette(appearance).ink;
@@ -1601,7 +1747,7 @@ fn capsule_in(
     r: Rect,
     (disc, symbol, color): (Color, &str, Color),
     (title, ink): (&str, Color),
-    line: Option<&str>,
+    line: Option<Line<'_>>,
     appearance: Appearance,
 ) {
     let p = tokens::palette(appearance);
@@ -1611,17 +1757,52 @@ fn capsule_in(
     // Within the capsule, as far from its end as the button from its start.
     let room = r.x + r.w - margin - x;
     let title = text.layout(title, &style(tokens::TEXT, tokens::SEMIBOLD, ink), None);
-    let line = line.map(|line| {
+    // Too long: cut with an ellipsis, or, while it scrolls, whole and
+    // moved on (`scrolled`).
+    let line = line.map(|(line, (scroll, scrolls))| {
         let style = style(tokens::TEXT_SMALL, tokens::REGULAR, p.ink_secondary);
-        let line = fitted(text, line, &style, room);
-        text.layout(&line, &style, None)
+        let whole = text.layout(line, &style, None);
+        match scroll {
+            _ if whole.width() <= room => (whole, None),
+            Some(seconds) => {
+                scrolls.set(true);
+                let offset = scrolled(seconds, whole.width());
+                (whole, Some(offset))
+            }
+            None => {
+                let cut = fitted(text, line, &style, room);
+                (text.layout(&cut, &style, None), None)
+            }
+        }
     });
-    let block = title.height() + line.as_ref().map_or(0.0, |l| LINE_GAP + l.height());
+    let block = title.height() + line.as_ref().map_or(0.0, |(l, _)| LINE_GAP + l.height());
     let y = (r.y + (r.h - block) / 2.0).round();
     scene.text(&title, x, y);
-    if let Some(line) = &line {
-        scene.text(line, x, (y + title.height() + LINE_GAP).round());
+    if let Some((line, offset)) = &line {
+        let y = (y + title.height() + LINE_GAP).round();
+        match offset {
+            None => scene.text(line, x, y),
+            // The line and, after the gap, its start again, as it comes
+            // round; the left edge fades once it has moved.
+            Some(offset) => {
+                let strip = Strip {
+                    left: x,
+                    right: x + room,
+                    fade_left: offset.min(SCROLL_FADE),
+                    fade_right: SCROLL_FADE,
+                };
+                let again = line.width() + SCROLL_GAP;
+                scene.text_within(line, x - offset, y, strip);
+                scene.text_within(line, x - offset + again, y, strip);
+            }
+        }
     }
+}
+
+/// How far a line `width` points long has scrolled after `seconds`: it
+/// moves at `SCROLL_SPEED` and starts over after itself and the gap.
+fn scrolled(seconds: f32, width: f32) -> f32 {
+    (seconds.max(0.0) * SCROLL_SPEED) % (width + SCROLL_GAP)
 }
 
 fn style(size: f32, weight: f32, color: Color) -> Style {
@@ -1709,6 +1890,9 @@ mod tests {
                 press,
                 Appearance::Light,
                 Shown {
+                    network: Status::default(),
+                    chain: &Chain::default(),
+                    failing: Failing::default(),
                     sound: None,
                     bluetooth: &bluetooth::Now {
                         power: Power::On,
@@ -1824,7 +2008,11 @@ mod tests {
             connected: Vec::new(),
             rows: Vec::new(),
         };
+        let chain = Chain::default();
         let shown = Shown {
+            network: Status::default(),
+            chain: &chain,
+            failing: Failing::default(),
             sound: None,
             bluetooth: &bluetooth,
             wifi: &wifi,
@@ -1839,5 +2027,78 @@ mod tests {
                 Some(Action::Networks)
             );
         }
+        // networkd does not answer: the tile asks again; Wi-Fi's service
+        // alone only while no cable is online.
+        let middle = (f64::from(r.x + r.w / 2.0), f64::from(r.y + r.h / 2.0));
+        let failing = |failing| Shown { failing, ..shown };
+        let network = Failing {
+            network: true,
+            ..Failing::default()
+        };
+        let wifi_only = Failing {
+            wifi: true,
+            ..Failing::default()
+        };
+        assert_eq!(
+            grid.press(middle, Appearance::Light, failing(network)),
+            Some(Action::AskAgain)
+        );
+        assert_eq!(
+            grid.press(middle, Appearance::Light, failing(wifi_only)),
+            Some(Action::AskAgain)
+        );
+        let wired = Shown {
+            network: Status {
+                kind: Some(Kind::Ethernet),
+                connected: true,
+            },
+            ..failing(wifi_only)
+        };
+        assert_eq!(
+            grid.press(middle, Appearance::Light, wired),
+            Some(Action::Networks)
+        );
+        // Bluetooth and the sound greyed ask again too.
+        for tile in [Tile::Bluetooth, Tile::Sound] {
+            let r = grid.tile(tile).unwrap();
+            let at = (f64::from(r.x + r.w / 2.0), f64::from(r.y + r.h / 2.0));
+            assert_eq!(
+                grid.press(at, Appearance::Light, shown),
+                Some(Action::AskAgain)
+            );
+        }
+    }
+
+    #[test]
+    fn a_greyed_tile_says_first_where_its_hardware_breaks_then_which_service_fails() {
+        let chain = Chain::default();
+        let none = Failing::default();
+        let kind = devices::Kind::Sound;
+        assert_eq!(
+            why_not(kind, &chain, (false, SOUND_FAILS), none),
+            "Not Available"
+        );
+        assert_eq!(
+            why_not(kind, &chain, (true, SOUND_FAILS), none),
+            SOUND_FAILS
+        );
+        let devices = Failing {
+            devices: true,
+            ..none
+        };
+        assert_eq!(
+            why_not(kind, &chain, (false, SOUND_FAILS), devices),
+            DEVICES_FAIL
+        );
+        assert_eq!(devices.to_string(), "devices");
+        assert_eq!(none.to_string(), "none");
+    }
+
+    #[test]
+    fn a_long_line_scrolls_round_and_starts_over() {
+        assert_eq!(scrolled(0.0, 100.0), 0.0);
+        assert_eq!(scrolled(1.0, 100.0), SCROLL_SPEED);
+        let round = (100.0 + SCROLL_GAP) / SCROLL_SPEED;
+        assert!((scrolled(round + 0.5, 100.0) - SCROLL_SPEED / 2.0).abs() < 0.01);
     }
 }

@@ -418,6 +418,11 @@ pub(super) fn click(
     Ok(())
 }
 
+/// Moves the pointer to `at`, no button pressed: it rests there.
+pub(super) fn move_to(socket: &Path, screen: (usize, usize), at: (i32, i32)) -> Result<()> {
+    Tablet::connect(socket, screen)?.to(at)
+}
+
 /// Puts the tablet's left button down at `at`, or lets it go there: held
 /// while the pointer moves (`drag` without its button), as a hand pauses in
 /// a drag.
