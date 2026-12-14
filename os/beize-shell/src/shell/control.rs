@@ -54,9 +54,24 @@ impl Shell {
             .map(|&i| i - start)
             .collect();
         self.sound.dispatch(&ready);
+        // The keys show the volume themselves, at its end too (100 % and
+        // louder), as macOS; a change the user asked for elsewhere – an app,
+        // the headphones' own buttons – once PipeWire says so
+        // (`Sound::take_wanted`): never one restored, never a first level,
+        // nor Beize's own slider under the finger. Shown a moment, gliding
+        // from where it was (`hud`).
+        let mut show = false;
         for key in self.app.take_volume_keys() {
             info!("volume key {key:?}");
-            self.sound.key(key);
+            // Without an output, nothing to show.
+            show |= self.sound.key(key);
+        }
+        if self.sound.take_wanted() && self.drag.is_none() {
+            info!("volume: changed by the user");
+            show = true;
+        }
+        if show {
+            self.show_hud(Level::Volume);
         }
         let Some(now) = self.sound.take_changed() else {
             return;
@@ -81,17 +96,6 @@ impl Shell {
             && input(&self.sound_now).as_ref() != Some(&said)
         {
             info!("sound input: {said}");
-        }
-        // The same output louder, softer, muted or heard again from
-        // elsewhere – a key, the AirPods' own buttons –: shown a moment,
-        // gliding from where it was (`hud`). Not another output's level.
-        if let (Some(was), Some(is)) = (&self.sound_now, &now)
-            && was.chosen.and_then(|i| was.outputs.get(i))
-                == is.chosen.and_then(|i| is.outputs.get(i))
-            && (was.volume != is.volume || was.muted != is.muted)
-            && self.drag.is_none()
-        {
-            self.show_hud(Level::Volume);
         }
         let module = self.shown_module();
         let known = self.sound_now.is_some();

@@ -74,6 +74,9 @@ use crate::vm::machine::{DESKTOP_MEMORY_MIB, test_medium};
 /// The tools that ask and play as an app does (libpulse), on the test medium.
 const PACTL: &str = "/run/t/pactl";
 const PACAT: &str = "/run/t/pacat";
+/// PipeWire's own tool, to set a device's route as WirePlumber restores
+/// it: without `save`.
+const PW_CLI: &str = "/run/t/pw-cli";
 /// The other side of the pairing, on the test medium, and its unit.
 const PEER: &str = "/run/t/beize-bluetooth-peer";
 const PEER_UNIT: &str = "beize-bluetooth-peer.service";
@@ -450,7 +453,13 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     sound_said(shell, " on ")?;
     server_goes(shell)?;
+    // Not for a first level: the session's start, the server back
+    // (0.5.141 showed it as the session began).
     let shown = shell_count(shell, "level display: Volume shown")?;
+    ensure!(
+        shown == 0,
+        "the level display showed {shown} times before the volume changed"
+    );
     let gone = shell_count(shell, "level display gone")?;
     let faded = compositor_count(shell, "animation: fades in")?;
     pactl(shell, "set-sink-volume @DEFAULT_SINK@ 50%")?;
@@ -459,14 +468,14 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         server(shell)? == (50, false),
         "the server does not have the volume set (50 %): {said}"
     );
-    say!("  ok: the shell heard a volume set elsewhere: {said}");
-
-    // A sixteenth down from 8/16: 7/16, 44 %.
-    keys(qmp, &["volumedown"])?;
-    // With the control center closed, the level shows a moment (the
-    // shell's `hud`) – already for the volume set elsewhere –, then goes
-    // by itself.
+    // An app's change is the user's (PipeWire's `save`, ADR 0035 §5).
     wait_for_shell_count(shell, "level display: Volume shown", shown + 1)?;
+    say!("  ok: the shell heard a volume set by an app, and showed it: {said}");
+
+    // A sixteenth down from 8/16: 7/16, 44 %. With the control center
+    // closed, the level shows a moment (the shell's `hud`) – still, from
+    // the app's change –, then goes by itself.
+    keys(qmp, &["volumedown"])?;
     let said = sound_said(shell, "44 % on ")?;
     ensure!(
         server(shell)? == (44, false),
@@ -490,6 +499,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "  ok: the volume keys step by a sixteenth and mute, up unmutes, the level shown a \
          moment: {said}"
     );
+    restored(shell)?;
     // Its first frame is complete and in its place (0.5.141: it flashed
     // lower, drawn before the compositor configured it), and the compositor
     // fades it in, not the shell: the compositor says where each panel's
@@ -1305,6 +1315,63 @@ fn sound_said_after(shell: &Shell, part: &str, before: &str) -> Result<String> {
 fn pactl(shell: &Shell, args: &str) -> Result<()> {
     let (status, lines) = shell.capture(&format!("{PACTL} {args}"))?;
     ensure!(status == 0, "pactl {args}: {lines:?}");
+    Ok(())
+}
+
+/// A volume restored, as WirePlumber restores the saved one when a device
+/// comes – the route set without `save`: heard, never shown. Then back to
+/// 50 % by an app: PipeWire says the routes in order, so once the shell
+/// took that for the user's, it heard the restored one before.
+fn restored(shell: &Shell) -> Result<()> {
+    const USER: &str = "volume: changed by the user";
+    let (shown, users) = (
+        shell_count(shell, "level display: Volume shown")?,
+        shell_count(shell, USER)?,
+    );
+    // The default sink's device, its route's device and port, from the
+    // properties pipewire-pulse gives it.
+    let (status, lines) = shell.capture(&format!(
+        "s=$({PACTL} get-default-sink); {PACTL} list sinks | awk -v s=\"$s\" \
+         '$1 == \"Name:\" {{ on = ($2 == s) }} \
+          on && $1 == \"device.id\" {{ gsub(/\"/, \"\", $3); d = $3 }} \
+          on && $1 == \"card.profile.device\" {{ gsub(/\"/, \"\", $3); p = $3 }} \
+          on && $1 == \"Active\" && $2 == \"Port:\" {{ a = $3 }} \
+          END {{ print \"route\", d, p, a }}'"
+    ))?;
+    let route = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("route "))
+        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+        .filter(|r| r.len() == 3)
+        .with_context(|| format!("the default sink's route is unknown ({status}): {lines:?}"))?;
+    let (device, profile, port) = (route[0], route[1], route[2]);
+    let (status, lines) = shell.capture(&format!(
+        "{PW_CLI} set-param {device} Route '{{ name: \"{port}\", device: {profile}, \
+         props: {{ channelVolumes: [ 0.008, 0.008 ] }}, save: false }}'"
+    ))?;
+    ensure!(status == 0, "pw-cli could not set the route: {lines:?}");
+    let said = sound_said(shell, "20 % on ")?;
+    // The old way showed it in the turn it said the sound.
+    let now = shell_count(shell, "level display: Volume shown")?;
+    ensure!(
+        now == shown,
+        "a volume restored ({said}) showed the level display ({now} times, not {shown})"
+    );
+    pactl(shell, "set-sink-volume @DEFAULT_SINK@ 50%")?;
+    sound_said(shell, "50 % on ")?;
+    wait_for_shell_count(shell, USER, users + 1)?;
+    let (now, by_user) = (
+        shell_count(shell, "level display: Volume shown")?,
+        shell_count(shell, USER)?,
+    );
+    ensure!(
+        by_user == users + 1 && now <= shown + 1,
+        "a volume restored ({said}) was taken for the user's ({by_user} changes by the user, \
+         not {}; the level display showed {now} times, not at most {})",
+        users + 1,
+        shown + 1
+    );
+    say!("  ok: a volume restored, the route without save, is heard and not shown");
     Ok(())
 }
 

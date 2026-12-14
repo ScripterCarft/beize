@@ -258,7 +258,7 @@ die Firmware für sie.
   macOS. Ein Druck ist ein Sechzehntel, wie die 16 Stufen von macOS; lauter hebt Stumm auf.
   Gehaltene Tasten wiederholen noch nicht (der Compositor wiederholt keine Tasten; kommt mit
   der Rückmeldung). Die Rückmeldung auf dem Bildschirm gestaltet das Facelift.
-- **Wann die Lautstärke-Anzeige erscheint** (entschieden 13.12., gebaut mit Regel 1 aus
+- **Wann die Lautstärke-Anzeige erscheint** (entschieden 13.12., gebaut 14.12. als Regel 1 aus
   STATUS „Als Nächstes“ 0; Besitzer: nach der Ursache, nicht nach dem Wert; 0.5.141 zeigte sie beim Start der Sitzung, weil WirePlumber die gespeicherte Lautstärke
   wiederherstellte und die Shell jede Änderung des Werts zeigte):
   - **Die Regel:** Sie erscheint, wenn sich die Lautstärke oder Stumm der gewählten Ausgabe
@@ -279,13 +279,35 @@ die Firmware für sie.
     ändert sich nur diese eine Ableitung.
   - **Weg:** über das Pulse-Protokoll ist `save` nicht zu sehen. Die Shell liest dafür die
     Routen der Geräte zusätzlich direkt bei PipeWire, nur lesend; alles andere bleibt bei
-    libpulse (oben). Apps ändert das nichts. Ob über `pipewire-rs` oder eigene FFI wie bei
-    libpulse, entscheidet der Bau (libpipewires Aufrufe sind großteils Makros und Inline-
-    Funktionen; `pipewire-rs` braucht bindgen im Buildroot) – mit Abwägung hier nachgetragen.
-  - **Lücke:** Drehknöpfe, die ihren Wert über den ALSA-Mixer melden, setzen `save` nicht
-    (`alsa-acp-device.c` nimmt es vom Anschluss); dort erscheint die Anzeige nicht. Viele Knöpfe
-    senden Medientasten (dann zeigen es die Tasten) oder regeln analog (dann sieht kein System
-    etwas). Nicht prüfbar beim Besitzer (kein solches Gerät).
+    libpulse (oben). Apps ändert das nichts. **Gebaut als eigener Client von PipeWires
+    nativem Protokoll** (`os/beize-shell/src/sound/routes.rs`, reines Rust, kein `unsafe`):
+    Hallo, Registry, jedes Gerät binden, seine `Route` abfragen, Pings beantworten – sechs
+    Arten Nachrichten aus PODs. Abgefragt wird, sobald die Info eines Geräts sagt, dass sich
+    seine Routen änderten (wie WirePlumber): ein Abo (`SubscribeParams`) brächte bei Geräten,
+    die WirePlumber anlegt, keine Änderung (PipeWire fragt sie asynchron und reicht die
+    Antwort an keinen Abonnenten weiter, `impl-device.c` `emit_params`; im Smoke gesehen). Verworfen: libpipewire über FFI (die Aufrufe sind Makros und
+    Inline-Funktionen über Vtables, die nachgebaut werden müssten, dazu eine zweite
+    Ereignisschleife neben libpulses) und `pipewire-rs` (bindgen und libclang im Buildroot für
+    eine Handvoll Nachrichten). Das Protokoll ist Version 3, stabil seit PipeWire 0.3; was
+    der Client nicht kennt, überliest er. Die Verbindung folgt der Regel für Dienste
+    (`beize_varlink::retry`); ohne sie zeigen nur die Tasten die Anzeige. Zugeordnet wird
+    über die Eigenschaften, die pipewire-pulse jeder Senke gibt: `device.id` und
+    `card.profile.device` nennen Gerät und Route. Gewollt ist eine Änderung, wenn eine
+    Ausgabe-Route mit `save` auf demselben Anschluss (`index`) andere Lautstärke oder Stumm
+    meldet; die erste Meldung einer Route ist keine Änderung, ein Wechsel des Anschlusses auch
+    nicht. Senken ohne Route – virtuelle, oder ohne aktiven Anschluss (dann setzt
+    pipewire-pulse nur die Lautstärke des Knotens) – zeigen die Anzeige nur über die Tasten. Smoke `sound`:
+    `pactl` (eine App) zeigt sie, `pw-cli` setzt die Route wie WirePlumber ohne `save` und
+    zeigt sie nicht (mit dem alten Code rot).
+  - **Lücken:** `save` gehört bei ALSA zum Anschluss, nicht zur einzelnen Änderung
+    (`ACP_PORT_SAVE`, gesetzt mit jeder gewollten Änderung, gelöscht von WirePlumbers
+    Wiederherstellen): ein Drehknopf, der über den ALSA-Mixer meldet (oder alsamixer), zeigt
+    die Anzeige also nach einer gewollten Änderung an diesem Anschluss, nach dem
+    Wiederherstellen nicht. Viele Knöpfe senden Medientasten (dann zeigen es die Tasten) oder
+    regeln analog (dann sieht kein System etwas). Bluetooth setzt `save` bei jeder Lautstärke,
+    die das Gerät meldet (`bluez5-device.c`), auch beim Wechsel des Codecs oder wenn Kopfhörer
+    eine wiederhergestellte Lautstärke anders gerundet zurückgeben: dann erscheint sie
+    vielleicht ungewollt – mit AirPods beim Besitzer zu prüfen. Kein Gerät dafür im Smoke.
 - **Medien über MPRIS** (`beize-systemd::mpris`, Sitzungsbus): Die Shell folgt den Namen
   `org.mpris.MediaPlayer2.*` und liest je Spieler einmal alles, danach nur `PropertiesChanged`;
   einen ObjectManager wie bei BlueZ kennt MPRIS nicht. Gezeigt wird, wer zuletzt zu spielen

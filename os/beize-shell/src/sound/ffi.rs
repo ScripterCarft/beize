@@ -96,7 +96,7 @@ pub struct SinkInfo {
     latency: u64,
     driver: *const c_char,
     flags: c_int,
-    proplist: *mut c_void,
+    pub proplist: *mut c_void,
     configured_latency: u64,
     base_volume: u32,
     state: c_int,
@@ -136,6 +136,7 @@ unsafe extern "C" {
         api: *const c_void,
     ) -> c_int;
     pub fn pa_context_disconnect(c: *mut Context);
+    pub fn pa_proplist_gets(p: *const c_void, key: *const c_char) -> *const c_char;
     pub fn pa_context_get_state(c: *const Context) -> c_int;
     pub fn pa_context_set_state_callback(c: *mut Context, cb: Option<StateCb>, ud: *mut c_void);
     pub fn pa_context_set_subscribe_callback(

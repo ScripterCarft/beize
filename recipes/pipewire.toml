@@ -71,6 +71,8 @@ for f in 50-pipewire.conf 99-pipewire-default.conf; do
   test -f "$PKG/usr/share/alsa/alsa.conf.d/$f"
   ln -s "../../../share/alsa/alsa.conf.d/$f" "$PKG/usr/etc/alsa/conf.d/$f"
 done
+# The smoke test sets a route as WirePlumber restores it (ADR 0035 §5).
+install -D -m 755 "$PKG/usr/bin/pw-cli" "$PKG/usr/lib/beize/test/pw-cli"
 '''
 
 [sbom]
@@ -97,6 +99,7 @@ image = [
 ]
 build = [
   { path = "usr/bin/pw-*", why = "PipeWire's tools (pw-cli, pw-dump, pw-link …): for developers" },
+  { path = "usr/lib/beize/test/pw-cli", why = "sets a route as WirePlumber restores it for the smoke test, on bz's test medium; not for computers" },
   { path = "usr/bin/spa-*", why = "tools for SPA plugins and ALSA card profiles: for developers" },
   { path = "usr/bin/pipewire-aes67", why = "the daemon with the setup for AES67 network audio, a studio protocol" },
   { path = "usr/bin/pipewire-avb", why = "the daemon with the setup for AVB network audio, a studio protocol" },

@@ -28,9 +28,13 @@
 //! at once after a connection that answered and ran a while, otherwise
 //! after a pause that grows to a minute – so it comes back once the socket
 //! does, and a broken server costs a try a minute.
+//!
+//! Whether a change of the volume was the user's comes from PipeWire
+//! itself (`routes`): the volume display shows only those.
 
 mod ffi;
 mod mainloop;
+mod routes;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
@@ -115,6 +119,9 @@ struct Sink {
     unplugged: bool,
     /// Its card (a Bluetooth device's: one for all its profiles).
     card: u32,
+    /// The device's route it plays on (`routes`): none for a sink of no
+    /// device's.
+    place: Option<routes::Place>,
 }
 
 /// What libpulse's callbacks change; they get its address.
@@ -148,6 +155,10 @@ pub struct Sound {
     retry: Retry,
     /// After the context: it uses the loop until it is gone.
     mainloop: mainloop::Mainloop,
+    /// Whether a change was the user's.
+    routes: routes::Routes,
+    /// How many of the turn's watches are libpulse's; the routes' after.
+    pulse_watches: usize,
 }
 
 impl Sound {
@@ -172,6 +183,8 @@ impl Sound {
             }),
             mainloop: mainloop::Mainloop::new(),
             retry: Retry::new(),
+            routes: routes::Routes::new(),
+            pulse_watches: 0,
         };
         sound.connect();
         sound
@@ -204,13 +217,24 @@ impl Sound {
 
     /// The descriptors to wait on this turn.
     pub fn watches(&mut self) -> Vec<(RawFd, Wait)> {
-        self.mainloop.watches()
+        let mut watches = self.mainloop.watches();
+        self.pulse_watches = watches.len();
+        watches.extend(self.routes.fd().map(|fd| (fd, Wait::Read)));
+        watches
     }
 
     /// How long the turn may wait for libpulse, or until connecting again;
     /// none for a connection that failed already as it was made, so
     /// `dispatch` handles it at once.
     pub fn timeout(&self) -> Option<Duration> {
+        let pulse = self.pulse_timeout();
+        match (pulse, self.routes.timeout()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn pulse_timeout(&self) -> Option<Duration> {
         if self.shared.context.is_null() {
             return self.retry.timeout();
         }
@@ -224,7 +248,14 @@ impl Sound {
     /// handles what came; a connection that ended is made anew by
     /// [`Retry`].
     pub fn dispatch(&mut self, ready: &[usize]) {
-        self.mainloop.dispatch(ready);
+        let pulse: Vec<usize> = ready
+            .iter()
+            .copied()
+            .filter(|&i| i < self.pulse_watches)
+            .collect();
+        self.routes
+            .dispatch(ready.iter().any(|&i| i >= self.pulse_watches));
+        self.mainloop.dispatch(&pulse);
         if self.shared.ready {
             self.retry.answered();
         }
@@ -277,6 +308,16 @@ impl Sound {
         shared.bluetooth_cards.clear();
         shared.sending = false;
         shared.waiting = None;
+    }
+
+    /// Whether the user changed the chosen output's volume or mute since
+    /// asked (`routes`) – a key, an app, the headphones' own buttons; not
+    /// WirePlumber restoring it, not a first level.
+    pub fn take_wanted(&mut self) -> bool {
+        let wanted = self.routes.take_wanted();
+        self.default()
+            .and_then(|sink| sink.place)
+            .is_some_and(|place| wanted.contains(&place))
     }
 
     /// The sound now, once it changed since the last asked: `Some(None)`
@@ -364,9 +405,9 @@ impl Sound {
 
     /// A volume key, as on macOS: up and down by a sixteenth (up unmutes),
     /// mute toggles.
-    pub fn key(&mut self, key: beize_ui::VolumeKey) {
+    pub fn key(&mut self, key: beize_ui::VolumeKey) -> bool {
         let Some(now) = self.now() else {
-            return;
+            return false;
         };
         let step = |by: f32| ((now.volume * STEPS).round() + by) / STEPS;
         match key {
@@ -379,6 +420,7 @@ impl Sound {
             beize_ui::VolumeKey::Down => self.set_volume(step(-1.0)),
             beize_ui::VolumeKey::Mute => self.set_muted(!now.muted),
         }
+        true
     }
 
     /// Plays on `output`: its port on its sink, and that sink the default
@@ -918,7 +960,27 @@ unsafe fn sink_of(info: &ffi::SinkInfo) -> Option<Sink> {
         active_port,
         unplugged,
         card: info.card,
+        // SAFETY: the sink's properties, valid with it.
+        place: unsafe { place(info.proplist) },
     })
+}
+
+/// The device's route a sink plays on, by its properties: pipewire-pulse
+/// gives each sink its node's, `device.id` and `card.profile.device`.
+///
+/// # Safety
+/// `proplist` is null or libpulse's, valid for the call.
+unsafe fn place(proplist: *mut c_void) -> Option<routes::Place> {
+    if proplist.is_null() {
+        return None;
+    }
+    let number = |key: &CStr| {
+        // SAFETY: the caller's; the text is the list's, read at once.
+        text(unsafe { ffi::pa_proplist_gets(proplist, key.as_ptr()) })?
+            .parse()
+            .ok()
+    };
+    Some((number(c"device.id")?, number(c"card.profile.device")?))
 }
 
 #[cfg(test)]
