@@ -44,9 +44,18 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
 - **Ein Update wird beim nächsten Neustart aktiv**, nie durch einen erzwungenen Neustart
   (Vorbild ChromeOS: „Neu starten, um zu aktualisieren“).
 - **Wann ein Start gelungen ist:** `beize-boot-health.service` vor `boot-complete.target`
-  prüft, dass keine Unit aus `images/*/running-units.txt` fehlgeschlagen ist – dieselbe Liste,
-  die der Smoke-Test verlangt, mit dem Updater darin: Die neue Version muss sich selbst
-  wieder aktualisieren können. Erst danach entfernt `systemd-bless-boot` den Zähler; nach
+  prüft, dass jede Unit aus `images/*/running-units.txt` läuft – dieselbe Liste, die der
+  Smoke-Test verlangt, mit dem Updater darin. Schlecht ist eine Unit der Liste, die fehlt oder nicht lädt
+  (außer eine Datei des Besitzers in `/etc` gehört dazu), fehlschlug, in einer Neustart-Schleife
+  hängt (`activating`/`auto-restart`), nie startete, obwohl eine laufende Unit sie will
+  (`WantedBy`/`RequiredBy`), oder lief und stoppte, obwohl ihre Bedingung erfüllt war (seit 13.12.; vorher
+  zählte nur `failed`, und eine Neustart-Schleife hätte eine Version gut gemacht). Gut ist sie
+  auch, wenn sie noch startet, ihr Start eingereiht ist (der Bootloader des Updaters kommt nach
+  `boot-complete.target`), ihre Bedingung sie auslässt, der Besitzer sie maskiert hat oder
+  dieser Start sie nicht will (die Units des Desktops unter `graphical.target` im Start ohne
+  Desktop; `systemd-rfkill.socket`, den nur udev zum rfkill-Gerät hinzuzieht, auf einem Rechner
+  ohne WLAN und Bluetooth). Die neue Version muss sich
+  selbst wieder aktualisieren können. Erst danach entfernt `systemd-bless-boot` den Zähler; nach
   drei gescheiterten Starts wählt systemd-boot die vorige Version. Nicht jede fehlgeschlagene
   Unit (`systemd-boot-check-no-failures`): Ein Fehler, den auch die alte Version hätte (z. B.
   Hardware), würde sonst jedes künftige Update zurückrollen.

@@ -184,14 +184,16 @@ pub(super) fn update(
         "  ok: the boot replaced an older boot loader and its loader.conf with the ones from /usr"
     );
 
-    // A unit every boot runs fails: the boot does not count as successful,
-    // and nothing of it is kept.
+    // A unit every boot runs fails and restarts again and again: the boot
+    // does not count as successful, and nothing of it is kept.
     let credentials = [&DEBUG_CONSOLE_CREDENTIALS[..], &[FAILING_NTP_CREDENTIAL]].concat();
     let shell = Shell::boot(&machine, &Answers::none(), &credentials, false)?;
     let (_, lines) = shell.capture(&format!(
         "echo \"state=$(systemctl is-system-running --wait) \
-         ntp=$(systemctl is-failed ntpd-rs.service) \
+         ntp=$(systemctl show -P SubState ntpd-rs.service) \
          health=$(systemctl is-active beize-boot-health.service) \
+         said=$(journalctl -b -o cat -u beize-boot-health.service \
+         | grep -cx 'This boot failed: ntpd-rs.service (restarting again and again)') \
          loader=$(systemctl is-active beize-boot-update.service) \
          user=$(getent passwd {NEW_USER} >/dev/null && echo there)\""
     ))?;
@@ -200,10 +202,12 @@ pub(super) fn update(
         "the update's first start did not create the system user {NEW_USER} \
          (systemd-sysusers did not run: is /usr newer than /etc/.updated?): {lines:?}"
     );
-    let expected = "state=degraded ntp=failed health=failed loader=inactive user=there";
+    let expected =
+        "state=degraded ntp=auto-restart health=failed said=1 loader=inactive user=there";
     ensure!(
         lines.iter().any(|l| l.trim() == expected),
-        "a boot with a failed unit was not judged as failed (expected {expected}): {lines:?}"
+        "a boot with a unit restarting again and again was not judged as failed \
+         (expected {expected}): {lines:?}"
     );
     // And nothing replaces the last good version from such a start.
     let (status, lines) = shell.capture("beize-update install http://127.0.0.1:1/none")?;
@@ -222,7 +226,7 @@ pub(super) fn update(
         listing.contains(&tried_once),
         "after a failed boot the update's UKI should be {tried_once}: {listing:?}"
     );
-    say!("  ok: a boot with a failed unit was not marked good ({tried_once})");
+    say!("  ok: a boot with a unit restarting again and again was not marked good ({tried_once})");
 
     // Boot #3: the starts with the root shell have no boot report.
     boot_healthy(&machine, 3, &Answers::none())?;
@@ -560,10 +564,12 @@ const BOOT_LOADER_ON_ESP: [&str; 2] = ["/EFI/systemd/systemd-bootx64.efi", "/EFI
 const LOADER_CONF_ON_ESP: &str = "/loader/loader.conf";
 const OLDER_LOADER_CONF: &str =
     "timeout 0\neditor no\nconsole-mode keep\nsecure-boot-enroll force\n";
-/// Makes ntpd-rs, a unit every boot runs, fail: a drop-in as a credential
-/// (systemd-debug-generator), `[Service] ExecStartPre=/usr/bin/false`.
+/// Makes ntpd-rs, a unit every boot runs, fail and restart again and again:
+/// a drop-in as a credential (systemd-debug-generator), `[Service]
+/// ExecStartPre=/usr/bin/false`, `Restart=always`, `RestartSec=5min` – never
+/// `failed`, which boot-health counted alone before 13.12.
 const FAILING_NTP_CREDENTIAL: &str = "type=11,value=io.systemd.credential.binary:\
-     systemd.unit-dropin.ntpd-rs.service=W1NlcnZpY2VdCkV4ZWNTdGFydFByZT0vdXNyL2Jpbi9mYWxzZQo=";
+     systemd.unit-dropin.ntpd-rs.service=W1NlcnZpY2VdCkV4ZWNTdGFydFByZT0vdXNyL2Jpbi9mYWxzZQpSZXN0YXJ0PWFsd2F5cwpSZXN0YXJ0U2VjPTVtaW4K";
 
 /// The image's boot loader as an older version, signed with `keys`, into
 /// `out`: its version (`#### LoaderInfo: systemd-boot 262 ####`, which

@@ -1,34 +1,79 @@
 #!/usr/bin/bash
-# Decides whether this boot succeeded (ADR 0020): none of the units every
-# boot of Beize runs (images/running-units.txt, the list the smoke test
-# requires) failed. Only then is boot-complete.target reached: systemd-bless-boot
+# Decides whether this boot succeeded (ADR 0020): each unit every boot of
+# Beize runs (images/running-units.txt, the list the smoke test requires)
+# runs. Only then is boot-complete.target reached: systemd-bless-boot
 # marks a new version good and beize-boot-update installs its boot loader.
 # After three failed boots systemd-boot starts the previous version again.
 # Any failed unit would not do: a failure outside this list (hardware,
 # something the owner added) would recur with every version and roll back
 # each update.
+#
+# Bad, for a unit of the list: it is missing, or its file does not load
+# (unless a file of the owner's in /etc is part of it); it failed; it
+# restarts again and again (activating, auto-restart); it never started
+# though a unit that runs wants it; it ran and stopped though its
+# condition held. Good: running, still starting, waiting to start (a job
+# queued: the updater's boot loader comes after boot-complete.target),
+# left out by its condition (as the boot report without the test's
+# credential), masked by the owner, or not wanted in this start (the
+# desktop's units under graphical.target in the start without the
+# desktop; systemd-rfkill.socket, which only udev pulls in, on a machine
+# without an rfkill device).
 set -u
 
 units=()
-while read -r -a names; do
-    [[ ${names[0]:-#} == \#* ]] && continue
+while read -r line; do
+    read -r -a names <<< "${line%%#*}"
     units+=("${names[@]}")
 done < /usr/lib/beize/running-units.txt
 
-# One state per unit, in order.
-mapfile -t states < <(systemctl is-failed "${units[@]}")
-# No answer is no success: the bus down must not mark a version good.
-if (( ${#states[@]} != ${#units[@]} )); then
-    echo "This boot failed: systemd answered for ${#states[@]} of ${#units[@]} units."
-    exit 1
-fi
-failed=()
-for i in "${!units[@]}"; do
-    [[ ${states[i]:-} == failed ]] && failed+=("${units[i]}")
+# One block per unit, in order, its lines Key=value, blocks apart by an
+# empty line.
+mapfile -t lines < <(systemctl show --no-pager \
+    -p Id,LoadState,FragmentPath,DropInPaths,ActiveState,SubState,Job,ConditionResult,ConditionTimestampMonotonic,WantedBy,RequiredBy \
+    "${units[@]}"; echo)
+bad=()
+answered=0
+declare -A unit=()
+for line in "${lines[@]}"; do
+    if [[ -n $line ]]; then
+        unit[${line%%=*}]=${line#*=}
+        continue
+    fi
+    (( ${#unit[@]} )) || continue
+    answered=$((answered + 1))
+    name=${units[answered - 1]}
+    why=
+    files=" ${unit[FragmentPath]:-} ${unit[DropInPaths]:-} "
+    if [[ ${unit[LoadState]:-} == masked ]]; then
+        :
+    elif [[ ${unit[LoadState]:-} != loaded ]]; then
+        [[ $files == *" /etc/"* ]] || why="${unit[LoadState]:-unknown}"
+    elif [[ ${unit[ActiveState]:-} == failed ]]; then
+        why=failed
+    elif [[ ${unit[ActiveState]:-} == activating && ${unit[SubState]:-} == auto-restart* ]]; then
+        why="restarting again and again"
+    elif [[ ${unit[ActiveState]:-} == inactive && ${unit[Job]:-0} == 0 ]]; then
+        if [[ ${unit[ConditionTimestampMonotonic]:-0} == 0 ]]; then
+            read -r -a wanters <<< "${unit[WantedBy]:-} ${unit[RequiredBy]:-}"
+            if (( ${#wanters[@]} )) && systemctl is-active --quiet "${wanters[@]}"; then
+                why="never started"
+            fi
+        elif [[ ${unit[ConditionResult]:-} == yes ]]; then
+            why=stopped
+        fi
+    fi
+    [[ -n $why ]] && bad+=("$name ($why)")
+    unit=()
 done
 
-if (( ${#failed[@]} )); then
-    echo "This boot failed: ${failed[*]}"
+# No answer is no success: the bus down must not mark a version good.
+if (( answered != ${#units[@]} )); then
+    echo "This boot failed: systemd answered for $answered of ${#units[@]} units."
     exit 1
 fi
-echo "This boot succeeded: none of ${#units[@]} units failed."
+if (( ${#bad[@]} )); then
+    echo "This boot failed: ${bad[*]}"
+    exit 1
+fi
+echo "This boot succeeded: all ${#units[@]} units run."

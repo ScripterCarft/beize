@@ -74,17 +74,15 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         Objekte nach gescheitertem `GetManagedObjects` wieder. Diese Wege haben keinen eigenen Test
         (ein Bus müsste wegbrechen); getestet ist die Regel selbst. **Offen:** Netzwerk und Ton (Ton
         fragt nur beim Öffnen des Kontrollzentrums neu, `sound.again`), ein Fehler als Zustand mit
-        Grund statt „nichts da“, und `boot-health`. **Vorschlag für `boot-health`** (entscheidet
-        über das Zurückrollen eines Updates, darum dem Besitzer vorlegen): heute zählt nur `failed`.
-        Neu ebenso schlecht: eine Unit der Liste in einer Neustart-Schleife (`activating`/
-        `auto-restart`) und eine, die nie lief, obwohl ihre Bedingung erfüllt war (`inactive` mit
-        `ConditionResult=yes`); eine wegen ihrer Bedingung übersprungene (etwa der Start-Bericht ohne
-        Test-Credential) bleibt gut. Test, der vorher rot ist: im Smoke `updates` ein Credential, das
-        eine Unit der Liste in die Neustart-Schleife schickt, wie heute `FAILING_NTP_CREDENTIAL`.
+        Grund statt „nichts da“. **`boot-health` gebaut (13.12., Besitzer: zurückrollen, wenn
+        wirklich etwas schiefläuft):** schlecht ist auch eine Unit der Liste in einer
+        Neustart-Schleife, eine nie gestartete, die etwas Laufendes will, und eine gestoppte (ADR
+        0020); Smoke `update` mit einer Neustart-Schleife, mit dem alten Skript rot.
         Fehlende Systembenutzer gehören zum Selbst-Heilen (Stufe 5 unten).
       - **Regel 4 – eine Quelle je Wert:** die Lautstärke liegt dreifach vor (`Sound`,
         `sound_now`, `volume_shown`) und wird von Hand abgeglichen; mit Regel 1.
-   2. **Umsetzen** in dieser Reihenfolge (2 fertig, 3 zur Hälfte, dann 1, 4), je mit Test, der vor dem Fix rot
+   2. **Umsetzen** in dieser Reihenfolge (2 fertig, 3 bis auf Netzwerk, Ton und Fehler mit Grund,
+      dann 1, 4), je mit Test, der vor dem Fix rot
       ist (Smoke: keine Anzeige beim Start der Sitzung, kein Regler nach dem ersten Bild,
       abgestürzter Dienst kommt wieder). Review-Regel aus CLAUDE.md für jeden Patch.
    3. **Messbau** mit allem davon; im Messskript die Anleitung je Teil vor der Frage zeigen (der
