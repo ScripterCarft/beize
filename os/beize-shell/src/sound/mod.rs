@@ -23,10 +23,11 @@
 //! one at a time – while one is on its way, only the newest waits, and goes
 //! when the server answered (an event, not a timer).
 //!
-//! If the server goes (pipewire-pulse stopped), the shell connects anew – as
-//! libgvc does – but only if that connection had been ready: one that fails
-//! before is broken (the journal says why), and the shell does not ask in a
-//! circle.
+//! If the server goes (pipewire-pulse stopped) or cannot be reached, the
+//! shell connects anew by the one rule for services (beize_varlink::retry):
+//! at once after a connection that answered and ran a while, otherwise
+//! after a pause that grows to a minute – so it comes back once the socket
+//! does, and a broken server costs a try a minute.
 
 mod ffi;
 mod mainloop;
@@ -37,6 +38,7 @@ use std::os::fd::RawFd;
 use std::ptr;
 use std::time::Duration;
 
+use beize_varlink::retry::Retry;
 use tracing::{info, warn};
 
 pub use mainloop::Wait;
@@ -142,6 +144,8 @@ struct Shared {
 /// The connection to the sound server.
 pub struct Sound {
     shared: Box<Shared>,
+    /// When to connect again while there is no connection.
+    retry: Retry,
     /// After the context: it uses the loop until it is gone.
     mainloop: mainloop::Mainloop,
 }
@@ -167,6 +171,7 @@ impl Sound {
                 waiting: None,
             }),
             mainloop: mainloop::Mainloop::new(),
+            retry: Retry::new(),
         };
         sound.connect();
         sound
@@ -180,16 +185,17 @@ impl Sound {
         unsafe {
             let context = ffi::pa_context_new(self.mainloop.api(), c"Beize Shell".as_ptr());
             if context.is_null() {
-                warn!("sound: pa_context_new failed");
-                self.shared.failed = true;
+                warn!("sound: pa_context_new failed{}", self.retry.failed());
                 return;
             }
+            self.retry.began();
             self.shared.context = context;
             self.shared.ready = false;
             self.shared.failed = false;
             ffi::pa_context_set_state_callback(context, Some(state_changed), shared.cast());
             ffi::pa_context_set_subscribe_callback(context, Some(subscribed), shared.cast());
-            if ffi::pa_context_connect(context, ptr::null(), ffi::CONTEXT_NOFAIL, ptr::null()) < 0 {
+            if ffi::pa_context_connect(context, ptr::null(), ffi::CONTEXT_NOFLAGS, ptr::null()) < 0
+            {
                 warn!("sound: connecting: {}", error(context));
                 self.shared.failed = true;
             }
@@ -201,36 +207,41 @@ impl Sound {
         self.mainloop.watches()
     }
 
-    /// How long the turn may wait for libpulse.
+    /// How long the turn may wait for libpulse, or until connecting again;
+    /// none for a connection that failed already as it was made, so
+    /// `dispatch` handles it at once.
     pub fn timeout(&self) -> Option<Duration> {
+        if self.shared.context.is_null() {
+            return self.retry.timeout();
+        }
+        if self.shared.failed {
+            return Some(Duration::ZERO);
+        }
         self.mainloop.timeout()
     }
 
     /// After the turn's wait, with which of `watches` are ready: libpulse
-    /// handles what came; a connection that ended after it had worked is
-    /// made anew.
+    /// handles what came; a connection that ended is made anew by
+    /// [`Retry`].
     pub fn dispatch(&mut self, ready: &[usize]) {
         self.mainloop.dispatch(ready);
         if self.shared.failed && !self.shared.context.is_null() {
             let worked = self.shared.ready;
             self.disconnect();
             self.shared.changed = true;
-            if worked {
-                warn!("sound: the server went; connecting anew");
-                self.connect();
-            } else {
-                warn!("sound: the server cannot be reached");
+            match self.retry.ended(worked) {
+                Ok(()) => warn!("sound: the server went; asked again"),
+                Err(pause) => warn!("sound: the connection ended{pause}"),
             }
+        }
+        if self.shared.context.is_null() && self.retry.due() {
+            self.connect();
         }
     }
 
-    /// The control center opens: a server that could not be reached is
-    /// tried again.
+    /// The control center opens: without a server, asked at once.
     pub fn again(&mut self) {
-        if self.shared.context.is_null() {
-            info!("sound: trying the server again");
-            self.connect();
-        }
+        self.retry.ask_now();
     }
 
     fn disconnect(&mut self) {

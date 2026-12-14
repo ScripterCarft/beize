@@ -121,19 +121,20 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
     );
-    // polkit asks for the owner's password eleven times: run0 to mount the
+    // polkit asks for the owner's password thirteen times: run0 to mount the
     // test medium and bring up Bluetooth and Wi-Fi test devices, to call
     // the Wi-Fi service outside any session (`radio::wifi`), to slow udev
     // down for systemd-rfkill (`radio::switch_off`), to start the WPA3 access point
     // (`radio::wifi_changed`), to give Beize another Bluetooth key
-    // (`lost_key`), to stop the device service and start it again, to release
+    // (`lost_key`), to stop the device service and start it again, the same
+    // for networkd (`networkd_goes`), to release
     // the sound card's driver, and to bind it again; and powering off for
     // the file system's error, the restart – the serial console's session is not the seat's active
     // one (the desktop on tty1 is), and logind's power-off asks such a
     // session for an administrator.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 11]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 13]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -280,6 +281,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     say!(
         "  ok: the device service went and came again; the shell asked until it answered: {failed}"
     );
+    networkd_goes(shell)?;
 
     no_brightness(shell)?;
 
@@ -440,6 +442,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 /// both: set elsewhere, by the keys, by a press on the slider.
 fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     sound_said(shell, " on ")?;
+    server_goes(shell)?;
     let shown = shell_count(shell, "level display: Volume shown")?;
     let gone = shell_count(shell, "level display gone")?;
     let faded = compositor_count(shell, "animation: fades in")?;
@@ -569,6 +572,58 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 /// server's default source, as the shell says. Four, so that the module is
 /// taller than the grid and the control center grows, as on the owner's
 /// computer with five outputs (0.5.138: no press on an input arrived).
+/// The sound server goes, its socket too, and only the socket comes again,
+/// as after `systemctl --user stop` and a new login's start: the shell asks
+/// again by the one rule for services (beize_varlink::retry), and the
+/// socket starts the server – it does not wait for a server to announce
+/// itself, which one started by its socket never does.
+fn server_goes(shell: &Shell) -> Result<()> {
+    let none = shell_count(shell, "sound: none")?;
+    let (status, lines) =
+        shell.capture("systemctl --user stop pipewire-pulse.socket pipewire-pulse.service")?;
+    ensure!(status == 0, "could not stop pipewire-pulse: {lines:?}");
+    wait_for_shell_count(shell, "sound: none", none + 1)?;
+    let (status, lines) = shell.capture("systemctl --user start pipewire-pulse.socket")?;
+    ensure!(
+        status == 0,
+        "could not start pipewire-pulse.socket: {lines:?}"
+    );
+    let back = sound_said(shell, " on ")?;
+    say!("  ok: the sound server went and its socket came again; the shell asked again: {back}");
+    Ok(())
+}
+
+/// networkd goes with its sockets, and a change of its state files makes the
+/// shell ask it in vain; then only its sockets come again, without a change
+/// of the files: the shell asks again by itself (beize_varlink::retry), and
+/// the call starts networkd – it does not wait for the next change.
+fn networkd_goes(shell: &Shell) -> Result<()> {
+    const ONLINE: &str = "network: Status { kind: Some(Ethernet), connected: true }";
+    // All of them: any one left starts networkd again (resolved calls its
+    // hook), and the stop is cancelled.
+    const SOCKETS: &str = "systemd-networkd.socket systemd-networkd-varlink.socket \
+         systemd-networkd-varlink-metrics.socket systemd-networkd-resolve-hook.socket";
+    // The second failure: the first may also be the connection's reset.
+    const FAILED: &str = "asking networkd: /run/systemd/netif/io.systemd.Network: \
+         Connection refused (os error 111); asked again in 2 s";
+    let online = shell_count(shell, ONLINE)?;
+    let failed = shell_count(shell, FAILED)?;
+    let (status, lines) = shell.capture(&format!(
+        "run0 sh -c 'systemctl stop {SOCKETS} systemd-networkd.service \
+         && cp /run/systemd/netif/state /run/systemd/netif/.beize-state \
+         && mv /run/systemd/netif/.beize-state /run/systemd/netif/state'"
+    ))?;
+    ensure!(status == 0, "could not stop networkd: {lines:?}");
+    wait_for_shell_count(shell, FAILED, failed + 1)?;
+    let (status, lines) = shell.capture(&format!("run0 systemctl start {SOCKETS}"))?;
+    ensure!(status == 0, "could not start networkd's sockets: {lines:?}");
+    wait_for_shell_count(shell, ONLINE, online + 1)?;
+    say!(
+        "  ok: networkd went and its sockets came again; the shell asked until it answered: {FAILED}"
+    );
+    Ok(())
+}
+
 fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let before = said_input(shell, " of ")?;
     let inputs: usize = before

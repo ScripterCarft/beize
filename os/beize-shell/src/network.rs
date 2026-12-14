@@ -9,13 +9,18 @@
 //! (`networkd-link-bus.c`) – and its Varlink has no subscription. The call
 //! goes without waiting: the answer comes on the shell's loop, so a slow
 //! networkd never holds up a frame. A change while one is asked asks again
-//! once the answer came, so the last state always shows.
+//! once the answer came, so the last state always shows. A call that fails
+//! (networkd gone, its socket back without a change of its files) or a
+//! watch that cannot be made is tried again by the one rule for services
+//! (beize_varlink::retry), not left until the next change.
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
+use std::time::Duration;
 
 use beize_varlink::Replies;
 use beize_varlink::json::Json;
+use beize_varlink::retry::Retry;
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 
 const SOCKET: &str = "/run/systemd/netif/io.systemd.Network";
@@ -47,21 +52,51 @@ pub struct Watch {
     asking: Option<Replies>,
     /// Something changed while asking.
     again: bool,
+    /// While asking or watching failed: when to try again.
+    retry: Option<Retry>,
 }
 
 impl Watch {
     /// Watches networkd and asks it for the first time.
     pub fn new() -> Watch {
-        let monitor = monitor()
-            .inspect_err(|e| tracing::warn!("watching the network: {e}"))
-            .ok();
         let mut watch = Watch {
-            monitor,
+            monitor: None,
             asking: None,
             again: false,
+            retry: None,
         };
-        watch.ask();
+        watch.round();
         watch
+    }
+
+    /// Watches the files if not yet, and asks: what failed waits one pause.
+    fn round(&mut self) {
+        let mut why = Vec::new();
+        if self.monitor.is_none() {
+            match monitor() {
+                Ok(monitor) => self.monitor = Some(monitor),
+                Err(e) => why.push(format!("watching the network: {e}")),
+            }
+        }
+        if let Err(e) = self.send() {
+            why.push(format!("asking networkd: {e}"));
+        }
+        if !why.is_empty() {
+            self.failed(&why.join("; "));
+        }
+    }
+
+    fn failed(&mut self, why: &str) {
+        let retry = self.retry.get_or_insert_with(Retry::new);
+        tracing::warn!("{why}{}", retry.failed());
+    }
+
+    /// How long until asking again, after a failure.
+    pub fn timeout(&self) -> Option<Duration> {
+        self.retry
+            .as_ref()
+            .filter(|_| self.asking.is_none())
+            .and_then(Retry::timeout)
     }
 
     /// The state files' watch and the answer's connection, if under way.
@@ -75,6 +110,9 @@ impl Watch {
     /// After a wait in which the state files (`changed`) or the answer
     /// (`answered`) were ready: the network, once an answer ended.
     pub fn changed(&mut self, changed: bool, answered: bool) -> Option<Status> {
+        if self.asking.is_none() && self.retry.as_ref().is_some_and(Retry::due) {
+            self.round();
+        }
         if changed && let Some(monitor) = &self.monitor {
             let mut buffer = [0u8; 4096];
             while matches!(rustix::io::read(monitor, &mut buffer), Ok(n) if n > 0) {}
@@ -93,22 +131,38 @@ impl Watch {
             Err(e) => Err(e),
         };
         self.asking = None;
+        let status = match answer {
+            Ok(status) => {
+                if self.monitor.is_some() {
+                    self.retry = None;
+                }
+                status
+            }
+            Err(e) => {
+                self.failed(&format!("asking networkd: {e}"));
+                Status::default()
+            }
+        };
         if std::mem::take(&mut self.again) {
             self.ask();
         }
-        Some(answer.unwrap_or_else(|e| {
-            tracing::warn!("asking networkd: {e}");
-            Status::default()
-        }))
+        Some(status)
     }
 
-    /// Sends `Describe`; a networkd that cannot be asked shows as offline.
+    /// Sends `Describe`; a networkd that cannot be asked is asked again
+    /// after a pause.
     fn ask(&mut self) {
-        let call = beize_varlink::call_message("io.systemd.Network", "Describe", "");
-        match Replies::send(Path::new(SOCKET), call.expose(), MAX_ANSWER) {
-            Ok(replies) => self.asking = Some(replies),
-            Err(e) => tracing::warn!("asking networkd: {SOCKET}: {e}"),
+        if let Err(e) = self.send() {
+            self.failed(&format!("asking networkd: {e}"));
         }
+    }
+
+    fn send(&mut self) -> Result<(), String> {
+        let call = beize_varlink::call_message("io.systemd.Network", "Describe", "");
+        let replies = Replies::send(Path::new(SOCKET), call.expose(), MAX_ANSWER)
+            .map_err(|e| format!("{SOCKET}: {e}"))?;
+        self.asking = Some(replies);
+        Ok(())
     }
 
     /// The answer, once it ended.

@@ -14,8 +14,10 @@ const CHANNELS_MAX: usize = 32;
 pub const CONTEXT_READY: c_int = 4;
 pub const CONTEXT_FAILED: c_int = 5;
 pub const CONTEXT_TERMINATED: c_int = 6;
-/// `PA_CONTEXT_NOFAIL`: wait for the server instead of failing at once.
-pub const CONTEXT_NOFAIL: c_int = 0x2;
+/// `PA_CONTEXT_NOFLAGS`: no `NOFAIL` – with it libpulse would wait for the
+/// server to announce itself on D-Bus, which one started by its socket
+/// never does; a connection that fails is made again by `Retry`.
+pub const CONTEXT_NOFLAGS: c_int = 0;
 /// `pa_subscription_mask_t`: sinks, sources and the server (its defaults).
 /// Not cards: a jack plugged in changes its device's route, and
 /// pipewire-pulse then reports the sink or source of that route as changed

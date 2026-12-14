@@ -331,7 +331,8 @@ Besitzer verwarf.
   über die ganze Breite. Gebaut 28.10.: **Netz** (networkd über Varlink
   `io.systemd.Network.Describe`, das jeder fragen darf; Änderungen über inotify auf networkds
   Zustandsdateien, wie sd-networks Monitor, das libsystemd nicht öffentlich anbietet; virtuelle
-  Geräte zählen nicht) und **Hell/Dunkel** (schaltet zur Laufzeit, §6). Bluetooth, Medien und
+  Geräte zählen nicht; scheitert eine Frage, fragt die Shell nach der Regel aus ADR 0035 erneut,
+  nicht erst bei der nächsten Änderung) und **Hell/Dunkel** (schaltet zur Laufzeit, §6). Bluetooth, Medien und
   Lautstärke mit PipeWire und BlueZ (#17, M4), Helligkeit mit ihnen; Fokus mit den
   Einstellungen.
 - Jede Kachel steht immer an ihrem Platz (Besitzer, 1.12.; wie macOS): an mit dem Akzent,

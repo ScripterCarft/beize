@@ -377,6 +377,7 @@ impl Shell {
         let auth_timeout = self.auth.as_ref().and_then(auth::Auth::timeout);
         let timeout = [
             self.sound.timeout(),
+            self.network_watch.timeout(),
             self.bluetooth.timeout(),
             self.media.timeout(),
             auth_timeout,

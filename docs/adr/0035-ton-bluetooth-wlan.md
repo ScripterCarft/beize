@@ -174,8 +174,10 @@ die Firmware für sie.
   GNOME und KDE auf ihre GLib-Schleife legt – ohne Thread; libpulses Deskriptoren sind Wachen
   des `dispatch`, seine Zeitgeber dessen Frist. Eine Ausgabe ist ein Sink, oder je Anschluss
   eines Sinks mit mehreren (Lautsprecher und Kopfhörer einer Karte) ein Eintrag, wie GNOME sie
-  listet; ein Anschluss ohne Stecker ist keine. Geht der Server (pipewire-pulse beendet),
-  verbindet die Shell neu – wie libgvc –, aber nur, wenn die Verbindung schon bereit war.
+  listet; ein Anschluss ohne Stecker ist keine. Geht der Server (pipewire-pulse beendet) oder ist er
+  nicht erreichbar, verbindet die Shell neu – wie libgvc –, nach der einen Regel für Dienste
+  (unten, „Kein Client gibt einen Dienst auf“); vorher gab sie auf, wenn der neue Versuch vor
+  der ersten Antwort scheiterte, und hatte bis zum nächsten Kontrollzentrum keinen Ton.
 - **Die Shell spricht ab der Anmeldung mit `pipewire-pulse`** (wie GNOME Shell): PipeWire und
   WirePlumber laufen also in jeder Sitzung, nicht erst mit der ersten App. Das legte drei
   Fehler frei, die nur auftreten, wenn PipeWire vor bluetoothd oder in einer Sandbox
@@ -475,7 +477,7 @@ gilt §6.3 auch hier: die Shell ist nur Oberfläche.
   Frist. Dienste folgen iwd/BlueZ über `beize_systemd::follow` und ihre Clients einem Abo
   über `beize_varlink::follow::Following` – je ein Baustein.
   **Kein Client gibt einen Dienst auf** (Regel 3 aus dem Audit 13.12., einmal in
-  `beize_varlink::retry`; so folgen die Abos, die Busse der Shell zu BlueZ und den Medien und
+  `beize_varlink::retry`; so folgen die Abos, die Busse der Shell zu BlueZ und den Medien, ihr Ton, ihr Netzwerk und
   `beize_systemd::follow` beim Lesen der Objekte): endet eins, das mindestens 10 s lief
   (systemds `StartLimitIntervalSec`), wird sofort neu gefragt; fehlt der Dienst, verweigert er
   oder endet er vor oder kurz nach der ersten Antwort, nach einer Pause von 1 s, die sich je
