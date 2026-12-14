@@ -86,10 +86,11 @@ pub(crate) struct Shell {
     // last without the service.
     devices: beize_devices::Watch,
     chain: beize_devices::Chain,
-    // Sound (ADR 0035 §5): libpulse on this loop; the sound as last said,
-    // none without a server or an output; the slider dragged.
+    // Sound (ADR 0035 §5): libpulse on this loop, the one place the sound
+    // is (`Sound::now`); what the journal last said of it, to say only what
+    // changed; the slider dragged. `volume_shown` only glides to it.
     sound: sound::Sound,
-    sound_now: Option<sound::Now>,
+    sound_said: Option<sound::Now>,
     drag: Option<Level>,
     // Bluetooth (ADR 0035 §2, §5): BlueZ on this loop, as last shown.
     bluetooth: bluetooth::Bluetooth,
@@ -256,7 +257,7 @@ impl Shell {
             control_center: ControlCenter::new(None, false),
             chain,
             sound: sound::Sound::new(),
-            sound_now: None,
+            sound_said: None,
             drag: None,
             bluetooth_now: bluetooth.now(),
             bluetooth,
@@ -1247,7 +1248,7 @@ impl Shell {
                         || self.brightness_shown.moving();
                     let now = self.since.elapsed();
                     // The sliders where they glide (`glide`).
-                    let sound = self.sound_now.clone().map(|mut sound| {
+                    let sound = self.sound.now().map(|mut sound| {
                         sound.volume = self.volume_shown.at(now) as f32;
                         sound
                     });

@@ -102,9 +102,9 @@ impl Shell {
     fn hud_device(&self) -> (String, &'static str) {
         match self.hud_level {
             Level::Volume => self
-                .sound_now
-                .as_ref()
-                .and_then(|n| n.chosen.and_then(|i| n.outputs.get(i)))
+                .sound
+                .now()
+                .and_then(|n| n.chosen.and_then(|i| n.outputs.get(i)).cloned())
                 .map_or(("Sound".to_owned(), "speaker-high"), |o| {
                     (o.label.clone(), o.symbol(false))
                 }),
@@ -139,15 +139,17 @@ impl Shell {
                     }
                     Pointer::Leave => {
                         self.hud_hover = false;
-                        self.hud_drag = false;
+                        self.hud_let_go();
                     }
                     Pointer::Button {
                         button: Button::Left,
                         pressed,
                     } => {
-                        self.hud_drag = pressed;
                         if pressed {
+                            self.hud_drag = true;
                             self.hud_slide(self.hud_x);
+                        } else {
+                            self.hud_let_go();
                         }
                     }
                     _ => {}
@@ -182,19 +184,28 @@ impl Shell {
         }
     }
 
+    /// Its slider let go: the journal hears the sound once, as after the
+    /// control center's (`control_center_input`).
+    fn hud_let_go(&mut self) {
+        if !std::mem::take(&mut self.hud_drag) || self.hud_level != Level::Volume {
+            return;
+        }
+        self.sound_said = self.sound.now();
+        if let Some(now) = &self.sound_said {
+            info!("sound: {now}");
+        }
+    }
+
     /// A press or drag on it at `x`: the level there, as the control
     /// center's slider sets it.
     fn hud_slide(&mut self, x: f64) {
         let to = Hud::level_at(x);
         match self.hud_level {
             Level::Volume => {
-                if to > 0.0 && self.sound_now.as_ref().is_some_and(|n| n.muted) {
+                if to > 0.0 && self.sound.now().is_some_and(|n| n.muted) {
                     self.sound.set_muted(false);
                 }
                 self.sound.set_volume(to);
-                if let Some(now) = &mut self.sound_now {
-                    now.volume = to;
-                }
                 self.volume_shown.jump(f64::from(to));
             }
             Level::Brightness => {
@@ -225,7 +236,7 @@ impl Shell {
         let (value, muted, gliding) = match self.hud_level {
             Level::Volume => (
                 self.volume_shown.at(now) as f32,
-                self.sound_now.as_ref().is_some_and(|n| n.muted),
+                self.sound.now().is_some_and(|n| n.muted),
                 self.volume_shown.moving(),
             ),
             Level::Brightness => (

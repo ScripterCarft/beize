@@ -104,6 +104,16 @@ impl fmt::Display for Now {
     }
 }
 
+/// Whether `is` plays on the output `was` played on: then its level glides
+/// from the one before; another output's – headphones that came, another
+/// chosen – is its own, set where it is.
+pub fn same_output(was: Option<&Now>, is: Option<&Now>) -> bool {
+    fn output(now: Option<&Now>) -> Option<&Output> {
+        now.and_then(|n| n.chosen.and_then(|i| n.outputs.get(i)))
+    }
+    output(was).is_some() && output(was) == output(is)
+}
+
 /// A sink as the server said it.
 #[derive(Clone, Debug, PartialEq)]
 struct Sink {
@@ -329,7 +339,9 @@ impl Sound {
         Some(self.now())
     }
 
-    fn now(&self) -> Option<Now> {
+    /// The sound now: the one place it is; none without a server or an
+    /// output. A volume the shell set is in it at once.
+    pub fn now(&self) -> Option<Now> {
         let default = self.default()?;
         let (outputs, chosen) = listed(&self.shared.sinks, Some(&default.name));
         let (inputs, input) = listed(&self.shared.sources, self.shared.default_source.as_deref());
@@ -993,6 +1005,26 @@ mod tests {
             sink: "s".into(),
             port: None,
         }
+    }
+
+    /// The level glides on the output that played before; another one's –
+    /// new headphones, one chosen – and the first are set where they are.
+    #[test]
+    fn a_level_glides_only_on_the_same_output() {
+        let now = |chosen: Option<usize>, volume: f32| Now {
+            volume,
+            muted: false,
+            outputs: vec![output("Speakers"), output("AirPods")],
+            chosen,
+            inputs: Vec::new(),
+            input: None,
+        };
+        let speakers = now(Some(0), 0.4);
+        assert!(same_output(Some(&speakers), Some(&now(Some(0), 0.6))));
+        assert!(!same_output(Some(&speakers), Some(&now(Some(1), 0.6))));
+        assert!(!same_output(None, Some(&speakers)));
+        assert!(!same_output(Some(&now(None, 0.4)), Some(&now(None, 0.6))));
+        assert!(!same_output(Some(&speakers), None));
     }
 
     #[test]

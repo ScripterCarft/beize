@@ -55,8 +55,10 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         (ADR 0032). Weggefallen: `bar_shown`, `dock_shown`, `open_moved`, `configured` der
         Dialoge, die eigene Einblendung der Anzeige samt Fix aus 0.5.140. Smoke prüft die Zeile
         `panel shown level 340x88 at 920,32`; Gegenprobe ohne die Regel rot (Protokollfehler).
-        Offen daraus: das Kontrollzentrum öffnet vor seinen Werten (`shell.rs` startet
-        `brightness.browse`, `sound.again`, `wifi.again` erst nach `open_next`) – mit Regel 3.
+        Daraus mit Regel 3 erledigt: das Kontrollzentrum öffnet mit den Werten, die die Abos
+        ständig halten; beim Öffnen wird nur ein Dienst ohne Antwort sofort gefragt und die
+        Helligkeit eines Monitors neu gelesen (DDC meldet die eigenen Tasten des Monitors nicht;
+        der Regler gleitet zum neuen Wert).
       - **Regel 1 – nur eine Ursache löst aus: gebaut (14.12.).** Die Anzeige erscheint bei
         einer vom Nutzer gewollten Änderung (PipeWires `save` an der Route, gelesen von einem
         eigenen Client des nativen Protokolls in `sound/routes.rs`, ADR 0035 §5), nie beim
@@ -64,8 +66,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         Grenze. `control.rs` vergleicht keine Werte mehr. Smoke `sound`: keine Anzeige vor der
         ersten Änderung, `pactl` zeigt sie, `pw-cli` ohne `save` nicht (mit dem alten Code rot).
         Offen: mit AirPods prüfen, ob Bluetooth sie ungewollt zeigt (ADR 0035 §5, „Lücken“).
-        Für Regel 4 bleibt: `glide_or_set` kennt „bekannt“ nicht je Ausgang (ein neues Gerät
-        gleitet vom alten Pegel); `follows()` errät neue Bluetooth-Karten; die Echo-Abwehr `own`.
+
       - **Regel 3 – kein stilles Aufgeben: Teil 1 gebaut (13.12.).** `beize_varlink::follow`
         fragt ein Abo (Geräte, WLAN, Helligkeit) immer wieder, nach 1 s bis 60 s wachsender Pause
         (ADR 0035); die Shell legt keins mehr beim Öffnen des Kontrollzentrums neu an. Smoke: der
@@ -91,9 +92,16 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         Neustart-Schleife, eine nie gestartete, die etwas Laufendes will, und eine gestoppte (ADR
         0020); Smoke `update` mit einer Neustart-Schleife, mit dem alten Skript rot.
         Fehlende Systembenutzer gehören zum Selbst-Heilen (Stufe 5 unten).
-      - **Regel 4 – eine Quelle je Wert:** die Lautstärke liegt dreifach vor (`Sound`,
-        `sound_now`, `volume_shown`) und wird von Hand abgeglichen; mit Regel 1.
-   2. **Umsetzen** in dieser Reihenfolge (2, 3 und 1 fertig, dann 4), je mit Test, der vor dem Fix rot
+      - **Regel 4 – eine Quelle je Wert: gebaut (14.12.).** Die Lautstärke steht nur im
+        Ton-Modell (`Sound::now`, nimmt einen gesetzten Wert sofort); die Shell hält keine von
+        Hand abgeglichene Kopie mehr (`sound_now` war in `set_volume` und `hud_slide`
+        mitgeschrieben), nur was das Journal zuletzt sagte; `volume_shown` gleitet nur dorthin.
+        Ein anderer Ausgang (neue Kopfhörer, ein gewählter) setzt seinen Pegel, statt vom alten
+        zu gleiten (`sound::same_output`; Unit-Test, mit der alten Regel rot). Bleibt im Modell,
+        weil es dort hingehört: die Echo-Abwehr `own` (eine ältere Antwort des Servers schiebt
+        den Regler nicht unter dem Finger zurück). `follows()` (neue Bluetooth-Kopfhörer spielen
+        sofort) ist Verhalten nach ADR 0035 §2, keine zweite Quelle.
+   2. **Umsetzen** in dieser Reihenfolge (alle vier fertig), je mit Test, der vor dem Fix rot
       ist (Smoke: keine Anzeige beim Start der Sitzung, kein Regler nach dem ersten Bild,
       abgestürzter Dienst kommt wieder). Review-Regel aus CLAUDE.md für jeden Patch.
    3. **Messbau** mit allem davon; im Messskript die Anleitung je Teil vor der Frage zeigen (der

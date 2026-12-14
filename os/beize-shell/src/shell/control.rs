@@ -76,11 +76,15 @@ impl Shell {
         let Some(now) = self.sound.take_changed() else {
             return;
         };
-        if now == self.sound_now {
+        if now == self.sound_said {
             return;
         }
+        // Not while a slider is dragged – the control center's or the level
+        // display's: once let go.
+        let dragged =
+            self.drag == Some(Level::Volume) || (self.hud_drag && self.hud_level == Level::Volume);
         match &now {
-            Some(now) if self.drag != Some(Level::Volume) => info!("sound: {now}"),
+            Some(now) if !dragged => info!("sound: {now}"),
             None => info!("sound: none"),
             Some(_) => {}
         }
@@ -93,15 +97,19 @@ impl Shell {
             })
         };
         if let Some(said) = input(&now)
-            && input(&self.sound_now).as_ref() != Some(&said)
+            && input(&self.sound_said).as_ref() != Some(&said)
         {
             info!("sound input: {said}");
         }
         let module = self.shown_module();
-        let known = self.sound_now.is_some();
-        self.sound_now = now;
-        let volume = self.sound_now.as_ref().map(|n| n.volume);
+        // Another output's level is set where it is, not glided to from the
+        // one before (`sound::same_output`).
+        let known = sound::same_output(self.sound_said.as_ref(), now.as_ref());
+        let volume = now.as_ref().map(|n| n.volume);
+        self.sound_said = now;
         self.glide_or_set(Level::Volume, known, volume);
+        // The level display shows mute as the server confirms it.
+        self.redraw_hud |= self.hud.is_some() && self.hud_level == Level::Volume;
         if self.shown_module() != module {
             self.control_center_changed();
         } else {
@@ -227,8 +235,8 @@ impl Shell {
         let which = self.module_open?;
         let (title, rows, switch) = match which {
             Module::Outputs => {
-                let now = self.sound_now.as_ref()?;
-                let rows = control_center::sound_rows(now);
+                let now = self.sound.now()?;
+                let rows = control_center::sound_rows(&now);
                 if rows.is_empty() {
                     return None;
                 }
@@ -355,6 +363,7 @@ impl Shell {
                 let Some(at) = self.on_menu.filter(|_| !self.module_closing) else {
                     return;
                 };
+                let sound = self.sound.now();
                 let action = self.control_center.press(
                     at,
                     self.appearance,
@@ -362,7 +371,7 @@ impl Shell {
                         network: self.network,
                         chain: &self.chain,
                         failing: self.failing,
-                        sound: self.sound_now.as_ref(),
+                        sound: sound.as_ref(),
                         bluetooth: &self.bluetooth_now,
                         wifi: &self.wifi_now,
                         media: self.media_now.as_ref(),
@@ -410,7 +419,8 @@ impl Shell {
                                 .and_then(|t| t.split_once(' '))
                                 .and_then(|(kind, at)| Some((kind, at.parse::<usize>().ok()?)))
                                 .unwrap_or_default();
-                            let now = self.sound_now.as_ref();
+                            let now = self.sound.now();
+                            let now = now.as_ref();
                             match kind {
                                 "output" => {
                                     if let Some(output) =
@@ -473,7 +483,8 @@ impl Shell {
                 }
                 match self.drag.take() {
                     Some(Level::Volume) => {
-                        if let Some(now) = &self.sound_now {
+                        self.sound_said = self.sound.now();
+                        if let Some(now) = &self.sound_said {
                             info!("sound: {now}");
                         }
                         self.redraw_open = true;
@@ -610,7 +621,7 @@ impl Shell {
         match level {
             // Heard again, as macOS' and GNOME's slider.
             Level::Volume => {
-                if to > 0.0 && self.sound_now.as_ref().is_some_and(|n| n.muted) {
+                if to > 0.0 && self.sound.now().is_some_and(|n| n.muted) {
                     self.sound.set_muted(false);
                 }
                 self.set_volume(to);
@@ -624,13 +635,9 @@ impl Shell {
 
     /// The volume a press or drag chose: out at once, and shown.
     pub(super) fn set_volume(&mut self, volume: f32) {
+        // The model takes it at once, before the server's answer.
         self.sound.set_volume(volume);
-        if let Some(now) = &mut self.sound_now
-            && now.volume != volume
-        {
-            now.volume = volume;
-            self.redraw_open = true;
-        }
-        self.glide(Level::Volume, self.sound_now.as_ref().map(|n| n.volume));
+        self.redraw_open = true;
+        self.glide(Level::Volume, self.sound.now().map(|n| n.volume));
     }
 }

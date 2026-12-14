@@ -633,11 +633,12 @@ fn networkd_goes(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // hook), and the stop is cancelled.
     const SOCKETS: &str = "systemd-networkd.socket systemd-networkd-varlink.socket \
          systemd-networkd-varlink-metrics.socket systemd-networkd-resolve-hook.socket";
-    // The second failure: the first may also be the connection's reset.
+    // A refused call (the first failure may also be the connection's
+    // reset); the pause it names depends on how many came before and when
+    // the state file's change asked: only once in this boot.
     const FAILED: &str = "asking networkd: /run/systemd/netif/io.systemd.Network: \
-         Connection refused (os error 111); asked again in 2 s";
+         Connection refused (os error 111); asked again in ";
     let online = shell_count(shell, ONLINE)?;
-    let failed = shell_count(shell, FAILED)?;
     let (failing, answering) = (
         shell_count(shell, "not responding: network")?,
         shell_count(shell, "not responding: none")?,
@@ -648,7 +649,7 @@ fn networkd_goes(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
          && mv /run/systemd/netif/.beize-state /run/systemd/netif/state'"
     ))?;
     ensure!(status == 0, "could not stop networkd: {lines:?}");
-    wait_for_shell_count(shell, FAILED, failed + 1)?;
+    let failed = wait_for_shell_line(shell, |l| l.starts_with(FAILED))?;
     wait_for_shell_count(shell, "not responding: network", failing + 1)?;
     greyed_network(shell, qmp)?;
     let (status, lines) = shell.capture(&format!("run0 systemctl start {SOCKETS}"))?;
@@ -656,7 +657,7 @@ fn networkd_goes(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     wait_for_shell_count(shell, ONLINE, online + 1)?;
     wait_for_shell_count(shell, "not responding: none", answering + 1)?;
     say!(
-        "  ok: networkd went and its sockets came again; the shell asked until it answered: {FAILED}"
+        "  ok: networkd went and its sockets came again; the shell asked until it answered: {failed}"
     );
     Ok(())
 }
