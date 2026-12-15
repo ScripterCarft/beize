@@ -95,13 +95,22 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       Marke von `beize-updated` (ADR 0020); iwd beendet sich, sobald sein Aufräumen fertig ist
       (`recipes/patches/iwd/0003`, upstream vorbereitet); `DEFERRED_STRUCT_PAGE_INIT=y`; `boot-chain`
       auch für `getty@tty1`, `bluetooth`, `iwd`, `systemd-rfkill`. Wirkung auf Hardware misst b.
-   b. **Messbau 0.5.143 auf dem Stick (15.12.), Besitzer misst:** Update, `hw-test.sh`, dann zwei
-      Neustarts mit `hw-test.sh logs` (einer ohne ST100-Kabel). Mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren), dazu die
+   b. **Messbau 0.5.143 gemessen (15.12., `D:\beize-test\results-20261215-195112`, nur ein Start):**
+      RAM-Löschen parallel 659 ms (vorher 1,87 s), Cleanup übersprungen, xHCI-Trace vollständig
+      (127 130 Zeilen, nichts verloren) – Auswertung offen. Die Neustarts ohne/mit ST100 fehlen:
+      der Besitzer misst erst wieder mit 2c. **Neuer Fund:** Neustart nach dem Update (Strg+Alt+Entf,
+      noch 0.5.142) hing: Journal sauber bis „Journal stopped“ (43,96 s), danach Bild aus, PC an,
+      nichts reagiert, 5 s Ausschalter. Derselbe Weg ging um 17:36. Hänger liegt nach dem Journal
+      (systemd-shutdown oder Kernel-Reboot); der Hardware-Watchdog hätte erst nach 10 min
+      (`RebootWatchdogSec`) neu gestartet. Belege fehlen – mit 2d: Watchdog kürzer, und die letzten
+      Kernel-Meldungen beim Herunterfahren sichtbar machen. Weggehen mit den AirPods fragt kein
+      Test mehr (die Antenne reicht durchs Haus, Besitzer 15.12.). Mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren), dazu die
       Gewinne aus a. (Kernel „deferred pages initialised“, iwd-Stopp, Weg bis zum Prompt) und
       `systemd-analyze plot` (gehört nicht ins Journal, darum hier); während der
       Besitzer misst, weiter mit c. Danach die belegten Ursachen beheben (Quirk/Fix im Kernel,
       udev, TPM-Aufräumen).
-   c. ADR 0036 (Start bis Desktop als ein Bild: Startbildschirm, Anmeldung, Sperre, Übergänge),
+   c. Vorbilder: `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg` (macOS 26,
+      „semi, aber richtig“). ADR 0036 (Start bis Desktop als ein Bild: Startbildschirm, Anmeldung, Sperre, Übergänge),
       gegengeprüft, dann bauen. Ziel: so früh wie möglich bereit, kein Flackern, kein schwarzer
       Moment, auf jedem Board gleich (eigener Startbildschirm statt Herstellerlogo; Vorbild Fedoras
       flicker-free boot, macOS, ChromeOS).
