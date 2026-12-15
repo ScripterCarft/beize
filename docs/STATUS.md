@@ -83,31 +83,67 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      Daves Patch es ersetzt, entscheidet seine Antwort.
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
-2. **Updates, Start und Anmeldung als eine Stufe** (C4, ADR 0020, #15; Besitzer 15.12.): Updates
-   übers Internet, dabei Start, Herunterfahren und Update messen und kürzen, wie schnell man nach
-   einem Update wieder drin ist; der Sperrbildschirm gleich mit, damit beim Wechsel in die Sitzung
-   keine Umstellung 60 → 240 Hz mehr wartet. Erst messen, dann ADR, dann bauen.
-   1. **Ist (0.5.142, Journal):** Firmware 22,1 s, Loader 0,6, Kernel 2,2, initrd 4,0, Userspace
-      5,5 bis zum letzten Job (Login-Prompt bei 7,6 s ab Kernel; `graphical.target` @1,5 s im
-      Userspace). In der initrd 1,7 s zwischen „Cleaning Up and Shutting Down Daemons“ (4,44) und
-      „Cleanup udev Database“ (6,13), Ursache offen. Nach `beize-session` bis zum ersten Bild
-      0,45 s, dann die Umstellung des Monitors von 60 auf 240 Hz (~2 s schwarz, ADR 0027 §6).
-      **Nicht gemessen:** Herunterfahren, Dauer eines Updates (Holen, Prüfen, Schreiben), Neustart
-      bis wieder angemeldet → Messpunkte in den Smoke `update` und den nächsten Messbau.
-   2. **Firmware 22 s** ist der größte Teil und liegt beim Board (POST, Speichertraining): beim
-      Besitzer im BIOS „Fast Boot“ und „Memory Context Restore“ prüfen; Beize kann es nicht kürzen.
-   3. **ADR 0036 Anmeldefenster und Sperre** (ADR 0027 §6 verlangt es; macOS loginwindow, ChromeOS):
-      der Compositor läuft ab dem Start und zeigt die Anmeldung schon im Modus des Desktops (die eine
-      Umstellung fällt in den Start), die Sitzung beginnt ohne VT-Wechsel und ohne neuen Modus; die
-      Sperre ist derselbe Bildschirm (`ext-session-lock-v1`, sicher auch bei abgestürzter Shell).
-      Zu klären: wer den Compositor vor der Anmeldung führt (eigener Systembenutzer wie GDM, oder
-      der Benutzer erst danach) samt Rechte-Tabelle. Löst „abgestürzter Compositor führt in die
-      Konsole“ (unten).
-   4. **ADR 0020 erweitern:** Quelle im Internet (wo die signierten Releases liegen, entscheidet
-      und veröffentlicht der Besitzer), tägliche Prüfung, Größe (heute ~245 MB je Version: `/usr`
-      erofs zstd 214 MB, UKI 29 MB; Deltas wie ChromeOS/Android A/B abwägen), „Zurück zur vorigen
-      Version“ durch den Nutzer, Bedienung erst im Terminal (`beize-update`), die Frage als
-      Mitteilung mit C1.
+2. **Updates, Start und Anmeldung als eine Stufe** (C4, ADR 0020, #15; Besitzer 15.12.).
+   **Auftrag für einen neuen Chat** (Besitzer 15.12.: Updates und Sperrbildschirm macht ein anderer
+   Chat, gut durchdacht, mit Agenten): Updates übers Internet, dabei Start, Herunterfahren und
+   Update messen und kürzen; die Anmeldung/Sperre gleich mit, damit beim Wechsel in die Sitzung
+   keine Umstellung 60 → 240 Hz mehr wartet. Erst messen, dann ADRs, dann bauen.
+   1. **Zeiten, geprüft 15.12. (Agent, nachgeprüft; 0.5.142, 38 Starts seit 26.10.).** Achtung: in
+      `system-journal.log` sind Kernelzeilen um den Wechsel ins System Empfangszeiten von journald;
+      echte Zeiten nur aus dem Binärjournal (`_SOURCE_MONOTONIC_TIMESTAMP`). Größte Posten:
+      - **Firmware 17,5–29 s:** ~15,5 s POST (alle BIOS-Einstellungen gesetzt, `docs/hardware.md`),
+        der Rest ist die Zeit im F8-Bootmenü (zählt mit). Nicht Beizes.
+      - **USB-Hub 1-10.4 steht 4,27 s** (seit 0.5.137, snd-usb-audio): alle USB-Audio-Proben laufen
+        nacheinander unter `register_mutex` (`sound/usb/card.c`), `hub_event` hält derweil den Hub;
+        dahinter Tastatur (tippbar erst 11,54 s), Bluetooth, WLAN (systemd-rfkill bereit erst 12–24 ms
+        nach dem Ende, 6/6 Starts) – „Startup finished“ +4 s. **Welches Gerät** (Verdacht ALC4080
+        1-2, ST100 nicht ausgeschlossen) und **welche Anfrage**, ist offen; die Meldungen sind
+        `dev_dbg`, `DYNAMIC_DEBUG` ist aus. Lösung nach Beleg: Quirk/Fix in `sound/usb` upstream.
+      - **Kernel 1,87 s RAM löschen** (`INIT_ON_FREE`, ADR 0015, bleibt) auf einem Kern:
+        `DEFERRED_STRUCT_PAGE_INIT=y` (Fedora, Ubuntu) löscht parallel, ~1 s geschätzt, messen.
+      - **initrd 1,7 s udevd-Stopp:** bekannt (`docs/hardware.md`, Patch usb-string-attrs, Greg
+        lehnte v2 ab); neu: der ALC4080 braucht 1,66 s zwischen „device found“ und „strings“ (6/6).
+        Greg will es in udev (`usb_id` liest keine Hub-Strings) – Vorschlag an systemd nach Beleg.
+      - **Herunterfahren 1,36–1,56 s, davon 1,0 s iwd:** feste Wartezeit in `iwd_shutdown()`
+        (`src/main.c`) – upstream: beenden, wenn `netdev_shutdown` fertig ist, 1 s nur als Obergrenze.
+      - **`beize-update-cleanup` 0,9 s vor dem Prompt** (wartet auf `/boot` vor `sysinit.target`):
+        nur nach einem unterbrochenen Update laufen lassen (Marke von `beize-updated`,
+        `ConditionPathExists=`).
+      - **TPM:** Setup 0,64–0,71 s, 0,23–0,32 s davon auf der Kette; „NV index space is exhausted“
+        in jedem Start – NV-Belegung prüfen (alte Installationen?), sonst aufräumen.
+      - **GPU nutzbar erst 8,73 s** (nouveau nicht in der initrd, GSP 1,8 s): ein Anmeldefenster
+        beim Start wartet so lange; Prompt sichtbar erst 8,75 s.
+      - `boot-chain` zeigt nur `graphical.target` (1,5 s) und übersieht diese Posten:
+        `critical-chain` auch für `getty@tty1`, `bluetooth`, `iwd`, `systemd-rfkill`, dazu `plot`.
+      **Nächster Messbau misst:** `initcall_debug log_buf_len=16M`, xHCI-Tracepoints
+      (`trace_event=xhci-hcd:…`, vorher in der VM prüfen) oder Messkernel mit `DYNAMIC_DEBUG` und
+      `snd_usb_audio.dyndbg=+pt`, `udev.log_level=debug rd.udev.log_level=debug`, Debug-Log für
+      systemd-rfkill und tpm2-setup-early, `printk.always_kmsg_dump=1` fürs Herunterfahren;
+      Gegenprobe ein Start ohne ST100-Kabel. Nicht gemessen bisher: Dauer eines Updates (Holen,
+      Prüfen, Schreiben) und „Update-Neustart bis wieder angemeldet“ – in den Smoke `update`.
+   2. **ADR 0036 Anmeldefenster und Sperre** (ADR 0027 §6 verlangt es; Vorbild macOS loginwindow,
+      ChromeOS): der Compositor läuft ab dem Start, zeigt die Anmeldung im Modus des Desktops (die
+      eine Umstellung fällt in den Start), die Sitzung beginnt ohne VT-Wechsel und ohne neuen Modus;
+      die Sperre ist derselbe Bildschirm (`ext-session-lock-v1`, sicher auch bei abgestürzter
+      Shell). Zu klären: wer den Compositor vor der Anmeldung führt (eigener Systembenutzer wie GDM
+      oder Übergabe), mehrere Konten, Recovery-Key/TPM-Tor, Rechte-Tabelle. Löst „abgestürzter
+      Compositor führt in die Konsole“. Gegenprüfung durch einen Agenten vor dem Bau.
+   3. **ADR 0020 erweitern – Updates übers Internet** (Besitzer 15.12.):
+      - **Quelle GitHub Releases** des Repos; kein eigener Server. Bauen, Signieren und Hochladen
+        „total professionell und komplett, mit allen modernen Techniken, damit es simpel ist“;
+        Signieren und Veröffentlichen bleibt beim Besitzer (`bz release` mit 1Password, Claude nie).
+        Abwägen: reproduzierbarer Bau aus der CI, Herkunftsnachweis (GitHub Attestations/SLSA),
+        SBOM (gibt es), Ablaufdatum in der signierten Liste gegen eingefrorene Updates (TUF), Deltas
+        statt ~245 MB je Version (`/usr` erofs zstd 214 MB, UKI 29 MB; ChromeOS/Android A/B),
+        Fortsetzen abgebrochener Downloads, im Hintergrund mit niedriger Priorität.
+      - **Ablauf bleibt A/B:** im Betrieb schreiben, aktiv beim nächsten Start von Beize, egal wann
+        (auch nach Stunden oder über Windows hinweg), nie erzwungen; ein Neustart reicht.
+      - **BootNext nur auf Wunsch** (Besitzer 15.12.): wartet ein Update, heißt der Menüeintrag
+        „Aktualisieren und neu starten“ (später auch der Knopf der Mitteilung); nur er setzt EFI
+        `BootNext` auf Beize, damit der Rechner ohne F8 zurückkommt. Normales Neustarten und
+        Herunterfahren setzen es nicht. Nur `beize-updated` darf es setzen (Rechte-Tabelle).
+      - Tägliche Prüfung, „Zurück zur vorigen Version“ durch den Nutzer, Bedienung erst im Terminal
+        (`beize-update`), die Frage als Mitteilung mit C1.
    Danach **eine unabhängige Prüfung**: `beize-reviewer` den Code, ein zweiter Agent die Oberfläche
    in der VM wie ein Benutzer; jeden Fund nachprüfen, beheben, wiederholen, bis keiner offen ist.
 3. **Apps installieren** (C3) – vor dem Bau Optionen mit Abwägung vorlegen, dann ADR. Der
