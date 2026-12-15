@@ -1,7 +1,7 @@
 # 0036 – Vom Einschalten bis zum Desktop: Startbild, Anmeldung, Sperre
 
-Status: Vorschlag · 2026-12-15 (dreimal gegengeprüft von einem Agenten, alle Funde eingearbeitet;
-Besitzer offen)
+Status: Angenommen · 2026-12-15 (Besitzer; dreimal gegengeprüft von einem Agenten). Gestaltung
+und Blenden nimmt der Besitzer auf der Hardware ab.
 
 ## Kontext
 

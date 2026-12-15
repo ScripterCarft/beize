@@ -110,7 +110,11 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       `systemd-analyze plot` (gehört nicht ins Journal, darum hier); während der
       Besitzer misst, weiter mit c. Danach die belegten Ursachen beheben (Quirk/Fix im Kernel,
       udev, TPM-Aufräumen).
-   c. Vorbilder: `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg` (macOS 26,
+   c. **ADR 0036 angenommen (15.12.), Bau ab 16.12.** in seiner Reihenfolge: Anmeldung mit
+      Übergängen, Sperre, Startbild, Gestaltung. Besitzer: keine Logs mehr, sobald die Firmware das
+      Bild abgibt; die Lücke von 1,74 s (nouveau übernimmt) und die Zeit bis zur GPU (8,73 s) müssen
+      besser – direkt nach dem Startbild angehen, das sie sichtbar und messbar macht.
+      Vorbilder: `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg` (macOS 26,
       „semi, aber richtig“). ADR 0036 (Start bis Desktop als ein Bild: Startbildschirm, Anmeldung, Sperre, Übergänge),
       gegengeprüft, dann bauen. Ziel: so früh wie möglich bereit, kein Flackern, kein schwarzer
       Moment, auf jedem Board gleich (eigener Startbildschirm statt Herstellerlogo; Vorbild Fedoras
