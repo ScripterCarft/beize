@@ -328,6 +328,28 @@ pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Pa
         labels.len() < 4 || ukis.iter().any(|name| name.contains("partial")),
         "the power went at no point of writing: {labels:?}, {ukis:?}"
     );
+    // The start after it clears the remains before repart reads the slots
+    // (beize-update-cleanup.service runs only then); `beize-update install`
+    // would clear them too, so it is checked before.
+    let shell = Shell::boot(
+        &machine,
+        &Answers::none(),
+        &DEBUG_CONSOLE_CREDENTIALS,
+        false,
+    )?;
+    let (_, lines) = shell.capture(
+        "echo \"BEIZE-AFTER-LOSS $(systemctl show -P ActiveState beize-update-cleanup.service) \
+         $(systemctl show -P Result systemd-repart.service) \
+         $(test -e /var/lib/beize-update/writing && echo marked || echo unmarked)\"",
+    )?;
+    ensure!(
+        lines
+            .iter()
+            .any(|l| l == "BEIZE-AFTER-LOSS active success unmarked"),
+        "the start after the power loss did not clear what the update left \
+         (cleanup, repart, mark): {lines:?}"
+    );
+    shell.power_off()?;
     install_update(&machine, good, &version)?;
     boot_healthy(&machine, 3, &Answers::none())?;
     check_blessed(&machine.disk, &version)?;

@@ -4,7 +4,11 @@ Documentation=file:/usr/lib/beize/beize-updated
 # Power gone while an update writes leaves a slot of a type of its own, which
 # systemd-repart takes for a missing /usr: it then fails every start, and the
 # start never counts as good (ADR 0020). systemd-sysupdate's vacuum removes
-# only what is partial or beyond InstancesMax, in about 10 ms.
+# only what is partial or beyond InstancesMax, in about 10 ms; but it mounts
+# the ESP first, and repart waits for that (0.9 s on the owner's PC, 0.5.142).
+# So it runs only when beize-updated was writing when the system went down: it
+# sets this mark before systemd-sysupdate writes and removes it after.
+ConditionPathExists=/var/lib/beize-update/writing
 DefaultDependencies=no
 # Early: repart comes before local-fs.target (systemd-growfs-root). Root is
 # mounted by now, and the ESP comes with its automount.
@@ -16,6 +20,8 @@ Conflicts=shutdown.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/systemd/systemd-sysupdate --no-pager vacuum
+# Only once the slots are clear; if vacuum fails, the next start tries again.
+ExecStartPost=/usr/bin/rm /var/lib/beize-update/writing
 # Sandbox (images/security.toml), as beize-update@.service: it writes the free
 # /usr slot and the ESP.
 CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_MKNOD CAP_SETFCAP CAP_SYS_ADMIN CAP_SETPCAP CAP_DAC_OVERRIDE CAP_LINUX_IMMUTABLE
@@ -23,7 +29,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 # No StateDirectory= and no plain PrivateTmp=: each orders after tmpfiles, and
 # that after local-fs.target, which comes after repart.
-ReadWritePaths=/boot -/efi -/var/lib/systemd/sysupdate
+ReadWritePaths=/boot -/efi -/var/lib/systemd/sysupdate -/var/lib/beize-update
 ProtectHome=yes
 PrivateTmp=disconnected
 PrivateNetwork=yes

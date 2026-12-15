@@ -32,7 +32,12 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
   3. *Schreiben* – `systemd-sysupdate` mit Beizes Definitionen in `/usr/lib/sysupdate.d`
      und dem geprüften Verzeichnis als lokaler Quelle: `/usr`-Daten und verity-Baum in den
      freien Slot (Label `beize_<ver>`), danach das UKI als `beize_<ver>+3.efi`. Das UKI
-     kommt zuletzt – ohne UKI wird kein halb geschriebener Slot gestartet.
+     kommt zuletzt – ohne UKI wird kein halb geschriebener Slot gestartet. Fällt dabei der
+     Strom aus, hält systemd-repart den halb geschriebenen Slot für ein fehlendes `/usr`;
+     darum setzt `beize-updated` vor dem Schreiben eine Marke
+     (`/var/lib/beize-update/writing`), und nur mit ihr räumt `beize-update-cleanup.service`
+     den Rest vor repart weg (`systemd-sysupdate vacuum`). Jeder andere Start spart diesen
+     Schritt und sein Warten auf die ESP (0,9 s, 0.5.142).
 - **Ein eigener Update-Schlüssel (ML-DSA-65)**, wie die Modulsignatur post-quanten-fest
   (ADR 0015), im 1Password-Tresor des Besitzers; nur `bz release` (Besitzer) signiert. Eine
   Schlüsselart, eine Bibliothek: kein GnuPG im Image, keine OpenPGP-Pakete von Servern in

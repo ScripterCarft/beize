@@ -32,6 +32,10 @@ const SYSUPDATE: &str = "/usr/lib/systemd/systemd-sysupdate";
 const UKI_DIR: &str = "/boot/EFI/Linux";
 /// One update at a time.
 const LOCK: &str = "/var/lib/beize-update/lock";
+/// There while systemd-sysupdate writes: a start after power was lost then
+/// clears what it left (beize-update-cleanup.service, `ConditionPathExists=`);
+/// every other start skips that step and its wait for the ESP.
+const WRITING: &str = "/var/lib/beize-update/writing";
 
 fn main() -> ExitCode {
     beize_update::serve(INTERFACE, |method, params, uid| {
@@ -142,16 +146,31 @@ fn sysupdate(version: &str) -> Result<(), Refused> {
             "systemd-sysupdate could not clear the slots ({cleared})"
         )));
     }
+    mark_writing()?;
     let status = Command::new(SYSUPDATE)
         .args(["update", version])
         .status()
         .map_err(|e| Refused::failed(format!("{SYSUPDATE}: {e}")))?;
     if !status.success() {
+        // The mark stays: what sysupdate left goes with the next start.
         return Err(Refused::failed(format!(
             "systemd-sysupdate could not install {version} ({status})"
         )));
     }
-    Ok(())
+    fs::remove_file(WRITING).map_err(|e| Refused::failed(format!("{WRITING}: {e}")))
+}
+
+/// Sets [`WRITING`] so that it outlasts a power failure: file and directory
+/// are on the disk before sysupdate writes anything.
+fn mark_writing() -> Result<(), Refused> {
+    let failed = |e: std::io::Error| Refused::failed(format!("{WRITING}: {e}"));
+    File::create(WRITING)
+        .and_then(|file| file.sync_all())
+        .map_err(failed)?;
+    let dir = Path::new(WRITING).parent().unwrap_or(Path::new("/"));
+    File::open(dir)
+        .and_then(|dir| dir.sync_all())
+        .map_err(failed)
 }
 
 /// Copies the fetched release into [`VERIFIED`] (only root's) and checks the
