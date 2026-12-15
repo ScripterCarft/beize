@@ -102,9 +102,10 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       noch 0.5.142) hing: Journal sauber bis „Journal stopped“ (43,96 s), danach Bild aus, PC an,
       nichts reagiert, 5 s Ausschalter. Derselbe Weg ging um 17:36. Hänger liegt nach dem Journal
       (systemd-shutdown oder Kernel-Reboot); der Hardware-Watchdog hätte erst nach 10 min
-      (`RebootWatchdogSec`) neu gestartet. Belege fehlen – mit 2d: Watchdog kürzer, und die letzten
-      Kernel-Meldungen beim Herunterfahren sichtbar machen. Weggehen mit den AirPods fragt kein
-      Test mehr (die Antenne reicht durchs Haus, Besitzer 15.12.). Mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren), dazu die
+      (`RebootWatchdogSec`) neu gestartet. Belege fehlen. Besitzer: ein Nutzer ist dann hilflos
+      (schwarz, nichts reagiert) – mit 2d die Ursache finden (letzte Kernel-Meldungen beim
+      Herunterfahren sichtbar), und wie früh der Watchdog eingreifen darf, am Vorbild entscheiden.
+      Weggehen mit den AirPods erst vor dem Release testen, nicht in jedem Messbau (Besitzer). Mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren), dazu die
       Gewinne aus a. (Kernel „deferred pages initialised“, iwd-Stopp, Weg bis zum Prompt) und
       `systemd-analyze plot` (gehört nicht ins Journal, darum hier); während der
       Besitzer misst, weiter mit c. Danach die belegten Ursachen beheben (Quirk/Fix im Kernel,
