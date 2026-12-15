@@ -64,7 +64,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
      2. **Upstream (Einzelheiten `docs/upstream.md`):** iwd v2 an die Liste (13.12.); #45397
         geschlossen, unser Test von yuwatas #45405 dort kommentiert; #44842 wird nach dem nächsten
         Release gemergt. **Beim Besitzer:** #45396 dritte Fassung hochladen (siehe upstream.md),
-        Dave antworten (240 Hz mit seinem Patch). Danach warten (frühestens nach 4–6 Wochen nachfassen).
+        Dave antworten (240 Hz mit seinem Patch); iwd-Shutdown-Patch senden (`docs/upstream.md`). Danach warten (frühestens nach 4–6 Wochen nachfassen).
         In Beize danach `recipes/patches/systemd/0003` auf die dritte Fassung bringen (mit Gate). Im Smoke beobachtet, nicht
         Beizes Sache: iwds AP-Modus ließ nach Stop/Start das alte Passwort zu; ein bekanntes WPA3-Netz nimmt iwd
         nicht als WPA2. Echter Router beim Messbau: Handy-Hotspot mit WPA3, Passwort am Handy ändern.
@@ -91,11 +91,13 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    Gegenprüfung), fragt nur, was wirklich der Besitzer entscheidet, und löst jeden Punkt an der
    Wurzel; eigene Patches ohne Risiko kommen nach Beize, auch wenn Upstream sie (noch) nicht nimmt.
    **Reihenfolge**, damit nichts doppelt gebaut wird und Messdaten früh kommen:
-   a. Die Funde aus 1., die keine Messung brauchen, sofort beheben (je mit Gegenprobe): iwd ohne
-      feste Sekunde (erst klären, wofür sie da ist – vermutlich Zeit für das saubere Abmelden vom
-      Router; dann beenden, sobald das fertig ist, 1 s nur als Obergrenze), `beize-update-cleanup` nur nach unterbrochenem Update,
-      `DEFERRED_STRUCT_PAGE_INIT`, `boot-chain` misst alle Posten.
-   b. Messbau mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren); während der
+   a. **Erledigt 15.12.** (je mit Gegenprobe, `bz gate` grün): `beize-update-cleanup` nur mit der
+      Marke von `beize-updated` (ADR 0020); iwd beendet sich, sobald sein Aufräumen fertig ist
+      (`recipes/patches/iwd/0003`, upstream vorbereitet); `DEFERRED_STRUCT_PAGE_INIT=y`; `boot-chain`
+      auch für `getty@tty1`, `bluetooth`, `iwd`, `systemd-rfkill`. Wirkung auf Hardware misst b.
+   b. Messbau 0.5.143 mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren), dazu die
+      Gewinne aus a. (Kernel „deferred pages initialised“, iwd-Stopp, Weg bis zum Prompt) und
+      `systemd-analyze plot` (gehört nicht ins Journal, darum hier); während der
       Besitzer misst, weiter mit c. Danach die belegten Ursachen beheben (Quirk/Fix im Kernel,
       udev, TPM-Aufräumen).
    c. ADR 0036 (Start bis Desktop als ein Bild: Startbildschirm, Anmeldung, Sperre, Übergänge),
@@ -115,22 +117,17 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         nach dem Ende, 6/6 Starts) – „Startup finished“ +4 s. **Welches Gerät** (Verdacht ALC4080
         1-2, ST100 nicht ausgeschlossen) und **welche Anfrage**, ist offen; die Meldungen sind
         `dev_dbg`, `DYNAMIC_DEBUG` ist aus. Lösung nach Beleg: Quirk/Fix in `sound/usb` upstream.
-      - **Kernel 1,87 s RAM löschen** (`INIT_ON_FREE`, ADR 0015, bleibt) auf einem Kern:
-        `DEFERRED_STRUCT_PAGE_INIT=y` (Fedora, Ubuntu) löscht parallel, ~1 s geschätzt, messen.
+      - **Kernel 1,87 s RAM löschen** (`INIT_ON_FREE`, ADR 0015, bleibt) auf einem Kern: seit a.
+        parallel (`DEFERRED_STRUCT_PAGE_INIT`), ~1 s geschätzt, messen.
       - **initrd 1,7 s udevd-Stopp:** bekannt (`docs/hardware.md`, Patch usb-string-attrs, Greg
         lehnte v2 ab); neu: der ALC4080 braucht 1,66 s zwischen „device found“ und „strings“ (6/6).
         Greg will es in udev (`usb_id` liest keine Hub-Strings) – Vorschlag an systemd nach Beleg.
-      - **Herunterfahren 1,36–1,56 s, davon 1,0 s iwd:** feste Wartezeit in `iwd_shutdown()`
-        (`src/main.c`) – upstream: beenden, wenn `netdev_shutdown` fertig ist, 1 s nur als Obergrenze.
-      - **`beize-update-cleanup` 0,9 s vor dem Prompt** (wartet auf `/boot` vor `sysinit.target`):
-        nur nach einem unterbrochenen Update laufen lassen (Marke von `beize-updated`,
-        `ConditionPathExists=`).
+      - **Herunterfahren 1,36–1,56 s, davon 1,0 s iwd:** seit a. ohne feste Sekunde, messen.
+      - **`beize-update-cleanup` 0,9 s vor dem Prompt:** seit a. nur nach unterbrochenem Update.
       - **TPM:** Setup 0,64–0,71 s, 0,23–0,32 s davon auf der Kette; „NV index space is exhausted“
         in jedem Start – NV-Belegung prüfen (alte Installationen?), sonst aufräumen.
       - **GPU nutzbar erst 8,73 s** (nouveau nicht in der initrd, GSP 1,8 s): ein Anmeldefenster
         beim Start wartet so lange; Prompt sichtbar erst 8,75 s.
-      - `boot-chain` zeigt nur `graphical.target` (1,5 s) und übersieht diese Posten:
-        `critical-chain` auch für `getty@tty1`, `bluetooth`, `iwd`, `systemd-rfkill`, dazu `plot`.
       **Nächster Messbau misst:** `initcall_debug log_buf_len=16M`, xHCI-Tracepoints
       (`trace_event=xhci-hcd:…`, vorher in der VM prüfen) oder Messkernel mit `DYNAMIC_DEBUG` und
       `snd_usb_audio.dyndbg=+pt`, `udev.log_level=debug rd.udev.log_level=debug`, Debug-Log für
@@ -160,6 +157,10 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         Herunterfahren setzen es nicht. Nur `beize-updated` darf es setzen (Rechte-Tabelle).
       - Tägliche Prüfung, „Zurück zur vorigen Version“ durch den Nutzer, Bedienung erst im Terminal
         (`beize-update`), die Frage als Mitteilung mit C1.
+      - **Stromausfall überall** (Besitzer 15.12.): `/usr`-Slot und UKI sind belegt (Smoke
+        „Interrupted update“); ungeprüft ist die ESP (FAT, ohne Journal) beim Ersetzen von
+        systemd-boot (`bootctl update`) und `loader.conf` – eigenes Smoke-Szenario mit Stromausfall
+        dort; dasselbe Muster (erst daneben schreiben, dann in einem Schritt umschalten) für Apps (C3).
    Danach **eine unabhängige Prüfung**: `beize-reviewer` den Code, ein zweiter Agent die Oberfläche
    in der VM wie ein Benutzer; jeden Fund nachprüfen, beheben, wiederholen, bis keiner offen ist.
 3. **Apps installieren** (C3) – vor dem Bau Optionen mit Abwägung vorlegen, dann ADR. Der
