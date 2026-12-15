@@ -1,0 +1,440 @@
+# 0036 – Vom Einschalten bis zum Desktop: Startbild, Anmeldung, Sperre
+
+Status: Vorschlag · 2026-12-15 (dreimal gegengeprüft von einem Agenten, alle Funde eingearbeitet;
+Besitzer offen)
+
+## Kontext
+
+Heute meldet man sich auf tty1 im Text an und startet den Desktop mit `beize-session`. ADR 0027
+§6 beschreibt das ausdrücklich als Übergang, „bis Beize ein eigenes Anmeldefenster hat“. Was dabei
+zu sehen ist (0.5.142, STATUS 2.1):
+
+- Das Logo des Boards (Firmware, ~20 s auf dem Z790-F), dann Kernel und initrd auf dem Bild der
+  Firmware (simpledrm). nouveau baut es ab: 1,74 s schwarz.
+- Die Textkonsole mit `beize login:` bei 60 Hz. Nach Name, Passwort und `beize-session` stellt der
+  Compositor auf 240 Hz um: ~2 s schwarz, bis der Monitor einrastet.
+- Stürzt der Compositor ab, landet man in der Konsole.
+- Es gibt keine Sperre.
+
+Der Besitzer will vom Einschalten bis zum Desktop ein Bild (STATUS 2c): so früh wie möglich
+bereit, kein Flackern, kein schwarzer Moment, auf jedem Board gleich, ein eigenes Startbild statt
+Herstellerlogo. Anmeldung und Sperre wie macOS 26 (`D:\beize-ref\Sperrbildschirm.jpg`,
+`sperrbildschirm-pinjpg.jpg`): oben Datum und große Uhr, unten Bild und Name des Kontos, darunter
+das Passwortfeld, oben rechts Tastaturbelegung und Netz. In macOS 26 sehen Anmeldefenster und
+Sperre gleich aus, beide zeichnet `loginwindow`.
+
+Was feststeht:
+
+- Der Compositor läuft als angemeldeter Benutzer, nie als root (ADR 0027 §6).
+- Keine Datei mit setuid (ADR 0018). pam_unix ruft `unix_chkpwd` auf, das in Beize kein setuid hat.
+  Ein Sperrbildschirm, der als Benutzer per PAM sein eigenes Passwort prüft (swaylock, hyprlock),
+  kann also nicht prüfen.
+- Root ist per TPM ohne Passwort entsperrt (ADR 0009). Das Passwort der Anmeldung ist die eigentliche
+  Schranke vor den Daten. Der Besitzer ist in `wheel`, sein Passwort führt über run0 zu root.
+- logind verlangt auf seat0, weil er VTs hat, für jede Sitzung eine VT-Nummer
+  (`logind-dbus.c:1206-1210`).
+- Was der Kernel tut, wenn das letzte Programm eine DRM-Karte schließt (`drm_lastclose`), und was
+  er beim Zurückschalten eines VT in den Textmodus tut (`fbcon_blank`): In beiden Fällen stellt er
+  die Konsole wieder her, mit Modeset (`drm_file.c:406-441`, `drm_fbdev_client.c:41-53`,
+  `fbcon.c:2326-2336`). Jede Übergabe muss das umgehen, sonst blitzt die Konsole auf.
+- `DRM_IOCTL_MODE_CLOSEFB` (seit Linux 6.8) gibt einen Framebuffer auf, ohne die Ebene abzuschalten
+  (`drm_framebuffer.c:399-422`). Dafür muss man kein Master sein (`drm_ioctl.c:705`). Gegen
+  lastclose hilft es nicht: Der fd muss offen bleiben, bis der nächste die Karte hat.
+
+## Wie andere es lösen
+
+- **GNOME (GDM):** Der Systembenutzer `gdm` führt die Anmeldung in einer Sitzung der Klasse
+  `greeter`, mit eigener gnome-shell. `gdm-session-worker` (root) führt das Gespräch mit PAM,
+  setzt den VT der neuen Sitzung in den Grafikmodus und schaltet erst dann um (`jump_to_vt`). Die
+  Sperre zeichnet die Shell des Benutzers, entsperrt wird über GDMs Worker. Plymouth gibt das Bild
+  an GDM weiter mit `deactivate` und `quit --retain-splash`: erst loslassen, den fd halten, enden,
+  wenn GDM da ist.
+- **KWin und kscreenlocker:** KWin startet das Programm der Sperre selbst und gibt das
+  Sperr-Protokoll nur ihm. Stirbt es, startet KWin es neu. Scheitert das wiederholt, zeigt KWin
+  einen Rückweg statt eines schwarzen Bildschirms.
+- **macOS:** `loginwindow` zeichnet Anmeldung und Sperre. Ein Absturz des WindowServers beendet
+  die Sitzung, danach erscheint wieder das Anmeldefenster.
+- **ChromeOS:** Die Anmeldung zeigt Chrome als Benutzer `chronos`. Nach der Anmeldung startet
+  `session_manager` Chrome für die Sitzung neu.
+- **greetd:** ein Dienst in Rust (root) mit dem vollen Gespräch mit PAM als JSON. Die Sitzung
+  startet er auf dem VT des Greeters. Ein Entsperren bietet er nicht.
+- **Wayland:** `ext-session-lock-v1`. Solange gesperrt ist, zeigt der Compositor nur die Sperre.
+  Stirbt deren Programm, bleibt gesperrt. In Smithay entsperrt nur `UnlockAndDestroy`
+  (`session_lock/lock.rs:181-189`), ein neues Programm kann neu sperren.
+
+### Verworfen
+
+- **Plymouth:** Es lässt sich ohne Pango bauen und würde das Startbild abdecken. Beize braucht davon
+  aber nur das Logo, nicht Themen, Fortschritt oder Passwortabfragen (der Recovery-Key bleibt im
+  Text, ADR 0009). Selbst bauen muss Beize dafür das Überleben über `switch-root`, die Übergabe,
+  das Zurücktreten bei Abfragen, neue GPUs und mehrere Bildschirme (§1.1). Das ist geschätzt ein
+  kleines Programm auf den DRM-Bausteinen, die der Compositor schon hat, statt eines großen
+  C-Projekts mit eigenem Daemon und Plugins für denselben Bildschirm. Kommt beim Bau ein Punkt dazu, der den Umfang sprengt, wird Plymouth neu
+  abgewogen.
+- **greetd:** Es startet die Sitzung auf dem VT des Greeters. Beim Abmelden fällt dieser VT in den
+  Textmodus zurück, und die Konsole blitzt auf (siehe oben). Ein Entsperren fehlt, Beize bräuchte
+  dafür einen zweiten Dienst. Das Gespräch mit PAM übernimmt Beize von greetd als Vorbild (§1.2).
+- **Sitzung vorgestartet und gesperrt** (Anmeldung = Entsperren): ein einziger Weg und am
+  schnellsten. Es laufen aber Prozesse des Kontos, bevor jemand das Passwort kennt. Bei mehreren
+  Konten muss eines gewählt werden. Und PAM-Module, die das Passwort beim Anmelden brauchen
+  (Schlüsselbund), bekommen es nicht.
+- **systemd-homed:** durch ADR 0019 ausgeschlossen.
+- **logind-Klasse `lock-screen`** (`logind-session.h:47`): eine eigene Sitzung nur für die
+  Sperre. Das wäre ein VT-Wechsel bei jedem Sperren, mit derselben Übergabe-Mühe wie beim
+  Anmelden. `ext-session-lock` sperrt in der Sitzung selbst und braucht keine Übergabe.
+
+## Entscheidung (Vorschlag)
+
+### 1. Die Teile
+
+#### 1.1 Startbild: `beize-splash`
+
+Ein eigenes Rust-Programm, ein Prozess von der initrd bis zum Greeter.
+
+- **Was es zeigt:** das Beize-Zeichen mittig auf Schwarz, wie macOS. Es wird beim Bau gerendert
+  und liegt als fertiges Bild bei, damit die initrd keine Schrift braucht. Bis zum Facelift ist es
+  der Schriftzug „beize“. Kein Fortschritt, kein Text, keine Animation: Der Start soll zu kurz
+  sein, um einen zu brauchen (VISION: Anmeldung < 5 s).
+- **Wo:** auf jeder DRM-Karte, die erscheint. Zuerst auf simpledrm im Modus der Firmware, dann
+  auf der GPU. Auf der GPU setzt es sofort **den Modus des Desktops**, mit derselben Funktion wie
+  der Compositor (§2). Die eine Umstellung fällt damit in die Lücke, die nouveau ohnehin reißt.
+  Mehrere Bildschirme zeigen alle das Zeichen.
+- **Über `switch-root`** (wie Plymouth):
+  - `beize-splash.service` heißt in initrd und Root gleich, mit `DefaultDependencies=no` und
+    `IgnoreOnIsolate=yes`. So stoppt `initrd-cleanup` es nicht, und das neue PID 1 übernimmt den
+    Prozess.
+  - `ExecStart=@/usr/lib/beize/beize-splash @beize-splash`: Mit `@` am Anfang von `argv[0]`
+    überlebt es das letzte SIGTERM vor dem Wechsel (`killall.c:45-48`).
+  - Vor `initrd-switch-root.service` wechselt es selbst seine Wurzel nach `/sysroot`, auf
+    Aufforderung über seinen Socket (wie `plymouth update-root-fs --new-root-dir`). Sonst säße es
+    in der abgeräumten initramfs und fände weder die GPU-Karte noch `/var/lib/beize/display`.
+  - Zwei getrennte Prozesse gehen nicht: Beim Wechsel wäre die Karte kurz zu, und lastclose zeigte
+    die Konsole.
+- **Übergabe an den Greeter** (wie Plymouth und GDM):
+  1. Der Greeter fragt über `/run/beize/splash`, das Startbild lässt los: `CLOSEFB` und
+     `DROP_MASTER`, der fd bleibt offen.
+  2. Hat der Greeter seine Geräte von logind, meldet er sich wieder. Das Startbild schließt und
+     endet.
+  3. **Notausgang:** Kommt nach 60 s keine Meldung, endet es und die Konsole kommt. 60 s, weil
+     auch ein kalter Shader-Cache auf einem alten Rechner darunter bleibt. Dann ist etwas kaputt,
+     und Text ist besser als ein ewiges Zeichen.
+- **Zurücktreten, wo die Konsole gefragt wird:** wenn eine Abfrage erscheint (inotify auf
+  `/run/systemd/ask-password`), und als `ExecStartPre` in `emergency.service` und
+  `rescue.service` (Recovery-Key, Notfall-Tor ADR 0016, Wiederherstellung). Dort schließt es ohne
+  `CLOSEFB`: Die Konsole soll kommen.
+- **Ohne Monitor** wartet es, bis einer kommt. Ohne GPU-Treiber bleibt es auf simpledrm.
+- **Gibt es den Greeter nicht** (Basis-Variante, Basis-Start, Wiederherstellung), läuft es dort
+  nicht. Diese Starts behalten den Text.
+
+**Kernel:** `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y` (Fedora; heute aus) und `quiet` (Loglevel 4
+wie heute). fbcon bleibt dann ein Platzhalter ohne Bild, solange der Kernel nichts zu sagen hat.
+Auch wenn ein VT in den Textmodus fällt, zeichnet er nichts.
+
+#### 1.2 `beize-login`: ein Aufseher und Prüfer je Anfrage
+
+Wie GDM: ein kleiner Dienst, der dauerhaft läuft, und Prozesse je Anfrage für PAM.
+
+**Der Aufseher `beize-login.service`** (root, `Type=notify`, ohne Netz, `CAP_SYS_TTY_CONFIG`,
+Zugriff auf `/dev/tty*` und die DRM-Karten) kann:
+
+- den Greeter starten und beenden (`beize-greeter.service`) und Sitzungen öffnen (§1.3),
+- VTs vorbereiten und umschalten,
+- Sitzungen bei logind beobachten.
+
+Er hält einen fd auf jede DRM-Karte, ohne Master. So greift lastclose nie, auch nicht, wenn ein
+Compositor abstürzt (`open_count`, `drm_file.c:440-441`).
+- Wer eine Karte ohne Master öffnet, wird von selbst Master (`drm_auth.c:326-327`). Darum öffnet
+  der Aufseher eine Karte erst, wenn das Startbild oder logind sie hat, und gibt den Master sofort
+  ab (`DROP_MASTER`).
+- Solange der fd offen ist, lässt sich nouveau nicht entladen (`rmmod`). Das betrifft nur
+  Entwickler.
+
+**Die Sockets** (alle in `/run/beize/`, das nur root beschreibt, alle über Varlink):
+
+| Socket | Rechte | Wer ruft | Wer antwortet |
+| --- | --- | --- | --- |
+| `greeter` | 0660 `root:beize-greeter`, `Accept=yes` | der Greeter | `beize-login-auth@`: das Gespräch mit PAM |
+| `unlock` | 0666, `Accept=yes`, `MaxConnectionsPerSource=1` | jeder Benutzer, nur für sich (`SO_PEERCRED`) | `beize-unlock@`: PAM für das eigene Konto |
+| `session` | 0666 | Compositor und Einstellungen eines Benutzers | der Aufseher: Abmelden, Rückweg der Sperre, Anzeige und Hintergrund |
+| `login-control` | 0600 root | `beize-login-auth@` | der Aufseher: „Konto X ist geprüft, Sitzung öffnen“ |
+
+Der Aufseher sieht die echte UID jedes Aufrufers. Er läuft im Namensraum des Systems, anders als
+der Compositor (`PrivateUsers=self`, dort erscheint root als 65534).
+
+**Das Gespräch mit PAM in Schritten** (Vorbild greetd):
+
+- `Begin(name)` liefert die Fragen von PAM: Passwort, neue Passwörter bei einem abgelaufenen,
+  Hinweise.
+- `Answer(text)` antwortet, bis `Success` oder `Failure` kommt. Der Stapel enthält `account`.
+- Ein abgelaufenes Passwort zeigt der Greeter als „Neues Passwort“ zweimal, wie macOS.
+
+**Raten kostet Zeit** (Anmelden und Entsperren gleich aufgebaut: `pam_faillock` mit `preauth`,
+`authfail`, `authsucc` und `account`, sonst setzt ein Erfolg den Zähler nicht zurück; die Prüfer je
+Anfrage dürfen `/run/faillock` schreiben):
+
+- 2 s je Fehlversuch (`pam_faildelay`).
+- Nach fünf Fehlversuchen in Folge ist das Konto 1 min gesperrt (`pam_faillock`, Linux-PAM,
+  Zähler in `/run/faillock`). Das gilt über Verbindungen hinweg und für Anmelden und Entsperren
+  gemeinsam. Gewollt: Wer fünfmal falsch entsperrt, wartet auch an der Anmeldung 1 min.
+
+#### 1.3 Greeter und Sitzungen
+
+**Der Greeter:** `beize-greeter.service` ist eine feste Systemunit (Vorbild
+`gdm-launch-environment`):
+
+- `User=beize-greeter`, `PAMName=beize-greeter`, `TTYPath=/dev/tty1`.
+- `Environment=XDG_SESSION_CLASS=greeter XDG_SESSION_TYPE=wayland XDG_SEAT=seat0 XDG_VTNR=1`.
+- pam_systemd bekommt diese Umgebung über systemd (`exec-invoke.c:1604-1608`,
+  `pam_systemd.c:1865-1868`) und öffnet bei logind eine echte Sitzung der Klasse `greeter`. logind
+  startet dafür einen Benutzermanager (`logind-user.c:412-417`).
+- Das Home `/var/lib/beize-greeter` legt tmpfiles an. Darin liegen der Mesa-Cache und die
+  Einstellungen des Compositors wie bei jedem Konto. Die Unit des Compositors bleibt unverändert.
+
+Im Benutzermanager des Greeters laufen:
+
+- `beize-compositor` im Anmeldemodus: keine Apps, kein Dock.
+- `beize-login-ui` (Beize UI). Es liest aus einer Ablage, die nur root schreibt:
+  - Konten mit Name, Bild und Hintergrund sowie das zuletzt angemeldete Konto in
+    `/var/lib/beize/accounts/`. Die Ablage schreiben `beize-accountsd` und der Aufseher. Vorbild ist
+    `/var/lib/AccountsService/icons`.
+  - Die Tastaturbelegung des Systems (ADR 0017).
+  - Das Netz über die lesenden Teile von `beize-wireless` und networkd.
+
+**Die Sitzung eines Kontos** öffnet der Aufseher als transiente Unit:
+
+- `User=<name>`, `PAMName=beize-session` (nur `account` und `session`, geprüft ist schon).
+- `TTYPath=/dev/ttyN`, `XDG_SESSION_TYPE=wayland`, `XDG_SESSION_CLASS=user`, `XDG_SEAT=seat0`,
+  `XDG_VTNR=N`. `XDG_VTNR` muss zum TTY passen (`logind-dbus.c:1187-1191`).
+- `ExecStart=beize-session`. stdout und stderr gehen ins Journal, nie auf den TTY.
+- Der Hauptprozess wandert in `session-N.scope`. `(sd-pam)` bleibt in der Unit und schließt die
+  PAM-Sitzung, wenn er endet. So läuft auch run0.
+- Die Sitzung erbt nichts von der Abschottung des Aufsehers. Sie ist eine Anmeldung wie jede
+  andere.
+- Weil sie gleich als `wayland` entsteht, wählt logind sie von Anfang an als Display-Sitzung. Die
+  Lücke, die der logind-Patch schließt (ADR 0031, `beize-systemd/src/login.rs:7-10`), entsteht hier
+  nicht. Der Patch bleibt für die Basis-Variante.
+- Den VT sucht `VT_OPENQRY` (wie GDM). Die Desktop-Variante hat keine Gettys (`NAutoVTs=0`,
+  `ReserveVT=0`).
+- Hat das Konto schon eine Sitzung, schaltet der Aufseher zu ihr, statt eine zweite zu öffnen.
+
+#### 1.4 Übergänge ohne Konsole
+
+**Anmelden:**
+
+1. Das Passwort stimmt. Der Greeter blendet seine Bedienelemente aus. Stehen bleibt der
+   Hintergrund des Kontos, denselben zeigt gleich der Desktop.
+2. Der Aufseher öffnet die Sitzung auf VT N. Er setzt VT N in den Grafikmodus (`KD_GRAPHICS`) und
+   schaltet erst dann um (`VT_ACTIVATE`), wie GDMs `jump_to_vt`. So gibt es kein Rennen mit logind,
+   das den Grafikmodus erst bei `TakeControl` setzt (`logind-session.c:1467-1516`).
+3. Der Greeter verliert den Master (`PauseDevice`) und gibt seine Framebuffer mit `CLOSEFB` auf.
+   Das Bild bleibt stehen.
+4. Der Compositor des Kontos übernimmt den Modus ohne Umstellung (§2) und zeichnet sein erstes
+   Bild: Hintergrund, Menüleiste und Dock blenden ein. Dann meldet er „bereit“.
+5. Erst dann beendet der Aufseher den Greeter. Der ist pausiert, also räumt Smithay beim Ende nichts
+   ab: Ohne Master überspringt der Drop `clear_state` (`surface/atomic.rs:1032-1037`), und das RMFB
+   nach `CLOSEFB` geht ins Leere (`drm_framebuffer.c:450-453`). Ein Patch an Smithay ist nicht
+   nötig. Das belegt ein Test mit Gegenprobe.
+6. **Scheitert der Desktop**, weil die Unit der Sitzung oder der Compositor vor „bereit“ endet oder
+   `failed` meldet, wartet der Aufseher nicht auf eine feste Zeit. Er setzt VT N zurück auf
+   `KD_TEXT` (fbcon zeichnet nichts, §1.1) und schaltet auf VT 1. Der Greeter zeigt den Grund in
+   einem Satz.
+   - Ohne das Zurücksetzen hinge es: Ein VT in `VT_AUTO` und `KD_GRAPHICS` lässt kein Wegschalten
+     zu (`vt_ioctl.c:1260-1264`).
+
+**Abmelden** (erst umschalten, dann enden):
+
+1. Der Compositor gibt seine Framebuffer mit `CLOSEFB` auf und bittet den Aufseher über `session`
+   um den Greeter.
+2. Der Aufseher startet den Greeter auf VT 1 im Grafikmodus und schaltet um. Der Compositor ist
+   jetzt pausiert.
+3. Erst dann endet der Compositor, und logind baut die Sitzung ab. Hätte der Compositor zuerst
+   geendet, gäbe logind die Geräte sofort zurück und setzte den VT auf `KD_TEXT`, schon beim Verlust
+   des Controllers (`logind-session.c:1604-1619, 1671-1681`).
+
+**Absturz des Compositors:** Hier lässt sich nichts aufgeben.
+- Der Kernel räumt die Framebuffer des toten Prozesses ab (`atomic_remove_fb`). Er schaltet dabei
+  die Ebene ab. Lehnt der Treiber eine CRTC ohne Primärebene ab, schaltet er die ganze CRTC ab
+  (`drm_framebuffer.c:1043-1061, 1095-1097`). Dann stellt der Greeter den Modus neu ein, und der
+  Monitor rastet ~2 s neu ein.
+- Lastclose greift nicht (der Aufseher hält die Karte), und fbcon zeichnet nichts.
+- Zu sehen ist also Schwarz, bis der Greeter kalt gestartet ist (Benutzermanager, Compositor,
+  Vulkan), je nach Treiber mit einer Umstellung. Eine Konsole erscheint nicht. Was nouveau tut,
+  misst der Hardware-Test. Ein Absturz ist der Fehlerfall; hier zählt, dass man sicher bei der
+  Anmeldung landet.
+
+#### 1.5 Sperre: `beize-lock`
+
+`beize-lock` ist ein eigener kleiner Prozess in der Sitzung, wie `loginwindow` neben dem Dock.
+Er zeigt dieselbe Ansicht wie der Greeter, aus demselben Code (`beize-login-ui` als Bibliothek).
+
+- **Der Compositor startet ihn selbst** über `WAYLAND_SOCKET`, wie KWin kscreenlocker, und zeigt
+  `ext-session-lock-v1` nur diesem Client (Smithays Filter, `session_lock/mod.rs:79-91`). Kein
+  anderes Programm kann sperren oder sich als Sperre ausgeben.
+- **Stirbt er, bleibt gesperrt.** Der Compositor zeigt Schwarz und startet ihn neu, mit wachsender
+  Pause (0, 1, 2, 4 s). Nach dem Entsperren endet er ordentlich und wird nicht neu gestartet.
+- **Rückweg nach fünf Abstürzen in Folge** (die Richtung geht vom Compositor zum Aufseher):
+  1. Der Compositor hält beim Sperren eine Verbindung zu `/run/beize/session`. Dort darf nur root
+     einen Socket anlegen, echt ist der Partner also durch den Pfad.
+  2. Er bittet um den Rückweg. Der Aufseher zeigt den Greeter auf VT 1 zum Entsperren dieses
+     Kontos, wie GDM.
+  3. Mit dem richtigen Passwort schaltet der Aufseher zurück und meldet „entsperrt“ über dieselbe
+     Verbindung.
+  - So bleibt nie nur Schwarz.
+- **Das Passwort prüft `beize-unlock@`** über `/run/beize/unlock`:
+  - Nur für das eigene Konto nach `SO_PEERCRED`. Der Stapel `beize-unlock` hat `auth` und
+    `account`, ein gesperrtes oder abgelaufenes Konto entsperrt also nicht.
+  - Jeder Prozess des Benutzers kann diese Frage stellen. Er rät dadurch nicht schneller als an der
+    Anmeldung (§1.2): eine Verbindung je UID, 2 s je Versuch, Sperre nach fünf.
+- **logind:** `Lock` (auch `loginctl lock-session`) sperrt. Auf `Unlock` hört der Compositor
+  nicht, denn das darf jeder Prozess des Benutzers schicken (`logind-session-dbus.c:273-287`).
+- **Gesperrt heißt:**
+  - Nur die Flächen der Sperre sind zu sehen. Fenster, Popups, Overlays, Cursor der Clients und
+    Eingabemethoden sind verborgen.
+  - Es gilt kein Tastenkürzel außer denen der Sperre und den Tasten für Lautstärke und Helligkeit.
+  - Bildschirmaufnahmen sehen nur die Sperre.
+  - Ein neu angesteckter Monitor bleibt schwarz, bis er eine Sperrfläche hat.
+- Stürzt die Shell ab, betrifft das die Sperre nicht. Stürzt der Compositor ab, endet die Sitzung
+  (wie macOS), und der Greeter kommt (§1.4). Hinter der Sperre wird nichts sichtbar, denn die
+  letzte Ebene zeigte die Sperre.
+
+### 2. Ein Modus ab dem Start
+
+- Startbild, Greeter und Compositor wählen den Modus mit **einer** Funktion (ADR 0027 §6: größte
+  Bildrate des bevorzugten Modus). Gleich bleiben müssen auch VRR, max bpc, Farbraum und das
+  Link-Training (`gpu::retrain`).
+- **Anzeige je Rechner, Hintergrund je Konto** (wie macOS):
+  - Modus, Maßstab und Drehung liegen in `/var/lib/beize/display`. Startbild, Greeter und
+    Compositor lesen sie. Bei einer Einstellung je Konto käme beim Anmelden doch ein Modeset (GDM
+    kopiert dafür `monitors.xml`).
+  - Den Hintergrund jedes Kontos legt der Aufseher in `/var/lib/beize/accounts/<name>/` ab, damit
+    Greeter und Sperre ihn zeigen. Er nimmt dafür nie einen Pfad (sonst könnte ein Benutzer root
+    jede Datei in die Ablage kopieren lassen, etwa `/etc/shadow`) und dekodiert kein Bild. Der
+    Compositor des Kontos schickt fertige Pixel in Größe des Bildschirms als memfd
+    (`SCM_RIGHTS`). Der Aufseher prüft nur Größe und Format, höchstens 64 MiB, und schreibt.
+  - `session` nimmt je UID höchstens vier Verbindungen an, damit niemand den Dauerdienst flutet.
+  - Geschrieben wird beides über `session`, nur von der aktiven Display-Sitzung am Platz. Geprüft
+    wird mit `sd_uid_get_display` und „aktiv“ wie `beize-systemd/src/login.rs`, denn Compositor und
+    Einstellungen laufen nicht in der Sitzung.
+- Smithay setzt beim ersten Commit immer `ALLOW_MODESET` (`atomic.rs:816-829`). Ob umgestellt
+  wird, entscheidet der Kernel. Darum prüft der Compositor vorher mit einem `TEST_ONLY`-Commit
+  ohne `ALLOW_MODESET` und meldet ins Journal, was er tut (`mode: taken over` oder `mode: set`).
+
+### 3. Ablauf, wie er zu sehen ist
+
+1. Firmware mit Herstellerlogo (nicht änderbar).
+2. systemd-boot ohne Menü, dann sofort das Beize-Zeichen (initrd, simpledrm).
+3. nouveau übernimmt: kurz schwarz (1,74 s gemessen), darin die eine Umstellung, dann wieder das
+   Zeichen bei 240 Hz. Die Lücke ganz zu schließen (die Firmware-Ausgabe erst nach dem GSP-Start
+   abbauen) ist ein eigener Punkt im Kernel, mit Messung.
+4. Der Greeter blendet vom Zeichen in die Anmeldung über (Hintergrund, Uhr, Konto).
+5. Nach dem Passwort blenden die Bedienelemente aus, und der Desktop blendet über demselben
+   Hintergrund ein (§1.4).
+
+Sperren und Entsperren sind dieselben Überblendungen in der Sitzung. Gestaltung, Maße und Dauer
+der Blenden folgen ADR 0032 und 0033 und den Bildern des Besitzers. Der Besitzer nimmt sie auf der
+Hardware ab.
+
+### 4. Wann gesperrt wird
+
+- **Super+L:** Windows hat Win+L, GNOME Super+L. macOS' Strg+Cmd+Q passt nicht, denn Beize spricht
+  Strg wie Windows (ADR 0028). Dazu „Lock Screen“ im Beize-Menü.
+- **Vor dem Ruhezustand:** Die Sitzung hält bei logind eine `delay`-Sperre (wie GNOME) und sperrt,
+  bevor das System schläft.
+- **Nach Leerlauf:** Der Bildschirm geht nach 10 min aus und sperrt dabei. So machen es GNOME und
+  macOS. Einstellbar wird das mit den Einstellungen.
+
+### 5. Rechte
+
+| Aktion | Wer | Nachfrage? |
+| --- | --- | --- |
+| Konten auflisten (Name, Bild, Hintergrund, zuletzt angemeldet) | `beize-greeter` (liest die Ablage) | nein |
+| Anmelden (`Begin`/`Answer`) | `beize-greeter` über `greeter` | Passwort des Kontos; 2 s je Fehler, 1 min nach fünf |
+| Zu einer bestehenden Sitzung schalten | `beize-greeter` | Passwort des Kontos |
+| Neustart, Ausschalten vom Greeter | `beize-greeter` über logind | nein. Die Vorgaben von logind erlauben der aktiven Sitzung am Platz das auch, wenn andere angemeldet sind (`reboot-multiple-sessions`: `allow_active=yes`); Beize übernimmt sie. |
+| Entsperren (`Unlock`) | Benutzer, nur für sich | Passwort; dieselben Pausen |
+| Eigene Sitzung sperren | Benutzer (Tasten, Menü, logind `Lock`) | nein |
+| Rückweg der Sperre | der Compositor des Kontos über `session` | Passwort im Greeter |
+| Anzeige und eigenen Hintergrund schreiben | aktive Display-Sitzung am Platz über `session` | nein |
+| Abmelden | der Benutzer selbst | Bestätigungsdialog (ADR 0028), kein Passwort |
+| Alles | root | – |
+
+Das Passwort liegt nur in Puffern, die nach dem Senden genullt werden (ADR 0031), und steht in
+keinem Log.
+
+### 6. Mehrere Konten
+
+Der Greeter zeigt das zuletzt angemeldete Konto. Gibt es mehrere, steht darüber eine Reihe mit den
+Bildern aller Konten (macOS). Benutzer wechseln, ohne abzumelden, geht mit diesem Aufbau (eine
+Sitzung je VT) und kommt später.
+
+### 7. Text-Anmeldung
+
+Die Desktop-Variante hat keine Gettys mehr (`NAutoVTs=0`, `getty@tty1` aus `running-units.txt`).
+Basis-Variante, Basis-Start (ADR 0026) und Wiederherstellung (ADR 0018) behalten sie. Für Notfälle
+gibt es die Wiederherstellung.
+
+## Prüfungen (Smoke, Desktop)
+
+Keine festen Wartezeiten: Gewartet wird auf Meldungen im Journal oder auf der seriellen Konsole,
+erst danach kommt `screendump`. Flackern zählen die eigenen Zähler (Modesets, abgeschaltete
+Ebenen, wiederhergestellte Konsole über `drm.debug`), nicht `screendump`.
+
+- **Startbild:** Meldet es „shown“, zeigt `screendump` das Zeichen, auch nach `switch-root`.
+  Gegenproben: Ohne `beize-splash` fehlt es. Ohne den Wechsel der Wurzel liest es
+  `/var/lib/beize/display` nicht und meldet das, der Test ist rot (die Karte allein taugt in der VM
+  nicht, denn virtio-gpu lädt schon in der initrd).
+- **Aufseher und Master:** Nachdem der Aufseher eine Karte geöffnet hat, bekommt der Greeter den
+  Master. Gegenprobe: ohne `DROP_MASTER` scheitert `TakeDevice`.
+- **Übergabe Startbild → Greeter:** Keine wiederhergestellte Konsole, keine abgeschaltete Ebene.
+  Gegenprobe: Schließt das Startbild den fd vor der Meldung des Greeters, wird der Test rot.
+- **Anmelden über QMP-Tasten:** Die Sitzung ist `wayland`, Klasse `user` und von Anfang an
+  Display-Sitzung. Der Greeter ist danach beendet, der Compositor meldet `mode: taken over`, keine
+  Ebene ging aus. Gegenproben: Mit absichtlich anderem Modus meldet er `mode: set`, der Test ist
+  rot. Ein Greeter, der vor dem Pausieren endet, lässt die Ebene ausgehen, der Test ist rot.
+- **Falsches Passwort:** Der Greeter bleibt, mit Hinweis.
+- **Raten:** Von zwei gleichzeitigen `Unlock`-Verbindungen derselben UID wird die zweite
+  abgewiesen. Nach fünf Fehlversuchen nimmt auch das richtige Passwort nichts an, bis die Sperre
+  abläuft (im Test 5 s statt 1 min, `unlock_time`). Gegenprobe: ohne `pam_faillock` gelingt es
+  sofort.
+- **Rechte:** `Begin` von einem Benutzer wird abgewiesen (Socket). `Unlock` für ein fremdes Konto
+  wird abgelehnt. Ein anderer Client bekommt `ext-session-lock` nicht.
+- **Sperre:** Nach Super+L zeigt `screendump` nur die Sperre, Tasten erreichen kein Fenster. Mit
+  dem Passwort ist entsperrt.
+  - `kill -9` von `beize-lock` lässt gesperrt, der neue übernimmt.
+  - Fünf Abstürze in Folge führen zum Greeter, nicht zu Schwarz. Dort entsperrt das Passwort.
+  - Gegenprobe: Ein Compositor, der beim Tod der Sperre entsperrt, fällt durch.
+  - Nach dem Entsperren läuft `beize-lock` nicht mehr.
+- **Abmelden:** Greeter ohne abgeschaltete Ebene und ohne Konsole. Gegenprobe: Endet der Compositor
+  vor dem Umschalten, zählt der Test die Konsole.
+- **Absturz** (`kill -9` des Compositors): Greeter, keine Konsole. Ob dabei umgestellt wird,
+  hängt am Treiber; der Hardware-Test misst es für nouveau.
+- **Hintergrund:** Ein Pfad statt Pixel wird abgelehnt, ebenso mehr als 64 MiB.
+- **Scheiternder Desktop** (Compositor startet nicht): zurück im Greeter, mit Grund. Gegenprobe:
+  ohne das Zurücksetzen auf `KD_TEXT` bleibt VT N stehen, und der Test ist rot.
+- In keinem Journal steht ein Passwort.
+
+## Konsequenzen
+
+- Neu sind `beize-splash`, `beize-login` (Aufseher, `beize-login-auth@`, `beize-unlock@`),
+  `beize-login-ui` (Greeter und Bibliothek für die Sperre), `beize-lock` und der Systembenutzer
+  `beize-greeter`.
+- Der Compositor bekommt dazu: den Anmeldemodus, `ext-session-lock-v1`, den Start der Sperre, die
+  Übernahme des Modus und das Abmelden mit erst umschalten, dann enden.
+- Kernel: `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y`.
+- `beize-session` startet nicht mehr aus der Konsole. ADR 0027 §6 „Start“ wird ersetzt, sobald
+  dieses ADR angenommen ist, dort und im Code (`beize-session/src/main.rs`).
+- Die Smoke-Tests melden sich über den Greeter an statt über tty1.
+- Anzeige-Einstellungen gelten je Rechner, der Hintergrund je Konto.
+- Wann die Anmeldung erscheint, hängt an der GPU (8,73 s gemessen). Das Zeichen steht vorher da. Die
+  GPU früher bereit zu haben (nouveau und GSP-Firmware in der initrd) ist ein eigener Punkt mit
+  Messung.
+
+## Reihenfolge beim Bau
+
+Jeder Schritt mit Smoke-Test und Gegenprobe, jeder für sich lauffähig:
+
+1. **`beize-login` mit Greeter, Übergänge in den Desktop und zurück.** Das ist der Kern. Danach gibt
+   es keine Text-Anmeldung mehr, und ein Absturz führt zur Anmeldung.
+2. **Sperre** mit Rückweg.
+3. **Startbild** mit Wechsel der Wurzel, Übergabe und Zurücktreten.
+4. Gestaltung und Blenden am Vorbild, Abnahme auf der Hardware.
