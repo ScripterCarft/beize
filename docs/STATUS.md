@@ -87,7 +87,22 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    **Auftrag für einen neuen Chat** (Besitzer 15.12.: Updates und Sperrbildschirm macht ein anderer
    Chat, gut durchdacht, mit Agenten): Updates übers Internet, dabei Start, Herunterfahren und
    Update messen und kürzen; die Anmeldung/Sperre gleich mit, damit beim Wechsel in die Sitzung
-   keine Umstellung 60 → 240 Hz mehr wartet. Erst messen, dann ADRs, dann bauen.
+   keine Umstellung 60 → 240 Hz mehr wartet. Der Chat arbeitet selbständig (Agenten für Prüfung und
+   Gegenprüfung), fragt nur, was wirklich der Besitzer entscheidet, und löst jeden Punkt an der
+   Wurzel; eigene Patches ohne Risiko kommen nach Beize, auch wenn Upstream sie (noch) nicht nimmt.
+   **Reihenfolge**, damit nichts doppelt gebaut wird und Messdaten früh kommen:
+   a. Die Funde aus 1., die keine Messung brauchen, sofort beheben (je mit Gegenprobe): iwd ohne
+      feste Sekunde, `beize-update-cleanup` nur nach unterbrochenem Update,
+      `DEFERRED_STRUCT_PAGE_INIT`, `boot-chain` misst alle Posten.
+   b. Messbau mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren); während der
+      Besitzer misst, weiter mit c. Danach die belegten Ursachen beheben (Quirk/Fix im Kernel,
+      udev, TPM-Aufräumen).
+   c. ADR 0036 (Start bis Desktop als ein Bild: Startbildschirm, Anmeldung, Sperre, Übergänge),
+      gegengeprüft, dann bauen. Ziel: so früh wie möglich bereit, kein Flackern, kein schwarzer
+      Moment, auf jedem Board gleich (eigener Startbildschirm statt Herstellerlogo; Vorbild Fedoras
+      flicker-free boot, macOS, ChromeOS).
+   d. ADR 0020 erweitern und Updates bauen (3. unten), samt Messung „Update-Neustart bis wieder
+      angemeldet“.
    1. **Zeiten, geprüft 15.12. (Agent, nachgeprüft; 0.5.142, 38 Starts seit 26.10.).** Achtung: in
       `system-journal.log` sind Kernelzeilen um den Wechsel ins System Empfangszeiten von journald;
       echte Zeiten nur aus dem Binärjournal (`_SOURCE_MONOTONIC_TIMESTAMP`). Größte Posten:
