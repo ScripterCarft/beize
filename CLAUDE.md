@@ -23,9 +23,12 @@ Diese Datei gilt für alle, die an Beize arbeiten, mit oder ohne Claude. Immer z
   Wurzel beheben und gegen Wiederkehr absichern. Keine Pflaster, keine festen Wartezeiten.
 - **Nichts Eigenes ohne Vorbild** (macOS, Windows, ChromeOS, GNOME, KDE …) und die beste Lösung,
   nicht die erste, die geht. Wenig eigener Code, keine fremden Patches.
-- **Eigene Patches warten nicht auf Upstream** (Besitzer 15.12.): ein wichtiger Fix ohne Risiko
-  für Beize kommt nach `recipes/patches/` bzw. `kernel/patches/` und wird zugleich upstream
-  angeboten; ob Upstream ihn nimmt, entscheidet nicht, ob Beize ihn hat.
+- **Eigene Patches warten nicht auf Upstream** (Besitzer 15.12., wie Fedora und Debian): ein
+  wichtiger Fix kommt nach `recipes/patches/` bzw. `kernel/patches/` und wird zugleich upstream
+  angeboten, wenn er klein und örtlich ist, die Ursache belegt, ein Test ihn abdeckt und er nichts
+  entfernt, wofür es einen Grund gibt (erst die Absicht des Codes klären). Ein schwerer Patch
+  (Sperren, Speicher, Sicherheit, Datenformate, Verhalten anderer Geräte) wartet auf die Meinung
+  eines Maintainers, außer der Fehler wiegt schwerer als das Risiko; dann mit Begründung im Patch.
 - **Wertig auf jeder Hardware** (Besitzer 15.12.): schnelle Starts, ruhige Übergänge ohne
   Flackern, eigener Startbildschirm statt Herstellerlogo, auf jedem Mainboard gleich. Im Zweifel
   der modernste Weg, der für den Nutzer der beste ist.

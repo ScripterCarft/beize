@@ -92,7 +92,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    Wurzel; eigene Patches ohne Risiko kommen nach Beize, auch wenn Upstream sie (noch) nicht nimmt.
    **Reihenfolge**, damit nichts doppelt gebaut wird und Messdaten früh kommen:
    a. Die Funde aus 1., die keine Messung brauchen, sofort beheben (je mit Gegenprobe): iwd ohne
-      feste Sekunde, `beize-update-cleanup` nur nach unterbrochenem Update,
+      feste Sekunde (erst klären, wofür sie da ist – vermutlich Zeit für das saubere Abmelden vom
+      Router; dann beenden, sobald das fertig ist, 1 s nur als Obergrenze), `beize-update-cleanup` nur nach unterbrochenem Update,
       `DEFERRED_STRUCT_PAGE_INIT`, `boot-chain` misst alle Posten.
    b. Messbau mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren); während der
       Besitzer misst, weiter mit c. Danach die belegten Ursachen beheben (Quirk/Fix im Kernel,
