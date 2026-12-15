@@ -1,0 +1,308 @@
+From 6e12da98ab8b13e55ae43bfc17b66e0d9191c692 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Tue, 15 Dec 2026 19:07:24 +0100
+Subject: [PATCH 1/2] main: quit once shutdown is done, not after a second
+
+On SIGTERM iwd sends Release to its agents and takes its interfaces
+down, then waits a fixed second before quitting the main loop. The
+wait came with the Release call (e17d2d63): quitting in the signal
+handler dropped it, as l_dbus only queues messages and
+l_dbus_destroy() frees the queue. Taking the interfaces down was added
+to the same second later (19fa024b), and so, implicitly, was what
+destroying their netconfig sends: the removal of addresses and routes
+on ELL's own RTNL socket, the revert to systemd-resolved, and the
+InterfacesRemoved signals.
+
+All of this usually takes milliseconds, but iwd always took the full
+second to exit, and so did every shutdown and reboot of a system that
+runs it (1.0 s of 1.4 s on a desktop with systemd).
+
+Quit when it is done instead, in three steps whose order matters:
+netdev_shutdown() reports when RTNL has acknowledged every request to
+take an interface down; netconfig_commit_shutdown() sends a request on
+netconfig's RTNL socket after the removals queued there and reports
+its answer; dbus_shutdown() sends GetId to the bus after the Release
+calls and whatever the other steps queued, and reports its reply.
+GetId rather than Peer.Ping: the default system bus policy refuses
+the latter. The second stays as the upper bound, for a bus or kernel
+that does not answer, and when the bus is already gone.
+
+Without the netconfig step an IPv4 address iwd set stays on an
+interface that outlives iwd (DriverQuirks.DefaultInterface): taking
+the interface down does not remove it. The autotests cannot show this,
+as their radios have no default interface and iwd's own are removed
+with it; checked by hand with an iwd that quits at once, where
+testNetconfig found the address left behind.
+---
+ src/dbus.c             | 24 +++++++++++++++++++++++-
+ src/dbus.h             |  4 +++-
+ src/iwd.h              |  4 +++-
+ src/main.c             | 21 +++++++++++++++++++--
+ src/netconfig-commit.c | 38 ++++++++++++++++++++++++++++++++++++++
+ src/netconfig.h        |  3 +++
+ src/netdev.c           | 33 ++++++++++++++++++++++++++++-----
+ 7 files changed, 117 insertions(+), 10 deletions(-)
+
+diff --git a/src/dbus.c b/src/dbus.c
+index b3799b55..305b0897 100644
+--- a/src/dbus.c
++++ b/src/dbus.c
+@@ -35,6 +35,7 @@
+ #include "src/dbus.h"
+ 
+ static struct l_dbus *g_dbus = NULL;
++static dbus_shutdown_func_t shutdown_done;
+ 
+ struct l_dbus_message *dbus_error_busy(struct l_dbus_message *msg)
+ {
+@@ -226,8 +227,29 @@ void dbus_exit(void)
+ 	g_dbus = NULL;
+ }
+ 
+-void dbus_shutdown(void)
++static void dbus_shutdown_getid_cb(struct l_dbus_message *reply,
++							void *user_data)
++{
++	shutdown_done();
++}
++
++void dbus_shutdown(dbus_shutdown_func_t done)
+ {
+ 	/* Allow AgentManager to send a Release call before disconnecting */
+ 	agent_shutdown();
++
++	/*
++	 * Those calls, and whatever the shutdown of the interfaces sent, only
++	 * wait in our queue so far.  The bus answers this call after it has
++	 * read everything sent before it, and the default bus policy allows
++	 * it (unlike org.freedesktop.DBus.Peer).
++	 */
++	shutdown_done = done;
++
++	if (!l_dbus_method_call(g_dbus, "org.freedesktop.DBus",
++					"/org/freedesktop/DBus",
++					"org.freedesktop.DBus", "GetId",
++					NULL, dbus_shutdown_getid_cb,
++					NULL, NULL))
++		done();
+ }
+diff --git a/src/dbus.h b/src/dbus.h
+index 6d7074bf..0549b673 100644
+--- a/src/dbus.h
++++ b/src/dbus.h
+@@ -89,4 +89,6 @@ struct l_dbus_message *dbus_error_from_errno(int err,
+ 
+ bool dbus_init(struct l_dbus *dbus);
+ void dbus_exit(void);
+-void dbus_shutdown(void);
++typedef void (*dbus_shutdown_func_t)(void);
++
++void dbus_shutdown(dbus_shutdown_func_t done);
+diff --git a/src/iwd.h b/src/iwd.h
+index a8e2c5db..1dc84b89 100644
+--- a/src/iwd.h
++++ b/src/iwd.h
+@@ -34,7 +34,9 @@ const struct l_settings *iwd_get_config(void);
+ struct l_genl *iwd_get_genl(void);
+ struct l_netlink *iwd_get_rtnl(void);
+ 
+-void netdev_shutdown(void);
++typedef void (*netdev_shutdown_func_t)(void);
++
++void netdev_shutdown(netdev_shutdown_func_t done);
+ 
+ const char *iwd_get_iface_whitelist(void);
+ const char *iwd_get_iface_blacklist(void);
+diff --git a/src/main.c b/src/main.c
+index 27b2ced2..62266749 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -73,6 +73,14 @@ static void main_loop_quit(struct l_timeout *timeout, void *user_data)
+ 	l_main_quit();
+ }
+ 
++static unsigned int shutdown_pending;
++
++static void shutdown_step_done(void)
++{
++	if (--shutdown_pending == 0)
++		l_main_quit();
++}
++
+ static void iwd_shutdown(void)
+ {
+ 	if (terminating)
+@@ -85,8 +93,17 @@ static void iwd_shutdown(void)
+ 		return;
+ 	}
+ 
+-	dbus_shutdown();
+-	netdev_shutdown();
++	/*
++	 * Quit as soon as the interfaces are down, what destroying their
++	 * network configuration sent has been carried out, and the agents'
++	 * Release calls are on the bus, but wait no longer than a second.
++	 * In this order: each step waits for what the ones before queued on
++	 * the same socket.
++	 */
++	shutdown_pending = 3;
++	netdev_shutdown(shutdown_step_done);
++	netconfig_commit_shutdown(shutdown_step_done);
++	dbus_shutdown(shutdown_step_done);
+ 
+ 	timeout = l_timeout_create(1, main_loop_quit, NULL, NULL);
+ }
+diff --git a/src/netconfig-commit.c b/src/netconfig-commit.c
+index d7fcfaba..72550c87 100644
+--- a/src/netconfig-commit.c
++++ b/src/netconfig-commit.c
+@@ -27,6 +27,7 @@
+ #include <arpa/inet.h>
+ #include <netinet/if_ether.h>
+ #include <linux/icmpv6.h>
++#include <linux/rtnetlink.h>
+ 
+ #include <ell/ell.h>
+ 
+@@ -48,6 +49,7 @@ struct netconfig_commit_ops {
+ };
+ 
+ static struct l_netlink *rtnl;
++static netconfig_shutdown_func_t shutdown_done;
+ 
+ static void netconfig_rtnl_commit(struct netconfig *netconfig, uint8_t family,
+ 					enum l_netconfig_event event);
+@@ -65,6 +67,42 @@ static const struct netconfig_commit_ops *commit_ops = &netconfig_rtnl_ops;
+ 
+ static struct l_queue *netconfig_list;
+ 
++static void netconfig_commit_shutdown_cb(int error, uint16_t type,
++						const void *data, uint32_t len,
++						void *user_data)
++{
++	shutdown_done();
++}
++
++/*
++ * Calls @done once the kernel has carried out what was sent on our RTNL
++ * socket so far, such as removing the addresses and routes of netconfig
++ * objects just destroyed: they are sent without waiting for an answer,
++ * and the kernel answers requests on a socket in order.
++ */
++void netconfig_commit_shutdown(netconfig_shutdown_func_t done)
++{
++	struct ifinfomsg ifi;
++	struct l_netlink_message *nlm;
++
++	if (!rtnl) {
++		done();
++		return;
++	}
++
++	nlm = l_netlink_message_new_sized(RTM_GETLINK, 0, sizeof(ifi));
++	memset(&ifi, 0, sizeof(ifi));
++	ifi.ifi_family = AF_UNSPEC;
++	ifi.ifi_index = 1;	/* Any answer will do, loopback always exists */
++	l_netlink_message_add_header(nlm, &ifi, sizeof(ifi));
++
++	shutdown_done = done;
++
++	if (!l_netlink_send(rtnl, nlm, netconfig_commit_shutdown_cb,
++				NULL, NULL))
++		done();
++}
++
+ void netconfig_commit_init(struct netconfig *netconfig)
+ {
+ 	if (!rtnl)
+diff --git a/src/netconfig.h b/src/netconfig.h
+index a7921571..96fe5d84 100644
+--- a/src/netconfig.h
++++ b/src/netconfig.h
+@@ -80,7 +80,10 @@ void netconfig_destroy(struct netconfig *netconfig);
+ 
+ bool netconfig_enabled(void);
+ 
++typedef void (*netconfig_shutdown_func_t)(void);
++
+ void netconfig_commit_init(struct netconfig *netconfig);
++void netconfig_commit_shutdown(netconfig_shutdown_func_t done);
+ void netconfig_commit_free(struct netconfig *netconfig, const char *reasonstr);
+ void netconfig_commit(struct netconfig *netconfig, uint8_t family,
+ 			enum l_netconfig_event event);
+diff --git a/src/netdev.c b/src/netdev.c
+index e639a1f8..651915cc 100644
+--- a/src/netdev.c
++++ b/src/netdev.c
+@@ -210,6 +210,8 @@ struct netdev_watch {
+ };
+ 
+ static struct l_netlink *rtnl = NULL;
++static unsigned int shutdown_pending;
++static netdev_shutdown_func_t shutdown_done;
+ static struct l_genl_family *nl80211;
+ static struct l_queue *netdev_list;
+ static struct watchlist netdev_watches;
+@@ -1134,13 +1136,24 @@ static void netdev_free(void *data)
+ 	l_free(netdev);
+ }
+ 
++static void netdev_shutdown_powered_cb(int error, uint16_t type,
++					const void *data, uint32_t len,
++					void *user_data)
++{
++	if (--shutdown_pending == 0)
++		shutdown_done();
++}
++
+ static void netdev_shutdown_one(void *data, void *user_data)
+ {
+ 	struct netdev *netdev = data;
+ 
+-	if (netdev_get_is_up(netdev))
+-		l_rtnl_set_powered(rtnl, netdev->index, false,
+-					NULL, NULL, NULL);
++	if (!netdev_get_is_up(netdev))
++		return;
++
++	if (l_rtnl_set_powered(rtnl, netdev->index, false,
++				netdev_shutdown_powered_cb, NULL, NULL))
++		shutdown_pending++;
+ }
+ 
+ static bool netdev_match(const void *a, const void *b)
+@@ -6883,19 +6896,29 @@ static void netdev_exit(void)
+ 	rtnl = NULL;
+ }
+ 
+-void netdev_shutdown(void)
++/*
++ * Takes every interface down, which disconnects it, and calls @done once
++ * the kernel has done so for all of them.
++ */
++void netdev_shutdown(netdev_shutdown_func_t done)
+ {
+ 	struct netdev *netdev;
+ 
+-	if (!rtnl)
++	if (!rtnl) {
++		done();
+ 		return;
++	}
+ 
++	shutdown_done = done;
+ 	l_queue_foreach(netdev_list, netdev_shutdown_one, NULL);
+ 
+ 	while ((netdev = l_queue_peek_head(netdev_list))) {
+ 		netdev_free(netdev);
+ 		l_queue_pop_head(netdev_list);
+ 	}
++
++	if (!shutdown_pending)
++		done();
+ }
+ 
+ IWD_MODULE(netdev, netdev_init, netdev_exit);
+-- 
+2.53.0
+
