@@ -76,6 +76,28 @@ pub fn slowest_units(journal: &Path, count: usize) -> Result<[Vec<String>; 2]> {
     Ok([slowest(&report.initrd_units), slowest(&report.system_units)])
 }
 
+/// The units beize-boot-chain wrote a critical chain for, in a boot's
+/// journal as `bz smoke` keeps it (see [`show`]).
+pub fn chain_roots(journal: &Path) -> Result<Vec<String>> {
+    let json =
+        fs::read_to_string(journal).with_context(|| format!("reading {}", journal.display()))?;
+    let report = Report::from_json(&json, u64::MAX)
+        .with_context(|| format!("the boot in {}", journal.display()))?;
+    Ok(roots(&report.chain))
+}
+
+/// The first unit of each chain in `systemd-analyze critical-chain`'s
+/// output: the lines not indented, without its explanation at the top.
+fn roots(chain: &[String]) -> Vec<String> {
+    chain
+        .iter()
+        .filter(|line| !line.starts_with(char::is_whitespace) && line.contains(" @"))
+        .filter_map(|line| line.split(' ').next())
+        .filter(|unit| unit.contains('.') && !unit.starts_with('└') && !unit.starts_with('├'))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// One journal entry, with what the analysis needs.
 #[derive(Debug)]
 struct Entry {
@@ -657,6 +679,22 @@ mod tests {
         assert!(with.render().contains("  multi-user.target @1.642s\n"));
         let without = report(&[finished()]).unwrap().render();
         assert!(without.contains("not in the journal"));
+    }
+
+    #[test]
+    fn finds_the_unit_of_each_chain() {
+        let chain = [
+            "The time when unit became active or started is printed after the \"@\" character.",
+            "The time the unit took to start is printed after the \"+\" character.",
+            "",
+            "graphical.target @1.642s",
+            "└─multi-user.target @1.641s",
+            "  └─beize-boot-health.service @1.2s +400ms",
+            "getty@tty1.service @1.5s",
+            "└─systemd-user-sessions.service @1.4s +20ms",
+        ]
+        .map(str::to_owned);
+        assert_eq!(roots(&chain), ["graphical.target", "getty@tty1.service"]);
     }
 
     #[test]

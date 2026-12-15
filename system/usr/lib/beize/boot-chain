@@ -2,8 +2,20 @@
 # Writes the critical chain of this boot into the journal once systemd has
 # finished starting up, on every machine: `bz boot-times` shows it, also for
 # a journal copied from real hardware (docs/hardware.md).
+#
+# The chain of the default target alone misses what the user waits for
+# outside it: the login prompt, and Bluetooth and Wi-Fi, which start when
+# their device appears. Each of those that started in this boot gets its own.
 set -u
 
 # "degraded" is a finished boot too: its chain is just as interesting.
 systemctl is-system-running --wait > /dev/null
-exec systemd-analyze critical-chain --no-pager
+
+units=("$(systemctl get-default)")
+for unit in getty@tty1.service bluetooth.service iwd.service systemd-rfkill.service; do
+    started=$(systemctl show --property=ActiveEnterTimestampMonotonic --value "$unit")
+    if [[ ${started:-0} != 0 ]]; then
+        units+=("$unit")
+    fi
+done
+exec systemd-analyze critical-chain --no-pager "${units[@]}"
