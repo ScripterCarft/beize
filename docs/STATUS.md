@@ -4,21 +4,28 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs` (ausgewertete in `archiv/`). Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (13.12.2026)
+## Stand (15.12.2026)
 
 - **M3 Compositor:** Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6. Messbau **0.5.141** (13.12., ausgewertet 13.12.,
-  `D:\beize-test\results-20261213-171305`, Zweig `measure/desktop-0.5.141`): 0 fehlgeschlagene
-  Units, alle Systembenutzer da, rtkit findet seinen Benutzer. **Daves Patch** (nouveau
-  `no_zero_sized` für alle DP-Connectoren, statt unseres `kernel/patches/0001`) auf Hardware: 240 Hz,
-  EDID 384 Bytes (3 Blöcke) über DP-1, nichts fehlt – Antwort an Dave steht aus (`docs/upstream.md`).
-  **AirPods neu koppeln mit verlorenem Schlüssel** (an den AirPods zurückgesetzt): Zeile blieb unter
-  „My Devices“ mit „Pairing…“, dann verbunden; die Anleitung im Skript nannte Escape zu spät.
-  AVRCP: 51 `EVENT_VOLUME_CHANGED` gezählt. Der Messbau zeigte drei Fehler der Lautstärke-Anzeige
-  und des Kontrollzentrums; (1) „blitzt ~3 cm tiefer auf, dann ohne Einblenden“ ist behoben
-  (Regel 2 unten: ihr erstes Bild entstand vor dem Configure in 800×600), (2) „erscheint beim
-  Start der Sitzung“ und (3) „ein Regler kam nach dem Öffnen“ sind offen (Regeln 1 und 3).
-  Weggehen weiter nicht gemessen (am Platz des Besitzers überall Empfang).
+  2560×1440 @ 240 Hz). `main` ist 0.6. Messbau **0.5.142** (14.12., ausgewertet 15.12.,
+  `D:\beize-test\results-20261215-173707`, Zweig `measure/desktop-0.5.142`): alles, was das
+  Skript misst, grün – 0 fehlgeschlagene Units, keine Anzeige beim Start der Sitzung und beim
+  Kommen der AirPods, das Kontrollzentrum öffnet mit seinen Werten (nichts kam nach), die Anzeige
+  kommt bei Stiel, Tasten (auch bei 100 %) und App (3 von 3). **Stufe 1 (die vier Regeln) ist
+  damit auf Hardware abgenommen.** Zwei Funde des Besitzers, beide am Log belegt:
+  (1) „der Regler ploppt beim Erscheinen hart, ohne Animation“ ist kein Fehler, sondern die Regel
+  aus 0.5.140 (`glide` in `shell/control.rs`: bevor die Anzeige ihr erstes Bild zeigte, steht der
+  Regler gleich auf dem neuen Wert, eine Bewegung nach der anderen); ob er stattdessen vom alten
+  Wert gleitet, entscheidet das Facelift am Vorbild.
+  (2) „auf 100 % gezogen, dann am Stiel lauter: springt zurück“: Beize schickte im ganzen Mitschnitt
+  kein `SetAbsoluteVolume` (83 Werte, alle von den AirPods), weil kein Ton lief (kein AVDTP
+  Start). PipeWire hält die Lautstärke eines ruhenden A2DP-Transports zurück und schickt sie erst
+  beim Abspielen (`transport_set_volume`, `bluez5-dbus.c` ~4077, seit 80f6ddf52 2021: „AVRCP
+  volume would not applied on remote sink device if transport is not acquired“); der Stiel meldete
+  den alten Wert der AirPods (62 → 56 %), und der gilt. Mit laufendem Ton nicht betroffen. Nächster
+  Messbau: im Ruhezustand `Volume` am Transport setzen und mit btmon sehen, ob die AirPods es
+  annehmen; wenn ja, mit Beleg an PipeWire. Weggehen bleibt ungemessen (überall Empfang).
+  Daves Patch (240 Hz, EDID über DP-1) ist auf 0.5.141 gemessen; Antwort an Dave steht aus.
 - **Fertig und auf Hardware abgenommen:** Animationen (ADR 0032, Werte von 0.5.131),
   Anmeldedialog (ADR 0031), Fokus (ADR 0030), Einrasten (0.5.134), Glas (B3.1, 0.5.133),
   Skalierung je Bildschirm (C0, ADR 0034). Fertig: Phase A, Phase B (B1, B3, B4), ADR 0035
@@ -43,78 +50,10 @@ die Systeme. Nach jeder Stufe läuft Beize (`bz gate` grün). Beize wird erst fe
 einmal von Grund auf gestaltet (Phase D, Auftrag in `docs/facelift.md`; der Besitzer startet
 dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht gestaltet.
 
-0. **Auftrag für den nächsten Chat (Besitzer 13.12.): Stufe 1 ganz fertig, von den Ursachen her.**
-   Nicht Fehler einzeln flicken, sondern die wenigen Regeln finden, die einmal richtig umgesetzt viele
-   Fehler unmöglich machen (Kettenreaktion): Beize soll stabil laufen, weil der Code es so vorgibt.
-   1. **Gesucht (13.12., Audit eines Agenten, am Quelltext nachgeprüft), vier Regeln:**
-      - **Regel 2 – erstes Bild vollständig, Einblenden nur durch den Compositor: gebaut (13.12.).**
-        Beize UI gibt eine Fläche erst nach ihrem Configure frei, nach einem Verschieben oder einer
-        neuen Größe erst nach dem Configure, das darauf antwortet (`wl_display.sync`); der
-        Compositor trennt einen Client, der vorher zeichnet, und beantwortet jede neue Anfrage
-        eines Panels. `beize_shell_v1.fades` statt Namens-Erkennung und eigener Einblendung
-        (ADR 0032). Weggefallen: `bar_shown`, `dock_shown`, `open_moved`, `configured` der
-        Dialoge, die eigene Einblendung der Anzeige samt Fix aus 0.5.140. Smoke prüft die Zeile
-        `panel shown level 340x88 at 920,32`; Gegenprobe ohne die Regel rot (Protokollfehler).
-        Daraus mit Regel 3 erledigt: das Kontrollzentrum öffnet mit den Werten, die die Abos
-        ständig halten; beim Öffnen wird nur ein Dienst ohne Antwort sofort gefragt und die
-        Helligkeit eines Monitors neu gelesen (DDC meldet die eigenen Tasten des Monitors nicht;
-        der Regler gleitet zum neuen Wert).
-      - **Regel 1 – nur eine Ursache löst aus: gebaut (14.12.).** Die Anzeige erscheint bei
-        einer vom Nutzer gewollten Änderung (PipeWires `save` an der Route, gelesen von einem
-        eigenen Client des nativen Protokolls in `sound/routes.rs`, ADR 0035 §5), nie beim
-        Wiederherstellen oder für einen Anfangswert; die Tasten zeigen sie selbst, auch an der
-        Grenze. `control.rs` vergleicht keine Werte mehr. Smoke `sound`: keine Anzeige vor der
-        ersten Änderung, `pactl` zeigt sie, `pw-cli` ohne `save` nicht (mit dem alten Code rot).
-        Offen: mit AirPods prüfen, ob Bluetooth sie ungewollt zeigt (ADR 0035 §5, „Lücken“).
-
-      - **Regel 3 – kein stilles Aufgeben: Teil 1 gebaut (13.12.).** `beize_varlink::follow`
-        fragt ein Abo (Geräte, WLAN, Helligkeit) immer wieder, nach 1 s bis 60 s wachsender Pause
-        (ADR 0035); die Shell legt keins mehr beim Öffnen des Kontrollzentrums neu an. Smoke: der
-        Gerätedienst geht samt Socket und kommt wieder, die Shell meldet die Kette erneut;
-        Gegenprobe (altes Aufgeben) im Unit-Test rot. **Teil 2 gebaut (13.12.):** die Regel steht
-        einmal in `beize_varlink::retry` (getestet); nach ihr verbinden sich auch Bluetooth und Medien
-        neu, wenn ihr Bus wegbrach (vorher für immer `None`), und `Follower` liest BlueZ' und iwds
-        Objekte nach gescheitertem `GetManagedObjects` wieder. Diese Wege haben keinen eigenen Test
-        (ein Bus müsste wegbrechen); getestet ist die Regel selbst. **Teil 3 gebaut (14.12.):** Ton
-        und Netzwerk nach derselben Regel. Vorher gab der Ton auf, wenn der neue Versuch vor der
-        ersten Antwort scheiterte (kein Ton bis zum nächsten Kontrollzentrum), und das Netzwerk
-        zeigte nach einer gescheiterten Frage „offline“ bis zur nächsten Änderung von networkds
-        Dateien. Smoke `sound`: pipewire-pulse samt Socket weg und nur der Socket zurück, networkd
-        samt seinen vier Sockets ebenso; beide mit dem alten Code rot. Ohne `CONTEXT_NOFAIL`: damit wartete libpulse
-        auf eine Ansage des Servers über D-Bus, die ein per Socket gestarteter nie macht. **Teil 4 gebaut (14.12.,
-        Besitzer):** ein Dienst, der nicht antwortet, ist ein Zustand mit Grund – die Kachel
-        ausgegraut, „Service Not Responding“ (ADR 0028 §5), ein Klick fragt sofort; zu lange Zeilen
-        laufen nach 1 s Ruhen des Zeigers durch. Smoke `sound`: Gerätedienst, networkd und Ton
-        melden „not responding“ und zurück, die Netz-Kachel läuft und fragt per Klick; mit dem
-        alten Code rot. Galerie `control-center`: `control-center-failing*`. Regel 3 fertig bis auf
-        Medien (Sitzungsbus) und Helligkeit (ohne Dienst keine Reihe). **`boot-health` gebaut (13.12., Besitzer: zurückrollen, wenn
-        wirklich etwas schiefläuft):** schlecht ist auch eine Unit der Liste in einer
-        Neustart-Schleife, eine nie gestartete, die etwas Laufendes will, und eine gestoppte (ADR
-        0020); Smoke `update` mit einer Neustart-Schleife, mit dem alten Skript rot.
-        Fehlende Systembenutzer gehören zum Selbst-Heilen (Stufe 5 unten).
-      - **Regel 4 – eine Quelle je Wert: gebaut (14.12.).** Die Lautstärke steht nur im
-        Ton-Modell (`Sound::now`, nimmt einen gesetzten Wert sofort); die Shell hält keine von
-        Hand abgeglichene Kopie mehr (`sound_now` war in `set_volume` und `hud_slide`
-        mitgeschrieben), nur was das Journal zuletzt sagte; `volume_shown` gleitet nur dorthin.
-        Ein anderer Ausgang (neue Kopfhörer, ein gewählter) setzt seinen Pegel, statt vom alten
-        zu gleiten (`sound::same_output`; Unit-Test, mit der alten Regel rot). Bleibt im Modell,
-        weil es dort hingehört: die Echo-Abwehr `own` (eine ältere Antwort des Servers schiebt
-        den Regler nicht unter dem Finger zurück). `follows()` (neue Bluetooth-Kopfhörer spielen
-        sofort) ist Verhalten nach ADR 0035 §2, keine zweite Quelle.
-   2. **Umsetzen** in dieser Reihenfolge (alle vier fertig), je mit Test, der vor dem Fix rot
-      ist (Smoke: keine Anzeige beim Start der Sitzung, kein Regler nach dem ersten Bild,
-      abgestürzter Dienst kommt wieder). Review-Regel aus CLAUDE.md für jeden Patch.
-   3. **Messbau 0.5.142 gebaut (14.12.)**, Zweig und Tag `measure/desktop-0.5.142` (nur lokal):
-      `main` mit allen vier Regeln, Kernel wie `main` (Daves Patch ist gemessen, ohne ihn).
-      `ci/measure.sh finish` lief durch (Bau, ganzer Smoke grün); das Skript ist mit `bash -n`
-      geprüft, nicht in der VM durchgespielt (es fragt). `hw-test.sh` zeigt je Teil alle
-      Schritte vor dem ersten und misst: (1) keine Anzeige beim Start der Sitzung, (2) das
-      Kontrollzentrum öffnet mit seinen Werten, (3) die Anzeige bei Stiel, Tasten (auch bei
-      100 %) und App (`pactl`, jetzt auf dem Stick), nicht beim Kommen der AirPods, (4) Weggehen.
-      **Als Nächstes der Besitzer:** `git switch measure/desktop-0.5.142 && ./bz release`
-      (1Password), dann „Release fertig“ – Claude: `ci/measure.sh stick` (zurück auf `main`),
-      Ablauf `docs/hardware.md` ab B. Danach auswerten; ist alles gut, ist Stufe 1 fertig,
-      weiter mit Punkt 2.
+0. **Stufe 1 fertig (15.12.):** die vier Regeln (erstes Bild vollständig, eine Ursache löst aus,
+   kein stilles Aufgeben, eine Quelle je Wert) sind gebaut (Einzelheiten in Git und ADR 0032/0035)
+   und mit 0.5.142 auf Hardware abgenommen. Daraus offen: Regel 3 für Medien (Sitzungsbus) und
+   Helligkeit (ohne Dienst keine Reihe); fehlende Systembenutzer heilt `boot-health` (Stufe 5).
 
 1. **ADR 0035 zu Ende** (Board des Besitzers: ASUS ROG Strix Z790-F, ALC4080 per USB,
    AX211). Bausteine sind geprüft (`follow`, `Following`, `polkit::Check`; Gutachten 2.12. ganz
@@ -138,18 +77,39 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
        neu Fragen der Shell ist mit Regel 3 gebaut); was nicht heilt, zeigt das Modul mit Grund, später als Mitteilung (C1).
      - **Supervision Timeout upstream:** Antwort in Chen Zhangs Thread vorbereiten (`docs/upstream.md`),
        vorher BlueZ' `mgmt-tester`/`l2cap-tester` mit Patch 0005, neuer Testfall in `mgmt-tester`.
-     Für den nächsten Messbau (`hw-test.sh` auf dem Messzweig): die drei Popup-Fehler (Punkt 0)
-     erneut; **Weggehen** an einem anderen Ort (btmon `Disconnect Complete` etwa 5 s nach dem
-     Abreißen, Ton zurück auf dem EDIFIER). `kernel/patches/0001` ist auf `main` noch drin; ob Daves
-     Patch es ersetzt, entscheidet seine Antwort.
+     Für den nächsten Messbau (`hw-test.sh` auf dem Messzweig): **Weggehen** an einem anderen Ort
+     (btmon `Disconnect Complete` etwa 5 s nach dem Abreißen, Ton zurück auf dem EDIFIER); AirPods-
+     Lautstärke im Ruhezustand (siehe Stand). `kernel/patches/0001` ist auf `main` noch drin; ob
+     Daves Patch es ersetzt, entscheidet seine Antwort.
    - Quellen zum Lesen in WSL `~/upstream/quellen` (pipewire, wireplumber, bluez, iwd, pulseaudio,
      alsa-ucm-conf, rtkit).
-2. **Updates übers Internet** (C4, ADR 0020, #15): zuerst das Zurück-ADR; die Bedienung erst
-   im Terminal (`beize-update`), die Frage als Mitteilung kommt mit Schritt 4.
-   Danach, vor den Apps: erst der **Sperrbildschirm**, sicher und funktionierend (schön wird er im
-   Facelift; vorher „abgestürzter Compositor“ unten lösen), dann **eine unabhängige Prüfung**:
-   `beize-reviewer` den Code, ein zweiter Agent die Oberfläche in der VM wie ein Benutzer; jeden
-   Fund nachprüfen, beheben, wiederholen, bis keiner offen ist; Bilder danach löschen.
+2. **Updates, Start und Anmeldung als eine Stufe** (C4, ADR 0020, #15; Besitzer 15.12.): Updates
+   übers Internet, dabei Start, Herunterfahren und Update messen und kürzen, wie schnell man nach
+   einem Update wieder drin ist; der Sperrbildschirm gleich mit, damit beim Wechsel in die Sitzung
+   keine Umstellung 60 → 240 Hz mehr wartet. Erst messen, dann ADR, dann bauen.
+   1. **Ist (0.5.142, Journal):** Firmware 22,1 s, Loader 0,6, Kernel 2,2, initrd 4,0, Userspace
+      5,5 bis zum letzten Job (Login-Prompt bei 7,6 s ab Kernel; `graphical.target` @1,5 s im
+      Userspace). In der initrd 1,7 s zwischen „Cleaning Up and Shutting Down Daemons“ (4,44) und
+      „Cleanup udev Database“ (6,13), Ursache offen. Nach `beize-session` bis zum ersten Bild
+      0,45 s, dann die Umstellung des Monitors von 60 auf 240 Hz (~2 s schwarz, ADR 0027 §6).
+      **Nicht gemessen:** Herunterfahren, Dauer eines Updates (Holen, Prüfen, Schreiben), Neustart
+      bis wieder angemeldet → Messpunkte in den Smoke `update` und den nächsten Messbau.
+   2. **Firmware 22 s** ist der größte Teil und liegt beim Board (POST, Speichertraining): beim
+      Besitzer im BIOS „Fast Boot“ und „Memory Context Restore“ prüfen; Beize kann es nicht kürzen.
+   3. **ADR 0036 Anmeldefenster und Sperre** (ADR 0027 §6 verlangt es; macOS loginwindow, ChromeOS):
+      der Compositor läuft ab dem Start und zeigt die Anmeldung schon im Modus des Desktops (die eine
+      Umstellung fällt in den Start), die Sitzung beginnt ohne VT-Wechsel und ohne neuen Modus; die
+      Sperre ist derselbe Bildschirm (`ext-session-lock-v1`, sicher auch bei abgestürzter Shell).
+      Zu klären: wer den Compositor vor der Anmeldung führt (eigener Systembenutzer wie GDM, oder
+      der Benutzer erst danach) samt Rechte-Tabelle. Löst „abgestürzter Compositor führt in die
+      Konsole“ (unten).
+   4. **ADR 0020 erweitern:** Quelle im Internet (wo die signierten Releases liegen, entscheidet
+      und veröffentlicht der Besitzer), tägliche Prüfung, Größe (heute ~245 MB je Version: `/usr`
+      erofs zstd 214 MB, UKI 29 MB; Deltas wie ChromeOS/Android A/B abwägen), „Zurück zur vorigen
+      Version“ durch den Nutzer, Bedienung erst im Terminal (`beize-update`), die Frage als
+      Mitteilung mit C1.
+   Danach **eine unabhängige Prüfung**: `beize-reviewer` den Code, ein zweiter Agent die Oberfläche
+   in der VM wie ein Benutzer; jeden Fund nachprüfen, beheben, wiederholen, bis keiner offen ist.
 3. **Apps installieren** (C3) – vor dem Bau Optionen mit Abwägung vorlegen, dann ADR. Der
    Besitzer will kein Store-UI, sondern ein verlässliches System: saubere Deinstallation,
    überwachte Updates, erkannte Lücken, schnell; Beize sieht jede App genau. **Nur offizielle
@@ -280,6 +240,9 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
 - Die Bilder in `D:\beize-ref\` sind Anregung, keine Vorlage.
 
 ## Offen, mit Ort
+
+- **Shell, PipeWire-Client:** der eigene Client von `sound/routes.rs` schickt keine Eigenschaften;
+  `wpctl status` zeigt ihn als „Beize Shell [(null), (null)@(null), pid:(null)]“ (0.5.142).
 
 - **PipeWire:** eine Lautstärke-Änderung an Bluetooth-Kopfhörern (AVRCP) kommt 200 ms später an
   (`TRANSPORT_VOLUME_TIMEOUT_MSEC`, `spa/plugins/bluez5/bluez5-dbus.c` ~3930, nur A2DP-Sink und
