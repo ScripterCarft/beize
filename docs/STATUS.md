@@ -168,6 +168,10 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         Herunterfahren setzen es nicht. Nur `beize-updated` darf es setzen (Rechte-Tabelle).
       - Tägliche Prüfung, „Zurück zur vorigen Version“ durch den Nutzer, Bedienung erst im Terminal
         (`beize-update`), die Frage als Mitteilung mit C1.
+      - **Neustarten und Ausschalten sauber auf jedem Board** (Besitzer 15.12.: „Hänger dort regen
+        mich am meisten auf“): der Hänger von 0.5.143 (oben, b.) belegt am Code oder im Test (viele
+        Neustarts hintereinander, letzte Kernel-Meldungen sichtbar), dann an der Wurzel beheben;
+        der Watchdog als Netz, wie kurz am Vorbild.
       - **Stromausfall überall** (Besitzer 15.12.): `/usr`-Slot und UKI sind belegt (Smoke
         „Interrupted update“); ungeprüft ist die ESP (FAT, ohne Journal) beim Ersetzen von
         systemd-boot (`bootctl update`) und `loader.conf` – eigenes Smoke-Szenario mit Stromausfall
