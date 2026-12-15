@@ -95,7 +95,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       Marke von `beize-updated` (ADR 0020); iwd beendet sich, sobald sein Aufräumen fertig ist
       (`recipes/patches/iwd/0003`, upstream vorbereitet); `DEFERRED_STRUCT_PAGE_INIT=y`; `boot-chain`
       auch für `getty@tty1`, `bluetooth`, `iwd`, `systemd-rfkill`. Wirkung auf Hardware misst b.
-   b. Messbau 0.5.143 mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren), dazu die
+   b. **Messbau 0.5.143 auf dem Stick (15.12.), Besitzer misst:** Update, `hw-test.sh`, dann zwei
+      Neustarts mit `hw-test.sh logs` (einer ohne ST100-Kabel). Mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren), dazu die
       Gewinne aus a. (Kernel „deferred pages initialised“, iwd-Stopp, Weg bis zum Prompt) und
       `systemd-analyze plot` (gehört nicht ins Journal, darum hier); während der
       Besitzer misst, weiter mit c. Danach die belegten Ursachen beheben (Quirk/Fix im Kernel,
@@ -163,6 +164,10 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
         dort; dasselbe Muster (erst daneben schreiben, dann in einem Schritt umschalten) für Apps (C3).
    Danach **eine unabhängige Prüfung**: `beize-reviewer` den Code, ein zweiter Agent die Oberfläche
    in der VM wie ein Benutzer; jeden Fund nachprüfen, beheben, wiederholen, bis keiner offen ist.
+   **Nach den Updates** (Besitzer 15.12.): (1) **Tests wieder schnell** – `bz gate` (~365 s) und
+   Smoke messen, wo sie warten, und kürzen, ohne eine Prüfung zu verlieren; (2) **schlankes OS** –
+   Größe des Images und von `/usr` je Paket messen (`sizes.toml` ist nur eine Ratsche), was nur
+   Entwickler brauchen, raus; ein Update soll klein und schnell sein (zusammen mit den Deltas).
 3. **Apps installieren** (C3) – vor dem Bau Optionen mit Abwägung vorlegen, dann ADR. Der
    Besitzer will kein Store-UI, sondern ein verlässliches System: saubere Deinstallation,
    überwachte Updates, erkannte Lücken, schnell; Beize sieht jede App genau. **Nur offizielle
