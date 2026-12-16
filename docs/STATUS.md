@@ -123,7 +123,14 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       Neustart des Aufsehers und sofortigem Absturz kam der Greeter 60 s nicht („the greeter
       starts“); 12 gezielte Wiederholungen grün, Ursache unbelegt (Logs damals überschrieben, jetzt
       gesichert). Beobachtet: WirePlumbers GLib-Assertion (einmal), Terminal-Probe in
-      `desktop-menus` (einmal). Danach Push und Test des Besitzers auf der Hardware. Besitzer: keine Logs mehr, sobald die Firmware das
+      `desktop-menus` (einmal). **Übergabe 16.12. abends:** alles lokal committet (cd440a0, nicht
+      gepusht). Nächster Chat: 1. voller `./bz smoke` (der letzte brach wegen Speichermangel im
+      Windows-Host ab, nicht wegen Beize), `./bz check`, `./bz gate`; 2. den offenen Fehler
+      weiter belegen (bei Rot liegt das ganze Log in `build/work/logs/failed`), Kandidat: die
+      Sockets verschwanden beim Neustart (jetzt `Conflicts=getty@tty1` statt `PartOf=`, ungeprüft
+      ob das der Grund war); 3. mit dem Besitzer entscheiden: Push trotz eines seltenen
+      unbelegten Fehlers oder erst weitersuchen; 4. dann Test des Besitzers auf der Hardware.
+      Messordner `build/work/flake-1216*` können weg. Besitzer: keine Logs mehr, sobald die Firmware das
       Bild abgibt; die Lücke von 1,74 s (nouveau übernimmt) und die Zeit bis zur GPU (8,73 s) müssen
       besser – direkt nach dem Startbild angehen, das sie sichtbar und messbar macht.
       Vorbilder: `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg` (macOS 26,
