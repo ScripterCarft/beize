@@ -4,15 +4,16 @@
 # a journal copied from real hardware (docs/hardware.md).
 #
 # The chain of the default target alone misses what the user waits for
-# outside it: the login prompt, and Bluetooth and Wi-Fi, which start when
-# their device appears. Each of those that started in this boot gets its own.
+# outside it: the login prompt – the greeter (ADR 0036) with the desktop,
+# the console's login without it – and Bluetooth and Wi-Fi, which start
+# when their device appears. Each of those that started in this boot gets its own.
 set -u
 
 # "degraded" is a finished boot too: its chain is just as interesting.
 systemctl is-system-running --wait > /dev/null
 
 units=("$(systemctl get-default)")
-for unit in getty@tty1.service bluetooth.service iwd.service systemd-rfkill.service; do
+for unit in beize-greeter.service getty@tty1.service bluetooth.service iwd.service systemd-rfkill.service; do
     started=$(systemctl show --property=ActiveEnterTimestampMonotonic --value "$unit")
     if [[ ${started:-0} != 0 ]]; then
         units+=("$unit")

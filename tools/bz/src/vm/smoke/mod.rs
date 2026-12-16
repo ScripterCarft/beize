@@ -155,7 +155,7 @@ impl Scenario {
                 "An update that does not start falls back to the previous version after its last try"
             }
             Desktop => {
-                "The login on tty1 starts the desktop with a client's window; signing out stops it"
+                "The greeter refuses wrong passwords and locks after five; its login starts the desktop, signing out or a crash brings it back"
             }
             DesktopMenus => {
                 "The shell's menus and dialogs open, act and close as on macOS, polkit's too"
@@ -392,6 +392,7 @@ impl Smoke<'_> {
                 if let Err(error) = &result {
                     if let Some(log) = LAST_CONSOLE.with_borrow(Clone::clone) {
                         util::print_tail(&log);
+                        keep_failed(&log);
                     }
                     say!("  FAILED: {error:#}");
                 }
@@ -581,4 +582,26 @@ fn install(paths: &Paths) -> Result<Installed> {
         machine,
         recovery_key,
     })
+}
+
+/// Keeps the whole console of a failed scenario, with its journals, in
+/// `logs/failed/` next to the boot logs: the next `bz smoke` empties
+/// those, and a rare failure is worth all of it (16.12.: a tail of 40
+/// lines hid the cause).
+fn keep_failed(log: &std::path::Path) {
+    let Some(logs) = log.parent().and_then(std::path::Path::parent) else {
+        return;
+    };
+    let kept = logs.join("failed");
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let name = log
+        .file_name()
+        .map_or_else(Default::default, |n| n.to_string_lossy().into_owned());
+    let to = kept.join(format!("{since}-{name}"));
+    match std::fs::create_dir_all(&kept).and_then(|()| std::fs::copy(log, &to)) {
+        Ok(_) => say!("  kept: {}", to.display()),
+        Err(e) => say!("  keeping {}: {e}", log.display()),
+    }
 }

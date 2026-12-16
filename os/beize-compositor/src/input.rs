@@ -1,9 +1,11 @@
 //! Input from libinput (devices opened by logind) to the seat: keys to the
 //! window with the keyboard, the pointer to the window under it, a click
 //! makes a window the active one – not through a panel of the shell above
-//! it. Ctrl+Alt+F1…F12 switch the VT, as on
-//! every Linux desktop – the compositor holds the keyboard, so it asks
-//! logind; Ctrl+Alt+T opens a terminal (`apps`); Super+F switches the
+//! it. Ctrl+Alt+F1…F12 do nothing and reach no window: Beize's sessions
+//! have no consoles to switch to (ADR 0036 §7), and at the greeter the key
+//! would lead past the password to a session still there – one logging
+//! out, later one locked; between sessions Beize switches itself, as macOS
+//! does (beize-login). Ctrl+Alt+T opens a terminal (`apps`); Super+F switches the
 //! active window's fullscreen (ADR 0028 §2); Super+Shift+3 and Print take
 //! a screenshot (`screenshot`).
 //!
@@ -15,14 +17,12 @@ use smithay::backend::input::{
     KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
 };
 use smithay::backend::libinput::LibinputInputBackend;
-use smithay::backend::session::Session;
 use smithay::input::keyboard::{FilterResult, Keysym, ModifiersState};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
 use smithay::reexports::input::DeviceCapability;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
-use tracing::warn;
 
 use crate::apps;
 use crate::decorations::Hit;
@@ -72,7 +72,8 @@ pub fn handle(state: &mut State, event: InputEvent<LibinputInputBackend>) {
 /// What a key the compositor takes does.
 #[derive(Debug, PartialEq)]
 enum Action {
-    SwitchVt(u32),
+    /// Ctrl+Alt+F1…F12: held back, see the module's doc.
+    VtKey,
     OpenTerminal,
     ToggleFullscreen,
     BeizeMenu,
@@ -113,19 +114,15 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
                     FilterResult::Forward
                 };
             }
-            // While the switcher is open it has every key but the modifiers
-            // and the VT's: a modifier stays whole for the window, so none
-            // stays held when the keyboard moves on.
+            // While the switcher is open it has every key but the modifiers:
+            // a modifier stays whole for the window, so none stays held when
+            // the keyboard moves on.
             if state.switcher.is_some() {
                 let sym = keysym.modified_sym();
                 if sym.is_modifier_key() {
                     return FilterResult::Forward;
                 }
                 state.taken_keys.insert(code);
-                let vt = Keysym::XF86_Switch_VT_1.raw()..=Keysym::XF86_Switch_VT_12.raw();
-                if vt.contains(&sym.raw()) {
-                    return FilterResult::Intercept(action(modifiers, sym, None));
-                }
                 return FilterResult::Intercept(switcher_key(sym).map(Action::Switcher));
             }
             match action(
@@ -142,11 +139,9 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
         },
     );
     match action.flatten() {
-        Some(Action::SwitchVt(vt)) => {
-            if let Err(e) = state.session.change_vt(vt as i32) {
-                warn!("switching to VT {vt}: {e}");
-            }
-        }
+        Some(Action::VtKey) => {}
+        // No app runs at the greeter (ADR 0036 §1.3).
+        Some(Action::OpenTerminal) if crate::login::greeter() => {}
         Some(Action::OpenTerminal) => apps::open_terminal(),
         Some(Action::ToggleFullscreen) => {
             let active = keyboard
@@ -193,7 +188,7 @@ fn switcher_key(sym: Keysym) -> Option<SwitcherKey> {
 }
 
 /// The compositor's keys: Ctrl+Alt+F1…F12 (the layout gives them as VT
-/// keysyms), Ctrl+Alt+T for a new terminal, as on Ubuntu, Super+F for
+/// keysyms), held back, Ctrl+Alt+T for a new terminal, as on Ubuntu, Super+F for
 /// fullscreen (Super belongs to the shell), Super+R for the Beize menu (the
 /// owner's, 31.10.), Super+Shift+3 for a screenshot
 /// (macOS' ⌘⇧3; the key's own level, whatever Shift makes of it) and Print
@@ -205,7 +200,7 @@ fn switcher_key(sym: Keysym) -> Option<SwitcherKey> {
 fn action(modifiers: &ModifiersState, sym: Keysym, latin: Option<Keysym>) -> Option<Action> {
     let first = Keysym::XF86_Switch_VT_1.raw();
     if (first..=Keysym::XF86_Switch_VT_12.raw()).contains(&sym.raw()) {
-        return Some(Action::SwitchVt(sym.raw() - first + 1));
+        return Some(Action::VtKey);
     }
     match sym {
         Keysym::XF86_AudioRaiseVolume => return Some(Action::Volume(VolumeKey::Up)),
@@ -457,7 +452,7 @@ mod tests {
         let ctrl_alt = held(true, true, false);
         assert_eq!(
             action(&ctrl_alt, Keysym::XF86_Switch_VT_2, None),
-            Some(Action::SwitchVt(2))
+            Some(Action::VtKey)
         );
         assert_eq!(
             action(&ctrl_alt, Keysym::t, Some(Keysym::t)),

@@ -141,6 +141,18 @@ Zugriff auf `/dev/tty*` und die DRM-Karten) kann:
 - VTs vorbereiten und umschalten,
 - Sitzungen bei logind beobachten.
 
+Jede Sitzung ist bei ihm in einem von drei Zuständen: sie startet, sie ist zu sehen, oder sie endet
+(Abmelden). Ein Neustart oder Halt des Aufsehers verliert davon nichts, die Sitzungen laufen weiter:
+Er findet sie an ihren Units, wo jede war an einer Marke in `/run/beize-login/sessions`
+(`RuntimeDirectoryPreserve=yes`): `shown`, sobald ihr Desktop zu sehen war, `ending` beim Abmelden,
+keine, solange sie startet. Der Zustand der Unit kann es nicht sagen, sie ist vom ersten Augenblick
+an aktiv. Meldet sich jemand an, dessen Sitzung noch startet, kommt ihr VT nach vorn. Die Units der
+Sitzungen und der Greeter sind vor ihm geordnet (`Before=beize-login.service`): Beim Herunterfahren
+endet er zuerst und startet nie den Greeter für ein System, das gerade ausgeht. Seine Sockets
+bleiben, während er neu startet: Was sich verbindet (das „bereit“ eines Compositors, das Abmelden,
+PAM), wartet und geht nicht verloren. Sie enden nur, wenn die Konsolen-Anmeldung VT 1 übernimmt
+(§1.4, `Conflicts=getty@tty1.service`), damit dann keine Verbindung ihn wieder startet.
+
 Er hält einen fd auf jede DRM-Karte, ohne Master. So greift lastclose nie, auch nicht, wenn ein
 Compositor abstürzt (`open_count`, `drm_file.c:440-441`).
 - Wer eine Karte ohne Master öffnet, wird von selbst Master (`drm_auth.c:326-327`). Darum öffnet
@@ -163,14 +175,28 @@ der Compositor (`PrivateUsers=self`, dort erscheint root als 65534).
 
 **Das Gespräch mit PAM in Schritten** (Vorbild greetd):
 
-- `Begin(name)` liefert die Fragen von PAM: Passwort, neue Passwörter bei einem abgelaufenen,
-  Hinweise.
+- `Begin(name)` liefert die Fragen von PAM: Passwort, weitere Fragen (offen oder verdeckt, wie
+  PAM sie markiert), Hinweise.
 - `Answer(text)` antwortet, bis `Success` oder `Failure` kommt. Der Stapel enthält `account`.
-- Ein abgelaufenes Passwort zeigt der Greeter als „Neues Passwort“ zweimal, wie macOS.
+- Die Sitzung öffnet der Aufseher für das Konto, das PAM geprüft hat (`PAM_USER`), nicht für den
+  getippten Namen. So machen es sshd und GDM.
+- Ein abgelaufenes Passwort lässt sich am Greeter nicht ändern: pam_unix schreibt nur
+  `/etc/shadow`, die Konten der Menschen liegen in userdb (ADR 0019). Beize setzt kein
+  Ablaufdatum. Tritt es doch ein, sagt der Greeter es in einem Satz. Ändern kommt mit
+  `beize-accountsd`.
+- pam_unix liest den Hash selbst (`pam_unix-try-getspnam`, `recipes/linux-pam.toml`). Ohne das
+  startet es immer `unix_chkpwd`, dessen Kindprozess vor dem Start `setuid(0)` ruft
+  (`support.c:564`), und das verbietet der Filter von `beize-login-auth@` (`~@privileged`).
 
 **Raten kostet Zeit** (Anmelden und Entsperren gleich aufgebaut: `pam_faillock` mit `preauth`,
 `authfail`, `authsucc` und `account`, sonst setzt ein Erfolg den Zähler nicht zurück; die Prüfer je
-Anfrage dürfen `/run/faillock` schreiben):
+Anfrage dürfen `/run/faillock` schreiben, `UMask=0007`). Der Stapel hat die zweite Form aus
+pam_faillock(8) (`[success=1 authinfo_unavail=die default=bad] pam_unix.so`): Der Code von pam_unix
+kommt unverändert an. Die erste Form (`sufficient`) macht aus jedem Fehler `PAM_PERM_DENIED`, ein
+falsches Passwort sähe aus wie ein Fehler von PAM. Was ein Code heißt, entscheidet eine reine
+Funktion nach der Phase (`verdict`, mit Tests): in `auth` ist `AUTH_ERR` ein falsches Passwort, in
+`account` ein „jetzt nicht“ (pam_nologin), alles andere ist PAM, das scheitert, und zählt nie als
+Versuch.
 
 - 2 s je Fehlversuch (`pam_faildelay`).
 - Nach fünf Fehlversuchen in Folge ist das Konto 1 min gesperrt (`pam_faillock`, Linux-PAM,
@@ -215,7 +241,11 @@ Im Benutzermanager des Greeters laufen:
   nicht. Der Patch bleibt für die Basis-Variante.
 - Den VT sucht `VT_OPENQRY` (wie GDM). Die Desktop-Variante hat keine Gettys (`NAutoVTs=0`,
   `ReserveVT=0`).
-- Hat das Konto schon eine Sitzung, schaltet der Aufseher zu ihr, statt eine zweite zu öffnen.
+- Ein Konto hat nie zwei Sitzungen, sie teilten sich seinen einen Benutzermanager und damit den
+  einen Desktop. Ist seine Sitzung zu sehen, schaltet der Aufseher zu ihr (`ActivateSession`).
+  Startet sie noch, wartet die Anmeldung mit. Endet sie gerade, öffnet er die neue, sobald sie
+  geendet hat. Ob das Passwort dafür am Greeter oder an der Sperre gefragt wird, regelt Schritt 2
+  (Sperre).
 
 #### 1.4 Übergänge ohne Konsole
 
@@ -226,10 +256,16 @@ Im Benutzermanager des Greeters laufen:
 2. Der Aufseher öffnet die Sitzung auf VT N. Er setzt VT N in den Grafikmodus (`KD_GRAPHICS`) und
    schaltet erst dann um (`VT_ACTIVATE`), wie GDMs `jump_to_vt`. So gibt es kein Rennen mit logind,
    das den Grafikmodus erst bei `TakeControl` setzt (`logind-session.c:1467-1516`).
-3. Der Greeter verliert den Master (`PauseDevice`) und gibt seine Framebuffer mit `CLOSEFB` auf.
-   Das Bild bleibt stehen.
+3. Der Greeter verliert den Master (`PauseDevice`). Das Bild bleibt stehen. `CLOSEFB` braucht es
+   hier nicht: Der Greeter endet erst, wenn das erste Bild des Desktops seinen Framebuffer auf der
+   Ebene ersetzt hat. Sein RMFB trifft dann keine Ebene mehr. `CLOSEFB` kommt mit dem Startbild
+   (Schritt 3 des Baus), das endet, bevor der Greeter zeichnet.
 4. Der Compositor des Kontos übernimmt den Modus ohne Umstellung (§2) und zeichnet sein erstes
-   Bild: Hintergrund, Menüleiste und Dock blenden ein. Dann meldet er „bereit“.
+   Bild: Hintergrund, Menüleiste und Dock blenden ein. Dann meldet er „bereit“. Das zählt nur vom
+   Compositor selbst: Der Aufseher prüft die Cgroup des Aufrufers (`SO_PEERPIDFD`), nicht nur die
+   UID. Ist das Konto schon angemeldet, schaltet der Aufseher zu dieser Sitzung, und der Compositor
+   meldet „bereit“ nach seinem ersten Bild danach. Der Test schickt „bereit“ von einem anderen
+   Prozess desselben Benutzers: der Aufseher übergeht es und sagt das im Journal.
 5. Erst dann beendet der Aufseher den Greeter. Der ist pausiert, also räumt Smithay beim Ende nichts
    ab: Ohne Master überspringt der Drop `clear_state` (`surface/atomic.rs:1032-1037`), und das RMFB
    nach `CLOSEFB` geht ins Leere (`drm_framebuffer.c:450-453`). Ein Patch an Smithay ist nicht
@@ -240,14 +276,45 @@ Im Benutzermanager des Greeters laufen:
    einem Satz.
    - Ohne das Zurücksetzen hinge es: Ein VT in `VT_AUTO` und `KD_GRAPHICS` lässt kein Wegschalten
      zu (`vt_ioctl.c:1260-1264`).
+   - **Hängt der Desktop**, ohne zu enden, beendet systemd den Compositor (`WatchdogSec=20`, seine
+     Schleife meldet sich alle 10 s; SIGABRT für einen Core, nach 5 s SIGKILL,
+     `TimeoutAbortSec=5`). Die Sitzung endet mit ihm, und der Greeter kommt wie beim Absturz. Das
+     ist die eine Ausnahme von „Ereignisse, keine Abfragen“ (ADR 0027 §6): ein Aufwachen des
+     Hauptthreads je 10 s. Die Ruheprüfung lässt genau diesen Ping zu, belegt durch
+     systemds Zeitstempel.
+   - Das Ende einer Sitzung sieht der Aufseher am Zustand ihrer Unit, nicht erst, wenn systemd sie
+     vergisst. Vergessen allein (`daemon-reload`, `daemon-reexec`) ist kein Ende, nur systemds
+     Antwort `NoSuchUnit` oder der Zustand `inactive`. Eine Sitzung zählt nur, wenn logind sie als `user`, `wayland` und nicht `closing`
+     führt. Jede Unit heißt einmalig (`beize-session-<name>-<ms seit Start>.service`), damit eine
+     neue Anmeldung nie an einer abtretenden scheitert.
+7. **Kann der Greeter nicht starten** (viermal in 30 s), übernimmt die Konsolen-Anmeldung VT 1
+   (`getty@tty1`, im Textmodus). Sie steht im Konflikt mit dem Aufseher, der dadurch endet. Laufende
+   Sitzungen bleiben, ein Desktop vorn bleibt vorn. Es gibt nie ein schwarzes Bild ohne Weg hinein.
+   - Nur systemds Aufgeben zählt (`Result=start-limit-hit`). Ein Greeter, den der Aufseher selbst
+     beendet, endet ohne Fehler, auch wenn er noch startete (`beize-session`).
+   - Jeder Start zählt zur Grenze, auch die des Aufsehers. Zeigt sich der Greeter, setzt der
+     Aufseher sie zurück (`ResetFailedUnit`): Es zählt nur ein Greeter, der nie erscheint, nicht
+     häufiges Abmelden.
+   - Der Dienstemanager eines Kontos überdauert seine Anmeldungen (`UserStopDelaySec=`), auch der
+     des Greeters. Darum beginnt jede Anmeldung mit frischen Grenzen (`beize-session`,
+     `ResetFailed`): Sonst zählten Compositor, Shell und Greeter-Oberfläche die Starts früherer
+     Anmeldungen mit und verweigerten nach ein paar schnellen den Start.
+   - Ohne Passwortfeld ist der Greeter kein Weg hinein: `beize-login-ui` hat eine eigene Grenze
+     (viermal in 30 s), und `beize-greeter.target` hängt an ihm (`BindsTo=`). Es startet direkt neu
+     (`RestartMode=direct`): Ein gewöhnlicher Neustart ginge über `failed` und beendete mit dem
+     Ziel die ganze Sitzung des Greeters. Scheitert es dauerhaft, endet der Greeter, und nach
+     dessen Grenze kommt die Konsolen-Anmeldung.
 
 **Abmelden** (erst umschalten, dann enden):
 
-1. Der Compositor gibt seine Framebuffer mit `CLOSEFB` auf und bittet den Aufseher über `session`
-   um den Greeter.
+1. Die Shell bittet den Aufseher über `session` um das Abmelden (`Logout`). Er nimmt das nur von
+   der Shell oder dem Compositor des Kontos an (Cgroup wie bei „bereit“), sonst beendet logind die
+   Sitzung direkt, wie ohne Aufseher (der Start ohne Desktop). Eine Sitzung, die nicht vorn ist,
+   endet sofort, ohne Umschalten.
 2. Der Aufseher startet den Greeter auf VT 1 im Grafikmodus und schaltet um. Der Compositor ist
    jetzt pausiert.
-3. Erst dann endet der Compositor, und logind baut die Sitzung ab. Hätte der Compositor zuerst
+3. Erst wenn der Greeter „bereit“ meldet, beendet der Aufseher die Sitzung bei logind
+   (`TerminateSession`), und der Compositor endet. Hätte der Compositor zuerst
    geendet, gäbe logind die Geräte sofort zurück und setzte den VT auf `KD_TEXT`, schon beim Verlust
    des Controllers (`logind-session.c:1604-1619, 1671-1681`).
 
@@ -258,7 +325,11 @@ Im Benutzermanager des Greeters laufen:
   Monitor rastet ~2 s neu ein.
 - Lastclose greift nicht (der Aufseher hält die Karte), und fbcon zeichnet nichts.
 - Zu sehen ist also Schwarz, bis der Greeter kalt gestartet ist (Benutzermanager, Compositor,
-  Vulkan), je nach Treiber mit einer Umstellung. Eine Konsole erscheint nicht. Was nouveau tut,
+  Vulkan), je nach Treiber mit einer Umstellung. Eine Konsole erscheint nicht. Den Grafikmodus von
+  VT 1 setzt der Aufseher, solange VT 1 root gehört, sonst hat logind ihn für den Greeter schon
+  gesetzt. Ob zwischen dem Umschalten auf VT 1 und dem ersten Bild kurz der Textmodus durchscheint,
+  hängt an der Übernahme des Framebuffers und gehört zu Schritt 3 (Startbild,
+  `DEFERRED_TAKEOVER`). Was nouveau tut,
   misst der Hardware-Test. Ein Absturz ist der Fehlerfall; hier zählt, dass man sicher bei der
   Anmeldung landet.
 
@@ -369,7 +440,15 @@ Sitzung je VT) und kommt später.
 
 ### 7. Text-Anmeldung
 
-Die Desktop-Variante hat keine Gettys mehr (`NAutoVTs=0`, `getty@tty1` aus `running-units.txt`).
+Strg+Alt+F1…F12 tun in der Desktop-Variante nichts und erreichen kein Fenster: Es gibt keine
+Konsolen, zu denen sie führen könnten. Am Greeter führten sie am Passwort vorbei zu einer Sitzung,
+die noch da ist (eine abmeldende, später eine gesperrte). Zwischen Sitzungen schaltet nur der
+Aufseher, wie bei macOS.
+
+Die Desktop-Variante hat keine Gettys mehr (`NAutoVTs=0`, `getty@tty1` aus `running-units.txt`,
+dort als `!getty@tty1.service` verdrängt, ADR 0025). `getty@tty1` bleibt eingeschaltet. Der Aufseher
+steht mit ihm im Konflikt wie GDM, so läuft er im Start mit Desktop nicht. Im Start ohne Desktop und
+als Rückfall, wenn der Greeter nicht starten kann (§1.4), meldet er wieder an.
 Basis-Variante, Basis-Start (ADR 0026) und Wiederherstellung (ADR 0018) behalten sie. Für Notfälle
 gibt es die Wiederherstellung.
 
@@ -408,6 +487,19 @@ Ebenen, wiederhergestellte Konsole über `drm.debug`), nicht `screendump`.
   vor dem Umschalten, zählt der Test die Konsole.
 - **Absturz** (`kill -9` des Compositors): Greeter, keine Konsole. Ob dabei umgestellt wird,
   hängt am Treiber; der Hardware-Test misst es für nouveau.
+- **Hänger** (`kill -STOP` des Compositors): Der Watchdog beendet ihn, der Greeter kommt.
+- Nach Abmelden, Absturz, Hänger und scheiterndem Desktop ist VT 1 vorn
+  (`/sys/class/tty/tty0/active`), nicht ein liegen gebliebener VT.
+- **systemd lädt neu und startet sich neu** (`daemon-reload`, `daemon-reexec`): Der Desktop bleibt
+  vorn, keine Sitzung gilt als beendet.
+- **Falsche Absender:** „bereit“ und `Logout` von einem Prozess des Benutzers, der weder Compositor
+  noch Shell ist, bleiben ohne Wirkung. Gegenprobe: die echten des Desktops im selben Test.
+- **Greeter-Oberfläche stürzt ab** (`kill -SEGV`): Sie kommt wieder, der Compositor des Greeters
+  bleibt derselbe.
+- **Oft abmelden:** Fünf Greeter-Starts in 30 s, jeder erscheint, führen nicht zur
+  Konsolen-Anmeldung.
+- **Greeter startet nie:** Die Konsolen-Anmeldung hat VT 1, Aufseher und seine Sockets sind
+  beendet, eine Verbindung zum Socket startet ihn nicht wieder.
 - **Hintergrund:** Ein Pfad statt Pixel wird abgelehnt, ebenso mehr als 64 MiB.
 - **Scheiternder Desktop** (Compositor startet nicht): zurück im Greeter, mit Grund. Gegenprobe:
   ohne das Zurücksetzen auf `KD_TEXT` bleibt VT N stehen, und der Test ist rot.

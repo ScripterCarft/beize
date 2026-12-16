@@ -1,0 +1,21 @@
+[package]
+name = "beize-login"
+description = "Beize's login (ADR 0036): the supervisor of the greeter and the sessions, and the PAM conversation the greeter and the lock screen use"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+beize-varlink = { path = "../beize-varlink" }
+# Which names are accounts' names (ADR 0019).
+beize-accounts = { path = "../beize-accounts" }
+# The supervisor starts units and follows logind on the system bus.
+beize-systemd = { path = "../beize-systemd" }
+# The supervisor waits on its sockets and the bus at once (poll); its
+# sessions' units are named by the time since boot.
+rustix = { version = "1.1", default-features = false, features = ["std", "event", "time"] }
+
+[lints]
+workspace = true

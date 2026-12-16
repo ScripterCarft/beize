@@ -7,6 +7,11 @@ Documentation=file:/usr/lib/beize/beize-shell
 # beside the WindowServer: if it fails, it starts again and the windows
 # stay.
 PartOf=beize-session.target
+# Without the compositor there is nothing to be the shell of: it starts
+# only with it and ends with it, never trying again and again for a
+# socket that does not come (a desktop that failed to start, ADR 0036
+# §1.4).
+BindsTo=beize-compositor.service
 After=beize-compositor.service
 # Without this, five quick failures would end it for good, and the session
 # would have no menu to log out with. launchd throttles the Dock so too.

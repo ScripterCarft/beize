@@ -264,10 +264,13 @@ pub(super) fn check_boot_budget(report: &BootReport) -> Result<()> {
 /// requires the login prompt's critical chain in the journal.
 pub(super) fn show_slowest_units(boot: &HealthyBoot) -> Result<()> {
     // The login prompt is outside the default target's chain; beize-boot-chain
-    // logs its own (and Bluetooth's and Wi-Fi's, where they start).
+    // logs its own (and Bluetooth's and Wi-Fi's, where they start): the
+    // greeter with the desktop (ADR 0036), the console's login without it.
     let roots = boottimes::chain_roots(&boot.journal)?;
     ensure!(
-        roots.iter().any(|unit| unit == "getty@tty1.service"),
+        roots
+            .iter()
+            .any(|unit| unit == "beize-greeter.service" || unit == "getty@tty1.service"),
         "beize-boot-chain logged no critical chain for the login prompt, only for {roots:?}"
     );
     let [initrd, system] = boottimes::slowest_units(&boot.journal, 5)?;

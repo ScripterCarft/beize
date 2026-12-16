@@ -165,9 +165,10 @@ impl Variant {
         self.joined(USER_PRESET)
     }
 
-    /// What runs in an ordinary boot, all layers.
+    /// What runs in an ordinary boot, all layers: what a later layer
+    /// displaces (`!unit`) is left out of the earlier ones' lines.
     pub fn running_units(&self) -> Result<String> {
-        self.joined(RUNNING_UNITS)
+        Ok(displace(&self.joined(RUNNING_UNITS)?))
     }
 
     /// The measured exposure of the services, all layers.
@@ -237,7 +238,11 @@ impl Variant {
     }
 
     /// A later layer only adds: no package, preset unit, running unit or
-    /// exposure entry an earlier layer has already.
+    /// exposure entry an earlier layer has already. The one exception, by
+    /// name: a running unit it displaces (`!unit`), one of an earlier
+    /// layer's that one of its own conflicts with – the desktop's login
+    /// takes VT 1 from the console's (ADR 0036 §7), as GDM does; the start
+    /// without the desktop still runs it.
     fn check(&self) -> Result<()> {
         let base = &self.layers[0];
         for name in [SYSTEM_PRESET, USER_PRESET, RUNNING_UNITS, SECURITY, SIZES] {
@@ -248,9 +253,17 @@ impl Variant {
             );
         }
         let mut problems = Vec::new();
+        // What each layer added, by the first that did.
         let mut seen: BTreeMap<String, String> = BTreeMap::new();
+        // A displaced unit needs an earlier layer that runs it.
+        let mut displaced: Vec<(String, String)> = Vec::new();
         let mut add = |what: &str, item: String, layer: &str| {
             let key = format!("{what} {item}");
+            if let Some(unit) = key.strip_prefix("running unit !")
+                && !seen.contains_key(&format!("running unit {unit}"))
+            {
+                displaced.push((layer.to_owned(), unit.to_owned()));
+            }
             match seen.get(&key) {
                 Some(first) => problems.push(format!("{layer}: {key} is in {first} already")),
                 None => {
@@ -298,6 +311,11 @@ impl Variant {
                 }
             }
         }
+        for (layer, unit) in displaced {
+            problems.push(format!(
+                "{layer}: displaces {unit}, which no earlier layer runs"
+            ));
+        }
         if !problems.is_empty() {
             bail!(
                 "variant {} changes what it extends (ADR 0025):\n  {}",
@@ -307,6 +325,39 @@ impl Variant {
         }
         Ok(())
     }
+}
+
+/// `list` without the units it displaces (`!unit`, see `check`): neither
+/// those lines' marks nor the displaced names stay; comments do.
+fn displace(list: &str) -> String {
+    let displaced: Vec<&str> = unit_list(list)
+        .into_iter()
+        .filter_map(|unit| unit.strip_prefix('!'))
+        .collect();
+    let mut out = String::new();
+    for line in list.lines() {
+        let (units, comment) = line
+            .split_once('#')
+            .map_or((line, None), |(u, c)| (u, Some(c)));
+        let kept: Vec<&str> = units
+            .split_whitespace()
+            .filter(|unit| !unit.starts_with('!') && !displaced.contains(unit))
+            .collect();
+        let had = !units.trim().is_empty();
+        if had && kept.is_empty() {
+            continue;
+        }
+        out += &kept.join(" ");
+        if let Some(comment) = comment {
+            if !kept.is_empty() {
+                out.push(' ');
+            }
+            out.push('#');
+            out += comment;
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// The unit names of a list like `running-units.txt`, without comments.
@@ -356,13 +407,17 @@ mod tests {
             without.running_units().unwrap(),
             base.running_units().unwrap()
         );
-        // The desktop's lists start with the base's.
-        assert!(
-            desktop
-                .running_units()
-                .unwrap()
-                .starts_with(&base.running_units().unwrap())
-        );
+        // The desktop runs the base's units, except what it displaces.
+        let desktop_units = desktop.running_units().unwrap();
+        let desktop_list = unit_list(&desktop_units);
+        let base_units = base.running_units().unwrap();
+        for unit in unit_list(&base_units) {
+            assert!(
+                desktop_list.contains(&unit) || unit == "getty@tty1.service",
+                "{unit}"
+            );
+        }
+        assert!(!desktop_list.iter().any(|u| u.starts_with('!')));
         let (desktop, base) = (desktop.exposure().unwrap(), base.exposure().unwrap());
         assert!(desktop.system.len() >= base.system.len());
         assert!(desktop.user.contains_key("beize-compositor.service"));
@@ -396,6 +451,16 @@ mod tests {
             "top/variant.toml",
             "name = \"Top\"\nextends = \"base\"\npackages = [\"mesa\"]\n",
         );
+        write(
+            "top/running-units.txt",
+            "b.service\n!a.service # displaced\n",
+        );
+        let top = Variant::load(&root, "top").unwrap();
+        assert_eq!(unit_list(&top.running_units().unwrap()), ["b.service"]);
+        // Only what an earlier layer runs can be displaced.
+        write("top/running-units.txt", "b.service\n!c.service\n");
+        let error = format!("{:#}", Variant::load(&root, "top").unwrap_err());
+        assert!(error.contains("displaces c.service"), "{error}");
         write("top/running-units.txt", "b.service\n");
         let top = Variant::load(&root, "top").unwrap();
         assert_eq!(top.name, "Top");

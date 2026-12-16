@@ -29,7 +29,7 @@ use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
     shell_count, wait_for_compositor_count, wait_for_shell_count, wait_for_shell_line,
 };
-use super::sound::{SCREEN, bluetooth_said, rows_said, sign_in_on_tty1};
+use super::sound::{SCREEN, bluetooth_said, rows_said, sign_in_at_greeter};
 use crate::say;
 use crate::vm::console::{SMOKE_PASSWORD, click, german_presses, keys};
 use crate::vm::debug::Shell;
@@ -869,7 +869,7 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
 /// After the restart: the test devices come again, unblocked as the
 /// kernel's rfkill starts (`rfkill.default_state`), and systemd-rfkill
 /// blocks each as it saved – BlueZ' adapter is "off-blocked", iwd's device
-/// down. The owner signs in on tty1 as before (seeing the networks is for
+/// down. The owner signs in at the greeter as before (seeing the networks is for
 /// the person at the computer, ADR 0035 §7): bluetoothd and iwd started
 /// only once systemd-rfkill was done, the service says Wi-Fi is
 /// there and off, the shell shows Wi-Fi off and Bluetooth blocked. Nothing
@@ -928,7 +928,7 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
         lines == ["s \"off-blocked\"", "b false"],
         "after the restart, BlueZ should keep the adapter off, blocked: {lines:?}"
     );
-    sign_in_on_tty1(shell, qmp)?;
+    sign_in_at_greeter(shell, qmp)?;
     let deadline = Instant::now() + Duration::from_secs(60);
     let watched = loop {
         let watched = wireless(shell, "Watch", "{}")?;

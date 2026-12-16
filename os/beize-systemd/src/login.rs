@@ -18,6 +18,8 @@ use super::{errno, take};
 const LOGIN: &str = "org.freedesktop.login1";
 const LOGIN_PATH: &str = "/org/freedesktop/login1";
 const LOGIN_MANAGER: &str = "org.freedesktop.login1.Manager";
+/// beize-login's socket for sessions (beize_login::SESSION_SOCKET).
+const BEIZE_LOGIN: &str = "/run/beize-login/session";
 
 #[link(name = "systemd")]
 unsafe extern "C" {
@@ -76,6 +78,25 @@ pub fn can(what: Power) -> Result<String, String> {
 /// user's display, which may be an earlier login elsewhere (a serial
 /// console) – else, without it, that display.
 pub fn log_out() -> Result<(), String> {
+    // With Beize's login, it switches to the greeter first and ends the
+    // session once that shows (ADR 0036 §1.4): no console in between. The
+    // start without the desktop has none – logind alone, then.
+    if let Ok(mut stream) = std::os::unix::net::UnixStream::connect(BEIZE_LOGIN) {
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+        beize_varlink::write_message(
+            &mut stream,
+            "{\"method\":\"io.beize.Session.Logout\",\"parameters\":{}}",
+        )
+        .map_err(|e| format!("asking beize-login: {e}"))?;
+        let reply = beize_varlink::read_message(&mut stream, 4096)
+            .map_err(|e| format!("beize-login's answer: {e}"))?
+            .ok_or("beize-login closed the connection")?;
+        if !reply.expose().contains("\"error\"") {
+            return Ok(());
+        }
+        // Not the desktop's shell asking (beize-login knows its callers by
+        // their cgroup): logind ends the session, as it lets its user.
+    }
     let session = match std::env::var("XDG_SESSION_ID") {
         Ok(id) if !id.is_empty() => id,
         _ => {

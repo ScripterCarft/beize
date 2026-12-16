@@ -214,6 +214,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "beize-login"
+version = "0.1.0"
+dependencies = [
+ "beize-accounts",
+ "beize-systemd",
+ "beize-varlink",
+ "rustix 1.1.6",
+]
+
+[[package]]
+name = "beize-login-ui"
+version = "0.1.0"
+dependencies = [
+ "beize-login",
+ "beize-ui",
+ "beize-varlink",
+ "libc",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "beize-protocols"
 version = "0.1.0"
 dependencies = [

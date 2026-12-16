@@ -662,9 +662,9 @@ pub(super) fn menus(
     let allowed = may.contains("restart yes") && may.contains("shut down yes");
     // polkit takes the user's display session for the shell, which runs
     // outside any session (sd_uid_get_display). The serial console signed
-    // in first; logind elects tty1 once beize-session makes it a Wayland
-    // session (SetType, recipes/patches/systemd), so polkit sees the active
-    // local session and lets it act.
+    // in first; the desktop's session is a Wayland session from the start
+    // (ADR 0036), on a VT of its own, so logind elects it and polkit sees
+    // the active local session and lets it act.
     let (_, said) = shell.capture(
         "d=$(loginctl show-user $(id -u) -p Display --value); loginctl show-session $d \
          -p TTY -p Seat | paste -sd ' ' | sed 's/^/BEIZE-SAID /'",
@@ -677,7 +677,11 @@ pub(super) fn menus(
         .to_owned();
     let fields: Vec<&str> = display.split_whitespace().collect();
     ensure!(
-        allowed && fields.contains(&"TTY=tty1") && fields.contains(&"Seat=seat0"),
+        allowed
+            && fields
+                .iter()
+                .any(|f| f.starts_with("TTY=tty") && *f != "TTY=tty1")
+            && fields.contains(&"Seat=seat0"),
         "logind does not let the session act: {may} (display session: {display})"
     );
     wait_until_screen(machine, "beize-menu", |shown| {

@@ -121,6 +121,38 @@ impl App {
         })
     }
 
+    /// Opens a cover: the whole screen, above all, with the keyboard – the
+    /// greeter's screen (ADR 0036), which stands in for the shell in the
+    /// greeter's session. What it leaves transparent shows the desktop's
+    /// background, which the compositor draws. Only the shell may, as a
+    /// panel.
+    pub fn cover(&mut self, namespace: &str) -> Result<WindowId> {
+        use zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity};
+        self.add(None, true, |globals, qh, surface, id| {
+            let layer_shell: ZwlrLayerShellV1 = globals
+                .bind(qh, 4..=4, ())
+                .context("the compositor offers no cover to this program")?;
+            let layer = layer_shell.get_layer_surface(
+                surface,
+                None,
+                zwlr_layer_shell_v1::Layer::Overlay,
+                namespace.into(),
+                qh,
+                id,
+            );
+            // Anchored to every edge with size 0: as large as the screen.
+            layer.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
+            layer.set_size(0, 0);
+            layer.set_exclusive_zone(-1);
+            layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+            Ok(Role::Panel {
+                _layer_shell: layer_shell,
+                layer,
+                size: (0, 0),
+            })
+        })
+    }
+
     /// Opens a popup of the window `parent` (`Popup`), with the click just
     /// handled; it shows once its first `configured` is drawn. Its content
     /// is translucent: glass may lie below it (`set_glass`).

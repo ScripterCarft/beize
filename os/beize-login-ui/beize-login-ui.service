@@ -1,0 +1,58 @@
+[Unit]
+Description=Beize's greeter screen
+Documentation=file:/usr/lib/beize/beize-login-ui
+# In the greeter's session in place of the shell (ADR 0036 §1.3):
+# beize-greeter.target wants it; the compositor knows it by this unit's
+# cgroup in session.slice (os/beize-compositor/src/login.rs).
+PartOf=beize-greeter.target
+# Only with the compositor, as the shell.
+BindsTo=beize-compositor.service
+After=beize-compositor.service
+# Unlike the shell's, its failures have an end: four in half a minute, and
+# the greeter's session goes (beize-greeter.target binds to it), so that a
+# screen without a password field never stays.
+StartLimitIntervalSec=30
+StartLimitBurst=4
+
+[Service]
+ExecStart=/usr/lib/beize/beize-login-ui
+Restart=on-failure
+RestartSec=1
+# Straight back to activating, never through "failed": that would stop
+# beize-greeter.target, which binds to it, and with it the greeter's whole
+# session (systemd.service(5), RestartMode=). Only for good (its start
+# limit) does it fail.
+RestartMode=direct
+Slice=session.slice
+# Sandbox as the shell's (beize-shell.service): Vulkan, the compositor's
+# socket and the greeter's (AF_UNIX), nothing else. It reads the accounts
+# through NSS (userdb's socket); the password goes to beize-login-auth only.
+ProtectSystem=strict
+# Read-only, not hidden: the compositor's socket is in /run/user.
+ProtectHome=read-only
+CacheDirectory=beize-login-ui
+Environment=MESA_SHADER_CACHE_DIR=%C/beize-login-ui
+PrivateTmp=yes
+PrivateUsers=self
+PrivateNetwork=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+KeyringMode=private
+UMask=0077

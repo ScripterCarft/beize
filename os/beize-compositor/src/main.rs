@@ -17,6 +17,8 @@
 //! - `opening`: the desktop appears in one piece, once the shell is ready.
 //! - `activation`: windows that ask to become active (xdg-activation).
 //! - `apps`: apps in the user's service manager (the terminal).
+//! - `login`: the greeter's session (ADR 0036) and telling beize-login
+//!   that the screen shows.
 //!
 //! Clients connect on `$XDG_RUNTIME_DIR/wayland-0`. It runs as
 //! `beize-compositor.service`, which beize-session starts.
@@ -39,6 +41,7 @@ mod input;
 mod keyboard;
 mod layers;
 mod log;
+mod login;
 mod opening;
 mod output;
 mod pacing;
@@ -80,6 +83,7 @@ const SOCKET: &str = "wayland-0";
 #[link(name = "systemd")]
 unsafe extern "C" {
     fn sd_notify(unset_environment: c_int, state: *const c_char) -> c_int;
+    fn sd_watchdog_enabled(unset_environment: c_int, usec: *mut u64) -> c_int;
 }
 
 /// Tells systemd the desktop can start (Type=notify): beize-session.target
@@ -94,6 +98,28 @@ pub(crate) fn notify_ready() {
             std::io::Error::from_raw_os_error(-r)
         );
     }
+}
+
+/// Tells systemd the event loop runs (`WatchdogSec=`), at half its
+/// interval, from the loop itself: a compositor that hangs – the desktop
+/// frozen before or after it showed – is ended by systemd, its session
+/// with it, and beize-login brings the greeter back (ADR 0036 §1.4).
+fn watchdog(handle: &smithay::reexports::calloop::LoopHandle<'static, State>) -> Result<()> {
+    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+    let mut usec = 0u64;
+    // SAFETY: a valid out pointer.
+    if unsafe { sd_watchdog_enabled(0, &mut usec) } <= 0 || usec == 0 {
+        return Ok(());
+    }
+    let every = std::time::Duration::from_micros(usec / 2);
+    handle
+        .insert_source(Timer::from_duration(every), move |_, _, _| {
+            // SAFETY: a NUL-terminated string that sd_notify only reads.
+            unsafe { sd_notify(0, c"WATCHDOG=1".as_ptr()) };
+            TimeoutAction::ToDuration(every)
+        })
+        .map_err(|e| error(format!("the watchdog's timer: {}", e.error)))?;
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -116,6 +142,7 @@ fn main() -> ExitCode {
 fn run() -> Result<()> {
     let mut event_loop: EventLoop<State> = EventLoop::try_new().context("event loop")?;
     let handle = event_loop.handle();
+    watchdog(&handle)?;
     info!("starting");
     let (session, session_events) =
         LibSeatSession::new().context("the logind session (libseat)")?;

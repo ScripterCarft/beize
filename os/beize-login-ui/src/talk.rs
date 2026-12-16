@@ -1,0 +1,269 @@
+//! The conversation with `beize-login-auth` on the greeter's socket
+//! (io.beize.Login, ADR 0036 §1.2), without waiting: the screen keeps
+//! drawing while PAM decides (2 s for a wrong password) and while the
+//! desktop starts.
+
+use std::os::fd::BorrowedFd;
+use std::path::Path;
+
+use beize_login::{GREETER_SOCKET, LOGIN, MAX_MESSAGE};
+use beize_varlink::json::{self, Json};
+use beize_varlink::{Replies, call_message};
+use tracing::warn;
+use zeroize::Zeroizing;
+
+/// What `beize-login-auth` said.
+#[derive(Debug, PartialEq)]
+pub enum Heard {
+    /// PAM asks something more in this conversation.
+    Ask {
+        /// Not shown as typed: a password, not a code.
+        secret: bool,
+        text: String,
+        notes: Vec<String>,
+    },
+    SignedIn,
+    Wrong {
+        notes: Vec<String>,
+    },
+    NotNow {
+        notes: Vec<String>,
+    },
+    Failed {
+        reason: String,
+    },
+    SessionFailed {
+        reason: String,
+    },
+}
+
+#[derive(Default)]
+pub struct Talk {
+    replies: Option<Replies>,
+    /// The password typed before PAM asked for it: sent once it asks.
+    pending: Option<Zeroizing<String>>,
+    /// PAM asked, and waits for the field.
+    asking: bool,
+    /// What PAM said with a question answered at once: shown with what
+    /// comes next. pam_faillock says the account is locked before PAM asks
+    /// for the password (preauth), not after.
+    unseen: Vec<String>,
+}
+
+impl Talk {
+    pub fn fd(&self) -> Option<BorrowedFd<'_>> {
+        self.replies.as_ref().map(Replies::fd)
+    }
+
+    pub fn asking(&self) -> bool {
+        self.asking
+    }
+
+    /// A new conversation for `name`; `answer` goes to PAM's first
+    /// question.
+    pub fn begin(&mut self, name: &str, answer: Zeroizing<String>) -> Result<(), String> {
+        self.cancel();
+        let call = call_message(LOGIN, "Begin", &format!("\"name\":{}", json::string(name)));
+        let replies = Replies::send(Path::new(GREETER_SOCKET), call.expose(), MAX_MESSAGE)
+            .map_err(|e| format!("{GREETER_SOCKET}: {e}"))?;
+        self.replies = Some(replies);
+        self.pending = Some(answer);
+        Ok(())
+    }
+
+    /// The answer to the question PAM asks.
+    pub fn answer(&mut self, answer: &str) -> Result<(), String> {
+        self.asking = false;
+        let replies = self.replies.as_mut().ok_or("no conversation")?;
+        let params =
+            beize_varlink::Secret::concat(&["\"text\":", json::secret_string(answer).expose()]);
+        let call = call_message(LOGIN, "Answer", params.expose());
+        replies.call(call.expose()).map_err(|e| e.to_string())
+    }
+
+    /// The conversation ends: closing the connection ends its process.
+    pub fn cancel(&mut self) {
+        self.replies = None;
+        self.pending = None;
+        self.asking = false;
+        self.unseen.clear();
+    }
+
+    /// What came; a question is answered with the pending password at
+    /// once and not reported.
+    pub fn heard(&mut self) -> Vec<Heard> {
+        let Some(replies) = self.replies.as_mut() else {
+            return Vec::new();
+        };
+        let (messages, closed) = match replies.take() {
+            Ok(taken) => taken,
+            Err(e) => {
+                warn!("beize-login-auth: {e}");
+                self.cancel();
+                return vec![Heard::Failed {
+                    reason: e.to_string(),
+                }];
+            }
+        };
+        let mut heard = Vec::new();
+        for message in messages {
+            match parse(message.expose()) {
+                Ok(Heard::Ask {
+                    secret,
+                    text,
+                    notes,
+                }) => match self.pending.take() {
+                    Some(answer) => {
+                        self.unseen.extend(notes);
+                        if let Err(e) = self.answer(&answer) {
+                            heard.push(Heard::Failed { reason: e });
+                        }
+                    }
+                    None => {
+                        self.asking = true;
+                        heard.push(with_unseen(
+                            &mut self.unseen,
+                            Heard::Ask {
+                                secret,
+                                text,
+                                notes,
+                            },
+                        ));
+                    }
+                },
+                Ok(other) => heard.push(with_unseen(&mut self.unseen, other)),
+                Err(reason) => heard.push(Heard::Failed { reason }),
+            }
+        }
+        if closed {
+            self.replies = None;
+            if heard.is_empty() {
+                heard.push(Heard::Failed {
+                    reason: "beize-login-auth ended".into(),
+                });
+            }
+        }
+        heard
+    }
+}
+
+/// One reply of `beize-login-auth`.
+fn parse(message: &str) -> Result<Heard, String> {
+    let reply = Json::parse(message, true)?;
+    let reply = reply.object();
+    let params = reply.object("parameters");
+    let notes = params.map_or_else(Vec::new, |p| p.strs("notes"));
+    let reason = || {
+        params
+            .and_then(|p| p.str("reason"))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    if let Some(error) = reply.str("error") {
+        let name = error.strip_prefix(LOGIN).and_then(|e| e.strip_prefix('.'));
+        return Ok(match name {
+            Some("Wrong") => Heard::Wrong { notes },
+            Some("NotNow") => Heard::NotNow { notes },
+            Some("SessionFailed") => Heard::SessionFailed { reason: reason() },
+            _ => Heard::Failed {
+                reason: format!("{error}: {}", reason()),
+            },
+        });
+    }
+    match params.and_then(|p| p.str("state")) {
+        Some("ask") => Ok(Heard::Ask {
+            secret: params.and_then(|p| p.bool("secret")).unwrap_or(true),
+            text: params
+                .and_then(|p| p.str("text"))
+                .unwrap_or_default()
+                .to_owned(),
+            notes,
+        }),
+        Some("signedIn") => Ok(Heard::SignedIn),
+        other => Err(format!("an answer it does not know: {other:?}")),
+    }
+}
+
+/// `heard` with the notes not shown yet before its own.
+fn with_unseen(unseen: &mut Vec<String>, heard: Heard) -> Heard {
+    let earlier = std::mem::take(unseen);
+    let joined = |notes: Vec<String>| earlier.iter().cloned().chain(notes).collect();
+    match heard {
+        Heard::Ask {
+            secret,
+            text,
+            notes,
+        } => Heard::Ask {
+            secret,
+            text,
+            notes: joined(notes),
+        },
+        Heard::Wrong { notes } => Heard::Wrong {
+            notes: joined(notes),
+        },
+        Heard::NotNow { notes } => Heard::NotNow {
+            notes: joined(notes),
+        },
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// pam_faillock's lock is said before the password is asked for and
+    /// answered at once: the refusal after it shows it.
+    #[test]
+    fn notes_before_an_answered_question_come_with_the_refusal() {
+        let mut unseen = vec![
+            "The account is locked due to 5 failed logins.".to_owned(),
+            "(1 minute left to unlock)".to_owned(),
+        ];
+        assert_eq!(
+            with_unseen(&mut unseen, Heard::Wrong { notes: vec![] }),
+            Heard::Wrong {
+                notes: vec![
+                    "The account is locked due to 5 failed logins.".into(),
+                    "(1 minute left to unlock)".into()
+                ]
+            }
+        );
+        assert!(unseen.is_empty());
+        assert_eq!(
+            with_unseen(&mut unseen, Heard::Wrong { notes: vec![] }),
+            Heard::Wrong { notes: vec![] }
+        );
+    }
+
+    #[test]
+    fn reads_what_the_conversation_says() {
+        assert_eq!(
+            parse(r#"{"parameters":{"state":"ask","secret":true,"text":"Password: ","notes":[]}}"#),
+            Ok(Heard::Ask {
+                secret: true,
+                text: "Password: ".into(),
+                notes: vec![]
+            })
+        );
+        assert_eq!(
+            parse(r#"{"parameters":{"state":"signedIn","notes":[]}}"#),
+            Ok(Heard::SignedIn)
+        );
+        assert_eq!(
+            parse(
+                r#"{"error":"io.beize.Login.Wrong","parameters":{"reason":"","notes":["locked"]}}"#
+            ),
+            Ok(Heard::Wrong {
+                notes: vec!["locked".into()]
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"error":"io.beize.Login.SessionFailed","parameters":{"reason":"x","notes":[]}}"#
+            ),
+            Ok(Heard::SessionFailed { reason: "x".into() })
+        );
+        assert!(parse(r#"{"parameters":{"state":"what"}}"#).is_err());
+    }
+}

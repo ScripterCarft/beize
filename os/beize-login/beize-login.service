@@ -1,0 +1,56 @@
+[Unit]
+Description=Beize's login: the greeter and the sessions (ADR 0036)
+Documentation=file:/usr/lib/beize/beize-login
+# It takes VT 1 from the console's login, as GDM does; the start without
+# the desktop (multi-user.target, ADR 0025) keeps that one.
+Conflicts=getty@tty1.service
+After=getty@tty1.service systemd-user-sessions.service systemd-logind.service
+Requires=beize-login-control.socket beize-login-session.socket
+After=beize-login-control.socket beize-login-session.socket
+# The greeter's conversations with PAM: only where the greeter can be, so
+# not in the start without the desktop.
+Wants=beize-login-auth.socket
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/beize/beize-login
+Sockets=beize-login-control.socket beize-login-session.socket
+# Without it no one gets to a desktop: back at once.
+Restart=always
+# Where each session is (shown, logging out), kept while it is not running:
+# the sessions run on when it restarts or is stopped (the console's login
+# taking over, an isolate); /run goes with the system
+# (os/beize-login/src/bin/beize-login/main.rs, PHASES).
+RuntimeDirectory=beize-login/sessions
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+# It switches VTs and holds the GPUs open; it starts units and switches
+# sessions on the system bus (root may, without polkit). Nothing else.
+CapabilityBoundingSet=CAP_SYS_TTY_CONFIG
+DevicePolicy=closed
+DeviceAllow=char-tty rw
+DeviceAllow=char-drm rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+
+[Install]
+WantedBy=graphical.target

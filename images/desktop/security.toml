@@ -21,6 +21,15 @@
 # udev's events as the device service, and of /dev the I²C buses, of which its
 # group opens the graphics cards' alone.
 "beize-brightness@.service" = 1.0
+# The login (ADR 0036): the supervisor, root without capabilities but
+# CAP_SYS_TTY_CONFIG, of /dev only the VTs and the GPUs; the greeter's
+# conversation with PAM, one per connection, with only CAP_DAC_READ_SEARCH
+# (/etc/shadow) and CAP_CHOWN (pam_faillock's counts), writing
+# only pam_faillock's counts; the greeter's login, which only runs
+# beize-session and sees /home and /run/user read-only (its manager's socket).
+"beize-login.service" = 1.3
+"beize-login-auth@.service" = 1.5
+"beize-greeter.service" = 1.1
 
 [user-exposure]
 # The compositor, in every user's service manager: what each app talks to
@@ -29,6 +38,9 @@
 # The shell (ADR 0028 §1): sandboxed like the compositor, without IP
 # sockets; the devices' chain comes from the device service (ADR 0035 §6.3).
 "beize-shell.service" = 0.7
+# The greeter's screen (ADR 0036), sandboxed like the shell, in the
+# greeter's service manager only.
+"beize-login-ui.service" = 0.7
 # Sound (ADR 0035), as their units come: what every app talks to (PipeWire's
 # and the PulseAudio protocol's sockets) and the session manager.
 "pipewire.service" = 7.4

@@ -1,0 +1,22 @@
+[package]
+name = "beize-login-ui"
+description = "Beize's greeter screen: the time, the account, its password (ADR 0036)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+beize-ui = { path = "../beize-ui" }
+# The greeter's socket and the range of persons' accounts.
+beize-login = { path = "../beize-login" }
+beize-varlink = { path = "../beize-varlink" }
+# The local time (localtime_r) and the accounts (getpwent_r).
+libc = "0.2"
+tracing = "0.1"
+# The password overwritten when it goes (ADR 0031), as Beize UI's field.
+zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

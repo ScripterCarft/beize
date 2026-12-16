@@ -49,6 +49,7 @@ type SignalHandler = unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_voi
 unsafe extern "C" {
     fn sd_pid_get_session(pid: c_int, session: *mut *mut c_char) -> c_int;
     fn sd_session_get_seat(session: *const c_char, seat: *mut *mut c_char) -> c_int;
+    fn sd_session_get_class(session: *const c_char, class: *mut *mut c_char) -> c_int;
 
     fn sd_bus_new(ret: *mut *mut c_void) -> c_int;
     fn sd_bus_set_address(bus: *mut c_void, address: *const c_char) -> c_int;
@@ -163,6 +164,20 @@ pub fn seat(session: &str) -> Result<String, String> {
     }
     // SAFETY: allocated by sd_session_get_seat.
     unsafe { take(seat) }.ok_or_else(|| "no seat".into())
+}
+
+/// The class of `session` at logind: `user` for a person's, `greeter` for
+/// the greeter's (ADR 0036).
+pub fn class(session: &str) -> Result<String, String> {
+    let session = c(session)?;
+    let mut class = ptr::null_mut();
+    // SAFETY: NUL-terminated id, valid out pointer; the result is ours.
+    let r = unsafe { sd_session_get_class(session.as_ptr(), &mut class) };
+    if r < 0 {
+        return Err(errno(r));
+    }
+    // SAFETY: allocated by sd_session_get_class.
+    unsafe { take(class) }.ok_or_else(|| "no class".into())
 }
 
 /// A D-Bus address with `path` escaped as systemd's bus_address_escape does.
@@ -353,6 +368,11 @@ impl Manager {
     /// job ends, [`Watcher::started`] hears.
     pub fn start(&self, unit: &str) -> Result<CString, String> {
         self.call_path("StartUnit", &[Value::str(unit), Value::str("replace")])
+    }
+
+    /// Clears every unit's failed state and start limit (ResetFailed).
+    pub fn reset_failed(&self) -> Result<(), String> {
+        self.call("ResetFailed", &[]).map(drop)
     }
 
     pub fn stop(&self, unit: &str) -> Result<(), String> {

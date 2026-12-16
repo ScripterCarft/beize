@@ -1,0 +1,9 @@
+# The greeter's own session (ADR 0036 §1.3): of class greeter at logind,
+# for the system user beize-greeter, which has no password.
+auth      required    pam_deny.so
+account   required    pam_unix.so
+password  required    pam_deny.so
+
+session   required    pam_loginuid.so
+session   required    pam_limits.so
+session   required    pam_systemd.so

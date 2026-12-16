@@ -1,0 +1,57 @@
+# Beize's login (os/beize-login, ADR 0036): the supervisor of the greeter
+# and the sessions, the greeter's conversation with PAM, their units,
+# sockets and PAM stacks, the greeter's user. The greeter's screen is
+# built with Beize UI (recipes/beize-ui.toml).
+#
+# libpam is loaded at run time (dlopen): the build container has no
+# libpam.so to link against, the image has libpam.so.0 (linux-pam).
+name = "beize-login"
+version = "0.1.0"
+stage = "target"
+# libgcc_s for Rust's unwinding; libsystemd (sd-bus, sd-json).
+deps = ["gcc", "glibc", "gcc-runtime", "systemd", "linux-pam"]
+repo = ["os/beize-login", "os/beize-varlink", "os/beize-systemd", "os/beize-accounts", "Cargo.toml", "Cargo.lock"]
+
+[build]
+script = '''
+"$CARGO" fetch --locked --manifest-path "$REPO/Cargo.toml"
+MAKEFLAGS="$JOBSERVER" "$CARGO" build --offline --locked --release --manifest-path "$REPO/Cargo.toml" \
+  -p beize-login --target x86_64-unknown-linux-gnu
+for program in beize-login beize-login-auth; do
+  install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/$program" \
+    "$PKG/usr/lib/beize/$program"
+done
+for unit in beize-login.service beize-login-control.socket beize-login-session.socket \
+    beize-login-auth.socket beize-login-auth@.service beize-greeter.service; do
+  install -D -m 644 "$REPO/os/beize-login/$unit" "$PKG/usr/lib/systemd/system/$unit"
+done
+for stack in beize-login beize-session beize-greeter; do
+  install -D -m 644 "$REPO/os/beize-login/pam/$stack" "$PKG/usr/lib/pam.d/$stack"
+done
+install -D -m 644 "$REPO/os/beize-login/beize-login.sysusers" "$PKG/usr/lib/sysusers.d/beize-login.conf"
+install -D -m 644 "$REPO/os/beize-login/beize-login.tmpfiles" "$PKG/usr/lib/tmpfiles.d/beize-login.conf"
+install -D -m 644 "$REPO/os/beize-login/beize-login.logind.conf" \
+  "$PKG/usr/lib/systemd/logind.conf.d/beize-login.conf"
+'''
+
+[sbom]
+# Beize's own code (LICENSE).
+license = "MPL-2.0"
+
+[files]
+image = [
+  "usr/lib/beize/beize-login",
+  "usr/lib/beize/beize-login-auth",
+  "usr/lib/systemd/system/beize-login.service",
+  "usr/lib/systemd/system/beize-login-control.socket",
+  "usr/lib/systemd/system/beize-login-session.socket",
+  "usr/lib/systemd/system/beize-login-auth.socket",
+  "usr/lib/systemd/system/beize-login-auth@.service",
+  "usr/lib/systemd/system/beize-greeter.service",
+  "usr/lib/pam.d/beize-login",
+  "usr/lib/pam.d/beize-session",
+  "usr/lib/pam.d/beize-greeter",
+  "usr/lib/sysusers.d/beize-login.conf",
+  "usr/lib/tmpfiles.d/beize-login.conf",
+  "usr/lib/systemd/logind.conf.d/beize-login.conf",
+]

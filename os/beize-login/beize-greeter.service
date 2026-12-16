@@ -1,0 +1,58 @@
+[Unit]
+Description=Beize's greeter (ADR 0036)
+Documentation=file:/usr/lib/beize/beize-login
+After=systemd-user-sessions.service systemd-logind.service
+# Going down, the supervisor stops first (the order of stopping is that of
+# starting, reversed): it never starts the greeter for a system on its way
+# out. The sessions' units say the same (main.rs, `start_session`).
+Before=beize-login.service
+# Four tries in half a minute; then beize-login lets the console's login
+# take VT 1 (os/beize-login/src/bin/beize-login/main.rs, `greeter_failed`).
+StartLimitIntervalSec=30
+StartLimitBurst=4
+
+[Service]
+# A login like any other, of class greeter on VT 1 (as GDM's
+# gdm-launch-environment): pam_systemd opens it at logind with these
+# variables, and logind starts the greeter's own service manager, in which
+# beize-session starts the compositor and the greeter's screen.
+User=beize-greeter
+PAMName=beize-greeter
+TTYPath=/dev/tty1
+Environment=XDG_SESSION_CLASS=greeter XDG_SESSION_TYPE=wayland XDG_SEAT=seat0 XDG_VTNR=1
+ExecStart=/usr/bin/beize-session
+StandardOutput=journal
+StandardError=journal
+# Back if it ends while it is wanted; beize-login stops it on purpose.
+Restart=always
+RestartSec=1
+RestartSteps=3
+RestartMaxDelaySec=5
+# Here runs beize-session alone, which asks the greeter's service manager
+# for its target and waits (the compositor and the greeter's screen run
+# there, each in its own sandbox): it needs the user's bus and nothing
+# else. PAM's session opens before the sandbox closes (systemd's
+# exec-invoke), and what runs in the session's manager does not inherit it.
+ProtectSystem=strict
+# Read-only, not hidden: the user's manager listens in /run/user.
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077

@@ -5,6 +5,10 @@ Documentation=file:/usr/lib/beize/beize-compositor
 # §6), which gives the session's id (libseat) through the environment.
 RefuseManualStart=yes
 PartOf=beize-session.target
+# In the greeter's session it is part of the greeter's screen (ADR 0036):
+# stopped with it, or beize-session would wait for it until systemd's stop
+# timeout ran out, and every shutdown with it.
+PartOf=beize-greeter.target
 
 [Service]
 # When it ends, the session ends with it (no restart), as macOS logs out
@@ -13,6 +17,14 @@ PartOf=beize-session.target
 # connected, it waits for one, as long as it takes (no start timeout).
 Type=notify
 TimeoutStartSec=infinity
+# A compositor that hangs is ended (os/beize-compositor/src/main.rs,
+# `watchdog`): its loop says it runs every 10 s; 20 s of silence is a hang,
+# not a slow frame (the slowest, lavapipe's first shaders, take ~1 s).
+WatchdogSec=20
+# Then SIGABRT (a core dump says where it hung), and if it does not end –
+# a process stopped or stuck in the kernel – SIGKILL after 5 s, not the
+# default 90 s: the person waits for the greeter meanwhile.
+TimeoutAbortSec=5
 ExecStart=/usr/lib/beize/beize-compositor
 # Each buffer a client shares (dmabuf) and each client's connection is an
 # open file: systemd's soft limit of 1024 (select(2)'s) ran out with one

@@ -1,0 +1,4 @@
+# The greeter's own user (ADR 0036): no password, no rights, a home for
+# its compositor's caches. `u`, not `u!`: a fully locked account expires,
+# and PAM's account check would refuse the greeter's session.
+u beize-greeter - "Beize's greeter" /var/lib/beize-greeter /usr/bin/nologin

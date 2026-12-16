@@ -15,6 +15,7 @@ impl State {
                 gpu.resume()?;
                 // The screens may have changed meanwhile.
                 self.rescan();
+                self.shown_again = true;
             }
             None => self.start()?,
         }
@@ -47,6 +48,10 @@ impl State {
                         .as_mut()
                         .and_then(|gpu| gpu.vblank(crtc, metadata.take()));
                     state.presented(time, sequence);
+                    // Back in front: this frame shows, the greeter may go.
+                    if std::mem::take(&mut state.shown_again) {
+                        crate::login::tell_shown();
+                    }
                     // `presented` took the frame that showed.
                     state.release_read();
                     state.frame_done(time);
@@ -208,6 +213,9 @@ impl State {
         }
         self.opening = Opening::fading(now);
         self.changed();
+        // The first frame that is not black: the greeter may go (ADR 0036
+        // §1.4).
+        crate::login::tell_shown();
     }
 
     /// The shell's connection ended, after it was `ready` or before. A

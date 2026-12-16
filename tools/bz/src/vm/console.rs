@@ -974,7 +974,11 @@ pub(super) fn strip_ansi(line: &str) -> String {
                     break;
                 }
             }
-        } else if c == '\u{1b}' && chars.peek() == Some(&']') {
+        } else if c == '\u{1b}' && matches!(chars.peek(), Some(']' | 'P' | '_' | '^' | 'X')) {
+            // OSC, and the strings of DCS, APC, PM and SOS: up to ST (or
+            // BEL). systemd asks the terminal its name with a DCS
+            // (XTGETTCAP, `ESC P + q …`) after a daemon-reexec, in front of
+            // whatever the shell prints next.
             chars.next();
             while let Some(c) = chars.next() {
                 if c == '\u{7}' || (c == '\u{1b}' && chars.next_if_eq(&'\\').is_some()) {
@@ -1022,6 +1026,11 @@ mod tests {
         let line =
             "\u{1b}]3008;end=ab\u{1b}\\BZ-DEBUG-rc0 \u{1b}[1;31mred\u{1b}[0m \u{1b}]2;title\u{7}x";
         assert_eq!(strip_ansi(line), "BZ-DEBUG-rc0 red x");
+        // systemd's question for the terminal's name, before a marker.
+        assert_eq!(
+            strip_ansi("\u{1b}P+q6E616D65\u{1b}\\BZ-DEBUG-59"),
+            "BZ-DEBUG-59"
+        );
     }
 
     #[test]

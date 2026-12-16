@@ -8,7 +8,7 @@
 //! audio thread runs in real time, granted by rtkit, while its process may
 //! not raise itself to real time (no blanket limits, `-Drlimits-install=false`).
 //!
-//! The owner signs in on tty1 at the keyboard and starts the desktop: logind
+//! The owner signs in at the greeter (ADR 0036) and the desktop starts: logind
 //! gives the sound devices to the active session at the seat (uaccess), and
 //! polkit grants rtkit's real time by the user's display session – not to
 //! the serial console's login; both share the owner's service manager.
@@ -50,9 +50,6 @@
 //!
 //! Last, Wi-Fi and Bluetooth switched off in the control center stay off
 //! across a restart (rfkill, `radio::switch_off`, `radio::restored`).
-
-use std::thread;
-use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 
@@ -134,7 +131,7 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
     // for networkd (`networkd_goes`), to release
     // the sound card's driver, and to bind it again; and powering off for
     // the file system's error, the restart – the serial console's session is not the seat's active
-    // one (the desktop on tty1 is), and logind's power-off asks such a
+    // one (the desktop's session is), and logind's power-off asks such a
     // session for an administrator.
     let shell = Shell::boot(
         &machine,
@@ -244,7 +241,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // The GPU drops the compositor's device as the desktop comes up: it
     // goes on drawing on a new one, as all that follows shows.
     shell.capture("systemctl --user set-environment BEIZE_LOSE_DEVICE=30")?;
-    sign_in_on_tty1(shell, qmp)?;
+    sign_in_at_greeter(shell, qmp)?;
     wait_for_compositor_line(shell, "drawing goes on, on a new Vulkan device")?;
     let (_, lines) = shell.capture(
         "sleep 3; journalctl --user -b -u beize-compositor.service -o cat \
@@ -308,9 +305,14 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
     // An app asks through libpulse: pipewire-pulse answers, and WirePlumber
     // makes the card an output, the default one.
+    // Without one, which session holds the seat says why: the sound card
+    // is the active session's (uaccess).
     let (_, lines) = shell.capture(&format!(
         "for i in $(seq 300); do {PACTL} list short sinks 2>/dev/null | grep -q alsa_output. \
-         && break; sleep 0.2; done; {PACTL} info; {PACTL} list short sinks"
+         && break; sleep 0.2; done; {PACTL} info; {PACTL} list short sinks; \
+         {PACTL} list short sinks | grep -q alsa_output. \
+         || {{ loginctl list-sessions --no-legend; \
+         journalctl -b -u beize-login.service -o short-monotonic --no-pager | tail -n 30; }}"
     ))?;
     ensure!(
         lines
@@ -402,8 +404,9 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "w() {{ journalctl -b -p warning -o cat --no-hostname \"$@\"; }}; \
          {{ w _SYSTEMD_USER_UNIT=pipewire.service + _SYSTEMD_USER_UNIT=pipewire-pulse.service \
          + _SYSTEMD_USER_UNIT=wireplumber.service {units}; \
-         w --until=@$(sed -n 1p {LOST_KEY_TIMES}) _SYSTEMD_UNIT=bluetooth.service; \
-         w --since=@$(sed -n 2p {LOST_KEY_TIMES}) _SYSTEMD_UNIT=bluetooth.service; }} \
+         b() {{ w _SYSTEMD_UNIT=bluetooth.service \"$@\"; }}; \
+         b | head -n -$(b --after-cursor=\"$(sed -n 1p {LOST_KEY_TIMES})\" | wc -l); \
+         b --after-cursor=\"$(sed -n 2p {LOST_KEY_TIMES})\"; }} \
          | sed 's/^/BEIZE-WARNING /'"
     ))?;
     let warnings: Vec<&String> = lines
@@ -935,7 +938,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     const ANEW: &str = "Bluetooth: pairing beize anew, it lost Beize's key";
     // btvirt's controllers always give 000000 (`btdev.c`).
     const ASKED: &str = "Bluetooth dialog: confirm 000000";
-    shell.capture(&format!("date +%s.%N > {LOST_KEY_TIMES}"))?;
+    shell.capture(&format!("{JOURNAL_HERE} > {LOST_KEY_TIMES}"))?;
     let readies = shell
         .capture(&format!(
             "journalctl --user -b -u {PEER_UNIT} -o cat | grep -c '^BEIZE-PEER ready'"
@@ -1022,7 +1025,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
     // The failures it was made for warn in bluetoothd's journal: the
     // check for warnings at the end leaves this out.
-    shell.capture(&format!("date +%s.%N >> {LOST_KEY_TIMES}"))?;
+    shell.capture(&format!("{JOURNAL_HERE} >> {LOST_KEY_TIMES}"))?;
     say!(
         "  ok: with another key than the other side's, one press paired it anew and connected \
          it: {said}"
@@ -1032,6 +1035,12 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
 /// When `lost_key` began and ended, a line each.
 const LOST_KEY_TIMES: &str = "/tmp/beize-lost-key";
+
+/// The journal's place now, its cursor: what came after is after it, by
+/// the journal's order – a time would not do, the guest's clock jumps when
+/// NTP first sets it (seconds, back or ahead, ~2 min after the boot).
+pub(super) const JOURNAL_HERE: &str =
+    "journalctl -n0 --show-cursor -q | sed -n 's/^-- cursor: //p'";
 
 /// Bluetooth in the shell: hci1 found, paired with the same code on both
 /// sides, trusted and connected; switched off and on with the tile's button.
@@ -1411,30 +1420,48 @@ fn devices_said(shell: &Shell, parts: &[&str]) -> Result<Vec<String>> {
     Ok(line.split(", ").map(str::to_owned).collect())
 }
 
-/// The owner signs in on tty1 at the keyboard and starts the desktop, as in
-/// front of the computer; done once that session is the user's display.
-/// polkit judges what runs outside any session – PipeWire in the owner's
-/// service manager – by that session (sd_uid_get_display), and rtkit asks
-/// polkit. The serial console signed in first; logind elects tty1 once
-/// beize-session makes it a Wayland session (as in the desktop test).
-pub(super) fn sign_in_on_tty1(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
-    // Each line when the console has had time to ask: the password prompt
-    // discards keys typed ahead of it (as the desktop test types).
-    for (typed, pause) in [(SMOKE_USER, 1), (SMOKE_PASSWORD, 2), ("beize-session", 0)] {
-        keys(qmp, &german_presses(typed)?)?;
-        thread::sleep(Duration::from_secs(pause));
-    }
+/// The owner signs in at the greeter (ADR 0036) at the keyboard, as in
+/// front of the computer: the password into the field that waits for it,
+/// Return; done once that session is the user's display. polkit judges
+/// what runs outside any session – PipeWire in the owner's service manager
+/// – by that session (sd_uid_get_display), and rtkit asks polkit. The
+/// serial console signed in first; logind elects the greeter's session
+/// since it is a Wayland session from the start.
+pub(super) fn sign_in_at_greeter(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    wait_for_login_status(shell, "the greeter shows")?;
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
     let (_, lines) = shell.capture(
-        "display() { d=$(loginctl show-user $(id -u) -P Display); \
-         [ \"$(loginctl show-session \"$d\" -P TTY)\" = tty1 ] && echo \"$d\"; }; \
-         for i in $(seq 300); do s=$(display); [ -n \"$s\" ] && break; sleep 0.2; done; \
-         loginctl show-session \"$s\" -p Active -p Name -p Seat -p Type",
+        "s=$(loginctl show-user $(id -u) -P Display); \
+         loginctl show-session \"$s\" -p Active -p Name -p Seat -p Type -p VTNr",
     )?;
     for wanted in ["Active=yes", "Name=smoke", "Seat=seat0", "Type=wayland"] {
         ensure!(
             lines.iter().any(|l| l == wanted),
-            "the desktop on tty1 is not the user's display session with {wanted}: {lines:?}"
+            "the desktop is not the user's display session with {wanted}: {lines:?}"
         );
     }
+    // A VT of its own, not the greeter's (ADR 0036 §1.3).
+    ensure!(
+        lines
+            .iter()
+            .filter_map(|l| l.strip_prefix("VTNr="))
+            .any(|vt| vt.parse::<u32>().is_ok_and(|vt| vt >= 2)),
+        "the session has no VT of its own: {lines:?}"
+    );
+    Ok(())
+}
+
+/// Waits until beize-login says `wanted` (its unit's status, which anyone
+/// may read), for up to a minute.
+pub(super) fn wait_for_login_status(shell: &Shell, wanted: &str) -> Result<()> {
+    let (_, lines) = shell.capture(&format!(
+        "for i in $(seq 300); do s=$(systemctl show -P StatusText beize-login.service); \
+         [ \"$s\" = \"{wanted}\" ] && break; sleep 0.2; done; echo \"BEIZE-STATUS $s\""
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == &format!("BEIZE-STATUS {wanted}")),
+        "beize-login did not say \"{wanted}\": {lines:?}"
+    );
     Ok(())
 }

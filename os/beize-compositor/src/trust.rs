@@ -1,6 +1,9 @@
 //! Which client is Beize's shell (ADR 0028 §1): only it may draw panels
 //! (wlr-layer-shell) – no app gets to lay itself over the desktop.
 //!
+//! In the greeter's session the greeter's screen stands in for the shell
+//! (ADR 0036 §1.3), known the same way by its own unit.
+//!
 //! The shell is known by its unit, as xdg-desktop-portal knows a host app
 //! by its `app-<id>@` unit: the process at the other end of the socket
 //! runs in the cgroup of `beize-shell.service`, which sits next to the
@@ -23,9 +26,6 @@ use std::path::PathBuf;
 use rustix::ioctl::{Updater, ioctl, opcode};
 
 use crate::error::{Context, Result, error};
-
-/// The shell's unit, next to the compositor's (ADR 0028 §1).
-const SHELL_UNIT: &str = "beize-shell.service";
 
 /// `SOL_SOCKET`, `SO_PEERPIDFD` (asm-generic/socket.h, Linux 6.5).
 const SOL_SOCKET: c_int = 1;
@@ -132,7 +132,7 @@ fn shell_cgroup() -> Result<PathBuf> {
         .context("the compositor's cgroup has no parent")?;
     Ok(PathBuf::from("/sys/fs/cgroup")
         .join(slice.strip_prefix("/").unwrap_or(slice))
-        .join(SHELL_UNIT))
+        .join(crate::login::shell_unit()))
 }
 
 #[cfg(test)]

@@ -1,0 +1,13 @@
+# A session Beize's greeter opens (ADR 0036 §1.3), through a transient
+# unit's PAMName=: beize-login-auth checked the password already, so no
+# authentication here (systemd only asks for credentials, which fails
+# harmlessly).
+auth      required    pam_deny.so
+account   required    pam_nologin.so
+account   include     system-auth
+password  required    pam_deny.so
+
+session   required    pam_loginuid.so
+session   optional    pam_keyinit.so force revoke
+session   include     system-auth
+session   required    pam_systemd.so

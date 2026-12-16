@@ -53,6 +53,7 @@ unsafe extern "C" {
         install_callback: Option<MessageHandler>,
         userdata: *mut c_void,
     ) -> c_int;
+    fn sd_bus_slot_unref(slot: *mut c_void) -> *mut c_void;
     fn sd_bus_match_signal(
         bus: *mut c_void,
         slot: *mut *mut c_void,
@@ -990,7 +991,7 @@ impl Bus {
     }
 
     /// Delivers the signals that match as [`Event::Signal`]; `None` matches
-    /// any.
+    /// any. For as long as the bus lives.
     pub fn match_signal(
         &mut self,
         sender: Option<&str>,
@@ -998,16 +999,44 @@ impl Bus {
         interface: Option<&str>,
         member: Option<&str>,
     ) -> Result<(), String> {
+        self.signal_match(sender, path, interface, member, None)
+    }
+
+    /// As `match_signal`, for as long as the [`Match`] is kept: dropped, the
+    /// broker forgets the rule – one for each of many short-lived objects
+    /// (a unit) does not pile up.
+    pub fn follow_signal(
+        &mut self,
+        sender: Option<&str>,
+        path: Option<&str>,
+        interface: Option<&str>,
+        member: Option<&str>,
+    ) -> Result<Match, String> {
+        let mut slot = ptr::null_mut();
+        self.signal_match(sender, path, interface, member, Some(&mut slot))?;
+        Ok(Match(slot))
+    }
+
+    fn signal_match(
+        &mut self,
+        sender: Option<&str>,
+        path: Option<&str>,
+        interface: Option<&str>,
+        member: Option<&str>,
+        slot: Option<&mut *mut c_void>,
+    ) -> Result<(), String> {
         let owned = |s: Option<&str>| s.map(c).transpose();
         let (sender, path) = (owned(sender)?, owned(path)?);
         let (interface, member) = (owned(interface)?, owned(member)?);
         let p = |s: &Option<CString>| s.as_ref().map_or(ptr::null(), |s| s.as_ptr());
+        let slot = slot.map_or(ptr::null_mut(), |slot| slot as *mut *mut c_void);
         // SAFETY: an open bus; NUL-terminated strings or null; a floating
-        // slot whose callback reaches the inbox (as in `call_async`).
+        // slot (null) or one the caller owns (a `Match`), whose callback
+        // reaches the inbox (as in `call_async`).
         let r = unsafe {
             sd_bus_match_signal(
                 self.bus,
-                ptr::null_mut(),
+                slot,
                 p(&sender),
                 p(&path),
                 p(&interface),
@@ -1153,6 +1182,18 @@ impl Drop for Bus {
             sd_bus_flush_close_unref(self.bus);
             drop(Box::from_raw(self.inbox));
         }
+    }
+}
+
+/// A signal match a caller owns ([`Bus::follow_signal`]): dropped, it ends.
+/// It holds a reference to its bus (sd-bus), so it may outlive the `Bus`;
+/// its callback then never runs again, as nothing processes the bus.
+pub struct Match(*mut c_void);
+
+impl Drop for Match {
+    fn drop(&mut self) {
+        // SAFETY: the slot sd_bus_match_signal gave, ours alone.
+        unsafe { sd_bus_slot_unref(self.0) };
     }
 }
 

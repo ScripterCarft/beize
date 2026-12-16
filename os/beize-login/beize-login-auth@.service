@@ -1,0 +1,50 @@
+[Unit]
+Description=Beize's login: one conversation with PAM
+Documentation=file:/usr/lib/beize/beize-login-auth
+
+[Service]
+ExecStart=/usr/lib/beize/beize-login-auth
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+# PAM reads the accounts (root's own files) and counts failures in
+# /run/faillock (pam_faillock); it asks the supervisor on its socket.
+ReadWritePaths=/run/faillock
+ProtectSystem=strict
+ProtectHome=yes
+# Two rights, no more: pam_unix reads the hash itself (recipes/linux-pam.toml,
+# pam_unix-try-getspnam) – a person's from the privileged part of its
+# userdb record, which userdbd gives root; one in /etc/shadow (mode 0)
+# needs CAP_DAC_READ_SEARCH – and pam_faillock gives each account's count
+# to its owner (fchown, CAP_CHOWN). Never PrivateUsers=: root would be
+# 65534 to userdbd, which then leaves the hash out.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_CHOWN
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# pam_faillock's fchown, taken back out of @privileged.
+SystemCallFilter=@chown
+# A call the filter forbids fails (a PAM error) instead of killing the
+# conversation.
+SystemCallErrorNumber=EPERM
+# pam_faillock's count is the account's, writable by group root (mode
+# 0660, faillock.c open_tally): root writes it through the group once it
+# is no longer the owner. Created under 0077 it would be 0600 – no second
+# failure counted, the lock never coming.
+UMask=0007

@@ -438,6 +438,14 @@ impl State {
                 self.unblock(lift(hidden));
             }
             Ok(Frame::Deferred) => self.redraw = true,
+            // Another session came to the front between drawing and
+            // showing (`output::taken`): drawn anew once this one is back.
+            Ok(Frame::Taken) => {
+                info!("a frame was not shown: the screen went to another session");
+                // It reached the GPU: all it could have read.
+                self.hold_read(None);
+                self.redraw = true;
+            }
             Ok(Frame::Unchanged(mut shown)) => {
                 shown.states.extend(offscreen.states);
                 let (taken, hidden) = self.take_shown(&shown);

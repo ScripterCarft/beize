@@ -1,0 +1,15 @@
+[Unit]
+Description=Beize's greeter screen
+Documentation=file:/usr/bin/beize-session
+# Started by beize-session in the greeter's session (ADR 0036 §1.3): the
+# compositor, in front of it the greeter's screen in place of the shell. No
+# graphical-session.target: no app runs here.
+BindsTo=beize-compositor.service
+After=beize-compositor.service
+# Without its screen the greeter is no way in: should that fail for good
+# (its start limit), the greeter's session ends – and should that happen
+# again and again, the console's login takes VT 1 (beize-greeter.service's
+# start limit, os/beize-login). Its restarts in between leave the target
+# alone only because it restarts directly (RestartMode=direct there): a
+# normal restart passes through "failed", which stops what binds to it.
+BindsTo=beize-login-ui.service

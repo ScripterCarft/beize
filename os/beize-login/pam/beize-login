@@ -1,0 +1,24 @@
+# The password at Beize's greeter (ADR 0036 §1.2), asked by
+# beize-login-auth. A wrong one costs 2 s; five in a row lock the account
+# for a minute (pam_faillock), the lock screen's tries counting too.
+auth      required    pam_faildelay.so delay=2000000
+auth      required    pam_faillock.so preauth deny=5 unlock_time=60
+# pam_faillock(8)'s second form: pam_unix's own code is what the stack
+# says – a wrong password PAM_AUTH_ERR, the hash unreadable
+# PAM_AUTHINFO_UNAVAIL (beize-login-auth tells them apart, src/pam.rs
+# `verdict`). The first form (`sufficient pam_unix`) turns every failure
+# into PAM_PERM_DENIED. A hash that cannot be read is no try: it ends here,
+# not counted.
+auth      [success=1 authinfo_unavail=die default=bad] pam_unix.so
+auth      [default=die] pam_faillock.so authfail deny=5 unlock_time=60
+auth      sufficient  pam_faillock.so authsucc deny=5 unlock_time=60
+
+# No sign-in while the system goes down or is not ready for logins
+# (/run/nologin, systemd-user-sessions), as login's stack and GDM's.
+account   required    pam_nologin.so
+# A success clears the count.
+account   required    pam_faillock.so
+account   include     system-auth
+
+password  required    pam_deny.so
+session   required    pam_deny.so

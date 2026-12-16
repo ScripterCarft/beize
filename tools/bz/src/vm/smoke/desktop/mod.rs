@@ -1,5 +1,8 @@
-//! The desktop (ADR 0027 §6): the owner signs in on tty1 at the keyboard
-//! and types `beize-session`; the compositor runs as the owner in its
+//! The desktop (ADR 0027 §6): only the greeter (ADR 0036) talks to PAM;
+//! there wrong passwords keep it, five lock the account, the right one
+//! too, and it says so; no journal holds a password; a desktop that does
+//! not start leads back to it. Then the owner signs in at the greeter
+//! with the keyboard; the compositor runs as the owner in its
 //! sandbox, logind knows the session as a Wayland one. The shell (ADR 0028)
 //! runs in its own sandbox, the compositor knows it, and its menu bar lies
 //! along the top with the time, without a background of its own. The
@@ -44,20 +47,24 @@
 //! compositor sums its frames up. The VM checks that it works, not how fast
 //! (lavapipe): the hardware test measures that.
 //! Beize's mark opens the Beize menu on its glass (ADR 0028 §3), logind
-//! lets the session sleep, restart and shut down, tty1 being the user's
-//! display although the serial console signed in first; Escape closes it, and so
+//! lets the session sleep, restart and shut down, the desktop's session
+//! being the user's display although the serial console signed in first; Escape closes it, and so
 //! does a click elsewhere (the popup's grab), and its press on the control
 //! center's button opens that instead. The control center's light/dark tile
 //! switches the appearance, which the compositor keeps (§5, §6).
-//! Signing out stops the desktop with its shell and terminals and takes
-//! its environment back.
+//! Signing out brings the greeter back first and then stops the desktop
+//! with its shell and terminals and takes its environment back.
 //! Signed in again, with a short time: without input, the screen fades to
 //! black, and a key takes the fade back; a window with an idle inhibitor
 //! keeps it on; once that is gone, the screen fades and goes off – the
-//! CRTC off – and a key turns it on with the desktop.
+//! CRTC off – and a key turns it on with the desktop. systemd reloads and
+//! re-executes, and the desktop stays. The compositor crashes, and the
+//! greeter comes; signed in again, it hangs, and the watchdog brings the
+//! greeter. Last, a greeter that cannot start gives VT 1 to the console's
+//! login.
 //!
 //! The owner's shell on the serial console looks on: the same user, so the
-//! same service manager as the login on tty1.
+//! same service manager as the desktop's session.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -67,6 +74,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 
 use super::Installed;
+use super::sound::{JOURNAL_HERE, wait_for_login_status};
 use crate::paths::Paths;
 use crate::say;
 use crate::vm::console::{
@@ -82,6 +90,7 @@ mod frames;
 mod gallery;
 mod glass;
 mod image;
+mod login;
 mod menus;
 mod session;
 mod wait;
@@ -91,6 +100,7 @@ use self::auth::*;
 use self::frames::*;
 use self::glass::*;
 use self::image::*;
+use self::login::*;
 use self::menus::*;
 use self::session::*;
 use self::wait::*;
@@ -367,8 +377,10 @@ const IDLE_SECONDS: u64 = 3;
 const AFTER_TICK: u64 = 3;
 
 /// A failed check puts the session's journal into the console's log
-/// (`build/work/logs/boot`): the machine it leaves keeps none of it – two
-/// red runs on 27.10. could not be explained for that.
+/// (`build/work/logs/boot`, kept in `logs/failed`): the machine it leaves
+/// keeps none of it – two red runs on 27.10. could not be explained for
+/// that. The whole system's last lines too, the greeter's among them: on
+/// 16.12. a greeter that did not show left no trace in the rest.
 struct JournalOnFailure<'a> {
     shell: &'a Shell,
     passed: bool,
@@ -381,7 +393,11 @@ impl Drop for JournalOnFailure<'_> {
                 "journalctl --user -b -o short-monotonic --no-pager | grep -v ': pointer at ' \
                  | tail -n 600 | sed 's/^/BEIZE-USER-JOURNAL /'; \
                  journalctl -b -p warning -o short-monotonic --no-pager | tail -n 100 \
-                 | sed 's/^/BEIZE-WARNING /'",
+                 | sed 's/^/BEIZE-WARNING /'; \
+                 journalctl -b -u beize-login.service -o short-monotonic --no-pager \
+                 | tail -n 100 | sed 's/^/BEIZE-LOGIN /'; \
+                 journalctl -b -o short-monotonic --no-pager | grep -v ': pointer at ' \
+                 | tail -n 500 | sed 's/^/BEIZE-SYSTEM /'",
             );
         }
     }
@@ -419,13 +435,15 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: the test client is missing"
     );
-    // run0 asks for the owner's password: to unplug the screen before the
-    // login and plug it in after, to mount the test medium, four times in
-    // `screen_comes_back`, twice in `layout_follows` and once in
-    // `still_and_signed_out` (twice when a minute began meanwhile).
+    // run0 asks for the owner's password: in `greeter_refuses`, to unplug
+    // the screen before the login and plug it in after, to mount the test
+    // medium, four times in `screen_comes_back`, twice in `layout_follows`
+    // and once in `still_and_signed_out` (twice when a minute began
+    // meanwhile), in `reload_keeps_desktop`, `greeter_holds` and
+    // `console_takes_over`.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 11]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 16]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
@@ -435,6 +453,7 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     };
     let qmp = machine.qmp();
 
+    greeter_refuses(&shell, &qmp)?;
     sign_in(&shell, &machine, &qmp)?;
     screenshot_and_terminals(paths, &shell, &machine, &qmp)?;
     phases.done("boot and sign-in");
@@ -757,9 +776,16 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     layout_follows(&shell)?;
     phases.done("layout");
     still_and_signed_out(&shell, &qmp, screen)?;
+    again_and_again(&shell, &qmp, screen)?;
     phases.done("still and sign-out");
     screen_goes_off(&shell, &machine, &qmp)?;
     phases.done("screen off");
+    reload_keeps_desktop(&shell)?;
+    crash_shows_greeter(&shell)?;
+    hang_shows_greeter(&shell, &qmp)?;
+    greeter_holds(&shell)?;
+    console_takes_over(&shell)?;
+    phases.done("crash, hang and the console's login");
     journal.passed = true;
     drop(journal);
     shell.stop()?;

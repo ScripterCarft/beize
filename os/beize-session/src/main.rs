@@ -1,6 +1,7 @@
-//! `beize-session` – starts Beize's desktop from a login on the console
-//! (ADR 0027 §6), until Beize has its own login window. Run after signing
-//! in on tty1, it stays in the login session as gnome-session and
+//! `beize-session` – starts Beize's desktop in a login: the session
+//! beize-login opens once the greeter's password was right, or the
+//! greeter's own (ADR 0036), and a login on the console in the start
+//! without the desktop. It stays in the login session as gnome-session and
 //! startplasma do:
 //!
 //! 1. it tells the user's service manager about the session: its id for
@@ -8,7 +9,8 @@
 //!    compositor's socket for the apps the manager starts;
 //! 2. it starts `beize-session.target`, which runs
 //!    `beize-compositor.service` and binds systemd's
-//!    `graphical-session.target`;
+//!    `graphical-session.target` – in the greeter's session (class greeter)
+//!    `beize-greeter.target`, the compositor with the greeter's screen;
 //! 3. it waits: when the compositor ends, it takes the session's settings
 //!    back and returns to the shell; when the login ends (SIGHUP, SIGTERM),
 //!    it stops the desktop first.
@@ -21,6 +23,8 @@ use std::process::ExitCode;
 use beize_systemd::{self as systemd, Manager, UNIT, Watcher};
 
 const TARGET: &str = "beize-session.target";
+/// What the greeter's session starts instead (ADR 0036 §1.3).
+const GREETER_TARGET: &str = "beize-greeter.target";
 const COMPOSITOR: &str = "beize-compositor.service";
 /// The compositor's socket: a fixed name, as mutter's and KWin's, since
 /// each user has one compositor (beize-compositor binds the same).
@@ -51,9 +55,14 @@ fn run() -> Result<(), String> {
     systemd::seat(&session).map_err(|e| {
         format!("the session has no seat ({e}): start the desktop at the computer itself")
     })?;
+    // The greeter's session gets the greeter, every other the desktop.
+    let wanted = match systemd::class(&session) {
+        Ok(class) if class == "greeter" => GREETER_TARGET,
+        _ => TARGET,
+    };
     let manager = Manager::connect().map_err(at("connecting to the user's service manager"))?;
     let target = manager
-        .unit_path(TARGET)
+        .unit_path(wanted)
         .map_err(at("loading the target"))?;
     let state = manager
         .property(&target, UNIT, "ActiveState")
@@ -72,15 +81,26 @@ fn run() -> Result<(), String> {
         return Err("the desktop already runs, in another login".into());
     }
 
+    // A login starts afresh: the service manager outlives logins (logind
+    // keeps it a while, UserStopDelaySec=), and with it the units' start
+    // limits – the greeter's screen, the compositor and the shell would
+    // count the starts of earlier logins and refuse after a few quick ones
+    // (16.12.). What counts is this login's own failures.
+    if let Err(e) = manager.reset_failed() {
+        eprintln!("beize-session: clearing the earlier logins' failures: {e}");
+    }
     let environment = environment(&session);
     manager
         .set_environment(&environment)
         .map_err(at("setting the session's environment"))?;
     // Watched is the compositor, not the target: the target is ordered
     // after it, so on stopping it goes down first, and the compositor last.
-    let mut desktop = Desktop::default();
+    let mut desktop = Desktop {
+        target: wanted,
+        ..Desktop::default()
+    };
     let watched = manager.watch(&compositor, &mut desktop, |manager| {
-        manager.start(TARGET).map_err(at("starting the target"))
+        manager.start(wanted).map_err(at("starting the target"))
     });
     // The settings belong to this login only.
     let names = environment
@@ -95,19 +115,24 @@ fn run() -> Result<(), String> {
     if let Some(e) = desktop.error {
         return Err(e);
     }
+    // Asked to stop, it stopped: no failure, however far the desktop had
+    // come – the greeter is stopped so once a desktop shows, maybe before
+    // its own showed (ADR 0036 §1.4), and a failure there would count
+    // towards the console's login taking over.
+    if desktop.stopping {
+        return Ok(());
+    }
     let journal = format!("see `journalctl --user -u {COMPOSITOR}`");
     if !desktop.started {
         return Err(format!("the desktop did not start; {journal}"));
     }
-    if !desktop.stopping {
-        let result = manager
-            .property(&compositor, "org.freedesktop.systemd1.Service", "Result")
-            .map_err(at("how the compositor ended"))?;
-        if result != "success" {
-            return Err(format!(
-                "the compositor ended with an error ({result}); {journal}"
-            ));
-        }
+    let result = manager
+        .property(&compositor, "org.freedesktop.systemd1.Service", "Result")
+        .map_err(at("how the compositor ended"))?;
+    if result != "success" {
+        return Err(format!(
+            "the compositor ended with an error ({result}); {journal}"
+        ));
     }
     Ok(())
 }
@@ -130,6 +155,8 @@ fn environment(session: &str) -> Vec<String> {
 /// the compositor's state.
 #[derive(Default)]
 struct Desktop {
+    /// `beize-session.target` or the greeter's.
+    target: &'static str,
     /// The start job is done: the compositor is ready.
     started: bool,
     /// The login ends, the desktop is being stopped.
@@ -156,7 +183,7 @@ impl Watcher for Desktop {
             return true;
         }
         self.stopping = true;
-        match manager.stop(TARGET) {
+        match manager.stop(self.target) {
             Ok(()) => true,
             Err(e) => {
                 self.error = Some(format!("stopping the desktop: {e}"));

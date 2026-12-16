@@ -24,6 +24,11 @@ os-release. Beides sind Varianten eines Baus, keine Forks.
 
 - **Zwei Varianten eines Baus: `base` und `desktop`.** Gleicher Commit, gleiche Rezepte,
   gleiche Versionsnummer. `desktop` ist `base` plus Ergänzungen – nie weniger, nie anders.
+  Eine Ausnahme, mit Namen: Was der Desktop *verdrängt*, läuft in seinem Start nicht. Die
+  Anmeldung des Desktops nimmt VT 1 von der Konsolen-Anmeldung (ADR 0036 §7), wie GDM es tut, durch
+  einen Konflikt der Units. In `running-units.txt` steht das als `!getty@tty1.service`, nur
+  erlaubt für eine Unit, die eine frühere Schicht nennt (`bz`, `variant.rs`). Im Image bleibt
+  alles der Basis, und der Start ohne Desktop läuft sie unverändert.
 - **Abhängigkeiten nur Desktop → Basis.** Kein Paket der Basis hängt von einem Paket des
   Desktops ab. Der Desktop spricht mit der Basis nur über deren Schnittstellen
   (Varlink/D-Bus, wie heute `beize-accountsd` und `beize-updated`); braucht er etwas Neues

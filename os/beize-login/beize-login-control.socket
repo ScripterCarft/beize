@@ -1,0 +1,19 @@
+[Unit]
+Description=Beize's login: opening sessions (root only)
+Documentation=file:/usr/lib/beize/beize-login
+# Not part of the supervisor: while it restarts (an update, a crash), the
+# socket stays and what connects waits in its backlog – a compositor's
+# Ready, a shell's Logout, the greeter's PAM – instead of failing and being
+# lost. Only the console's login taking VT 1 (the greeter could not start)
+# ends it, as it ends the supervisor: then no connection may start that
+# again, which would end the console's login.
+Conflicts=getty@tty1.service
+
+[Socket]
+# Its own directory, which only root writes: a socket there is the
+# supervisor's. /run/beize is root's only (the recovery key on first boot).
+ListenStream=/run/beize-login/control
+DirectoryMode=0755
+SocketMode=0600
+FileDescriptorName=control
+Service=beize-login.service

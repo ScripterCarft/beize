@@ -566,6 +566,26 @@ pub enum Frame {
     Unchanged(RenderElementStates),
     /// The last frame is not on the screen yet; the next follows it.
     Deferred,
+    /// The screen was taken meanwhile: another session came to the front
+    /// (`taken`). Not shown, and not tried again – the session draws anew
+    /// once it is back.
+    Taken,
+}
+
+/// The kernel refused a commit because this compositor is no longer the
+/// GPU's master: logind took the screen for another session (a VT switch)
+/// between the frame's start and its commit, and says so (PauseDevice)
+/// only after (smithay too counts it as a temporary failure,
+/// `SwapBuffersError::TemporaryFailure`). No failure, but a race no
+/// compositor can close: the master goes in the kernel, the news comes over
+/// the bus.
+fn taken(e: &smithay::backend::drm::DrmError) -> bool {
+    use smithay::backend::drm::DrmError;
+    match e {
+        DrmError::DeviceInactive => true,
+        DrmError::Access(access) => access.source.kind() == std::io::ErrorKind::PermissionDenied,
+        _ => false,
+    }
 }
 
 /// One screen of the GPU (`gpu`), which lends it its renderer.
@@ -948,13 +968,16 @@ where
                 + spent.end
                 + spent.queue,
         );
-        if self.modeset {
-            self.surface
-                .commit(planes, true)
-                .context("setting the mode")?;
-            self.modeset = false;
+        let committed = if self.modeset {
+            self.surface.commit(planes, true)
         } else {
-            self.surface.page_flip(planes, true).context("page flip")?;
+            self.surface.page_flip(planes, true)
+        };
+        match committed {
+            Ok(()) => self.modeset = false,
+            Err(e) if taken(&e) => return Ok(Frame::Taken),
+            Err(e) if self.modeset => return Err(e).context("setting the mode"),
+            Err(e) => return Err(e).context("page flip"),
         }
         if let Some(plane) = &mut self.cursor {
             plane.committed();

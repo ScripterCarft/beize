@@ -15,8 +15,9 @@ MAKEFLAGS="$JOBSERVER" "$CARGO" build --offline --locked --release --manifest-pa
   -p beize-session --target x86_64-unknown-linux-gnu
 install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-session" \
   "$PKG/usr/bin/beize-session"
-install -D -m 644 "$REPO/os/beize-session/beize-session.target" \
-  "$PKG/usr/lib/systemd/user/beize-session.target"
+for target in beize-session.target beize-greeter.target; do
+  install -D -m 644 "$REPO/os/beize-session/$target" "$PKG/usr/lib/systemd/user/$target"
+done
 '''
 
 [sbom]
@@ -27,4 +28,5 @@ license = "MPL-2.0"
 image = [
   "usr/bin/beize-session",
   "usr/lib/systemd/user/beize-session.target",
+  "usr/lib/systemd/user/beize-greeter.target",
 ]

@@ -1,0 +1,5 @@
+# The greeter's home (ADR 0036 §1.3): its compositor's shader cache and
+# settings, as any account's.
+d /var/lib/beize-greeter 0700 beize-greeter beize-greeter -
+# pam_faillock's counts of failed passwords (ADR 0036 §1.2).
+d /run/faillock 0755 root root -

@@ -16,10 +16,17 @@ keyring = "linux-pam"
 script = '''
 # vendordir: the configuration ships in /usr/lib/pam.d, read when /etc/pam.d
 # has no file for a service – Beize ships only /usr (ADR 0007).
+# pam_unix-try-getspnam: a caller that may read the hash (root: login,
+# beize-login-auth, polkit's helper) has pam_unix read it itself, through
+# NSS – /etc/shadow or the privileged part of a userdb record (ADR 0019) –
+# instead of forking unix_chkpwd, whose child calls setuid(0) before the
+# exec (support.c): a sandboxed caller's system call filter forbids that
+# (ADR 0036). Without the right to read, pam_unix still asks the helper.
 meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
   --prefix=/usr --libdir=/usr/lib --sbindir=/usr/bin --buildtype=release \
   -Dauto_features=disabled \
   -Dpam_unix=enabled \
+  -Dpam_unix-try-getspnam=true \
   -Dvendordir=/usr/lib \
   -Dsecuredir=/usr/lib/security \
   -Dsystemdunitdir=/usr/lib/systemd/system \

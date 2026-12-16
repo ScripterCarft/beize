@@ -195,6 +195,9 @@ pub struct State {
     pub switcher: Option<crate::switcher::Switcher>,
     /// The overlay with the keyboard (`layers`).
     pub overlay_keyboard: Option<WlSurface>,
+    /// Back in front after another session (a VT switch): beize-login
+    /// hears so once the next frame shows (ADR 0036 §1.4).
+    pub shown_again: bool,
     /// The serial of the last key and button event and whose it was: what
     /// entitles a client to a menu that grabs (`shell::grab`).
     pub last_key: Option<(Serial, ClientId)>,
@@ -416,6 +419,7 @@ impl State {
             taken_buttons: Vec::new(),
             switcher: None,
             overlay_keyboard: None,
+            shown_again: false,
             last_key: None,
             last_release: None,
             last_button: None,

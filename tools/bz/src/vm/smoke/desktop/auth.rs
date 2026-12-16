@@ -1,6 +1,6 @@
 //! The authentication dialog (ADR 0031): the shell is polkit's agent for the
-//! user's display session, tty1 (logind elects it when beize-session makes it
-//! a Wayland session, recipes/patches/systemd). `run0 true` in the desktop's
+//! user's display session, the desktop's on its own VT (a Wayland session
+//! from the start, ADR 0036, which logind elects). `run0 true` in the desktop's
 //! terminal asks in the dialog: a wrong password keeps it open and says so,
 //! the right one lets run0 run, Escape lets it fail. A window opening while
 //! it asks opens behind, without the keyboard. No password lands in any
@@ -47,7 +47,8 @@ pub(super) fn authentication(
     qmp: &Path,
     screen: (usize, usize),
 ) -> Result<()> {
-    // The agent is the display session's, and that is tty1.
+    // The agent is the display session's: the desktop's, on a VT of its
+    // own (ADR 0036), not the greeter's VT 1.
     let agent = wait_for_shell_line(shell, |l| l.starts_with("polkit agent for session "))?;
     let (_, said) = shell.capture(
         "d=$(loginctl show-user $(id -u) -p Display --value); echo \"BEIZE-SAID $d \
@@ -60,8 +61,10 @@ pub(super) fn authentication(
         .to_owned();
     let (session, tty) = display.split_once(' ').unwrap_or_default();
     ensure!(
-        tty == "tty1" && agent == format!("polkit agent for session {session}"),
-        "the shell's polkit agent is not tty1's: {agent:?}, display {display:?}"
+        tty.starts_with("tty")
+            && tty != "tty1"
+            && agent == format!("polkit agent for session {session}"),
+        "the shell's polkit agent is not the desktop session's: {agent:?}, display {display:?}"
     );
 
     let (status, lines) = shell.capture(&format!(

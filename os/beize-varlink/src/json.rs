@@ -149,6 +149,29 @@ impl<'a> Object<'a> {
         (unsafe { sd_json_variant_is_object(v) } != 0).then_some(Object(v, PhantomData))
     }
 
+    /// The strings in the array `key`, copied; none if it is no array.
+    pub fn strs(&self, key: &str) -> Vec<String> {
+        let Some(v) = self.field(key) else {
+            return Vec::new();
+        };
+        // SAFETY: a valid variant; its elements are borrowed from it, their
+        // strings copied before it goes.
+        unsafe {
+            if sd_json_variant_is_array(v) == 0 {
+                return Vec::new();
+            }
+            (0..sd_json_variant_elements(v))
+                .map(|i| sd_json_variant_by_index(v, i))
+                .filter(|e| !e.is_null() && sd_json_variant_is_string(*e) != 0)
+                .map(|e| {
+                    CStr::from_ptr(sd_json_variant_string(e))
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect()
+        }
+    }
+
     /// The objects in the array `key`; none if it is no array.
     pub fn objects(&self, key: &str) -> Vec<Object<'a>> {
         let Some(v) = self.field(key) else {

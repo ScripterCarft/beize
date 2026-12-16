@@ -10,7 +10,8 @@ extends = "base"
 
 # Graphics (ADR 0027): Vulkan with Mesa's drivers (NVK for NVIDIA) and
 # Beize's compositor, which links libseat (logind hands it the devices) and
-# libinput; beize-session starts it from a login; Beize UI, the toolkit of
+# libinput; beize-session starts it from a login, which Beize's login
+# opens (ADR 0036) in place of the console's; Beize UI, the toolkit of
 # its own apps, with the shell and the terminal; the device service, which
 # tells the control center how far each device got (ADR 0035 §6.3), the Wi-Fi service (§7) and the
 # brightness service (§5). The system fonts, the
@@ -22,7 +23,7 @@ extends = "base"
 # only when its hardware exists. hostapd only for the smoke test's WPA3
 # access point: it puts nothing into the image.
 packages = [
-  "mesa", "vulkan-loader", "beize-compositor", "beize-session", "beize-ui",
+  "mesa", "vulkan-loader", "beize-compositor", "beize-session", "beize-ui", "beize-login",
   "beize-devices",
   "beize-wireless",
   "beize-brightness",

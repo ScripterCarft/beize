@@ -111,7 +111,19 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       Besitzer misst, weiter mit c. Danach die belegten Ursachen beheben (Quirk/Fix im Kernel,
       udev, TPM-Aufräumen).
    c. **ADR 0036 angenommen (15.12.), Bau ab 16.12.** in seiner Reihenfolge: Anmeldung mit
-      Übergängen, Sperre, Startbild, Gestaltung. Besitzer: keine Logs mehr, sobald die Firmware das
+      Übergängen, Sperre, Startbild, Gestaltung. **Schritt 1 (Anmeldung) gebaut 16.12.**, mit allen
+      Punkten zweier Review-Agenten an der Ursache (Zustände je Sitzung, Neustart und Halt des
+      Aufsehers, Reihenfolge beim Herunterfahren, PAM-Stapel nach pam_faillock(8), keine VT-Tasten,
+      Hänger über den Watchdog, Rückfall zur Konsolen-Anmeldung, Sockets überdauern einen Neustart,
+      frische Startgrenzen je Anmeldung, Frame nach Verlust des Bildschirms) und je einem
+      Smoke-Test mit Gegenprobe; Dauerlauf (8× an- und abmelden) im Desktop-Smoke. Testwerkzeug:
+      Zeitfenster per Journal-Cursor statt Uhr (der Gast springt bei der ersten NTP-Zeit ~2 s),
+      rote Läufe behalten ihr ganzes Log (`build/work/logs/failed`), DCS-Folgen der Konsole
+      (`ESC P+q…` nach `daemon-reexec`) werden entfernt. **Offen:** 1 von 14 Desktop-Läufen: nach
+      Neustart des Aufsehers und sofortigem Absturz kam der Greeter 60 s nicht („the greeter
+      starts“); 12 gezielte Wiederholungen grün, Ursache unbelegt (Logs damals überschrieben, jetzt
+      gesichert). Beobachtet: WirePlumbers GLib-Assertion (einmal), Terminal-Probe in
+      `desktop-menus` (einmal). Danach Push und Test des Besitzers auf der Hardware. Besitzer: keine Logs mehr, sobald die Firmware das
       Bild abgibt; die Lücke von 1,74 s (nouveau übernimmt) und die Zeit bis zur GPU (8,73 s) müssen
       besser – direkt nach dem Startbild angehen, das sie sichtbar und messbar macht.
       Vorbilder: `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg` (macOS 26,
