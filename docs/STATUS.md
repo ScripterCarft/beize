@@ -436,7 +436,7 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   `bz debug` ist ein neuer Start; der nächste Smoke installiert neu). Dann WirePlumber mit
   `spa.bluez5:4` im Smoke, dann upstream.
 
-- **Bluetooth neu koppeln, Wettlauf (Smoke `sound` `lost_key`, 13.12. zweimal in sieben Läufen):**
+- **Bluetooth neu koppeln, Wettlauf (Smoke `sound` `lost_key`, 13.12. zweimal in sieben Läufen, 17.12. einmal im Gate):**
   bluetoothd verbindet nach dem neuen Schlüssel selbst Profile (44,068 s „Device Security Level
   Changed“, A2DP/HFP-Versuche); 11 ms später ruft die Shell `Pair` („found again, pairing“), das nach
   17 ms mit `org.bluez.Error.AuthenticationFailed` endet; die Gegenseite koppelt dann ohne Beizes
