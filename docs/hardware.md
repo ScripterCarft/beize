@@ -76,7 +76,7 @@ als `measure/desktop-0.5.<n>`; der Besitzer signiert nur. Ergebnisse: ADR 0027 �
 
 **A. Vorbereiten (WSL, dein eigenes Terminal, 1Password entsperrt)**
 
-1. `cd ~/beize && git switch measure/desktop && ./bz build && ./bz release`
+1. `cd ~/beize && git switch measure/desktop-0.5.<n> && ./bz build && ./bz release`
    Erwartet: kaum Bauzeit, dann `build/out/desktop/release/0.5.<n>/` (6 Dateien).
 2. `git switch main` (zurück; WSL bleibt auf `main`).
 3. Claude sagen „Release fertig“: Claude kopiert es als `D:\beize-0.5.<n>` und das Skript
@@ -97,15 +97,17 @@ als `measure/desktop-0.5.<n>`; der Besitzer signiert nur. Ergebnisse: ADR 0027 �
 
 **C. Desktop und Terminal (alles im Terminal, kein Wechsel nach tty2 mehr)**
 
-5. Auf tty1 anmelden, `beize-session` eingeben. Erwartet: kurz schwarz, dann blendet der
+5. Nach dem Start kommt die Anmeldung (Greeter, ADR 0036) von selbst: Passwort, Return.
+   Kommt statt ihrer nach einer Weile die Text-Konsole auf tty1, konnte die Anmeldung nicht
+   starten: dort anmelden, weiter mit 9. Erwartet: kurz schwarz, dann blendet der
    Desktop als Ganzes ein – blauer Hintergrund mit Bändern, oben die Menüleiste ohne
    Hintergrund (Uhr rechts), unten das Dock auf Glas mit dem Terminal-Symbol. Es öffnet sich
    **kein** Fenster (wie macOS). **Strg+Alt+T** (oder Klick aufs Terminal im Dock): ein
    Terminal mit Titelleiste und drei Knöpfen, `beize ~ $`. `ls` tippen: kommt die Ausgabe?
    Wirkt die weiße Schrift der Menüleiste scharf, nicht zu dick?
-   - Meldung `beize-session: …` und zurück an der Shell: abfotografieren, weiter mit 9.
-   - Schwarz oder eingefroren, Strg+Alt+F2 hilft nicht: Reset-Taste. Nichts geht verloren,
-     der Desktop startet nie von selbst; nach dem Neustart weiter mit 9 (`-1`).
+   - Zurück an der Anmeldung statt am Desktop: Foto, weiter mit 9.
+   - Schwarz oder eingefroren, Strg+Alt+F2 hilft nicht: Reset-Taste. Nichts geht verloren;
+     nach dem Neustart weiter mit 9 (`-1`).
 6. Im Terminal den Stick **beschreibbar** einhängen und das Skript starten (run0 fragt dein
    Passwort hier im Terminal):
    ```sh

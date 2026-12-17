@@ -129,8 +129,13 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       `greeter-start`, grün, sieben Gegenproben rot. Dabei gefunden: scheiterte das Ziel einer
       Anmeldung (`beize-greeter.target`), lief ihr Compositor weiter, und jede nächste Anmeldung
       endete nach 25 ms mit „the desktop already runs“ – `beize-session` stoppt ihn jetzt. Das
-      kann auch der seltene rote Lauf oben gewesen sein (unbelegt). **Danach:** 1. Messbau 0.5.144 und Test des
-      Besitzers auf der Hardware; 2. vor der Sperre: Architektur 2, 3, 4, 9 mit Logik A3, A8 und
+      kann auch der seltene rote Lauf oben gewesen sein (unbelegt). Gepusht (5143428). Der seltene rote Lauf
+      wird nicht weiter gesucht (Besitzer: ohne Spur sinnlos), nur wenn er wiederkommt.
+      **Danach:** 1. Messbau 0.5.144 (`measure/desktop-0.5.144`, gebaut, Smoke grün bis auf die
+      bekannte WirePlumber-Warnung `unexpected call` unten, im zweiten Lauf grün; Stick-Dateien
+      liegen) – wartet auf `./bz release` des Besitzers, dann `ci/measure.sh stick`; `hw-test.sh`
+      fragt Start, Anmeldung, Monitor-Neueinrasten, Abmelden ab, sammelt `login.log` und
+      `greeter.log`, dazu zwei Neustarts (mit/ohne ST100) mit `logs`; 2. vor der Sperre: Architektur 2, 3, 4, 9 mit Logik A3, A8 und
       den kleinen Punkten A9; 3. Architektur 5 mit dem Besitzer klären; 4. Sperre (7), Startbild
       (8); 5. am Ende der schnelle Start (6). Dazu aus dem Bau: der Greeter wartet auf jede GPU,
       auch auf eine zweite, langsame, wenn die des Bildschirms schon da ist (mit 6); ein
