@@ -32,12 +32,12 @@ const GATE_TIMEOUT: Duration = Duration::from_secs(90);
 const CURRENT_PASSWORD_PROMPT: &str = "Current password of smoke:";
 const NEW_PASSWORD_PROMPT: &str = "New password:";
 const NEW_PASSWORD_AGAIN_PROMPT: &str = "New password again:";
-const OWN_PASSWORD_PROMPT: &str = "Your password (smoke):";
+pub(super) const OWN_PASSWORD_PROMPT: &str = "Your password (smoke):";
 const RESET_OWNER_PROMPT: &str = "New password of smoke:";
 const RESET_OWNER_AGAIN_PROMPT: &str = "New password of smoke again:";
-const GUEST_NAME_PROMPT: &str = "Full name of guest";
-const GUEST_PASSWORD_PROMPT: &str = "Password of guest:";
-const GUEST_PASSWORD_AGAIN_PROMPT: &str = "Password of guest again:";
+pub(super) const GUEST_NAME_PROMPT: &str = "Full name of guest";
+pub(super) const GUEST_PASSWORD_PROMPT: &str = "Password of guest:";
+pub(super) const GUEST_PASSWORD_AGAIN_PROMPT: &str = "Password of guest again:";
 const RESET_GUEST_PROMPT: &str = "New password of guest:";
 const RESET_GUEST_AGAIN_PROMPT: &str = "New password of guest again:";
 /// The owner's password after changing it, and after resetting it.
@@ -45,7 +45,7 @@ const CHANGED_PASSWORD: &str = "smoke-changed-password";
 const RESET_PASSWORD: &str = "smoke-reset-password";
 const WRONG_PASSWORD: &str = "wrong-password";
 /// The guest's password, as created and after the owner reset it.
-const GUEST_PASSWORD: &str = "guest-first-password";
+pub(super) const GUEST_PASSWORD: &str = "guest-first-password";
 const GUEST_RESET_PASSWORD: &str = "guest-reset-password";
 
 /// Like a thief who damages the disk so that the start fails after the TPM

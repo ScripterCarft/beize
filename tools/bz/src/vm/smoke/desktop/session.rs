@@ -1286,5 +1286,124 @@ fn restart_while_a_desktop_starts(shell: &Shell, qmp: &Path) -> Result<()> {
         "  ok: beize-login died as the desktop started; back, it found it starting, the desktop \
          came to the front and the greeter went"
     );
+    two_accounts(shell, qmp)
+}
+
+/// Two people's accounts: the owner adds "guest"; the next greeter lists
+/// both, Down chooses the guest, whose password opens the guest's own
+/// desktop on a VT of its own; signed out, the greeter comes back and the
+/// owner signs in again. The guest stays for the steps after this one: the
+/// greeter asks for the first account (the owner) as before.
+fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
+    const GUEST: &str = "guest";
+    let (status, lines) = shell.capture("beize-account add guest")?;
+    ensure!(
+        status == 0 && lines.iter().any(|l| l.contains("Account guest created.")),
+        "the owner could not add an account (exit status {status}): {lines:?}"
+    );
+    // A greeter that starts now lists it: signed in and out once.
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
+    let (_, lines) = shell.capture(&format!("echo BEIZE-SINCE-$({JOURNAL_HERE})"))?;
+    let since = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-SINCE-"))
+        .with_context(|| format!("no time to look from: {lines:?}"))?
+        .to_owned();
+    log_out_from_the_shell(shell, "beize-test-out-owner")?;
+    wait_for_login_status(shell, "the greeter shows")?;
+    let greeter_said = |shell: &Shell| -> Result<Vec<String>> {
+        let (_, lines) = shell.capture(&format!(
+            "journalctl -q -o cat _UID=$(id -u beize-greeter) --after-cursor='{since}' \
+             | grep -E 'greeter: ([0-9]+ accounts|asks for)' | sed 's/^/BEIZE-UI /'"
+        ))?;
+        Ok(lines)
+    };
+    let said = greeter_said(shell)?;
+    ensure!(
+        said.iter().any(|l| l.ends_with("greeter: 2 accounts"))
+            && said
+                .iter()
+                .any(|l| l.ends_with(&format!("greeter: asks for {SMOKE_USER}"))),
+        "the greeter should list both accounts and ask for the owner first: {said:?}"
+    );
+    keys(qmp, &["down"])?;
+    let mut said = Vec::new();
+    for _ in 0..50 {
+        said = greeter_said(shell)?;
+        if said
+            .iter()
+            .any(|l| l.ends_with(&format!("asks for {GUEST}")))
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    ensure!(
+        said.iter()
+            .any(|l| l.ends_with(&format!("asks for {GUEST}"))),
+        "Down should have chosen the guest: {said:?}"
+    );
+    keys(qmp, &german_presses(GUEST_PASSWORD)?)?;
+    wait_for_login_status(shell, &format!("{GUEST}'s desktop shows"))
+        .context("the guest's password should open the guest's desktop")?;
+    let (_, lines) = shell.capture(&format!(
+        "journalctl -q -o cat -u beize-login.service --after-cursor='{since}' \
+         | grep -E 'session starts on VT' | sed 's/^/BEIZE-LOGIN /'; \
+         sed 's/^/BEIZE-VT /' /sys/class/tty/tty0/active; \
+         loginctl list-sessions --no-legend | awk '$3 == \"{GUEST}\" {{print $1}}' \
+         | while read s; do loginctl show-session $s -p Class -p Active -p VTNr \
+         | tr '\\n' ' ' | sed 's/^/BEIZE-GUEST /'; echo; done"
+    ))?;
+    let vt = lines
+        .iter()
+        .filter(|l| l.contains(&format!("{GUEST}'s session starts on VT ")))
+        .find_map(|l| l.split(" starts on VT ").nth(1)?.split(' ').next())
+        .with_context(|| format!("the guest's session should have started on a VT: {lines:?}"))?
+        .to_owned();
+    ensure!(
+        lines.iter().any(|l| l == &format!("BEIZE-VT tty{vt}"))
+            && lines.iter().any(|l| {
+                l.starts_with("BEIZE-GUEST ")
+                    && l.contains("Class=user ")
+                    && l.contains("Active=yes")
+                    && l.contains(&format!("VTNr={vt} "))
+            }),
+        "the guest's desktop should be in front on VT {vt}, its session active there: {lines:?}"
+    );
+    // The guest logs out from its own shell: a helper in the guest's
+    // service manager (started as root, it runs as the guest) moves into
+    // the guest's shell's cgroup, as the owner's helpers do.
+    shell.capture(&format!(
+        "run0 systemd-run --user -M {GUEST}@ --quiet --expand-environment=no \
+         --unit=beize-test-out-guest sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P \
+         ControlGroup beize-shell.service)/cgroup.procs || exit 1; \
+         exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {{}}'"
+    ))?;
+    wait_for_login_status(shell, "the greeter shows")
+        .context("the guest logged out: the greeter should come back")?;
+    // The owner again, as the first account.
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))
+        .context("after the guest, the owner should sign in again")?;
+    log_out_from_the_shell(shell, "beize-test-out-owner-again")?;
+    wait_for_login_status(shell, "the greeter shows")?;
+    say!(
+        "  ok: two accounts: the greeter listed both, Down chose the guest, whose desktop came on \
+         VT {vt}; signed out, the owner signed in again"
+    );
+    Ok(())
+}
+
+/// Asks beize-login to log the owner's desktop out, from the owner's
+/// shell's cgroup (the only callers besides the compositor it takes), by a
+/// helper in the owner's service manager called `unit`.
+fn log_out_from_the_shell(shell: &Shell, unit: &str) -> Result<()> {
+    shell.capture(&format!(
+        "systemd-run --user --quiet --expand-environment=no --unit={unit} \
+         sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
+         beize-shell.service)/cgroup.procs || exit 1; \
+         exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {{}}'"
+    ))?;
     Ok(())
 }

@@ -125,6 +125,9 @@ fn run() -> Result<(), String> {
         warn!("no person's account: nothing to sign in to");
     }
     info!("greeter: {} accounts", accounts.len());
+    if let Some(first) = accounts.first() {
+        info!("greeter: asks for {}", first.name);
+    }
     let mut greeter = Greeter {
         accounts,
         chosen: 0,
@@ -206,6 +209,7 @@ impl Greeter {
                 } else {
                     (self.chosen + 1) % n
                 };
+                info!("greeter: asks for {}", self.accounts[self.chosen].name);
                 self.field.clear();
                 self.note = None;
                 self.talk.cancel();

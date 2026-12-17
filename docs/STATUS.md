@@ -149,8 +149,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       lebendig vorn, bis der Greeter vorbereitet ist (272 ms). lavapipe ohne `/dev/udmabuf`
       (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
       Messbau: die Lücke auf NVK messen. **Reihenfolge ab hier (mit dem Besitzer 17.12.):**
-      2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests
-      (zwei Konten); dann Messbau 0.5.145
+      2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests – **gebaut 17.12.** bis auf
+      den eigenen Test für entfernte Karten; dann Messbau 0.5.145
       (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
       ST100 nachholen; zu sehen ist noch ein kurzes Schwarz beim An- und Abmelden: der neue
       Compositor blendet „vorerst aus Schwarz“ ein, ADR 0036 §1.4 Schritt 4 – weg mit den
@@ -208,7 +208,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       bis gezeigt 130 ms. Kein einzelner Fresser; auf echter Hardware nachmessen (0.5.145);
       Neustarten/Ausschalten im Greeter **gebaut 17.12.** (schlichte Knöpfe unten wie macOS, ohne Rückfrage; mit jemand anderem angemeldet sagt der Greeter, dass es nicht geht; Aussehen mit dem Design-Agenten). (`hold_gpus` lässt entfernte Karten los: gebaut
       17.12., in der VM sichtbar an simpledrms `card0`, eigener Test fehlt.)
-      Fehlende Tests: zwei Konten (Neustart des Aufsehers im Start: gebaut 17.12., der Smoke tötet ihn nach „prepared“). Besitzer: keine Logs mehr, sobald die Firmware das
+      Fehlende Tests: gebaut 17.12. (Neustart des Aufsehers im Start: der Smoke tötet ihn nach „prepared“; zwei Konten: „guest“ per Pfeiltaste, eigener VT, danach wieder der Besitzer). Besitzer: keine Logs mehr, sobald die Firmware das
       Bild abgibt; die Lücke von 1,74 s (nouveau übernimmt) und die Zeit bis zur GPU (8,73 s) müssen
       besser – direkt nach dem Startbild angehen, das sie sichtbar und messbar macht.
       Vorbilder: `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg` (macOS 26,

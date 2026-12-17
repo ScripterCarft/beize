@@ -74,6 +74,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 
 use super::Installed;
+use super::access::{
+    GUEST_NAME_PROMPT, GUEST_PASSWORD, GUEST_PASSWORD_AGAIN_PROMPT, GUEST_PASSWORD_PROMPT,
+    OWN_PASSWORD_PROMPT,
+};
 use super::sound::{JOURNAL_HERE, wait_for_login_status};
 use crate::paths::Paths;
 use crate::say;
@@ -453,15 +457,16 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     // medium, four times in `screen_comes_back`, twice in `layout_follows`
     // and twice in `still_and_signed_out` (three times when a minute began
     // meanwhile), twice in `restart_while_a_session_stops`, in
-    // `restart_while_a_desktop_starts`, `reload_keeps_desktop`,
-    // `greeter_holds` and
-    // `console_takes_over`.
-    let shell = Shell::boot(
-        &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 20]),
-        &OWNER_CONSOLE_CREDENTIALS,
-        false,
-    )?;
+    // `restart_while_a_desktop_starts`, `two_accounts`,
+    // `reload_keeps_desktop`, `greeter_holds` and `console_takes_over`.
+    // `beize-account add` asks the owner's password and the new account's
+    // name and password (os/beize-accounts/src/bin/beize-account.rs).
+    let answers = Answers::passwords(&[SMOKE_PASSWORD; 21])
+        .answering(OWN_PASSWORD_PROMPT, &[SMOKE_PASSWORD])
+        .answering(GUEST_NAME_PROMPT, &["Guest"])
+        .answering(GUEST_PASSWORD_PROMPT, &[GUEST_PASSWORD])
+        .answering(GUEST_PASSWORD_AGAIN_PROMPT, &[GUEST_PASSWORD]);
+    let shell = Shell::boot(&machine, &answers, &OWNER_CONSOLE_CREDENTIALS, false)?;
     let mut journal = JournalOnFailure {
         shell: &shell,
         passed: false,
