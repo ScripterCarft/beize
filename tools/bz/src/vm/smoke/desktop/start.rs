@@ -170,11 +170,16 @@ fn on_the_firmwares_picture(shell: &Shell) -> Result<()> {
 /// SIGKILL: Rust's runtime handles a SIGSEGV from outside and runs on.
 fn supervisor_cannot_start(shell: &Shell) -> Result<()> {
     let (status, lines) = shell.capture(
-        "run0 sh -c 'pid=$(systemctl show -P MainPID beize-login.service); kill -KILL $pid; \
+        "run0 sh -c 'held() { journalctl -b -q -o cat -u beize-login.service \
+         | grep -c \"from before its restart\"; }; before=$(held); \
+         pid=$(systemctl show -P MainPID beize-login.service); kill -KILL $pid; \
          for i in $(seq 100); do n=$(systemctl show -P MainPID beize-login.service); \
          [ \"$n\" != 0 ] && [ \"$n\" != \"$pid\" ] && systemctl -q is-active beize-login.service \
          && echo BEIZE-BACK && break; sleep 0.1; done; \
          systemctl is-active beize-greeter.service getty@tty1.service | sed \"s/^/BEIZE-ONCE /\"; \
+         systemctl show -P NFileDescriptorStore beize-login.service | sed \"s/^/BEIZE-STORE /\"; \
+         for i in $(seq 50); do [ $(held) -gt $before ] && break; sleep 0.1; done; \
+         echo BEIZE-HELD-$(( $(held) - before )); \
          mkdir -p /run/systemd/system/beize-login.service.d \
          && printf \"[Service]\\nExecStart=\\nExecStart=/usr/bin/false\\n\" \
          > /run/systemd/system/beize-login.service.d/broken.conf \
@@ -196,6 +201,18 @@ fn supervisor_cannot_start(shell: &Shell) -> Result<()> {
         "killed once, beize-login should be back with the greeter, without the console's \
          login: {lines:?} ({status})"
     );
+    // The GPUs it held came back from systemd's fd store: held all along,
+    // no moment for the kernel to restore the console.
+    ensure!(
+        after("BEIZE-STORE ")
+            .first()
+            .and_then(|n| n.parse::<u32>().ok())
+            .is_some_and(|n| n > 0)
+            && lines
+                .iter()
+                .any(|l| l.starts_with("BEIZE-HELD-") && l != "BEIZE-HELD-0"),
+        "killed, beize-login should get the GPUs it held back from the fd store: {lines:?}"
+    );
     ensure!(
         after("BEIZE-RESULT ") == ["start-limit-hit"]
             && matches!(
@@ -208,7 +225,8 @@ fn supervisor_cannot_start(shell: &Shell) -> Result<()> {
          the sockets be gone: {lines:?}"
     );
     say!(
-        "  ok: beize-login was killed and came back, without the console; when it could not \
+        "  ok: beize-login was killed and came back, without the console, holding its GPUs from \
+         the fd store; when it could not \
          start at all, the console's login took VT 1"
     );
     Ok(())

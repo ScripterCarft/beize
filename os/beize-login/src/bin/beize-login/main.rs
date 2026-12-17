@@ -30,6 +30,8 @@
 //!   in the compositor's, where root would be 65534.
 //! - It holds every GPU open, without being its master: the last process
 //!   closing a GPU makes the kernel restore the console with a mode set.
+//!   systemd keeps them over its restarts (the fd store); a GPU that is
+//!   gone it lets go.
 //! - A session's end it sees in its unit's state (PropertiesChanged), not
 //!   only when systemd forgets the unit – and forgetting alone, as in every
 //!   `daemon-reload` and `daemon-reexec`, is no end: only systemd saying the
@@ -109,6 +111,13 @@ const CONNECTIONS_PER_USER: usize = 4;
 unsafe extern "C" {
     fn sd_notify(unset_environment: c_int, state: *const c_char) -> c_int;
     fn sd_listen_fds_with_names(unset_environment: c_int, names: *mut *mut *mut c_char) -> c_int;
+    fn sd_pid_notify_with_fds(
+        pid: c_int,
+        unset_environment: c_int,
+        state: *const c_char,
+        fds: *const c_int,
+        n_fds: u32,
+    ) -> c_int;
 }
 
 /// The first fd systemd passes.
@@ -190,7 +199,7 @@ struct Supervisor {
 }
 
 fn run() -> Result<(), String> {
-    let (control, session) = listeners()?;
+    let (control, session, stored) = listeners()?;
     let mut bus = Bus::system()?;
     call(&bus, SYSTEMD, "Subscribe", &[]).map_err(|e| format!("following systemd: {e}"))?;
     bus.match_signal(
@@ -204,7 +213,7 @@ fn run() -> Result<(), String> {
         sessions: Vec::new(),
         greeter: None,
         pending: Vec::new(),
-        held: Vec::new(),
+        held: held_before(stored),
         greeter_shown: false,
         greeter_switch_waits: false,
         greeter_uid,
@@ -298,8 +307,10 @@ fn run() -> Result<(), String> {
     }
 }
 
-/// The two sockets systemd passed, by their names.
-fn listeners() -> Result<(UnixListener, UnixListener), String> {
+/// The two sockets systemd passed, by their names, and the GPUs it kept in
+/// the fd store over a restart (`card1`, …; see `hold_gpus`).
+#[allow(clippy::type_complexity)]
+fn listeners() -> Result<(UnixListener, UnixListener, Vec<(String, OwnedFd)>), String> {
     let mut names: *mut *mut c_char = std::ptr::null_mut();
     // SAFETY: a valid out pointer; the names stay ours (a strv, freed with
     // the process – read once).
@@ -309,20 +320,75 @@ fn listeners() -> Result<(UnixListener, UnixListener), String> {
     }
     let mut control = None;
     let mut session = None;
+    let mut stored = Vec::new();
     for i in 0..count {
         // SAFETY: `count` names, each NUL-ended.
         let name = unsafe { CStr::from_ptr(*names.add(i as usize)) };
-        // SAFETY: systemd passed this fd, a listening socket, to us alone.
-        let listener = unsafe { UnixListener::from_raw_fd(SD_LISTEN_FDS_START + i) };
+        // SAFETY: systemd passed this fd to us alone: a listening socket,
+        // or a GPU from the fd store.
+        let fd = unsafe { OwnedFd::from_raw_fd(SD_LISTEN_FDS_START + i) };
         match name.to_bytes() {
-            b"control" => control = Some(listener),
-            b"session" => session = Some(listener),
+            b"control" => control = Some(UnixListener::from(fd)),
+            b"session" => session = Some(UnixListener::from(fd)),
+            gpu if gpu.starts_with(b"card") => {
+                stored.push((name.to_string_lossy().into_owned(), fd));
+            }
             _ => {}
         }
     }
     match (control, session) {
-        (Some(control), Some(session)) => Ok((control, session)),
+        (Some(control), Some(session)) => Ok((control, session, stored)),
         _ => Err("systemd passed not both sockets (control, session)".into()),
+    }
+}
+
+/// The GPUs held before a restart, back from the fd store: each still the
+/// card of its name (the same device number), the others let go. Held all
+/// along, a compositor crashing while this supervisor restarts never makes
+/// the kernel restore the console (lastclose) – logind keeps its sessions'
+/// devices the same way.
+fn held_before(stored: Vec<(String, OwnedFd)>) -> Vec<(String, File)> {
+    let mut held = Vec::new();
+    for (name, fd) in stored {
+        let file = File::from(fd);
+        if same_card(&name, &file) {
+            eprintln!("beize-login: holds {name} from before its restart");
+            held.push((name, file));
+        } else {
+            eprintln!("beize-login: {name} is gone since its restart: let go");
+            unstore(&name);
+        }
+    }
+    held
+}
+
+/// Whether `file` is still the GPU `/dev/dri/<name>` is: a card unplugged,
+/// and another may come under its name.
+fn same_card(name: &str, file: &File) -> bool {
+    let (Ok(held), Ok(now)) = (file.metadata(), fs::metadata(format!("/dev/dri/{name}"))) else {
+        return false;
+    };
+    held.rdev() == now.rdev()
+}
+
+/// Keeps a held GPU in systemd's fd store under its name: a restart gets it
+/// back (`listeners`), it stays open meanwhile.
+fn store(name: &str, file: &File) {
+    let Ok(state) = std::ffi::CString::new(format!("FDSTORE=1\nFDNAME={name}")) else {
+        return;
+    };
+    let fd = std::os::fd::AsRawFd::as_raw_fd(file);
+    // SAFETY: a NUL-ended string and one open fd, both only read.
+    if unsafe { sd_pid_notify_with_fds(0, 0, state.as_ptr(), &fd, 1) } <= 0 {
+        eprintln!("beize-login: {name} not in the fd store: a restart lets it go");
+    }
+}
+
+/// Takes a GPU that is gone out of the fd store.
+fn unstore(name: &str) {
+    if let Ok(state) = std::ffi::CString::new(format!("FDSTOREREMOVE=1\nFDNAME={name}")) {
+        // SAFETY: a NUL-ended string sd_notify only reads.
+        unsafe { sd_notify(0, state.as_ptr()) };
     }
 }
 
@@ -1186,7 +1252,17 @@ impl Supervisor {
 
     /// Opens every GPU not held yet, once its master (a compositor) has it:
     /// a process that opens a GPU without a master becomes its master.
+    /// Keeps each in the fd store; lets go of the ones that are gone (held,
+    /// an unplugged GPU's device would stay alive in the kernel forever).
     fn hold_gpus(&mut self) {
+        self.held.retain(|(name, file)| {
+            let there = same_card(name, file);
+            if !there {
+                eprintln!("beize-login: {name} is gone: let go");
+                unstore(name);
+            }
+            there
+        });
         let Ok(entries) = std::fs::read_dir("/dev/dri") else {
             return;
         };
@@ -1198,6 +1274,7 @@ impl Supervisor {
             match File::open(entry.path()) {
                 Ok(file) => {
                     drop_master(&file);
+                    store(&name, &file);
                     self.held.push((name, file));
                 }
                 Err(e) => eprintln!("beize-login: holding {name}: {e}"),

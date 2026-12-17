@@ -160,6 +160,11 @@ Compositor abstürzt (`open_count`, `drm_file.c:440-441`).
   ab (`DROP_MASTER`).
 - Solange der fd offen ist, lässt sich nouveau nicht entladen (`rmmod`). Das betrifft nur
   Entwickler.
+- Über einen Neustart des Aufsehers hält systemd die fds (fd-Store, `FDSTORE=1` mit dem Namen der
+  Karte, wie logind die Geräte seiner Sitzungen hält). Es gibt keinen Augenblick, in dem ein
+  abstürzender Compositor eine Karte als letzter schließt. Zurück nimmt der Aufseher nur eine fd,
+  die noch dieselbe Karte ist (Gerätenummer). Eine verschwundene Karte lässt er los, sonst lebte
+  ihr Gerät im Kernel ewig weiter. Gestoppt (die Konsolen-Anmeldung übernimmt) gibt er alle ab.
 
 **Der Greeter wartet auf die GPU.** Bis deren Treiber da ist (nouveau: Sekunden), gibt es nur das
 Bild der Firmware (simpledrm, efidrm). Für logind ist auch das ein Bildschirm (`71-seat.rules`

@@ -172,7 +172,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       `mode: taken over`/`mode: set`, der Smoke verlangt beim Anmelden „taken over“ (Gegenprobe:
       Greeter mit anderem Modus, rot). (4) Aufseher
       schlanker: logind folgen statt Units, eine feste Verbindung je Compositor statt
-      `Ready`/`Logout`, GPU-Dateien im fd-Store (vielleicht der seltene Fehler). (5) Passwort
+      `Ready`/`Logout`; GPU-Dateien im fd-Store **gebaut 17.12.** (Smoke `greeter-start`:
+      nach `kill -KILL` hält der neue Aufseher die Karten aus dem Store, Gegenprobe rot). (5) Passwort
       erreicht kein PAM-Sitzungsmodul (Schlüsselbund für Brave, 1Password) – mit dem Besitzer
       klären. (6) Start schneller: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd,
       Greeter-Manager vorab, GPU früher bereit – am Ende, erst muss der langsame Start gehen.
@@ -184,7 +185,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       gedimmtem Feld, dann schwarz = Gutachten (2). (A9) klein: auslaufende Sitzungen beim
       `adopt` nicht übernommen; doppeltes `Logout` beendet vor dem Greeter; Weg zum Greeter
       ungemessen (`beize-compositor-check` ohne Cache, `boot-health`, `pcrlogin` daneben);
-      Neustarten/Ausschalten im Greeter fehlt; `hold_gpus` vergisst entfernte Karten nie.
+      Neustarten/Ausschalten im Greeter fehlt. (`hold_gpus` lässt entfernte Karten los: gebaut
+      17.12., in der VM sichtbar an simpledrms `card0`, eigener Test fehlt.)
       Fehlende Tests: Neustart des Aufsehers im Start, zwei Konten, doppeltes Logout. Besitzer: keine Logs mehr, sobald die Firmware das
       Bild abgibt; die Lücke von 1,74 s (nouveau übernimmt) und die Zeit bis zur GPU (8,73 s) müssen
       besser – direkt nach dem Startbild angehen, das sie sichtbar und messbar macht.

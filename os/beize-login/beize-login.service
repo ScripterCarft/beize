@@ -44,6 +44,11 @@ RestartMode=direct
 RuntimeDirectory=beize-login/sessions
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
+# The GPUs it holds open, kept by systemd while it restarts (as logind
+# keeps its sessions' devices): no moment in which a crashing compositor
+# closes a GPU last and the kernel restores the console. Stopped (the
+# console's login taking VT 1), it lets them go, as the console wants.
+FileDescriptorStoreMax=16
 # It switches VTs and holds the GPUs open; it starts units and switches
 # sessions on the system bus (root may, without polkit). Nothing else.
 CapabilityBoundingSet=CAP_SYS_TTY_CONFIG
