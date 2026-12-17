@@ -161,7 +161,9 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       brauchen, die VMs und ihre Wackler an der Wurzel statt Neustart (zuerst der
       Bluetooth-Wettlauf `lost_key`: 17.12. zweimal in vier Gates; Tippen unter Last; das
       CI-Zeitbudget), Fehler in Wegen, die durchlaufen, aber nie angesehen wurden (auch Beize UI und
-      das Terminal); 3. Architektur 5 mit dem
+      das Terminal). Erste Spur (17.12., nicht verfolgt): auch allein wartet der Compositor im Smoke
+       bei Einblendungen 220–290 ms (einmal 1,1 s) im Schritt  auf lavapipe – „Last
+      der parallelen VMs“ erklärt das nicht; 3. Architektur 5 mit dem
       Besitzer klären; 4. Design-Agent für Greeter und Sperre (Wünsche unten, „Greeter/Sperre neu
       denken“), Ergebnis in ADR 0036, Besitzer gibt frei; 5. neuer Greeter, dann Sperre (7), danach
       Fingerabdruck/Schlüssel zum Entsperren und Passwort neu setzen mit dem Recovery-Key (ADR 0036
