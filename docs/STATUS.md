@@ -190,8 +190,11 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       `adopt` nicht übernommen; doppeltes `Logout` **gebaut 17.12.** (dabei einmal ein Hänger:
       der Greeter kam nie, der VT blieb auf dem Desktop; das „bereit“ des Greeters schaltet jetzt
       nach dem, was vorn ist, ohne Merker – dafür keine sicher rote Gegenprobe, es ist ein
-      Wettlauf); Weg zum Greeter
-      ungemessen (`beize-compositor-check` ohne Cache, `boot-health`, `pcrlogin` daneben);
+      Wettlauf); Weg zum Greeter **gemessen 17.12.** (VM, zweiter Start, zweimal 483/494 ms von
+      `beize-login` bis „the greeter shows“): Unit und logind-Sitzung 50 ms, bis zum
+      Benutzerdienst des Greeters (darin `pcrlogin` 60 ms, `beize-compositor-check` läuft
+      daneben) 160 ms, bis der Compositor startet 50 ms, bis zum ersten Bild 90 ms, Greeter-UI
+      bis gezeigt 130 ms. Kein einzelner Fresser; auf echter Hardware nachmessen (0.5.145);
       Neustarten/Ausschalten im Greeter fehlt. (`hold_gpus` lässt entfernte Karten los: gebaut
       17.12., in der VM sichtbar an simpledrms `card0`, eigener Test fehlt.)
       Fehlende Tests: Neustart des Aufsehers im Start, zwei Konten. Besitzer: keine Logs mehr, sobald die Firmware das
