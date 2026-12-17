@@ -452,11 +452,12 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     // the screen before the login and plug it in after, to mount the test
     // medium, four times in `screen_comes_back`, twice in `layout_follows`
     // and twice in `still_and_signed_out` (three times when a minute began
-    // meanwhile), in `reload_keeps_desktop`, `greeter_holds` and
+    // meanwhile), twice in `restart_while_a_session_stops`, in
+    // `reload_keeps_desktop`, `greeter_holds` and
     // `console_takes_over`.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 17]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 19]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;

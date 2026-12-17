@@ -187,7 +187,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       (A3), (A8): **gebaut** (A3/A8 17.12.; A3 noch ohne eigenen Test, mit den fehlenden Tests). War: (A3) Neustart des Aufsehers während eine Sitzung startet: `adopt` zeigt den Greeter, später
       stoppt `desktop_shows` ihn, ohne zum VT der Sitzung zu wechseln – VT 1 tot vorn. (A7) = Gutachten (5). (A8) während der Desktop startet, steht der Greeter eingefroren mit
       gedimmtem Feld, dann schwarz = Gutachten (2). (A9) klein: auslaufende Sitzungen beim
-      `adopt` nicht übernommen; doppeltes `Logout` **gebaut 17.12.** (dabei einmal ein Hänger:
+      `adopt` **gebaut 17.12.** (wer sich gleich wieder anmeldet, wartet auf ihr Ende); doppeltes `Logout` **gebaut 17.12.** (dabei einmal ein Hänger:
       der Greeter kam nie, der VT blieb auf dem Desktop; das „bereit“ des Greeters schaltet jetzt
       nach dem, was vorn ist, ohne Merker – dafür keine sicher rote Gegenprobe, es ist ein
       Wettlauf); Weg zum Greeter **gemessen 17.12.** (VM, zweiter Start, zweimal 483/494 ms von

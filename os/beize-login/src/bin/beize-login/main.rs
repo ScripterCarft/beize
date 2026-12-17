@@ -483,15 +483,17 @@ struct LogindSession {
 impl Supervisor {
     /// What there is after a (re)start: the sessions of people on seat 0 as
     /// if this supervisor had opened them, each where it was – starting
-    /// while its unit starts, logging out where marked so – and the greeter
-    /// in front unless a desktop is.
+    /// while its unit starts, logging out where marked so or while its unit
+    /// stops – and the greeter in front unless a desktop is. A session whose
+    /// unit stops still counts until it has ended: its person signs in again
+    /// only then (`open_session`), never into a second session beside it.
     fn adopt(&mut self) {
         let units: Vec<String> = call(
             &self.bus,
             SYSTEMD,
             "ListUnitsByPatterns",
             &[
-                Value::strs(&["active".to_owned(), "activating".to_owned()]),
+                Value::strs(&["active", "activating", "deactivating"].map(str::to_owned)),
                 Value::strs(&[format!("{SESSION_UNITS}*.service")]),
             ],
         )
@@ -519,14 +521,24 @@ impl Supervisor {
             let Some((path, following)) = self.watch(&unit) else {
                 continue;
             };
+            // Read once it is followed: an end between the list and here
+            // would go unseen.
+            let state = self.property(&path, UNIT, "ActiveState");
+            if matches!(state.as_deref(), Some("inactive" | "failed")) {
+                continue;
+            }
             let vt = self
                 .property(&path, SERVICE, "TTYPath")
                 .and_then(|tty| tty.strip_prefix("/dev/tty")?.parse().ok())
                 .unwrap_or(0);
-            let phase = match fs::read_to_string(phase_mark(&unit)).as_deref() {
-                Ok("shown") => Phase::Shown,
-                Ok("ending") => Phase::Ending,
-                _ => Phase::Starting,
+            let phase = if state.as_deref() == Some("deactivating") {
+                Phase::Ending
+            } else {
+                match fs::read_to_string(phase_mark(&unit)).as_deref() {
+                    Ok("shown") => Phase::Shown,
+                    Ok("ending") => Phase::Ending,
+                    _ => Phase::Starting,
+                }
             };
             eprintln!("beize-login: {name}'s session is there ({unit}, {phase:?})");
             self.sessions.push(Session {

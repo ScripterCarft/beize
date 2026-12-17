@@ -1132,5 +1132,88 @@ fn crash_while_the_greeter_prepares(shell: &Shell, qmp: &Path) -> Result<()> {
         "  ok: the desktop crashed while the greeter prepared to sign out; the greeter came to \
          the front once prepared"
     );
+    restart_while_a_session_stops(shell, qmp)
+}
+
+/// beize-login restarts while a logged-out session's unit still stops: it
+/// finds the session ending, and its person, signing in again at once,
+/// gets the new session only once it has ended – never a second one beside
+/// it (Logik A9: the stopping unit was not listed, the sign-in started
+/// another session at once). A process in the session's unit that ignores
+/// SIGTERM for some seconds holds the unit stopping.
+fn restart_while_a_session_stops(shell: &Shell, qmp: &Path) -> Result<()> {
+    const HELD: u32 = 10;
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
+    let (_, lines) = shell.capture(&format!(
+        "echo BEIZE-SINCE-$({JOURNAL_HERE}); \
+         u=$(systemctl list-units --plain --no-legend --state=active \
+         'beize-session-{SMOKE_USER}-*.service' | awk '{{print $1}}'); echo BEIZE-UNIT $u; \
+         run0 systemd-run --quiet --expand-environment=no --unit=beize-test-slow \
+         -E C=/sys/fs/cgroup$(systemctl show -P ControlGroup $u) \
+         sh -c 'echo $$ > $C/cgroup.procs || exit 1; trap \"\" TERM; sleep {HELD}'; sleep 0.3; \
+         systemd-run --user --quiet --expand-environment=no --unit=beize-test-out \
+         sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
+         beize-shell.service)/cgroup.procs || exit 1; \
+         exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {{}}'"
+    ))?;
+    let since = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-SINCE-"))
+        .with_context(|| format!("no time to look from: {lines:?}"))?
+        .to_owned();
+    let unit = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-UNIT "))
+        .filter(|u| u.ends_with(".service"))
+        .with_context(|| format!("no session unit: {lines:?}"))?
+        .to_owned();
+    wait_for_login_status(shell, "the greeter shows")?;
+    let (_, lines) = shell.capture(&format!(
+        "for i in $(seq 60); do s=$(systemctl show -P ActiveState {unit}); \
+         [ \"$s\" = deactivating ] && break; sleep 0.05; done; echo BEIZE-STATE $s; \
+         run0 sh -c 'pid=$(systemctl show -P MainPID beize-login.service); kill -KILL $pid; \
+         for i in $(seq 100); do n=$(systemctl show -P MainPID beize-login.service); \
+         [ \"$n\" != 0 ] && [ \"$n\" != \"$pid\" ] && break; sleep 0.05; done'"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-STATE deactivating"),
+        "logged out, {unit} should still stop when beize-login restarts: {lines:?}"
+    );
+    wait_for_login_status(shell, "the greeter shows")?;
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))
+        .context("signed in again while the session before stopped")?;
+    let (_, lines) = shell.capture(&format!(
+        "journalctl -q -o cat -u beize-login.service --after-cursor='{since}' \
+         | grep -E 'session is there|signs in once|session ended|session starts' \
+         | sed 's/^/BEIZE-LOGIN /'"
+    ))?;
+    let at = |part: &str| lines.iter().position(|l| l.contains(part));
+    ensure!(
+        at(&format!("session is there ({unit}, Ending)")).is_some()
+            && at("signs in once the session before has ended").is_some(),
+        "restarted while {unit} stopped, beize-login should have found it ending and let the \
+         sign-in wait: {lines:?}"
+    );
+    let (Some(ended), Some(starts)) = (at("session ended"), at("session starts")) else {
+        bail!("the old session's end and the new one's start should show: {lines:?}");
+    };
+    ensure!(
+        ended < starts,
+        "the new session should start only once the one before has ended: {lines:?}"
+    );
+    // Out again: the greeter, as the steps after this one expect.
+    shell.capture(
+        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-out-again \
+         sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
+         beize-shell.service)/cgroup.procs || exit 1; \
+         exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {}'",
+    )?;
+    wait_for_login_status(shell, "the greeter shows")?;
+    say!(
+        "  ok: beize-login restarted while a logged-out session still stopped; it found it ending, \
+         and signing in again waited until it had ended"
+    );
     Ok(())
 }
