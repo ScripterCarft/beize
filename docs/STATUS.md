@@ -154,7 +154,9 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
       ST100 nachholen); 3. Architektur 5 mit dem
       Besitzer klären; 4. Design-Agent für Greeter und Sperre (Wünsche unten, „Greeter/Sperre neu
-      denken“), Ergebnis in ADR 0036, Besitzer gibt frei; 5. neuer Greeter, dann Sperre (7);
+      denken“), Ergebnis in ADR 0036, Besitzer gibt frei; 5. neuer Greeter, dann Sperre (7), danach
+      Fingerabdruck/Schlüssel zum Entsperren und Passwort neu setzen mit dem Recovery-Key (ADR 0036
+      §8, Besitzer 17.12.; keine automatische Anmeldung);
       6. Startbild, Bild beim Herunterfahren, weiche Übergänge vom stehenden Bild (8); 7. der
       schnelle Start (6), Messbau; 8. Checkliste A1–A9/B1–B9 gegen den Code. Schnellere Tests:
       nach 7, früher wenn der Besitzer will. Dazu aus dem Bau: der Greeter wartet auf jede GPU,

@@ -510,6 +510,8 @@ Hardware ab.
 | Zu einer bestehenden Sitzung schalten | `beize-greeter` | Passwort des Kontos |
 | Neustart, Ausschalten vom Greeter | `beize-greeter` über logind | nein. Die Vorgaben von logind erlauben der aktiven Sitzung am Platz das auch, wenn andere angemeldet sind (`reboot-multiple-sessions`: `allow_active=yes`); Beize übernimmt sie. |
 | Entsperren (`Unlock`) | Benutzer, nur für sich | Passwort; dieselben Pausen |
+| Entsperren mit Fingerabdruck oder Schlüssel (§8) | Benutzer, nur für sich, nicht nach dem Einschalten | der Finger oder Schlüssel; dieselben Pausen |
+| Passwort neu setzen (§8) | `beize-greeter` über `greeter` | Recovery-Key; dieselben Pausen |
 | Eigene Sitzung sperren | Benutzer (Tasten, Menü, logind `Lock`) | nein |
 | Rückweg der Sperre | der Compositor des Kontos über `session` | Passwort im Greeter |
 | Anzeige und eigenen Hintergrund schreiben | aktive Display-Sitzung am Platz über `session` | nein |
@@ -538,6 +540,28 @@ steht mit ihm im Konflikt wie GDM, so läuft er im Start mit Desktop nicht. Im S
 als Rückfall, wenn der Greeter nicht starten kann (§1.4), meldet er wieder an.
 Basis-Variante, Basis-Start (ADR 0026) und Wiederherstellung (ADR 0018) behalten sie. Für Notfälle
 gibt es die Wiederherstellung.
+
+### 8. Was sonst dazugehört (Besitzer 17.12.)
+
+- **Nur seat0.** Mehrere Arbeitsplätze an einem Rechner (Multi-Seat) bieten weder macOS noch
+  Windows; für normale Nutzer ist es kein Fall.
+- **VTs bleiben.** Ein Kernel ohne VTs (ChromeOS, Android) nähme die Vorsicht mit Grafikmodus,
+  Konsole und lastclose weg, und logind schaltete selbst, erst pausieren, dann umschalten. Dann
+  stünde aber nirgends mehr Text auf dem Bildschirm: nicht die Abfrage des Recovery-Keys, nicht
+  die Notfall-Shell, nicht die Wiederherstellung. Beize bräuchte ein eigenes Terminal auf DRM wie
+  ChromeOS' `frecon`. Neu abzuwägen mit `beize-splash` (Bau Schritt 3), das ohnehin auf DRM
+  zeichnet.
+- **Fingerabdruck und Sicherheitsschlüssel wie macOS:** Nach dem Einschalten verlangt die
+  Anmeldung immer das Passwort, denn nur es schließt den Schlüsselbund auf (Gutachten 5). Danach
+  entsperren Fingerabdruck (fprintd) oder ein FIDO2-Schlüssel (pam_u2f) die Sperre. Das Gespräch
+  mit PAM trägt beides schon: Hinweise und weitere Fragen (§1.2). Gebaut nach der Sperre.
+- **Keine automatische Anmeldung.** Root entsperrt per TPM ohne PIN (ADR 0009); das Passwort ist
+  die einzige Schranke vor den Daten. macOS schaltet sie mit FileVault aus.
+- **Passwort vergessen:** Nach einigen Fehlversuchen bietet der Greeter an, das Passwort mit dem
+  Recovery-Key (ADR 0009) neu zu setzen, wie macOS. Das schreibt `beize-accountsd`; der
+  Recovery-Key ist dort eine Frage des Gesprächs wie das Passwort und unterliegt denselben Pausen.
+- **Später, mit eigenem ADR:** Barrierefreiheit am Greeter (Bildschirmleser,
+  Bildschirmtastatur), schneller Benutzerwechsel (§6).
 
 ## Prüfungen (Smoke, Desktop)
 
