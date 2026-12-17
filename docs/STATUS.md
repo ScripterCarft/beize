@@ -458,6 +458,12 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
 - **NVK:** Tabelle im Shader las Unsinn (Index belegt im Bereich) – Treiberfehler erschlossen,
   Reproduzierer auf Hardware fehlt; Kommentare in `quad.frag`, `backdrop.frag`, `quad.vert`.
 - **Tests:** der Dialog-Test wartet 26 s (prüft polkits Timeout echt).
+- **CI, Zeitbudget Start (17.12.):** Phase „system“ im zweiten Start zweigeteilt: 2,80/2,84 s
+  oder 3,71/3,82/4,07 s (Lauf 50112477581 rot, 0,07 s über `BOOT_BUDGET` in
+  `tools/bz/src/vm/checks.rs`, Grundlage dort Oktober: 2,29–2,64 s). In den langsamen Läufen
+  ist jede Unit langsamer (`systemd-networkd` 0,32–0,59 s statt 0,12–0,15 s), also der Runner;
+  welche CPU, schreibt der Log nicht. Offen: CPU in den Log, dann Budget je Runner-Art oder
+  begründen, warum der Start seit Oktober ~0,3 s mehr braucht.
 - **VM / Smoke, je einmal:** 17.11. erster Start wartete auf
   `/dev/gpt-auto-root-luks`; 18.11. Terminal zeigte
   nur „/r“ (der Smoke zählt jetzt die IRQ-1-Bytes). Bei Rot zuerst `build/work/logs/boot` sichern.
