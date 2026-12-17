@@ -183,9 +183,6 @@ struct Supervisor {
     held: Vec<(String, File)>,
     /// The greeter shows on VT 1 now.
     greeter_shown: bool,
-    /// The greeter starts behind a desktop that is in front: VT 1 comes to
-    /// the front once it is prepared.
-    greeter_switch_waits: bool,
     greeter_uid: u32,
     /// The GPUs' chain while one may still start: the greeter waits for it,
     /// never taking the firmware's picture while the GPU's driver comes
@@ -215,7 +212,6 @@ fn run() -> Result<(), String> {
         pending: Vec::new(),
         held: held_before(stored),
         greeter_shown: false,
-        greeter_switch_waits: false,
         greeter_uid,
         gpus: Some(beize_devices::watch()),
         greeter_waits: false,
@@ -876,9 +872,25 @@ impl Supervisor {
     /// to the front now – a desktop starting, or the greeter behind a
     /// desktop logging out (ADR 0036 §1.4, "erst vorbereiten, dann
     /// umschalten").
+    ///
+    /// The greeter comes to the front unless a desktop that is not logging
+    /// out is there – by what is in front now, not by what was asked
+    /// before: a desktop that ended while the greeter prepared (logged out,
+    /// crashed) leaves its VT, and a switch asked for at that moment the
+    /// kernel may drop (the VT's owner just went); the greeter's word then
+    /// still brings it to the front.
     fn prepared(&mut self, uid: u32) {
         let vt = if uid == self.greeter_uid {
-            if !std::mem::take(&mut self.greeter_switch_waits) {
+            let front = vt::active().ok();
+            if let Some(shown) = self
+                .sessions
+                .iter()
+                .find(|s| s.phase == Phase::Shown && front == Some(s.vt))
+            {
+                eprintln!(
+                    "beize-login: the greeter is prepared; {}'s desktop stays in front",
+                    shown.name
+                );
                 return;
             }
             eprintln!("beize-login: the greeter is prepared");
@@ -978,15 +990,18 @@ impl Supervisor {
     /// `uid` logs out: switch first, end after (ADR 0036 §1.4) – a session
     /// not in front ends at once, no one sees it go.
     fn log_out(&mut self, uid: u32) {
-        let Some(session) = self
-            .sessions
-            .iter_mut()
-            .find(|s| s.uid == uid && s.phase != Phase::Ending)
-        else {
-            // Not a session of ours (a console login), or ending already.
+        let Some(session) = self.sessions.iter_mut().find(|s| s.uid == uid) else {
+            // Not a session of ours (a console login): logind ends it.
             self.terminate(uid);
             return;
         };
+        if session.phase == Phase::Ending {
+            // Asked twice (a second click while the greeter prepares): it
+            // ends once the greeter shows, not before – ended now, its
+            // desktop would leave the screen before the greeter is there.
+            eprintln!("beize-login: {} logs out already", session.name);
+            return;
+        }
         eprintln!("beize-login: {} logs out", session.name);
         session.phase = Phase::Ending;
         for mut waiting in session.waiting.drain(..) {
@@ -1201,10 +1216,8 @@ impl Supervisor {
         }
         if desktop_in_front && !running {
             status("the greeter prepares");
-            self.greeter_switch_waits = true;
             return;
         }
-        self.greeter_switch_waits = false;
         if let Err(e) = vt::activate(vt::GREETER) {
             eprintln!("beize-login: switching to the greeter: {e}");
         }

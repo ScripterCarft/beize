@@ -150,7 +150,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
       Messbau: die Lücke auf NVK messen. **Reihenfolge ab hier (mit dem Besitzer 17.12.):**
       2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests
-      (Neustart des Aufsehers im Start, zwei Konten, doppeltes Logout); dann Messbau 0.5.145
+      (Neustart des Aufsehers im Start, zwei Konten); dann Messbau 0.5.145
       (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
       ST100 nachholen); 3. Architektur 5 mit dem
       Besitzer klären; 4. Design-Agent für Greeter und Sperre (Wünsche unten, „Greeter/Sperre neu
@@ -187,11 +187,14 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       (A3), (A8): **gebaut** (A3/A8 17.12.; A3 noch ohne eigenen Test, mit den fehlenden Tests). War: (A3) Neustart des Aufsehers während eine Sitzung startet: `adopt` zeigt den Greeter, später
       stoppt `desktop_shows` ihn, ohne zum VT der Sitzung zu wechseln – VT 1 tot vorn. (A7) = Gutachten (5). (A8) während der Desktop startet, steht der Greeter eingefroren mit
       gedimmtem Feld, dann schwarz = Gutachten (2). (A9) klein: auslaufende Sitzungen beim
-      `adopt` nicht übernommen; doppeltes `Logout` beendet vor dem Greeter; Weg zum Greeter
+      `adopt` nicht übernommen; doppeltes `Logout` **gebaut 17.12.** (dabei einmal ein Hänger:
+      der Greeter kam nie, der VT blieb auf dem Desktop; das „bereit“ des Greeters schaltet jetzt
+      nach dem, was vorn ist, ohne Merker – dafür keine sicher rote Gegenprobe, es ist ein
+      Wettlauf); Weg zum Greeter
       ungemessen (`beize-compositor-check` ohne Cache, `boot-health`, `pcrlogin` daneben);
       Neustarten/Ausschalten im Greeter fehlt. (`hold_gpus` lässt entfernte Karten los: gebaut
       17.12., in der VM sichtbar an simpledrms `card0`, eigener Test fehlt.)
-      Fehlende Tests: Neustart des Aufsehers im Start, zwei Konten, doppeltes Logout. Besitzer: keine Logs mehr, sobald die Firmware das
+      Fehlende Tests: Neustart des Aufsehers im Start, zwei Konten. Besitzer: keine Logs mehr, sobald die Firmware das
       Bild abgibt; die Lücke von 1,74 s (nouveau übernimmt) und die Zeit bis zur GPU (8,73 s) müssen
       besser – direkt nach dem Startbild angehen, das sie sichtbar und messbar macht.
       Vorbilder: `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg` (macOS 26,

@@ -585,7 +585,16 @@ pub(super) fn still_and_signed_out(
         "  ok: signing out brought the greeter back, then stopped the desktop, its shell and \
          terminals and took its environment back"
     );
+    // Asked twice (`sign_out`), the desktop still stayed until the greeter
+    // was prepared: ended at the second, it would have gone first.
     prepared_first(shell, false)?;
+    let (_, twice) = shell
+        .capture("journalctl -b -q -o cat -u beize-login.service | grep -c 'logs out already'")?;
+    ensure!(
+        twice.iter().any(|l| l.parse::<u32>().is_ok_and(|n| n > 0)),
+        "asked to log out twice, beize-login should have said it logs out already: {twice:?}"
+    );
+    say!("  ok: asked twice to log out, beize-login logged out once");
     Ok(())
 }
 
@@ -602,7 +611,36 @@ fn sign_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<Vec<Str
     wait_for_shell_count(shell, "asking: LogOut", 1)?;
     // The confirmation has the keyboard.
     wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
+    // Asked twice, as by a second click while the greeter prepares (Logik
+    // A9): it ends once the greeter shows, not at once. The second comes
+    // from the shell's own cgroup, the only one besides the compositor's
+    // that may ask; a helper moves there before the first – from a unit of
+    // the user's service manager, which the user owns (delegated) – and asks
+    // the moment beize-login says the greeter prepares.
+    let (status, moved) = shell.capture(
+        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-logout \
+         sh -c 'c=/sys/fs/cgroup$(systemctl --user show -P ControlGroup beize-shell.service); \
+         echo $$ > $c/cgroup.procs || exit 1; \
+         for i in $(seq 1000); do [ \"$(systemctl show -P StatusText beize-login.service)\" = \
+         \"the greeter prepares\" ] && exec varlinkctl call /run/beize-login/session \
+         io.beize.Session.Logout {}; sleep 0.01; done; exit 2'; \
+         sleep 0.5; systemctl --user show -P SubState beize-test-logout.service; \
+         journalctl --user -q -o cat -u beize-test-logout.service",
+    )?;
+    ensure!(
+        status == 0 && moved.iter().any(|l| l == "running"),
+        "a helper should wait in the shell's cgroup to log out a second time: {moved:?}"
+    );
     keys(qmp, &["ret"])?;
+    let (_, asked) = shell.capture(
+        "for i in $(seq 300); do systemctl --user -q is-active beize-test-logout.service \
+         || break; sleep 0.05; done; systemctl --user show -P Result beize-test-logout.service; \
+         journalctl --user -q -o cat -u beize-test-logout.service",
+    )?;
+    ensure!(
+        asked.first().is_some_and(|r| r == "success"),
+        "the second Logout from the shell's cgroup was not taken: {asked:?}"
+    );
     let (_, lines) = shell.capture(
         "for i in $(seq 300); do systemctl --user show-environment | grep -q '^XDG_SESSION_ID=' \
          || break; sleep 0.2; done; \
@@ -1047,6 +1085,52 @@ pub(super) fn again_and_again(shell: &Shell, qmp: &Path, screen: (usize, usize))
     );
     say!(
         "  ok: signed in and out {ROUNDS} times at once, each reached its desktop and the greeter, no warning"
+    );
+    crash_while_the_greeter_prepares(shell, qmp)
+}
+
+/// The desktop crashes while the greeter prepares behind it to sign out:
+/// the greeter comes, VT 1 is in front. A helper in the shell's cgroup asks
+/// to log out and kills the compositor the moment beize-login says the
+/// greeter prepares.
+fn crash_while_the_greeter_prepares(shell: &Shell, qmp: &Path) -> Result<()> {
+    wait_for_login_status(shell, "the greeter shows")?;
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
+    let (_, lines) = shell.capture(&format!(
+        "echo BEIZE-SINCE-$({JOURNAL_HERE}); \
+         systemd-run --user --quiet --expand-environment=no --unit=beize-test-crash \
+         sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
+         beize-shell.service)/cgroup.procs || exit 1; varlinkctl call /run/beize-login/session \
+         io.beize.Session.Logout {{}} > /dev/null || exit 2; for i in $(seq 2000); do \
+         [ \"$(systemctl show -P StatusText beize-login.service)\" = \"the greeter prepares\" ] \
+         && exec systemctl --user kill -s KILL beize-compositor.service; sleep 0.005; done; exit 3'"
+    ))?;
+    let since = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-SINCE-"))
+        .with_context(|| format!("no time to look from: {lines:?}"))?
+        .to_owned();
+    wait_for_login_status(shell, "the greeter shows")
+        .context("the desktop crashed while the greeter prepared: the greeter never showed")?;
+    let (_, lines) = shell.capture(&format!(
+        "journalctl -q -o cat -u beize-login.service --after-cursor='{since}' \
+         | grep -E 'logs out$|session ended|the greeter is prepared|the greeter shows' \
+         | sed 's/^/BEIZE-LOGIN /'; sed 's/^/BEIZE-VT /' /sys/class/tty/tty0/active"
+    ))?;
+    // The greeter may come either way: prepared behind and then switched
+    // to, or – the switch at the crash taken – cold in front.
+    ensure!(
+        lines.iter().any(|l| l.contains("session ended")),
+        "the desktop's crash should show in beize-login's journal: {lines:?}"
+    );
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-VT tty1"),
+        "after the crash VT 1 should be in front: {lines:?}"
+    );
+    say!(
+        "  ok: the desktop crashed while the greeter prepared to sign out; the greeter came to \
+         the front once prepared"
     );
     Ok(())
 }
