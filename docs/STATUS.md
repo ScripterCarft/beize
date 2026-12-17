@@ -466,7 +466,11 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   begründen, warum der Start seit Oktober ~0,3 s mehr braucht.
 - **VM / Smoke, je einmal:** 17.11. erster Start wartete auf
   `/dev/gpt-auto-root-luks`; 18.11. Terminal zeigte
-  nur „/r“ (der Smoke zählt jetzt die IRQ-1-Bytes). Bei Rot zuerst `build/work/logs/boot` sichern.
+  nur „/r“ (der Smoke zählt jetzt die IRQ-1-Bytes). 17.12. (Gate, `desktop-menus`) „/run/t/bbbbbbample“:
+  alle 64 Bytes im Gast, aber der Compositor hing beim Tippen 250–580 ms auf lavapipe (späte
+  Bilder, „on the GPU 506 ms“); das Loslassen von „b“ kam spät, die Wiederholung macht der Client,
+  die Tasten dazwischen fehlen. Last der parallelen VMs; wenn es wiederkommt: tippen erst, wenn der
+  Compositor ruhig ist. Bei Rot zuerst `build/work/logs/boot` sichern.
 - **Anmeldedialog:** Auswahl zwischen mehreren Admins per Menü fehlt (ADR 0031); der Cursor im
   Feld blinkt nicht. Im Smoke nicht abgedeckt: `CancelAuthentication` und die Warteschlange; das
   Klicken ins Terminal wartet fest 300 ms statt auf den Fokus.
