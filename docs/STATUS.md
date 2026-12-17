@@ -152,7 +152,16 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests
       (zwei Konten); dann Messbau 0.5.145
       (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
-      ST100 nachholen); 3. Architektur 5 mit dem
+      ST100 nachholen; zu sehen ist noch ein kurzes Schwarz beim An- und Abmelden: der neue
+      Compositor blendet „vorerst aus Schwarz“ ein, ADR 0036 §1.4 Schritt 4 – weg mit den
+      Übergängen vom stehenden Bild, Punkt 6; der Besitzer sagt, wie stark es stört);
+      **2b. gleich nach dem Messbau: Durchsicht von ganz Beize** (Besitzer 17.12.), so kritisch und
+      architektonisch wie bei der Anmeldung, dort, wo noch keiner geschaut hat: alle Tests und die
+      Teststrategie (was prüft wirklich, Gegenproben, Doppeltes), warum Gate und CI so lange
+      brauchen, die VMs und ihre Wackler an der Wurzel statt Neustart (zuerst der
+      Bluetooth-Wettlauf `lost_key`: 17.12. zweimal in vier Gates; Tippen unter Last; das
+      CI-Zeitbudget), Fehler in Wegen, die durchlaufen, aber nie angesehen wurden (auch Beize UI und
+      das Terminal); 3. Architektur 5 mit dem
       Besitzer klären; 4. Design-Agent für Greeter und Sperre (Wünsche unten, „Greeter/Sperre neu
       denken“), Ergebnis in ADR 0036, Besitzer gibt frei; 5. neuer Greeter, dann Sperre (7), danach
       Fingerabdruck/Schlüssel zum Entsperren und Passwort neu setzen mit dem Recovery-Key (ADR 0036
@@ -436,7 +445,7 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   `bz debug` ist ein neuer Start; der nächste Smoke installiert neu). Dann WirePlumber mit
   `spa.bluez5:4` im Smoke, dann upstream.
 
-- **Bluetooth neu koppeln, Wettlauf (Smoke `sound` `lost_key`, 13.12. zweimal in sieben Läufen, 17.12. einmal im Gate):**
+- **Bluetooth neu koppeln, Wettlauf (Smoke `sound` `lost_key`, 13.12. zweimal in sieben Läufen, 17.12. zweimal in vier Gates; erster Punkt der Durchsicht 2b):**
   bluetoothd verbindet nach dem neuen Schlüssel selbst Profile (44,068 s „Device Security Level
   Changed“, A2DP/HFP-Versuche); 11 ms später ruft die Shell `Pair` („found again, pairing“), das nach
   17 ms mit `org.bluez.Error.AuthenticationFailed` endet; die Gegenseite koppelt dann ohne Beizes
