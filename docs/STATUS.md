@@ -148,9 +148,15 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       hinter dem Greeter, 108 ms vom Umschalten bis zum Desktop; Abmelden: der Desktop bleibt
       lebendig vorn, bis der Greeter vorbereitet ist (272 ms). lavapipe ohne `/dev/udmabuf`
       (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
-      Messbau: die Lücke auf NVK messen. 2. vor der Sperre: Architektur 3, 4, 9 und
-      die kleinen Punkte A9; 3. Architektur 5 mit dem Besitzer klären; 4. Sperre (7), Startbild
-      (8); 5. am Ende der schnelle Start (6). Dazu aus dem Bau: der Greeter wartet auf jede GPU,
+      Messbau: die Lücke auf NVK messen. **Reihenfolge ab hier (mit dem Besitzer 17.12.):**
+      2. vor der Sperre: Architektur 3, 4, 9 und die kleinen Punkte A9, die fehlenden Tests
+      (Neustart des Aufsehers im Start, zwei Konten, doppeltes Logout); dann Messbau 0.5.145
+      (Übergänge auf NVK, die zwei Neustarts mit/ohne ST100 nachholen); 3. Architektur 5 mit dem
+      Besitzer klären; 4. Design-Agent für Greeter und Sperre (Wünsche unten, „Greeter/Sperre neu
+      denken“), Ergebnis in ADR 0036, Besitzer gibt frei; 5. neuer Greeter, dann Sperre (7);
+      6. Startbild, Bild beim Herunterfahren, weiche Übergänge vom stehenden Bild (8); 7. der
+      schnelle Start (6), Messbau; 8. Checkliste A1–A9/B1–B9 gegen den Code. Schnellere Tests:
+      nach 7, früher wenn der Besitzer will. Dazu aus dem Bau: der Greeter wartet auf jede GPU,
       auch auf eine zweite, langsame, wenn die des Bildschirms schon da ist (mit 6); ein
       `beize-login-ui`, das erst nach „bereit“ hängt, beendet nichts (kein Watchdog, mit 4).
       **Gutachten Architektur (16.12., Agent; Urteil: Aufteilung bleibt, Übergabe ändern, vor
