@@ -953,7 +953,10 @@ where
                 fence: fence.as_ref().map(|f| f.as_fd()),
             }),
         });
-        let planes = primary.into_iter().chain(cursor);
+        let planes: Vec<PlaneState<'_>> = primary.into_iter().chain(cursor).collect();
+        if self.modeset {
+            self.say_mode(&planes);
+        }
         let committing: Duration = self.clock.now().into();
         let spent = renderer.take_spent();
         parts.quads = spent.quads;
@@ -1023,6 +1026,26 @@ where
             });
         }
         Ok(Frame::Queued(shown))
+    }
+
+    /// Says whether the commit that sets this screen up takes over the mode
+    /// the screen has (what showed before – the greeter, a desktop switched
+    /// back to – keeps the monitor locked on) or sets one (ADR 0036 §2).
+    /// Smithay commits it with ALLOW_MODESET whatever it is, and the kernel
+    /// decides; a test without the flag asks the kernel first, as Mutter's
+    /// flicker-free hand-over checks its first commit.
+    fn say_mode(&self, planes: &[PlaneState<'_>]) {
+        let (w, h) = self.surface.pending_mode().size();
+        let hz = self.surface.pending_mode().vrefresh();
+        if self.surface.is_legacy() {
+            // Legacy KMS cannot test without a modeset (Smithay says Ok).
+            info!("mode: unknown, legacy KMS ({w}x{h} at {hz} Hz)");
+            return;
+        }
+        match self.surface.test_state(planes.iter().cloned(), false) {
+            Ok(()) => info!("mode: taken over ({w}x{h} at {hz} Hz)"),
+            Err(e) => info!("mode: set ({w}x{h} at {hz} Hz; without a modeset: {e})"),
+        }
     }
 
     /// The commit is on the screen; the time of its vblank, if KMS said.

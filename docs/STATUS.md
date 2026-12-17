@@ -149,9 +149,10 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       lebendig vorn, bis der Greeter vorbereitet ist (272 ms). lavapipe ohne `/dev/udmabuf`
       (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
       Messbau: die Lücke auf NVK messen. **Reihenfolge ab hier (mit dem Besitzer 17.12.):**
-      2. vor der Sperre: Architektur 3, 4, 9 und die kleinen Punkte A9, die fehlenden Tests
+      2. vor der Sperre: Architektur 4, 9 und die kleinen Punkte A9, die fehlenden Tests
       (Neustart des Aufsehers im Start, zwei Konten, doppeltes Logout); dann Messbau 0.5.145
-      (Übergänge auf NVK, die zwei Neustarts mit/ohne ST100 nachholen); 3. Architektur 5 mit dem
+      (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
+      ST100 nachholen); 3. Architektur 5 mit dem
       Besitzer klären; 4. Design-Agent für Greeter und Sperre (Wünsche unten, „Greeter/Sperre neu
       denken“), Ergebnis in ADR 0036, Besitzer gibt frei; 5. neuer Greeter, dann Sperre (7);
       6. Startbild, Bild beim Herunterfahren, weiche Übergänge vom stehenden Bild (8); 7. der
@@ -165,7 +166,11 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       umschalten: gebaut 17.12.** War: heute VT-Wechsel sofort (`main.rs:639`) und erstes Bild schwarz
       (`state/session.rs:124`), also Greeter → schwarz → Desktop; künftig `Prepared`/`Shown`,
       der Greeter läuft weiter bis der Desktop fertig ist (Windows, macOS). (3) Modus übernehmen
-      statt neu setzen (kein 60 → 240 Hz beim Anmelden; Fedora flicker-free). (4) Aufseher
+      statt neu setzen: **belegt 17.12.** Der Greeter setzt den Modus des Desktops (dieselbe
+      `best_mode`), der Kernel stellt beim Anmelden nicht um (0.5.144: kein Neueinrasten); der
+      Compositor fragt vor dem ersten Commit den Kernel (TEST_ONLY ohne ALLOW_MODESET) und sagt
+      `mode: taken over`/`mode: set`, der Smoke verlangt beim Anmelden „taken over“ (Gegenprobe:
+      Greeter mit anderem Modus, rot). (4) Aufseher
       schlanker: logind folgen statt Units, eine feste Verbindung je Compositor statt
       `Ready`/`Logout`, GPU-Dateien im fd-Store (vielleicht der seltene Fehler). (5) Passwort
       erreicht kein PAM-Sitzungsmodul (Schlüsselbund für Brave, 1Password) – mit dem Besitzer

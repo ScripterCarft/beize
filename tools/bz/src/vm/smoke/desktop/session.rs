@@ -781,7 +781,7 @@ fn prepared_first(shell: &Shell, signing_in: bool) -> Result<()> {
          | grep -E 'beize-login: (.*s desktop|the greeter) is prepared|logs out$|s desktop shows$' \
          | sed 's/^/BEIZE-LOGIN /'; \
          journalctl --user -b -q -o short-monotonic -u beize-compositor.service --invocation=0 \
-         | grep -E 'session (active|paused)$|not in front: preparing|prepared: beize-login' \
+         | grep -E 'session (active|paused)$|not in front: preparing|prepared: beize-login|: mode: ' \
          | sed 's/^/BEIZE-COMPOSITOR /'",
     )?;
     // "[   45.015148] host ident[pid]: text": the seconds and the text.
@@ -833,6 +833,23 @@ fn prepared_first(shell: &Shell, signing_in: bool) -> Result<()> {
              it showed {:.0} ms later",
             (ready - preparing) * 1000.0,
             (shows - active) * 1000.0
+        );
+        // The greeter set the screen's mode; the desktop takes it over, the
+        // monitor does not lock on anew (Gutachten Architektur 3, ADR 0036
+        // §2). The kernel's own verdict: a commit tested without a modeset.
+        // Only the first commit after the switch: later ones may set it
+        // rightly (the screen was off).
+        let mode = compositor
+            .iter()
+            .find(|(time, text)| *time >= active && text.contains(": mode: "))
+            .map(|(_, text)| text.as_str());
+        ensure!(
+            mode.is_some_and(|m| m.contains(": mode: taken over")),
+            "signing in, the desktop should take over the greeter's mode, not set one: {mode:?}"
+        );
+        say!(
+            "  ok: signing in, the desktop took over the greeter's mode: {}",
+            mode.unwrap_or_default()
         );
     } else {
         let out = last(&login, "logs out");
