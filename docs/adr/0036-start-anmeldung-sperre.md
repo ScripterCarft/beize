@@ -166,6 +166,30 @@ Compositor abstürzt (`open_count`, `drm_file.c:440-441`).
   die noch dieselbe Karte ist (Gerätenummer). Eine verschwundene Karte lässt er los, sonst lebte
   ihr Gerät im Kernel ewig weiter. Gestoppt (die Konsolen-Anmeldung übernimmt) gibt er alle ab.
 
+**Was der Aufseher von logind nimmt und was nicht** (Gutachten Architektur 4 und 9, entschieden
+17.12. mit dem Besitzer: nichts davon gebaut außer dem fd-Store, weil es weder schneller noch
+zuverlässiger würde):
+
+- **Wer vorn ist und das Umschalten: weiter der VT.** Auf einem Seat mit VTs ist loginds
+  `ActivateSession` nichts anderes als `chvt(vtnr)` (`logind-session.c:756-761`): nicht schneller,
+  nicht anders. „Wer ist vorn“ über `ActiveSession` kostete je Entscheidung einen Bus-Aufruf statt
+  eines ioctl und einen neuen Wartezustand (umschalten erst, wenn die Sitzung des Greeters bei
+  logind steht; heute sofort auf VT 1), ohne dass etwas anders zu sehen wäre. Die
+  Konsolen-Anmeldung als Rückfall braucht `VT_ACTIVATE` ohnehin, `getty` ist keine Sitzung. Neu
+  abzuwägen, sobald Beize einen Seat ohne VTs hat (dort schaltet nur logind).
+- **Das Ende einer Sitzung: ihre Unit, nicht logind.** Die Unit endet im Augenblick, in dem
+  `beize-session` endet. logind meldet das Ende erst mit `SessionRemoved`, und das kommt erst, wenn
+  alle Prozesse der Sitzung weg sind; im Zustand `closing` kann sie stehen bleiben
+  (`KillUserProcesses=no`), und diesen Wechsel meldet logind nicht (`State` wird nie per
+  `session_send_changed` gesendet). Mit logind käme das Ende später und ungenauer.
+- **Keine feste Verbindung je Compositor.** Jede Meldung (`Prepared`, `Ready`, `NoScreen`,
+  `Logout`) bleibt eine eigene Frage mit Antwort. Eine feste Verbindung spart nur den Aufbau einer
+  Verbindung je Meldung, wenige je Anmeldung zu je einigen zehn Mikrosekunden. Dafür risse jeder
+  Neustart des Aufsehers alle Verbindungen ab (angenommene Verbindungen sterben mit dem Prozess,
+  nur die Sockets bleiben), jeder Compositor müsste neu verbinden und neu sagen, wo er steht. Den
+  Tod eines Compositors zeigt schon das Ende der Unit, und den Absender prüft der Aufseher schon
+  heute an seiner Cgroup.
+
 **Der Greeter wartet auf die GPU.** Bis deren Treiber da ist (nouveau: Sekunden), gibt es nur das
 Bild der Firmware (simpledrm, efidrm). Für logind ist auch das ein Bildschirm (`71-seat.rules`
 gibt jeder DRM-Karte `master-of-seat`), und ein Greeter darauf verlöre ihn, sobald der Treiber

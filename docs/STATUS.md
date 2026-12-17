@@ -149,7 +149,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       lebendig vorn, bis der Greeter vorbereitet ist (272 ms). lavapipe ohne `/dev/udmabuf`
       (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
       Messbau: die Lücke auf NVK messen. **Reihenfolge ab hier (mit dem Besitzer 17.12.):**
-      2. vor der Sperre: Architektur 4, 9 und die kleinen Punkte A9, die fehlenden Tests
+      2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests
       (Neustart des Aufsehers im Start, zwei Konten, doppeltes Logout); dann Messbau 0.5.145
       (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
       ST100 nachholen); 3. Architektur 5 mit dem
@@ -171,14 +171,16 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       Compositor fragt vor dem ersten Commit den Kernel (TEST_ONLY ohne ALLOW_MODESET) und sagt
       `mode: taken over`/`mode: set`, der Smoke verlangt beim Anmelden „taken over“ (Gegenprobe:
       Greeter mit anderem Modus, rot). (4) Aufseher
-      schlanker: logind folgen statt Units, eine feste Verbindung je Compositor statt
-      `Ready`/`Logout`; GPU-Dateien im fd-Store **gebaut 17.12.** (Smoke `greeter-start`:
+      schlanker: GPU-Dateien im fd-Store **gebaut 17.12.**; logind folgen statt Units und eine
+      feste Verbindung je Compositor **entschieden: nicht** (Besitzer 17.12., ADR 0036 §1.2: weder
+      schneller noch zuverlässiger) (Smoke `greeter-start`:
       nach `kill -KILL` hält der neue Aufseher die Karten aus dem Store, Gegenprobe rot). (5) Passwort
       erreicht kein PAM-Sitzungsmodul (Schlüsselbund für Brave, 1Password) – mit dem Besitzer
       klären. (6) Start schneller: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd,
       Greeter-Manager vorab, GPU früher bereit – am Ende, erst muss der langsame Start gehen.
       (7) Sperre: sofort, „gesperrt starten“, derselbe PAM-Weg. (8) Bild beim Herunterfahren
-      (mit dem Startbild). (9) Aufseher ohne VT-Nummern (`ActivateSession`).
+      (mit dem Startbild). (9) Aufseher ohne VT-Nummern: **entschieden: nicht**, solange Beize nur
+      Seats mit VTs hat (`ActivateSession` ist dort `chvt`, ADR 0036 §1.2).
       **Gutachten Logik (16.12., Agent, Schwere nachgeprüft):** (A1), (A2), (A4), (A5: Messung), (A6),
       (A3), (A8): **gebaut** (A3/A8 17.12.; A3 noch ohne eigenen Test, mit den fehlenden Tests). War: (A3) Neustart des Aufsehers während eine Sitzung startet: `adopt` zeigt den Greeter, später
       stoppt `desktop_shows` ihn, ohne zum VT der Sitzung zu wechseln – VT 1 tot vorn. (A7) = Gutachten (5). (A8) während der Desktop startet, steht der Greeter eingefroren mit
