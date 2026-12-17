@@ -1215,5 +1215,76 @@ fn restart_while_a_session_stops(shell: &Shell, qmp: &Path) -> Result<()> {
         "  ok: beize-login restarted while a logged-out session still stopped; it found it ending, \
          and signing in again waited until it had ended"
     );
+    restart_while_a_desktop_starts(shell, qmp)
+}
+
+/// beize-login dies while a desktop starts, once it switched to its VT
+/// (the desktop prepared, not yet shown; Logik A3): systemd starts it
+/// again, it finds the session starting, and the desktop comes to the
+/// front, the greeter goes – never VT 1 dead in front, never a status that
+/// stays at "starts". Killed before the switch, the compositor's Prepared
+/// goes to the new one and switches anyway; this window is the one only
+/// `adopt` gets right. A root helper waits for beize-login's word that the
+/// desktop is prepared and kills it.
+fn restart_while_a_desktop_starts(shell: &Shell, qmp: &Path) -> Result<()> {
+    let (_, lines) = shell.capture(&format!(
+        "echo BEIZE-SINCE-$({JOURNAL_HERE}); \
+         run0 systemd-run --quiet --expand-environment=no --unit=beize-test-killer \
+         sh -c 'n() {{ journalctl -b -q -o cat -u beize-login.service \
+         | grep -c \"desktop is prepared\"; }}; b=$(n); for i in $(seq 2000); do \
+         [ $(n) -gt $b ] && exec kill -KILL $(systemctl show -P MainPID beize-login.service); \
+         sleep 0.01; done; exit 3'; \
+         systemctl show -P SubState beize-test-killer.service | sed 's/^/BEIZE-KILLER /'"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-KILLER running"),
+        "a helper should wait to kill beize-login: {lines:?}"
+    );
+    let since = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-SINCE-"))
+        .with_context(|| format!("no time to look from: {lines:?}"))?
+        .to_owned();
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))
+        .context("beize-login died as the desktop started: the desktop never showed")?;
+    let (_, lines) = shell.capture(&format!(
+        "for i in $(seq 100); do systemctl -q is-active beize-greeter.service || break; \
+         sleep 0.05; done; \
+         systemctl show -P Result beize-test-killer.service | sed 's/^/BEIZE-KILLER /'; \
+         systemctl is-active beize-greeter.service | sed 's/^/BEIZE-GREETER /'; \
+         sed 's/^/BEIZE-VT /' /sys/class/tty/tty0/active; \
+         journalctl -q -o cat -u beize-login.service --after-cursor='{since}' \
+         | grep -E 'session starts|session is there|desktop shows' | sed 's/^/BEIZE-LOGIN /'"
+    ))?;
+    let vt = lines
+        .iter()
+        .find_map(|l| l.split(" starts on VT ").nth(1)?.split(' ').next())
+        .with_context(|| format!("the session should have started on a VT: {lines:?}"))?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-KILLER success")
+            && lines
+                .iter()
+                .any(|l| l.contains(&format!("{SMOKE_USER}'s session is there"))
+                    && l.ends_with(", Starting)")),
+        "beize-login should have died as the desktop started and found it starting: {lines:?}"
+    );
+    ensure!(
+        lines.iter().any(|l| l == &format!("BEIZE-VT tty{vt}"))
+            && lines.iter().any(|l| l == "BEIZE-GREETER inactive"),
+        "after the restart the desktop on VT {vt} should be in front, the greeter gone: {lines:?}"
+    );
+    // Out again: the greeter, as the steps after this one expect.
+    shell.capture(
+        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-out-last \
+         sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
+         beize-shell.service)/cgroup.procs || exit 1; \
+         exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {}'",
+    )?;
+    wait_for_login_status(shell, "the greeter shows")?;
+    say!(
+        "  ok: beize-login died as the desktop started; back, it found it starting, the desktop \
+         came to the front and the greeter went"
+    );
     Ok(())
 }
