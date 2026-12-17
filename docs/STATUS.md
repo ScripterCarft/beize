@@ -131,11 +131,19 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       endete nach 25 ms mit „the desktop already runs“ – `beize-session` stoppt ihn jetzt. Das
       kann auch der seltene rote Lauf oben gewesen sein (unbelegt). Gepusht (5143428). Der seltene rote Lauf
       wird nicht weiter gesucht (Besitzer: ohne Spur sinnlos), nur wenn er wiederkommt.
-      **Danach:** 1. Messbau 0.5.144 (`measure/desktop-0.5.144`, gebaut, Smoke grün bis auf die
-      bekannte WirePlumber-Warnung `unexpected call` unten, im zweiten Lauf grün; Stick-Dateien
-      liegen) – wartet auf `./bz release` des Besitzers, dann `ci/measure.sh stick`; `hw-test.sh`
-      fragt Start, Anmeldung, Monitor-Neueinrasten, Abmelden ab, sammelt `login.log` und
-      `greeter.log`, dazu zwei Neustarts (mit/ohne ST100) mit `logs`; 2. vor der Sperre: Architektur 2, 3, 4, 9 mit Logik A3, A8 und
+      **Messbau 0.5.144 gemessen (17.12., `~/hw-logs/results-20261217-160534`):** Der Greeter
+      wartete auf nouveau (6,7 s „waits“, 8,27 s „no GPU starts“), kam auf `card0 (nouveau)`, nie
+      auf dem Firmware-Bild, gezeigt bei 8,96 s; Start 31 s (20 s Firmware). Passwort → Desktop
+      0,84 s, Abmelden → Greeter 0,69 s, kein Neueinrasten des Monitors (beide 240 Hz). Der
+      Besitzer sieht beide Wechsel **hart**: beim Anmelden ~0,6 s stehendes Bild/schwarz (VT-Wechsel
+      62,884 → erstes Bild des neuen Compositors 63,500, dann Hintergrund ohne Leisten bis 63,70),
+      einmal kurz etwas Rotes unten (unbelegt, im Log nichts); beim Abmelden friert das letzte Bild
+      mit dem halb ausgeblendeten Dialog ~0,5 s ein (der Compositor der Sitzung endet mitten in der
+      Animation, der des Greeters samt neuem `user@` braucht bis 327,106). → Weiche Übergänge
+      gehören zu 8 (Startbild/Übergaben): die Sitzung blendet vor dem Ende aus, der nächste
+      Compositor übernimmt das stehende Bild und blendet von ihm über; der Greeter muss beim
+      Abmelden nicht ganz neu starten. Die zwei Neustarts (mit/ohne ST100) fehlen noch; die
+      Greeter-Oberfläche selbst findet der Besitzer „noch naja“. 2. vor der Sperre: Architektur 2, 3, 4, 9 mit Logik A3, A8 und
       den kleinen Punkten A9; 3. Architektur 5 mit dem Besitzer klären; 4. Sperre (7), Startbild
       (8); 5. am Ende der schnelle Start (6). Dazu aus dem Bau: der Greeter wartet auf jede GPU,
       auch auf eine zweite, langsame, wenn die des Bildschirms schon da ist (mit 6); ein
