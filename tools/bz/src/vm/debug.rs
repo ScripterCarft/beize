@@ -213,13 +213,13 @@ impl Shell {
             let ConsoleEvent::Line(line) = event else {
                 continue;
             };
-            let line = strip_ansi(line.rsplit('\r').next().unwrap_or_default());
+            let Some(line) = output_line(&line, &echo) else {
+                continue;
+            };
             if let Some(status) = line.strip_prefix(&done) {
                 return Ok((status.parse()?, lines));
             }
-            if !line.contains(&echo) {
-                lines.push(line);
-            }
+            lines.push(line);
         }
         bail!(
             "`{command}` did not finish within {}s",
@@ -308,5 +308,43 @@ impl Shell {
             "the root shell on the serial console did not answer within {}s",
             SHELL_TIMEOUT.as_secs()
         )
+    }
+}
+
+/// What a console line says, if it is output: not the echo of the command
+/// typed, which is known by the whole line – the shell redraws a long one
+/// where it wraps (`\r`, cursor up and right, its last characters), and
+/// what follows the last `\r` may be only "?". Otherwise what a terminal
+/// shows: the part after the last `\r`, without escape sequences.
+fn output_line(line: &str, echo: &str) -> Option<String> {
+    if strip_ansi(line).contains(echo) {
+        return None;
+    }
+    Some(strip_ansi(line.rsplit('\r').next().unwrap_or_default()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_redrawn_echo_is_no_output() {
+        let echo = format!("; printf '{MARKER}");
+        // As the console sent it (smoke desktop, 17.12.): the echo, then the
+        // shell's redraw of its wrapped end.
+        let redrawn = format!(
+            "journalctl -p warning -o cat; printf '{MARKER}%s\\n' rc$? \r\x1b[A{}\x1b[K?",
+            "\x1b[C".repeat(80)
+        );
+        assert_eq!(output_line(&redrawn, &echo), None);
+        assert_eq!(
+            output_line("warning one", &echo).as_deref(),
+            Some("warning one")
+        );
+        assert_eq!(
+            output_line("half\rwhole", &echo).as_deref(),
+            Some("whole"),
+            "a line redrawn after a carriage return shows its last part"
+        );
     }
 }
