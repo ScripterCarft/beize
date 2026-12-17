@@ -70,8 +70,14 @@ impl State {
         self.handle
             .insert_source(udev, move |event, _, state| match event {
                 UdevEvent::Changed { device_id } if device_id == device => state.rescan(),
+                // Gone – the firmware's picture when a GPU's driver came
+                // after all (it removes it), or a GPU unplugged: nothing is
+                // left to show on. Ended, the session ends with it, and
+                // beize-login brings the greeter back on what is there now;
+                // a loop that went on would be a black screen nothing ends
+                // (its watchdog is fed).
                 UdevEvent::Removed { device_id } if device_id == device => {
-                    warn!("the GPU is gone");
+                    state.fail(error("the GPU is gone"));
                 }
                 _ => {}
             })
@@ -84,6 +90,7 @@ impl State {
             Some(info) => self.first_screen(&info),
             None => {
                 info!("no screen connected: the desktop starts once one is");
+                crate::login::tell_no_screen();
                 Ok(())
             }
         }
@@ -180,6 +187,7 @@ impl State {
     /// shows, or a new shell's panels replace those kept of the old.
     pub fn shell_ready(&mut self) {
         let now: Duration = self.clock.now().into();
+        let greeters_first = crate::login::screen_ready();
         if let Some(kept) = self.kept.take() {
             self.handle.remove(kept.timer);
             info!(
@@ -195,6 +203,9 @@ impl State {
             } else {
                 self.opening = Opening::Waiting { shell: true };
             }
+        } else if greeters_first {
+            // It came after SHELL_WAIT: now there is a password field.
+            crate::login::tell_shown();
         }
     }
 

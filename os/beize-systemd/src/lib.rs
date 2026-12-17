@@ -380,6 +380,12 @@ impl Manager {
             .map(drop)
     }
 
+    /// Stops `unit`, returning the job's path: for [`Manager::watch`],
+    /// which says when it is down.
+    pub fn stop_job(&self, unit: &str) -> Result<CString, String> {
+        self.call_path("StopUnit", &[Value::str(unit), Value::str("replace")])
+    }
+
     /// Tells `watcher` how the start job that `begin` queues ends, every
     /// change of the ActiveState of the unit at `path`, and the signals that
     /// end a login, until it says stop. `begin` runs once all are watched,

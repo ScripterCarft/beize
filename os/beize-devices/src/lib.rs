@@ -1,5 +1,5 @@
 //! `beize-devices`: Beize knows what is there (ADR 0035 §6). For sound,
-//! Bluetooth and Wi-Fi each device goes through a chain – hardware there,
+//! Bluetooth, Wi-Fi and GPUs each device goes through a chain – hardware there,
 //! driver bound, device up, service sees it – and the control center shows
 //! where it breaks, as Windows' Device Manager shows a device without a
 //! driver or one that "cannot start" (Code 28, Code 10). Without the
@@ -42,10 +42,14 @@ pub enum Kind {
     Sound,
     Bluetooth,
     WiFi,
+    /// A GPU that drives screens (ADR 0036): the greeter waits while its
+    /// driver still starts, never on the firmware's picture (simpledrm),
+    /// which is no hardware of its own and not in the chain.
+    Display,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Sound, Kind::Bluetooth, Kind::WiFi];
+    pub const ALL: [Kind; 4] = [Kind::Sound, Kind::Bluetooth, Kind::WiFi, Kind::Display];
 
     /// Its name on the wire, in the journal and the tests.
     fn name(self) -> &'static str {
@@ -53,6 +57,7 @@ impl Kind {
             Kind::Sound => "sound",
             Kind::Bluetooth => "bluetooth",
             Kind::WiFi => "wifi",
+            Kind::Display => "display",
         }
     }
 }
@@ -71,18 +76,29 @@ pub enum Stage {
     NoDriver,
     /// A driver takes it, but the device is not up: it gave up.
     CannotStart,
+    /// A driver takes it and is not up yet, while udev still works through
+    /// its events – loading modules is part of them, and a driver probes as
+    /// its module loads: the start, not a failure. Once udev's queue is
+    /// empty, a device not up has given up.
+    Starting,
     /// The driver registered it.
     Up,
 }
 
 impl Stage {
-    const ALL: [Stage; 3] = [Stage::NoDriver, Stage::CannotStart, Stage::Up];
+    const ALL: [Stage; 4] = [
+        Stage::NoDriver,
+        Stage::CannotStart,
+        Stage::Starting,
+        Stage::Up,
+    ];
 
     /// As the control center says it.
     pub fn words(self) -> &'static str {
         match self {
             Stage::NoDriver => "No Driver",
             Stage::CannotStart => "Can't Start",
+            Stage::Starting => "Starting…",
             Stage::Up => "",
         }
     }
@@ -92,6 +108,7 @@ impl Stage {
         match self {
             Stage::NoDriver => "noDriver",
             Stage::CannotStart => "cannotStart",
+            Stage::Starting => "starting",
             Stage::Up => "up",
         }
     }
@@ -102,6 +119,7 @@ impl fmt::Display for Stage {
         f.write_str(match self {
             Stage::NoDriver => "no driver",
             Stage::CannotStart => "cannot start",
+            Stage::Starting => "starting",
             Stage::Up => "up",
         })
     }
@@ -119,7 +137,7 @@ pub struct Device {
     pub stage: Stage,
 }
 
-/// Every device of the three kinds, in a fixed order.
+/// Every device of the four kinds, in a fixed order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Chain(Vec<Device>);
 
@@ -136,6 +154,15 @@ impl Chain {
             .filter(|d| d.kind == kind)
             .map(|d| d.stage)
             .max()
+    }
+
+    /// Whether a device of `kind` is still starting: the greeter waits for
+    /// every GPU whose driver comes, as GDM waits for the boot GPU
+    /// (`udev_is_settled`), but by udev's queue, not a fixed time.
+    pub fn starting(&self, kind: Kind) -> bool {
+        self.0
+            .iter()
+            .any(|d| d.kind == kind && d.stage == Stage::Starting)
     }
 }
 

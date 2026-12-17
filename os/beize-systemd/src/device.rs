@@ -7,7 +7,32 @@
 
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::os::fd::{BorrowedFd, RawFd};
+use std::path::Path;
 use std::ptr;
+
+/// The drivers of the firmware's picture: the kernel's `drivers/gpu/drm/
+/// sysfb` (simpledrm, efidrm, vesadrm, ofdrm, corebootdrm), each by the
+/// name of its platform driver.
+const FIRMWARE_PICTURE: [&str; 5] = [
+    "simple-framebuffer",
+    "efi-framebuffer",
+    "vesa-framebuffer",
+    "of-display",
+    "coreboot-framebuffer",
+];
+
+/// Whether the DRM card at `card` in /sys (`/sys/class/drm/cardN`) is the
+/// firmware's picture and no GPU, by the driver of its device – as GDM tells
+/// simpledrm (`udev_is_settled`). Where it lies does not say: its platform
+/// device is a child of the GPU's PCI function (`sysfb_parent_dev`). A GPU's
+/// driver replaces it; logind counts it as a seat's master all the same
+/// (`71-seat.rules`).
+pub fn firmware_picture(card: &Path) -> bool {
+    std::fs::read_link(card.join("device/driver"))
+        .ok()
+        .and_then(|driver| driver.file_name()?.to_str().map(str::to_owned))
+        .is_some_and(|driver| FIRMWARE_PICTURE.contains(&driver.as_str()))
+}
 
 #[link(name = "systemd")]
 unsafe extern "C" {

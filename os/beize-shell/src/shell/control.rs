@@ -257,6 +257,7 @@ impl Shell {
                     let why = match self.chain.stage(beize_devices::Kind::WiFi) {
                         Some(beize_devices::Stage::NoDriver) => "Wi-Fi has no driver.",
                         Some(beize_devices::Stage::CannotStart) => "Wi-Fi can't start.",
+                        Some(beize_devices::Stage::Starting) => "Wi-Fi is starting.",
                         Some(beize_devices::Stage::Up) => "Wi-Fi is not available.",
                         None => "No Wi-Fi.",
                     };

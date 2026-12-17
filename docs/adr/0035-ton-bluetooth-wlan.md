@@ -387,8 +387,9 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
    - WLAN: zwei Funkgeräte über `mac80211_hwsim`, eins als Zugangspunkt von iwd (so testet iwd
      sich selbst). Das andere meldet sich mit einem gespeicherten Netz an, networkd gibt ihm
      die Adresse hinter dem Kabel (Metrik 600 gegen 100).
-3. **Im laufenden System:** Die Shell schaut in `/sys` nach Ton-, Bluetooth- und WLAN-Geräten
-   (`beize-shell` `devices`), so wie `lspci -k` sie liest. Die Kachel steht immer da (ADR 0028
+3. **Im laufenden System:** `beize-devices` (unten) schaut in `/sys` nach Ton-, Bluetooth- und
+   WLAN-Geräten und GPUs, so wie `lspci -k` sie liest. Die ersten drei zeigt die Shell, auf die GPUs
+   wartet der Aufseher der Anmeldung (ADR 0036 §1.2). Die Kachel steht immer da (ADR 0028
    §5); ohne Hardware ist sie ausgegraut, „Not Available“. Bricht die Kette ab, sagt sie, woran – wie der Geräte-Manager von Windows
    („Für das Gerät sind keine Treiber installiert“, Code 28; „Das Gerät kann nicht gestartet
    werden“, Code 10):
@@ -396,10 +397,15 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
      nehmen würde (sein Ort im Kernel-Baum: `sound/`, `drivers/bluetooth/`,
      `drivers/net/wireless/`), sonst am Klassencode (PCI 0401/0403, 0280, 0d11; USB-Schnittstelle
      Audio Control, Bluetooth). Geräte nur des Kernels (QEMU, `hci_vhci`, `mac80211_hwsim`)
-     haben keinen Bus: ihr Klassengerät ist die Hardware.
+     haben keinen Bus: ihr Klassengerät ist die Hardware. Eine GPU ist eine DRM-Karte (Treiber
+     unter `drivers/gpu/drm/`, PCI 0300, 0302, 0380), nie das Bild der Firmware: Dessen Karte hängt
+     unter derselben PCI-Funktion (`sysfb_parent_dev`) und wird am Treiber erkannt.
+   - **„Starting…“:** Ein Treiber nimmt es, noch ist nichts angemeldet, und udev arbeitet noch an
+     seinen Ereignissen (`/run/udev/queue`, wie `udevadm settle`). Eine GPU ist erst da, wenn udev
+     auch ihre Karte bearbeitet hat: Vorher gibt logind sie niemandem.
    - **„No Driver“:** Kein Modul nimmt das Gerät. Das sagt libkmod über die Alias-Suche, mit
      der udev Module lädt (`lspci -k`: „Kernel modules“).
-   - **„Can't Start“:** Ein Treiber nimmt es, aber kein Gerät ist angemeldet (Soundkarte,
+   - **„Can't Start“:** Ein Treiber nimmt es, udev ist fertig, aber kein Gerät ist angemeldet (Soundkarte,
      `hciN`, WLAN-PHY). So sieht ein Treiber aus, der aufgegeben hat: iwlwifi gibt das Gerät
      frei, wenn die Firmware fehlt (`iwl-drv.c`, `device_release_driver`), snd-hda-intel bleibt
      ohne Karte gebunden, wenn die Erkennung scheitert (`azx_probe_continue`). **Dass es die
@@ -420,7 +426,7 @@ Dienst sieht es → nutzbar.** Beize prüft die Kette an drei Stellen:
    D-Bus mit shill, BlueZ, cras, powerd). GNOME Shell und plasmashell lesen udev selbst, laufen
    aber ganz ohne Sandbox. **`beize-devices`** (Systemdienst, per Socket gestartet,
    `DynamicUser=`, ohne Rechte) hört auf udev (sd-device: `pci`, `usb`, `sound`, `bluetooth`,
-   `ieee80211`), fragt libkmod und gibt die Kette über **Varlink** weiter (wie networkd die
+   `ieee80211`, `drm`), fragt libkmod und gibt die Kette über **Varlink** weiter (wie networkd die
    Netz-Kachel versorgt; Abonnement mit `more`, also Ereignisse, nie Abfragen per Timer). Nur
    er braucht, was udev verlangt: `AF_NETLINK` im Haupt-Netz-Namensraum (udev sendet nur dort,
    `device-monitor.c`; Gegenprobe im Smoke: mit `PrivateNetwork=` kommt kein Ereignis an) und

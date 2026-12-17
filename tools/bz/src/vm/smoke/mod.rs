@@ -71,6 +71,7 @@ enum Scenario {
     BrokenUpdate,
     Desktop,
     DesktopMenus,
+    GreeterStart,
     Animations,
     Sound,
     Gallery,
@@ -86,7 +87,7 @@ use Scenario::*;
 /// release the broken update waits for. Those that start from a copy of
 /// the installation only if it passed, and only those that
 /// [`Scenario::applies`] to the variant.
-const AFTER_INSTALL: [Scenario; 20] = [
+const AFTER_INSTALL: [Scenario; 21] = [
     Update,
     InterruptedUpdate,
     KeyNotConfirmed,
@@ -94,6 +95,7 @@ const AFTER_INSTALL: [Scenario; 20] = [
     BrokenUpdate,
     Desktop,
     DesktopMenus,
+    GreeterStart,
     Animations,
     Sound,
     OtherTpm,
@@ -160,6 +162,9 @@ impl Scenario {
             DesktopMenus => {
                 "The shell's menus and dialogs open, act and close as on macOS, polkit's too"
             }
+            GreeterStart => {
+                "The greeter waits for a GPU whose driver comes late; the console takes VT 1 only when the login cannot start"
+            }
             Sound => {
                 "Sound reaches the card, rtkit gives real time; Bluetooth and Wi-Fi come with their hardware"
             }
@@ -175,7 +180,7 @@ impl Scenario {
     fn applies(self, paths: &Paths) -> bool {
         match self {
             WithoutAdditions => paths.variant.extended().is_some(),
-            Desktop | DesktopMenus | Animations | Gallery | ControlCenter => paths
+            Desktop | DesktopMenus | GreeterStart | Animations | Gallery | ControlCenter => paths
                 .variant
                 .packages()
                 .iter()
@@ -223,6 +228,7 @@ impl Scenario {
             ),
             Desktop => desktop::desktop(paths, smoke.installed()?),
             DesktopMenus => desktop::desktop_menus(paths, smoke.installed()?),
+            GreeterStart => desktop::greeter_start(paths, smoke.installed()?),
             Gallery => desktop::gallery(paths, smoke.installed()?),
             ControlCenter => desktop::control_center_pictures(paths, smoke.installed()?),
             Animations => desktop::animations(paths, smoke.installed()?),

@@ -150,6 +150,8 @@ struct Session {
 enum Asked {
     /// A compositor shows (`compositor`: it is the user's compositor).
     Ready { uid: u32, compositor: bool },
+    /// The greeter's compositor has no screen to show on.
+    NoScreen { uid: u32 },
     /// The user's shell asks to log out.
     Logout { uid: u32 },
 }
@@ -167,6 +169,14 @@ struct Supervisor {
     /// The greeter shows on VT 1 now.
     greeter_shown: bool,
     greeter_uid: u32,
+    /// The GPUs' chain while one may still start: the greeter waits for it,
+    /// never taking the firmware's picture while the GPU's driver comes
+    /// (as GDM, `udev_is_settled`). Gone once none starts.
+    gpus: Option<beize_devices::Watch>,
+    /// The greeter is to come once no GPU starts any more.
+    greeter_waits: bool,
+    /// systemd knows how the start ended (`started`).
+    told_started: bool,
     bus: Bus,
 }
 
@@ -188,12 +198,18 @@ fn run() -> Result<(), String> {
         held: Vec::new(),
         greeter_shown: false,
         greeter_uid,
+        gpus: Some(beize_devices::watch()),
+        greeter_waits: false,
+        told_started: false,
         bus,
     };
+    // Who starts it wants a greeter: four tries anew, also after the
+    // console's login had taken over.
+    supervisor.forget_greeter_starts();
+    // Asked before anything wants the greeter.
+    supervisor.gpus_turn();
     supervisor.greeter = supervisor.watch(GREETER_UNIT);
     supervisor.adopt();
-    // SAFETY: a NUL-ended string sd_notify only reads.
-    unsafe { sd_notify(0, c"READY=1".as_ptr()) };
 
     // The session socket's connections are read on threads of their own:
     // a slow or silent caller never holds up the rest. They hand what was
@@ -202,28 +218,40 @@ fn run() -> Result<(), String> {
     let (waker, woken) = UnixStream::pair().map_err(|e| format!("a waker: {e}"))?;
     let counts = Arc::new(Mutex::new(Vec::<(u32, usize)>::new()));
     loop {
-        let wait = supervisor.bus.timeout().map(|d| rustix::time::Timespec {
-            tv_sec: i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
-            tv_nsec: i64::from(d.subsec_nanos()),
-        });
+        let gpus_wait = supervisor
+            .gpus
+            .as_ref()
+            .and_then(beize_devices::Watch::timeout);
+        let wait = [supervisor.bus.timeout(), gpus_wait]
+            .into_iter()
+            .flatten()
+            .min()
+            .map(|d| rustix::time::Timespec {
+                tv_sec: i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
+                tv_nsec: i64::from(d.subsec_nanos()),
+            });
         let mut bus_flags = PollFlags::IN;
         if supervisor.bus.wants_write() {
             bus_flags |= PollFlags::OUT;
         }
         let ready = {
             let bus = supervisor.bus.fd().ok_or("the system bus is gone")?;
-            let mut fds = [
+            let mut fds = vec![
                 PollFd::new(&control, PollFlags::IN),
                 PollFd::new(&session, PollFlags::IN),
                 PollFd::new(&woken, PollFlags::IN),
                 PollFd::new(&bus, bus_flags),
             ];
+            if let Some(gpus) = supervisor.gpus.as_ref().and_then(beize_devices::Watch::fd) {
+                fds.push(PollFd::from_borrowed_fd(gpus, PollFlags::IN));
+            }
             match poll(&mut fds, wait.as_ref()) {
                 Ok(_) | Err(rustix::io::Errno::INTR) => {}
                 Err(e) => return Err(format!("waiting: {e}")),
             }
             [fds[0].revents(), fds[1].revents(), fds[2].revents()]
         };
+        supervisor.gpus_turn();
         if ready[0].contains(PollFlags::IN)
             && let Ok((stream, _)) = control.accept()
         {
@@ -338,6 +366,9 @@ fn serve(
                         uid,
                         compositor: peer::runs_in(&stream, uid, &[peer::COMPOSITOR]),
                     }),
+                    Some("NoScreen") if peer::runs_in(&stream, uid, &[peer::COMPOSITOR]) => {
+                        Ok(Asked::NoScreen { uid })
+                    }
                     // From the desktop: its shell's Beize menu (or the
                     // compositor). Refused, the shell asks logind itself.
                     Some("Logout")
@@ -454,9 +485,11 @@ impl Supervisor {
             .map(|s| s.name.clone());
         if self.greeter_shown {
             status("the greeter shows");
+            self.started();
             self.end_logged_out();
         } else if let Some(name) = shown_in_front {
             status(&format!("{name}'s desktop shows"));
+            self.started();
             self.stop_greeter();
         } else {
             // Nothing shows, or one logging out does: the greeter comes,
@@ -739,6 +772,12 @@ impl Supervisor {
                 }
                 Asked::Ready { uid, .. } if uid == self.greeter_uid => self.greeter_shows(),
                 Asked::Ready { uid, .. } => self.desktop_shows(uid),
+                Asked::NoScreen { uid } if uid == self.greeter_uid => {
+                    eprintln!("beize-login: no screen is connected: the greeter waits for one");
+                    status("no screen is connected");
+                    self.started();
+                }
+                Asked::NoScreen { .. } => {}
                 Asked::Logout { uid } => self.log_out(uid),
             }
         }
@@ -748,19 +787,34 @@ impl Supervisor {
         eprintln!("beize-login: the greeter shows");
         status("the greeter shows");
         self.greeter_shown = true;
-        // It started: what counts towards its start limit is a greeter
-        // that never shows, not signing out often (every start counts,
-        // the supervisor's own too).
+        self.started();
+        self.forget_greeter_starts();
+        self.hold_gpus();
+        self.end_logged_out();
+    }
+
+    /// What counts towards the greeter's start limit is a greeter that
+    /// never shows, not signing out often, nor one that went on purpose
+    /// (every start counts, the supervisor's own too).
+    fn forget_greeter_starts(&self) {
         if let Err(e) = call(
             &self.bus,
             SYSTEMD,
             "ResetFailedUnit",
             &[Value::str(GREETER_UNIT)],
-        ) {
+        ) && e.name != NO_SUCH_UNIT
+        {
             eprintln!("beize-login: resetting the greeter's start limit: {e}");
         }
-        self.hold_gpus();
-        self.end_logged_out();
+    }
+
+    /// Tells systemd, once, that the start ended well (Type=notify; see
+    /// beize-login.service).
+    fn started(&mut self) {
+        if !std::mem::replace(&mut self.told_started, true) {
+            // SAFETY: a NUL-ended string sd_notify only reads.
+            unsafe { sd_notify(0, c"READY=1".as_ptr()) };
+        }
     }
 
     /// Logging out: switched, now the sessions end.
@@ -795,6 +849,7 @@ impl Supervisor {
             let _ = write_message(&mut waiting, "{\"parameters\":{}}");
         }
         self.greeter_shown = false;
+        self.started();
         self.stop_greeter();
     }
 
@@ -951,9 +1006,48 @@ impl Supervisor {
         }
     }
 
+    /// Follows the GPUs' chain while one may start; once none does (or the
+    /// device service does not answer: the login never waits on it), the
+    /// greeter comes if it was wanted meanwhile.
+    fn gpus_turn(&mut self) {
+        let Some(gpus) = &mut self.gpus else {
+            return;
+        };
+        let done = match gpus.take() {
+            Ok(Some(chain)) if chain.starting(beize_devices::Kind::Display) => {
+                eprintln!("beize-login: the greeter waits while a GPU starts: {chain}");
+                false
+            }
+            Ok(Some(chain)) => {
+                eprintln!("beize-login: no GPU starts any more: {chain}");
+                true
+            }
+            Ok(None) => false,
+            Err(e) => {
+                eprintln!(
+                    "beize-login: the device service: {e}; the greeter does not wait for GPUs"
+                );
+                true
+            }
+        };
+        if done {
+            self.gpus = None;
+            if std::mem::take(&mut self.greeter_waits) {
+                self.show_greeter();
+            }
+        }
+    }
+
     /// The greeter, on VT 1, in front. Already running, it only comes to
-    /// the front.
+    /// the front. While a GPU starts, once it is up (`gpus_turn`).
     fn show_greeter(&mut self) {
+        if self.gpus.is_some() {
+            if !self.greeter_waits {
+                status("a GPU starts");
+            }
+            self.greeter_waits = true;
+            return;
+        }
         status("the greeter starts");
         // VT 1 is ours to put into graphics mode while it is root's: once
         // the greeter's session has it, logind did so (TakeControl) and
@@ -984,6 +1078,7 @@ impl Supervisor {
         ) {
             eprintln!("beize-login: stopping the greeter: {e}");
         }
+        self.forget_greeter_starts();
     }
 
     /// The greeter cannot start (systemd gave up on it): the console's

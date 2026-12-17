@@ -218,6 +218,7 @@ name = "beize-login"
 version = "0.1.0"
 dependencies = [
  "beize-accounts",
+ "beize-devices",
  "beize-systemd",
  "beize-varlink",
  "rustix 1.1.6",

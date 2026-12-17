@@ -59,7 +59,7 @@ mod timing;
 mod trust;
 mod windows;
 
-use std::ffi::{c_char, c_int};
+use std::ffi::{CString, c_char, c_int};
 use std::process::ExitCode;
 
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
@@ -90,6 +90,7 @@ unsafe extern "C" {
 /// becomes active, the shell starts. Once the first screen is taken
 /// (`State::first_screen`); started by hand, there is no one to tell.
 pub(crate) fn notify_ready() {
+    READY.store(true, std::sync::atomic::Ordering::Relaxed);
     // SAFETY: a NUL-terminated string that sd_notify only reads.
     let r = unsafe { sd_notify(0, c"READY=1".as_ptr()) };
     if r < 0 {
@@ -100,10 +101,27 @@ pub(crate) fn notify_ready() {
     }
 }
 
+/// It told systemd it is ready (`notify_ready`).
+static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// How long a start may go without its loop beating (`watchdog`): the
+/// unit's TimeoutStartSec=, the same 60 s.
+const START_BOUND_USEC: u64 = 60_000_000;
+
 /// Tells systemd the event loop runs (`WatchdogSec=`), at half its
 /// interval, from the loop itself: a compositor that hangs – the desktop
 /// frozen before or after it showed – is ended by systemd, its session
 /// with it, and beize-login brings the greeter back (ADR 0036 §1.4).
+///
+/// systemd watches only from READY=1 on (`service.c`,
+/// `SERVICE_STATE_WITH_WATCHDOG`); before, while it waits for a screen or
+/// for its session to become active, as long as that takes, the loop
+/// extends its start timeout instead (`EXTEND_TIMEOUT_USEC`, sd_notify(3):
+/// for a start that is slow but alive). A loop stuck before its first
+/// frame then ends as one stuck after it. Not every step of the start
+/// beats, though: opening the GPU builds its pipelines in one go, which a
+/// cold shader cache on an old PC may take long for – the start's bound is
+/// ADR 0036's for that (§1.1, 60 s), the unit's TimeoutStartSec=.
 fn watchdog(handle: &smithay::reexports::calloop::LoopHandle<'static, State>) -> Result<()> {
     use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
     let mut usec = 0u64;
@@ -112,10 +130,23 @@ fn watchdog(handle: &smithay::reexports::calloop::LoopHandle<'static, State>) ->
         return Ok(());
     }
     let every = std::time::Duration::from_micros(usec / 2);
+    // From each beat on: the start's bound again.
+    let extend = CString::new(format!("EXTEND_TIMEOUT_USEC={START_BOUND_USEC}"))
+        .map_err(|e| error(format!("the start timeout's extension: {e}")))?;
+    let beat = move || {
+        // SAFETY: NUL-terminated strings that sd_notify only reads.
+        unsafe {
+            if READY.load(std::sync::atomic::Ordering::Relaxed) {
+                sd_notify(0, c"WATCHDOG=1".as_ptr());
+            } else {
+                sd_notify(0, extend.as_ptr());
+            }
+        }
+    };
+    beat();
     handle
         .insert_source(Timer::from_duration(every), move |_, _, _| {
-            // SAFETY: a NUL-terminated string that sd_notify only reads.
-            unsafe { sd_notify(0, c"WATCHDOG=1".as_ptr()) };
+            beat();
             TimeoutAction::ToDuration(every)
         })
         .map_err(|e| error(format!("the watchdog's timer: {}", e.error)))?;

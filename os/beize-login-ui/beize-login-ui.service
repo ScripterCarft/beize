@@ -8,13 +8,22 @@ PartOf=beize-greeter.target
 # Only with the compositor, as the shell.
 BindsTo=beize-compositor.service
 After=beize-compositor.service
-# Unlike the shell's, its failures have an end: four in half a minute, and
-# the greeter's session goes (beize-greeter.target binds to it), so that a
-# screen without a password field never stays.
-StartLimitIntervalSec=30
+# Unlike the shell's, its failures have an end: four, however slowly they
+# come, and the greeter's session goes (beize-greeter.target binds to it),
+# so that a screen without a password field never stays. A greeter that
+# showed comes back with a new session then (os/beize-login).
+StartLimitIntervalSec=infinity
 StartLimitBurst=4
 
 [Service]
+# Ready once its first frame is drawn, the password field in it. One that
+# hangs before is a failure too: 60 s as the compositor's (its Vulkan
+# pipelines on an old PC with a cold cache, ADR 0036 §1.1), then SIGABRT –
+# the core dump says where.
+Type=notify
+TimeoutStartSec=60
+TimeoutStartFailureMode=abort
+TimeoutAbortSec=5
 ExecStart=/usr/lib/beize/beize-login-ui
 Restart=on-failure
 RestartSec=1

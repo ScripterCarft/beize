@@ -16,6 +16,15 @@ use crate::util;
 /// systemd's last line of a boot; the root shell (serial getty) starts after
 /// the first-boot setup, which runs before this target.
 const BOOTED: &str = "Reached target Graphical Interface";
+/// agetty logs the user in on the serial console. From then on systemd
+/// prints no status there (`manager_get_show_status`: a service has the
+/// console), so `BOOTED` never shows if the start still goes on – agetty
+/// waits for it, but 5 s at most (Type=idle).
+const LOGGED_IN: &str = "(automatic login)";
+/// Waits for the rest of the start; the status is 0 once it is done.
+const REST_OF_THE_START: &str = "for i in $(seq 600); do \
+    systemctl -q is-active graphical.target && break; sleep 0.2; done; \
+    systemctl -q is-active graphical.target";
 /// How long the root shell may take to answer after the boot.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long one command may run.
@@ -170,11 +179,17 @@ impl Shell {
             key_given,
         };
         ensure!(
-            shell.wait_for(REPORT_TIMEOUT, false, |line| line.contains(BOOTED))?,
+            shell.wait_for(REPORT_TIMEOUT, false, |line| line.contains(BOOTED)
+                || line.contains(LOGGED_IN))?,
             "the system did not finish booting within {}s",
             REPORT_TIMEOUT.as_secs()
         );
         shell.wait_until_ready()?;
+        let (status, _) = shell.capture(REST_OF_THE_START)?;
+        ensure!(
+            status == 0,
+            "the system did not finish booting: graphical.target is not reached"
+        );
         // The console is a terminal, so journalctl, systemctl and others
         // would wait in less for a key; bz reads their output instead.
         let (status, lines) = shell.capture("export SYSTEMD_PAGER=cat PAGER=cat")?;
@@ -279,8 +294,12 @@ impl Shell {
     fn wait_until_ready(&self) -> Result<()> {
         let deadline = Instant::now() + SHELL_TIMEOUT;
         let ready = format!("{MARKER}ready");
+        // Without quotes: `login` throws away what was typed before it, and
+        // half of a line with quotes would leave one open – the shell then
+        // takes every line after it as part of that text.
+        let command = format!(r"printf %s%s\\n {MARKER} ready");
         while Instant::now() < deadline {
-            self.session.type_line(&marker_command("ready"));
+            self.session.type_line(&command);
             if self.wait_for(Duration::from_secs(2), false, |line| line == ready)? {
                 return Ok(());
             }

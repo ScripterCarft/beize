@@ -124,6 +124,17 @@ fn run() -> Result<(), String> {
     }
     let journal = format!("see `journalctl --user -u {COMPOSITOR}`");
     if !desktop.started {
+        // The target never came up – its screen gave up (the greeter's
+        // `beize-login-ui`), the shell's start failed – while the
+        // compositor may run on: PartOf= stops it only with a target that
+        // was active. Left running, the next login would find the desktop
+        // there and never start one (16.12.: each new greeter ended after
+        // 25 ms). It goes before this login ends.
+        manager
+            .watch(&compositor, &mut Down, |manager| {
+                manager.stop_job(COMPOSITOR)
+            })
+            .map_err(at("stopping the compositor"))?;
         return Err(format!("the desktop did not start; {journal}"));
     }
     let result = manager
@@ -162,6 +173,23 @@ struct Desktop {
     /// The login ends, the desktop is being stopped.
     stopping: bool,
     error: Option<String>,
+}
+
+/// Waits for a stop job.
+struct Down;
+
+impl Watcher for Down {
+    fn started(&mut self, _: &str) -> bool {
+        false
+    }
+
+    fn changed(&mut self, _: &str) -> bool {
+        true
+    }
+
+    fn signal(&mut self, _: &Manager) -> bool {
+        true
+    }
 }
 
 impl Watcher for Desktop {

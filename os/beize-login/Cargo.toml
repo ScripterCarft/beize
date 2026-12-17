@@ -13,6 +13,9 @@ beize-varlink = { path = "../beize-varlink" }
 beize-accounts = { path = "../beize-accounts" }
 # The supervisor starts units and follows logind on the system bus.
 beize-systemd = { path = "../beize-systemd" }
+# The supervisor starts the greeter once no GPU starts any more: never on
+# the firmware's picture while the GPU's driver comes.
+beize-devices = { path = "../beize-devices" }
 # The supervisor waits on its sockets and the bus at once (poll); its
 # sessions' units are named by the time since boot.
 rustix = { version = "1.1", default-features = false, features = ["std", "event", "time"] }

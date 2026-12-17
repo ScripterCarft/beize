@@ -2,13 +2,20 @@
 Description=Beize's greeter (ADR 0036)
 Documentation=file:/usr/lib/beize/beize-login
 After=systemd-user-sessions.service systemd-logind.service
+# VT 1 has one login: once the console's takes it, also because
+# beize-login itself failed (its OnFailure=), the greeter goes.
+Conflicts=getty@tty1.service
+After=getty@tty1.service
 # Going down, the supervisor stops first (the order of stopping is that of
 # starting, reversed): it never starts the greeter for a system on its way
 # out. The sessions' units say the same (main.rs, `start_session`).
 Before=beize-login.service
-# Four tries in half a minute; then beize-login lets the console's login
-# take VT 1 (os/beize-login/src/bin/beize-login/main.rs, `greeter_failed`).
-StartLimitIntervalSec=30
+# Four starts that never showed, however long each took on a slow PC; then
+# beize-login lets the console's login take VT 1
+# (os/beize-login/src/bin/beize-login/main.rs, `greeter_failed`). Each
+# greeter that shows, or went on purpose, starts the count anew
+# (`forget_greeter_starts`).
+StartLimitIntervalSec=infinity
 StartLimitBurst=4
 
 [Service]

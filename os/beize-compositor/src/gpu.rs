@@ -105,18 +105,42 @@ pub fn millihertz(mode: &Mode) -> u32 {
     u32::try_from(u64::from(mode.clock()) * 1_000_000 / total).unwrap_or(u32::MAX)
 }
 
+/// Whether the DRM card at `path` (`/dev/dri/cardN`) is the firmware's
+/// picture.
+fn firmware_picture(path: &Path) -> bool {
+    path.file_name().is_some_and(|card| {
+        beize_systemd::device::firmware_picture(&Path::new("/sys/class/drm").join(card))
+    })
+}
+
+/// The GPU to take: udev's primary one (the firmware's boot GPU), else the
+/// first other – a GPU before the firmware's picture, which only stands in
+/// while no GPU's driver is there (beize-login waits while one starts).
+fn choose(
+    primary: Option<std::path::PathBuf>,
+    all: Vec<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    primary
+        .into_iter()
+        .chain(all)
+        .min_by_key(|path| firmware_picture(path))
+}
+
 /// Opens the seat's GPU and takes its screen, if one is connected; also
 /// returns what the screen is and the GPU's events.
 pub fn open(session: &mut LibSeatSession) -> Result<(Gpu, Option<Info>, DrmDeviceNotifier)> {
     let seat = session.seat();
-    let path = match udev::primary_gpu(&seat).context("udev")? {
-        Some(path) => path,
-        None => udev::all_gpus(&seat)
-            .context("udev")?
-            .into_iter()
-            .next()
-            .context("no GPU")?,
-    };
+    let path = choose(
+        udev::primary_gpu(&seat).context("udev")?,
+        udev::all_gpus(&seat).context("udev")?,
+    )
+    .context("no GPU")?;
+    if firmware_picture(&path) {
+        info!(
+            "only the firmware's picture: {} (no GPU's driver came)",
+            path.display()
+        );
+    }
     let (drm, events) = device(session, &path)?;
     if !drm.is_atomic() {
         return Err(error("the GPU has no atomic KMS (ADR 0027 §6)"));

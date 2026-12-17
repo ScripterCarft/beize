@@ -5,18 +5,38 @@ Documentation=file:/usr/lib/beize/beize-login
 # the desktop (multi-user.target, ADR 0025) keeps that one.
 Conflicts=getty@tty1.service
 After=getty@tty1.service systemd-user-sessions.service systemd-logind.service
+# Should it itself not start (no greeter's user, no bus), the console's
+# login takes VT 1 once systemd gave up restarting it (RestartMode=
+# below) – never a VT 1 without a way in. Its sockets go with it then
+# (systemd's `socket_trigger_notify`), the greeter by its own Conflicts=.
+OnFailure=getty@tty1.service
 Requires=beize-login-control.socket beize-login-session.socket
 After=beize-login-control.socket beize-login-session.socket
 # The greeter's conversations with PAM: only where the greeter can be, so
 # not in the start without the desktop.
 Wants=beize-login-auth.socket
+# The greeter waits while a GPU starts, as the device service says: once
+# udev has its start's events (systemd-udev-trigger), an empty queue means
+# every driver that comes has come (main.rs, `gpus_turn`).
+Wants=beize-devices.socket
+After=beize-devices.socket systemd-udev-trigger.service
 
 [Service]
+# Started once it is known how the start ended for who sits there: the
+# greeter (or a desktop) shows, or no screen is connected. If the console's
+# login took over instead, it never was. graphical.target waits for it, and
+# after that boot-health judges the boot: a version without a greeter goes
+# back like one that does not boot. No timeout: each step it waits for has
+# an end of its own (udev's on a driver, the compositor's and the screen's
+# start, four tries).
 Type=notify
+TimeoutStartSec=infinity
 ExecStart=/usr/lib/beize/beize-login
 Sockets=beize-login-control.socket beize-login-session.socket
-# Without it no one gets to a desktop: back at once.
+# Without it no one gets to a desktop: back at once. `direct`: a crash it
+# comes back from is no failure to OnFailure=, only the last one is.
 Restart=always
+RestartMode=direct
 # Where each session is (shown, logging out), kept while it is not running:
 # the sessions run on when it restarts or is stopped (the console's login
 # taking over, an isolate); /run goes with the system

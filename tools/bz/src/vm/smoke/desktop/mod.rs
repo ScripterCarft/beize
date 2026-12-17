@@ -93,6 +93,7 @@ mod image;
 mod login;
 mod menus;
 mod session;
+mod start;
 mod wait;
 mod windows;
 
@@ -380,7 +381,10 @@ const AFTER_TICK: u64 = 3;
 /// (`build/work/logs/boot`, kept in `logs/failed`): the machine it leaves
 /// keeps none of it – two red runs on 27.10. could not be explained for
 /// that. The whole system's last lines too, the greeter's among them: on
-/// 16.12. a greeter that did not show left no trace in the rest.
+/// 16.12. a greeter that did not show left no trace in the rest. And what
+/// tells a greeter that never said Ready apart (STATUS 2c, A5): whether its
+/// compositor told beize-login the screen shows, the sessions at logind,
+/// the VT in front, the greeter's and the supervisor's units.
 struct JournalOnFailure<'a> {
     shell: &'a Shell,
     passed: bool,
@@ -396,6 +400,14 @@ impl Drop for JournalOnFailure<'_> {
                  | sed 's/^/BEIZE-WARNING /'; \
                  journalctl -b -u beize-login.service -o short-monotonic --no-pager \
                  | tail -n 100 | sed 's/^/BEIZE-LOGIN /'; \
+                 journalctl -b _UID=$(id -u beize-greeter) -o short-monotonic --no-pager \
+                 | grep -v ': pointer at ' | tail -n 150 | sed 's/^/BEIZE-GREETER /'; \
+                 for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do \
+                 loginctl show-session $s -p Name -p Class -p VTNr -p Active -p State \
+                 | tr '\\n' ' ' | sed \"s/^/BEIZE-SESSION $s /\"; echo; done; \
+                 sed 's/^/BEIZE-VT /' /sys/class/tty/tty0/active; \
+                 systemctl show -p StatusText -p ActiveState -p SubState beize-greeter.service \
+                 beize-login.service | sed 's/^/BEIZE-UNIT /'; \
                  journalctl -b -o short-monotonic --no-pager | grep -v ': pointer at ' \
                  | tail -n 500 | sed 's/^/BEIZE-SYSTEM /'",
             );
@@ -419,6 +431,7 @@ pub(super) use self::animations::animations;
 pub(super) use self::gallery::{control_center_pictures, gallery};
 pub(super) use self::glass::{BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE};
 pub(super) use self::menus::bar_buttons;
+pub(super) use self::start::greeter_start;
 pub(super) use self::wait::{
     compositor_count, shell_count, wait_for_compositor_count, wait_for_compositor_line,
     wait_for_shell_count, wait_for_shell_line,

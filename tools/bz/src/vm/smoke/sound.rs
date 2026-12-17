@@ -256,10 +256,11 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     ensure!(
         said == [
             "sound 0000:00:14.0 (snd_hda_intel) up",
-            "sound 0000:00:15.0 no driver"
+            "sound 0000:00:15.0 no driver",
+            "display 0000:00:01.0 (virtio-pci) up"
         ],
         "the shell should see the HDA card up and the AC'97 chip without a driver, \
-         and neither Bluetooth nor Wi-Fi: {said:?}"
+         neither Bluetooth nor Wi-Fi, and the GPU up: {said:?}"
     );
     say!("  ok: the shell sees the sound card up, a chip without a driver as such");
 

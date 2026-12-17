@@ -14,9 +14,14 @@ PartOf=beize-greeter.target
 # When it ends, the session ends with it (no restart), as macOS logs out
 # when the WindowServer dies; beize-session reports how it ended.
 # Ready once it has a screen to show the desktop on: without one
-# connected, it waits for one, as long as it takes (no start timeout).
+# connected, it waits for one, as long as it takes – its loop extends the
+# start timeout meanwhile (EXTEND_TIMEOUT_USEC, main.rs `watchdog`), so a
+# start stuck before its first frame ends too. 60 s: opening the GPU builds
+# its pipelines without beating, and a cold shader cache on an old PC stays
+# below that (ADR 0036 §1.1); then SIGABRT as for the watchdog.
 Type=notify
-TimeoutStartSec=infinity
+TimeoutStartSec=60
+TimeoutStartFailureMode=abort
 # A compositor that hangs is ended (os/beize-compositor/src/main.rs,
 # `watchdog`): its loop says it runs every 10 s; 20 s of silence is a hang,
 # not a slow frame (the slowest, lavapipe's first shaders, take ~1 s).

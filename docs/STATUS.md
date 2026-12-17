@@ -119,18 +119,44 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       Smoke-Test mit Gegenprobe; Dauerlauf (8× an- und abmelden) im Desktop-Smoke. Testwerkzeug:
       Zeitfenster per Journal-Cursor statt Uhr (der Gast springt bei der ersten NTP-Zeit ~2 s),
       rote Läufe behalten ihr ganzes Log (`build/work/logs/failed`), DCS-Folgen der Konsole
-      (`ESC P+q…` nach `daemon-reexec`) werden entfernt. **Offen:** 1 von 14 Desktop-Läufen: nach
-      Neustart des Aufsehers und sofortigem Absturz kam der Greeter 60 s nicht („the greeter
-      starts“); 12 gezielte Wiederholungen grün, Ursache unbelegt (Logs damals überschrieben, jetzt
-      gesichert). Beobachtet: WirePlumbers GLib-Assertion (einmal), Terminal-Probe in
-      `desktop-menus` (einmal). **Übergabe 16.12. abends:** alles lokal committet (cd440a0, nicht
-      gepusht). Nächster Chat: 1. voller `./bz smoke` (der letzte brach wegen Speichermangel im
-      Windows-Host ab, nicht wegen Beize), `./bz check`, `./bz gate`; 2. den offenen Fehler
-      weiter belegen (bei Rot liegt das ganze Log in `build/work/logs/failed`), Kandidat: die
-      Sockets verschwanden beim Neustart (jetzt `Conflicts=getty@tty1` statt `PartOf=`, ungeprüft
-      ob das der Grund war); 3. mit dem Besitzer entscheiden: Push trotz eines seltenen
-      unbelegten Fehlers oder erst weitersuchen; 4. dann Test des Besitzers auf der Hardware.
-      Messordner `build/work/flake-1216*` können weg. Besitzer: keine Logs mehr, sobald die Firmware das
+      (`ESC P+q…` nach `daemon-reexec`) werden entfernt. **Offen:** ein seltener roter Desktop-Lauf (1 von etwa 40; die
+      Schleife vom 16.12. war 12/12 grün): nach Neustart des Aufsehers und sofortigem Absturz kam der
+      Greeter 60 s nicht („the greeter starts“), Ursache unbelegt. Kommt er wieder, sichert der
+      Fehler-Dump (`JournalOnFailure`) Journal des Greeters, Sitzungen, VT und Units. Beobachtet:
+      WirePlumbers GLib-Assertion (einmal), Terminal-Probe in `desktop-menus` (einmal).
+      **Sicherheitsnetze des Starts gebaut 17.12.** (aus den Gutachten unten: Architektur 1, Logik
+      A1, A2, A4, A5, A6; Regeln in ADR 0036 §1.2 und §1.4, ADR 0035 §6), geprüft vom Szenario
+      `greeter-start`, grün, sieben Gegenproben rot. Dabei gefunden: scheiterte das Ziel einer
+      Anmeldung (`beize-greeter.target`), lief ihr Compositor weiter, und jede nächste Anmeldung
+      endete nach 25 ms mit „the desktop already runs“ – `beize-session` stoppt ihn jetzt. Das
+      kann auch der seltene rote Lauf oben gewesen sein (unbelegt). **Danach:** 1. Messbau 0.5.144 und Test des
+      Besitzers auf der Hardware; 2. vor der Sperre: Architektur 2, 3, 4, 9 mit Logik A3, A8 und
+      den kleinen Punkten A9; 3. Architektur 5 mit dem Besitzer klären; 4. Sperre (7), Startbild
+      (8); 5. am Ende der schnelle Start (6). Dazu aus dem Bau: der Greeter wartet auf jede GPU,
+      auch auf eine zweite, langsame, wenn die des Bildschirms schon da ist (mit 6); ein
+      `beize-login-ui`, das erst nach „bereit“ hängt, beendet nichts (kein Watchdog, mit 4).
+      **Gutachten Architektur (16.12., Agent; Urteil: Aufteilung bleibt, Übergabe ändern, vor
+      Sperre und Startbild). Nichts davon ist vergessen, alles wird besprochen und umgesetzt
+      (Besitzer):** (1) auf die echte GPU warten: **gebaut**. (2) **erst vorbereiten, dann
+      umschalten:** heute VT-Wechsel sofort (`main.rs:639`) und erstes Bild schwarz
+      (`state/session.rs:124`), also Greeter → schwarz → Desktop; künftig `Prepared`/`Shown`,
+      der Greeter läuft weiter bis der Desktop fertig ist (Windows, macOS). (3) Modus übernehmen
+      statt neu setzen (kein 60 → 240 Hz beim Anmelden; Fedora flicker-free). (4) Aufseher
+      schlanker: logind folgen statt Units, eine feste Verbindung je Compositor statt
+      `Ready`/`Logout`, GPU-Dateien im fd-Store (vielleicht der seltene Fehler). (5) Passwort
+      erreicht kein PAM-Sitzungsmodul (Schlüsselbund für Brave, 1Password) – mit dem Besitzer
+      klären. (6) Start schneller: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd,
+      Greeter-Manager vorab, GPU früher bereit – am Ende, erst muss der langsame Start gehen.
+      (7) Sperre: sofort, „gesperrt starten“, derselbe PAM-Weg. (8) Bild beim Herunterfahren
+      (mit dem Startbild). (9) Aufseher ohne VT-Nummern (`ActivateSession`).
+      **Gutachten Logik (16.12., Agent, Schwere nachgeprüft):** (A1), (A2), (A4), (A5: Messung), (A6): **gebaut**.
+      (A3) Neustart des Aufsehers während eine Sitzung startet: `adopt` zeigt den Greeter, später
+      stoppt `desktop_shows` ihn, ohne zum VT der Sitzung zu wechseln – VT 1 tot vorn. (A7) = Gutachten (5). (A8) während der Desktop startet, steht der Greeter eingefroren mit
+      gedimmtem Feld, dann schwarz = Gutachten (2). (A9) klein: auslaufende Sitzungen beim
+      `adopt` nicht übernommen; doppeltes `Logout` beendet vor dem Greeter; Weg zum Greeter
+      ungemessen (`beize-compositor-check` ohne Cache, `boot-health`, `pcrlogin` daneben);
+      Neustarten/Ausschalten im Greeter fehlt; `hold_gpus` vergisst entfernte Karten nie.
+      Fehlende Tests: Neustart des Aufsehers im Start, zwei Konten, doppeltes Logout. Besitzer: keine Logs mehr, sobald die Firmware das
       Bild abgibt; die Lücke von 1,74 s (nouveau übernimmt) und die Zeit bis zur GPU (8,73 s) müssen
       besser – direkt nach dem Startbild angehen, das sie sichtbar und messbar macht.
       Vorbilder: `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg` (macOS 26,

@@ -55,6 +55,14 @@ const NOTE_SIZE: f32 = 13.0;
 /// How long the field's dots stay dimmed while PAM decides (field::draw).
 const WAITING: u8 = 0x60;
 
+#[link(name = "systemd")]
+unsafe extern "C" {
+    fn sd_notify(
+        unset_environment: std::ffi::c_int,
+        state: *const std::ffi::c_char,
+    ) -> std::ffi::c_int;
+}
+
 fn main() -> ExitCode {
     beize_ui::log::init("BEIZE_LOGIN_UI_LOG");
     match run() {
@@ -141,6 +149,8 @@ fn run() -> Result<(), String> {
             if !shown {
                 shown = true;
                 app.desktop_ready();
+                // SAFETY: a NUL-ended string sd_notify only reads.
+                unsafe { sd_notify(0, c"READY=1".as_ptr()) };
             }
         }
     }

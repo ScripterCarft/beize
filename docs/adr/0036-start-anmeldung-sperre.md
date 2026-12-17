@@ -161,6 +161,25 @@ Compositor abstürzt (`open_count`, `drm_file.c:440-441`).
 - Solange der fd offen ist, lässt sich nouveau nicht entladen (`rmmod`). Das betrifft nur
   Entwickler.
 
+**Der Greeter wartet auf die GPU.** Bis deren Treiber da ist (nouveau: Sekunden), gibt es nur das
+Bild der Firmware (simpledrm, efidrm). Für logind ist auch das ein Bildschirm (`71-seat.rules`
+gibt jeder DRM-Karte `master-of-seat`), und ein Greeter darauf verlöre ihn, sobald der Treiber
+kommt. Darum fragt der Aufseher `beize-devices` (ADR 0035 §6) und startet den Greeter erst, wenn
+keine GPU mehr startet. Das ist ein Ereignis, keine feste Frist wie GDMs 10 s
+(`udev_is_settled`): Eine GPU startet, solange udev an seinen Ereignissen arbeitet
+(`/run/udev/queue`), und einen Treiber, der hängt, beendet udev selbst.
+- Kommt kein Treiber, nimmt der Compositor das Bild der Firmware. Kommt er danach doch, nimmt er es
+  weg: Der Compositor endet, und der Greeter kommt auf der GPU wieder.
+- Antwortet `beize-devices` nicht, wartet der Aufseher nicht.
+- Bleibt eine Lücke: zwischen dem Ende von `systemd-udev-trigger` und dem ersten Eintrag in udevs
+  Warteschlange. Der Aufseher startet lange danach; träfe es doch zu, gilt der vorige Punkt.
+
+**Gestartet ist der Aufseher, wenn der Start gelungen ist** (`READY=1`): Der Greeter ist zu sehen,
+mit Passwortfeld, oder ein Desktop, oder es ist kein Bildschirm angeschlossen. Letzteres meldet der
+Compositor des Greeters (`NoScreen`), der dann auf einen wartet. `graphical.target` wartet darauf,
+und danach urteilt `boot-health` (ADR 0020). Eine Version, in der niemand sich anmelden kann, gilt so
+nicht als gut und geht zurück; ein Rechner ohne Monitor startet gut.
+
 **Die Sockets** (alle in `/run/beize/`, das nur root beschreibt, alle über Varlink):
 
 | Socket | Rechte | Wer ruft | Wer antwortet |
@@ -287,20 +306,30 @@ Im Benutzermanager des Greeters laufen:
      Antwort `NoSuchUnit` oder der Zustand `inactive`. Eine Sitzung zählt nur, wenn logind sie als `user`, `wayland` und nicht `closing`
      führt. Jede Unit heißt einmalig (`beize-session-<name>-<ms seit Start>.service`), damit eine
      neue Anmeldung nie an einer abtretenden scheitert.
-7. **Kann der Greeter nicht starten** (viermal in 30 s), übernimmt die Konsolen-Anmeldung VT 1
-   (`getty@tty1`, im Textmodus). Sie steht im Konflikt mit dem Aufseher, der dadurch endet. Laufende
-   Sitzungen bleiben, ein Desktop vorn bleibt vorn. Es gibt nie ein schwarzes Bild ohne Weg hinein.
+7. **Kann der Greeter nicht starten** (vier Starts, in denen er nie zu sehen war), übernimmt die
+   Konsolen-Anmeldung VT 1 (`getty@tty1`, im Textmodus). Sie steht im Konflikt mit dem Aufseher und
+   dem Greeter, die dadurch enden. Laufende Sitzungen bleiben, ein Desktop vorn bleibt vorn. Es gibt
+   nie ein schwarzes Bild ohne Weg hinein.
+   - Gezählt wird ohne Zeitfenster (`StartLimitIntervalSec=infinity`): Auf einem langsamen Rechner
+     oder bei einem Hänger dauert ein Start länger als jedes Fenster, und er begänne ewig neu.
+   - Jeder Start hat ein Ende: Compositor und `beize-login-ui` haben je 60 s bis „bereit“ (§1.1),
+     dann SIGABRT für einen Core. Der Compositor verlängert das, solange seine Schleife läuft und er
+     auf einen Bildschirm wartet (`EXTEND_TIMEOUT_USEC`).
+   - **Kann der Aufseher selbst nicht starten**, kommt die Konsolen-Anmeldung über sein
+     `OnFailure=`, aber erst, wenn systemd aufgibt (`RestartMode=direct`). Ein einzelner Absturz
+     bringt ihn nur zurück.
    - Nur systemds Aufgeben zählt (`Result=start-limit-hit`). Ein Greeter, den der Aufseher selbst
      beendet, endet ohne Fehler, auch wenn er noch startete (`beize-session`).
-   - Jeder Start zählt zur Grenze, auch die des Aufsehers. Zeigt sich der Greeter, setzt der
-     Aufseher sie zurück (`ResetFailedUnit`): Es zählt nur ein Greeter, der nie erscheint, nicht
-     häufiges Abmelden.
+   - Jeder Start zählt zur Grenze, auch die des Aufsehers. Zeigt sich der Greeter oder geht er mit
+     Absicht, setzt der Aufseher sie zurück (`ResetFailedUnit`): Es zählt nur ein Greeter, der nie
+     erscheint, nicht häufiges Abmelden.
    - Der Dienstemanager eines Kontos überdauert seine Anmeldungen (`UserStopDelaySec=`), auch der
      des Greeters. Darum beginnt jede Anmeldung mit frischen Grenzen (`beize-session`,
      `ResetFailed`): Sonst zählten Compositor, Shell und Greeter-Oberfläche die Starts früherer
      Anmeldungen mit und verweigerten nach ein paar schnellen den Start.
-   - Ohne Passwortfeld ist der Greeter kein Weg hinein: `beize-login-ui` hat eine eigene Grenze
-     (viermal in 30 s), und `beize-greeter.target` hängt an ihm (`BindsTo=`). Es startet direkt neu
+   - Ohne Passwortfeld ist der Greeter kein Weg hinein. Sein Compositor meldet „bereit“ darum erst,
+     wenn `beize-login-ui` gezeichnet hat, nicht mit dem Hintergrund allein. `beize-login-ui` hat
+     eine eigene Grenze (viermal), und `beize-greeter.target` hängt an ihm (`BindsTo=`). Es startet direkt neu
      (`RestartMode=direct`): Ein gewöhnlicher Neustart ginge über `failed` und beendete mit dem
      Ziel die ganze Sitzung des Greeters. Scheitert es dauerhaft, endet der Greeter, und nach
      dessen Grenze kommt die Konsolen-Anmeldung.
@@ -496,8 +525,18 @@ Ebenen, wiederhergestellte Konsole über `drm.debug`), nicht `screendump`.
   noch Shell ist, bleiben ohne Wirkung. Gegenprobe: die echten des Desktops im selben Test.
 - **Greeter-Oberfläche stürzt ab** (`kill -SEGV`): Sie kommt wieder, der Compositor des Greeters
   bleibt derselbe.
-- **Oft abmelden:** Fünf Greeter-Starts in 30 s, jeder erscheint, führen nicht zur
+- **Oft abmelden:** Sechs Greeter-Starts hintereinander, jeder erscheint, führen nicht zur
   Konsolen-Anmeldung.
+- **GPU-Treiber kommt spät** (eine udev-Regel hält sein Ereignis auf): Der Greeter wartet und
+  kommt auf der GPU. Gegenprobe: ohne das Warten kommt er nicht.
+- **Kein GPU-Treiber, kein `beize-devices`:** Der Greeter kommt auf dem Bild der Firmware und, wird
+  der Treiber geladen, auf der GPU wieder. Gegenprobe: ohne das Ende bei verschwundener Karte bleibt
+  er aus.
+- **Kein Bildschirm:** Der Start gilt als gelungen; kommt einer, erscheint der Greeter.
+- **Aufseher stirbt** (`kill -KILL`): Er kommt wieder, ohne Konsole. Kann er nicht starten, hat die
+  Konsolen-Anmeldung VT 1.
+- **Greeter ohne Passwortfeld** (`beize-login-ui` hängt): Konsolen-Anmeldung, und der Boot gilt nicht
+  als gut. Gegenprobe: meldet der Compositor schon mit dem Hintergrund „bereit“, ist der Test rot.
 - **Greeter startet nie:** Die Konsolen-Anmeldung hat VT 1, Aufseher und seine Sockets sind
   beendet, eine Verbindung zum Socket startet ihn nicht wieder.
 - **Hintergrund:** Ein Pfad statt Pixel wird abgelehnt, ebenso mehr als 64 MiB.

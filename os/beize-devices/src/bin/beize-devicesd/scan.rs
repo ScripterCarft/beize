@@ -7,7 +7,11 @@
 //! modules by, which `lspci -k` prints as "Kernel modules"):
 //!
 //! - no module takes it: **no driver** in Beize;
-//! - one does, yet nothing is up: the driver gave up – iwlwifi releases the
+//! - one does, yet nothing is up while udev still works through its events
+//!   (`/run/udev/queue`, as `udevadm settle` reads it): it **starts** – udev
+//!   loads the module for the device's event, and the driver probes as it
+//!   loads; nouveau with its GSP takes seconds;
+//! - one does, yet nothing is up once udev is done: the driver gave up – iwlwifi releases the
 //!   device when its firmware fails (`iwl-drv.c`, `device_release_driver`),
 //!   snd-hda-intel stays bound without a card when its probe fails
 //!   (`intel.c`, `azx_probe_continue`): the device **cannot start**. That
@@ -20,36 +24,60 @@
 //! (the kernel announces it only after its setup, `hci_power_on`).
 //!
 //! Devices only the kernel makes – QEMU's, `hci_vhci`, `mac80211_hwsim` –
-//! have no bus: their class device is the hardware, and up.
+//! have no bus: their class device is the hardware, and up. Not so the
+//! firmware's picture (simpledrm, efidrm on a platform device, which lies
+//! under the GPU's PCI function): no GPU, but what a GPU's driver replaces –
+//! never in the chain, and no sign that the GPU is up.
+//!
+//! A GPU is up for who wants to show on it: once udev has worked through its
+//! card's event. Before, logind hands the card to no one (its seat is a tag
+//! of udev's, `manager_process_seat_device`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use beize_devices::{Chain, Device, Kind, Stage};
+use beize_systemd::device::firmware_picture;
 
 use crate::kmod::{Module, Modules};
 
 /// The subsystems whose events change the chain: the buses its hardware
 /// is on, and the classes its devices register with once up.
-pub const SUBSYSTEMS: [&str; 5] = ["pci", "usb", "sound", "bluetooth", "ieee80211"];
+pub const SUBSYSTEMS: [&str; 6] = ["pci", "usb", "sound", "bluetooth", "ieee80211", "drm"];
+
+/// The file udevd keeps while events are queued or being worked on
+/// (`udev-manager.c`, `udev_queue_is_empty` in `udev-util.c`).
+pub const UDEV_QUEUE: &str = "/run/udev/queue";
+
+/// What udev knows of each device it worked through: for a node the file
+/// `c<major>:<minor>`.
+const UDEV_DATA: &str = "/run/udev/data";
 
 /// The chain now, asking libkmod which driver would take a device. Without
 /// libkmod (the journal says why) a device without a driver counts as
 /// having none, and devices go by their class codes alone.
 pub fn now(modules: Option<&Modules>) -> Chain {
-    scan(Path::new("/sys"), &|alias| {
+    let busy = Path::new(UDEV_QUEUE)
+        .exists()
+        .then_some(Path::new(UDEV_DATA));
+    scan(Path::new("/sys"), busy, &|alias| {
         modules.map(|m| m.lookup(alias)).unwrap_or_default()
     })
 }
 
 /// The class a kind's devices register with once up, and which of its
 /// entries are devices: a sound card's controls, PCMs and timers sit beside
-/// it, a Bluetooth connection is `hciN:handle`.
+/// it, a Bluetooth connection is `hciN:handle`, a GPU's screens are
+/// `cardN-<connector>` beside it.
 fn class(kind: Kind) -> (&'static str, fn(&str) -> bool) {
     match kind {
         Kind::Sound => ("sound", |name| name.starts_with("card")),
         Kind::Bluetooth => ("bluetooth", |name| !name.contains(':')),
         Kind::WiFi => ("ieee80211", |_| true),
+        Kind::Display => ("drm", |name| {
+            name.strip_prefix("card")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        }),
     }
 }
 
@@ -62,6 +90,8 @@ fn of_module(path: &str) -> Option<Kind> {
         Some(Kind::Bluetooth)
     } else if path.contains("/drivers/net/wireless/") {
         Some(Kind::WiFi)
+    } else if path.contains("/drivers/gpu/drm/") {
+        Some(Kind::Display)
     } else {
         None
     }
@@ -69,12 +99,15 @@ fn of_module(path: &str) -> Option<Kind> {
 
 /// The kind by a PCI function's class code (PCI Code and ID Assignment
 /// Specification): multimedia audio, HD Audio; wireless "other" network
-/// controllers, which Wi-Fi chips name; Bluetooth.
+/// controllers, which Wi-Fi chips name; Bluetooth; VGA, 3D and other
+/// display controllers (a GPU whose driver is no DRM module, virtio-gpu's
+/// virtio-pci, goes by these).
 fn of_pci_class(class: u32) -> Option<Kind> {
     match class >> 8 {
         0x0401 | 0x0403 => Some(Kind::Sound),
         0x0280 => Some(Kind::WiFi),
         0x0d11 => Some(Kind::Bluetooth),
+        0x0300 | 0x0302 | 0x0380 => Some(Kind::Display),
         _ => None,
     }
 }
@@ -101,8 +134,17 @@ struct Unit {
 }
 
 /// The chain of the devices under `sys` (`/sys`, or a tree like it in the
-/// tests), with `lookup` resolving a modalias as libkmod does.
-fn scan(sys: &Path, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
+/// tests), with `lookup` resolving a modalias as libkmod does; `busy` while
+/// udev works through events.
+/// The chain in `sys`; `busy` while udev works through its events, with
+/// what it knows of the devices it is done with.
+fn scan(sys: &Path, busy: Option<&Path>, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
+    // udev is done with a GPU's card: at the latest once its queue is empty.
+    let usable = |card: &Path| {
+        busy.is_none_or(|data| {
+            read(card, "dev").is_some_and(|dev| data.join(format!("c{dev}")).exists())
+        })
+    };
     let mut units: Vec<Unit> = Vec::new();
     let mut add = |kind: Kind, path: PathBuf, driver: Option<String>, module: Option<String>| {
         if let Some(unit) = units.iter_mut().find(|u| u.kind == kind && u.path == path) {
@@ -171,9 +213,11 @@ fn scan(sys: &Path, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
         let up = entries(&sys.join("class").join(class))
             .into_iter()
             .filter(|d| file_name(d).is_some_and(|n| is_device(&n)))
-            .find(|d| d.starts_with(&unit.path));
+            .filter(|d| d.starts_with(&unit.path))
+            .find(|d| unit.kind != Kind::Display || (!firmware_picture(d) && usable(d)));
         let stage = match (&up, &unit.driver, &unit.module) {
             (Some(_), ..) => Stage::Up,
+            (None, Some(_), _) | (None, None, Some(_)) if busy.is_some() => Stage::Starting,
             (None, Some(_), _) | (None, None, Some(_)) => Stage::CannotStart,
             (None, None, None) => Stage::NoDriver,
         };
@@ -188,7 +232,8 @@ fn scan(sys: &Path, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
         });
     }
     // Devices only the kernel makes: their class device is all there is.
-    for kind in Kind::ALL {
+    // The firmware's picture is none (see the module's doc).
+    for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Display) {
         let (class, is_device) = class(kind);
         for d in entries(&sys.join("class").join(class)) {
             let Some(name) = file_name(&d).filter(|n| is_device(n)) else {
@@ -294,6 +339,18 @@ mod tests {
             fs::create_dir_all(&list).unwrap();
             symlink(&dir, list.join(dir.file_name().unwrap())).unwrap();
         }
+
+        /// Where udev keeps what it knows of the devices it is done with.
+        fn udev(&self) -> PathBuf {
+            self.0.join("udev-data")
+        }
+
+        /// udev is done with the node `dev` of the class device `at`.
+        fn udev_done(&self, at: &str, dev: &str) {
+            fs::write(self.0.join("devices").join(at).join("dev"), dev).unwrap();
+            fs::create_dir_all(self.udev()).unwrap();
+            fs::write(self.udev().join(format!("c{dev}")), "").unwrap();
+        }
     }
 
     impl Drop for Sys {
@@ -330,17 +387,65 @@ mod tests {
                 "usbhid",
                 "/usr/lib/modules/7.3/kernel/drivers/hid/usbhid/usbhid.ko.zst",
             )
+        } else if alias.starts_with("pci:v000010DEd00002482") {
+            module(
+                "nouveau",
+                "/usr/lib/modules/7.3/kernel/drivers/gpu/drm/nouveau/nouveau.ko.zst",
+            )
         } else {
             Vec::new()
         }
     }
 
     const XHCI: &str = "pci0000:00/0000:00:14.0";
+    /// The owner's RTX 3070 Ti behind the CPU's PCIe port.
+    const GPU: &str = "pci0000:00/0000:00:01.0/0000:01:00.0";
+
+    /// The firmware's picture: simpledrm's card on its platform device,
+    /// which the kernel puts under the GPU's PCI function
+    /// (`sysfb_parent_dev`); udev is done with it.
+    fn simpledrm(sys: &Sys, gpu: &str) {
+        let device = format!("{gpu}/simple-framebuffer.0");
+        let card = format!("{device}/drm/card0");
+        sys.device(None, &device, &[], Some("simple-framebuffer"));
+        sys.class("drm", &card);
+        sys.class("drm", &format!("{card}/card0-Unknown-1"));
+        symlink(
+            sys.0.join("devices").join(&device),
+            sys.0.join("devices").join(&card).join("device"),
+        )
+        .unwrap();
+        sys.udev_done(&card, "226:0");
+    }
+
+    /// The GPU, with nouveau bound and its card and screen if `up`.
+    fn gpu(sys: &Sys, driver: Option<&str>, up: bool) {
+        sys.device(
+            Some("pci"),
+            GPU,
+            &[
+                ("class", "0x030000"),
+                ("boot_vga", "1"),
+                (
+                    "modalias",
+                    "pci:v000010DEd00002482sv00001043sd00008870bc03sc00i00",
+                ),
+            ],
+            driver,
+        );
+        if up {
+            sys.class("drm", &format!("{GPU}/drm/card1"));
+            sys.class("drm", &format!("{GPU}/drm/card1/card1-DP-1"));
+            sys.class("drm", &format!("{GPU}/drm/renderD128"));
+        }
+    }
 
     /// The owner's PC with everything up: HD Audio with its card, the
     /// AX211's Wi-Fi with its PHY, its Bluetooth on USB with two
-    /// interfaces and one controller; a keyboard (HID) is none of them.
+    /// interfaces and one controller; a keyboard (HID) is none of them;
+    /// the GPU with nouveau, after simpledrm handed over (it is gone).
     fn owners_pc(sys: &Sys) {
+        gpu(sys, Some("nouveau"), true);
         sys.device(
             Some("pci"),
             "pci0000:00/0000:00:1f.3",
@@ -418,15 +523,96 @@ mod tests {
     fn every_device_up() {
         let sys = Sys::new("up");
         owners_pc(&sys);
-        let chain = scan(&sys.0, &lookup);
+        let chain = scan(&sys.0, None, &lookup);
         assert_eq!(
             chain.to_string(),
             "sound 0000:00:1f.3 (snd_hda_intel) up, bluetooth 1-14 (btusb) up, \
-             wifi 0000:00:14.3 (iwlwifi) up"
+             wifi 0000:00:14.3 (iwlwifi) up, display 0000:01:00.0 (nouveau) up"
         );
         for kind in Kind::ALL {
             assert_eq!(chain.stage(kind), Some(Stage::Up));
         }
+    }
+
+    /// The start on the owner's PC before nouveau is there (8.73 s): only
+    /// the firmware's picture, which is no GPU. While udev works through its
+    /// events the GPU starts – the greeter waits; once udev is done a GPU
+    /// not up has given up – the greeter takes what there is.
+    #[test]
+    fn a_gpu_starts_while_udev_works() {
+        let sys = Sys::new("gpu-starts");
+        simpledrm(&sys, GPU);
+        gpu(&sys, None, false);
+        let chain = scan(&sys.0, Some(&sys.udev()), &lookup);
+        assert_eq!(chain.to_string(), "display 0000:01:00.0 (nouveau) starting");
+        assert!(chain.starting(Kind::Display));
+        let chain = scan(&sys.0, None, &lookup);
+        assert_eq!(
+            chain.to_string(),
+            "display 0000:01:00.0 (nouveau) cannot start"
+        );
+        assert!(!chain.starting(Kind::Display));
+        // Its card is there, but udev is not done with it: logind would not
+        // hand it out yet. Once done, it is up however busy udev is.
+        let sys = Sys::new("gpu-up");
+        gpu(&sys, Some("nouveau"), true);
+        assert!(scan(&sys.0, Some(&sys.udev()), &lookup).starting(Kind::Display));
+        sys.udev_done(&format!("{GPU}/drm/card1"), "226:1");
+        assert!(!scan(&sys.0, Some(&sys.udev()), &lookup).starting(Kind::Display));
+    }
+
+    /// A GPU no module takes waits for nothing; the firmware's picture
+    /// alone is no GPU at all.
+    #[test]
+    fn the_firmwares_picture_is_no_gpu() {
+        let sys = Sys::new("simpledrm");
+        simpledrm(&sys, "platform");
+        let chain = scan(&sys.0, Some(&sys.udev()), &lookup);
+        assert_eq!(chain.to_string(), "none");
+        sys.device(
+            Some("pci"),
+            "pci0000:00/0000:00:02.0",
+            &[
+                ("class", "0x030000"),
+                ("modalias", "pci:v00001234d00001111sv*"),
+            ],
+            None,
+        );
+        let chain = scan(&sys.0, Some(&sys.udev()), &lookup);
+        assert_eq!(chain.to_string(), "display 0000:00:02.0 no driver");
+        assert!(!chain.starting(Kind::Display));
+    }
+
+    /// The smoke test's GPU: virtio-gpu behind virtio-pci, which is bound
+    /// whether or not virtio_gpu is; its card sits under the virtio device.
+    #[test]
+    fn virtio_gpu_goes_by_its_class() {
+        let sys = Sys::new("virtio");
+        let at = "pci0000:00/0000:00:01.0";
+        sys.device(
+            Some("pci"),
+            at,
+            &[
+                ("class", "0x030000"),
+                ("modalias", "pci:v00001AF4d00001050sv*"),
+            ],
+            Some("virtio-pci"),
+        );
+        assert_eq!(
+            scan(&sys.0, Some(&sys.udev()), &lookup).to_string(),
+            "display 0000:00:01.0 (virtio-pci) starting"
+        );
+        simpledrm(&sys, at);
+        assert_eq!(
+            scan(&sys.0, Some(&sys.udev()), &lookup).to_string(),
+            "display 0000:00:01.0 (virtio-pci) starting"
+        );
+        sys.class("drm", &format!("{at}/virtio0/drm/card1"));
+        sys.udev_done(&format!("{at}/virtio0/drm/card1"), "226:1");
+        assert_eq!(
+            scan(&sys.0, Some(&sys.udev()), &lookup).to_string(),
+            "display 0000:00:01.0 (virtio-pci) up"
+        );
     }
 
     #[test]
@@ -438,7 +624,7 @@ mod tests {
             &[("class", "0x0c0330"), ("modalias", "pci:xhci")],
             Some("xhci_hcd"),
         );
-        let chain = scan(&sys.0, &lookup);
+        let chain = scan(&sys.0, None, &lookup);
         assert_eq!(chain.to_string(), "none");
         for kind in Kind::ALL {
             assert_eq!(chain.stage(kind), None);
@@ -462,7 +648,7 @@ mod tests {
             ],
             None,
         );
-        let chain = scan(&sys.0, &lookup);
+        let chain = scan(&sys.0, None, &lookup);
         assert_eq!(
             chain.to_string(),
             "wifi 0000:00:14.3 (iwlwifi) cannot start"
@@ -486,7 +672,7 @@ mod tests {
             ],
             Some("snd_hda_intel"),
         );
-        let chain = scan(&sys.0, &lookup);
+        let chain = scan(&sys.0, None, &lookup);
         assert_eq!(
             chain.to_string(),
             "sound 0000:00:1f.3 (snd_hda_intel) cannot start"
@@ -521,7 +707,7 @@ mod tests {
             ],
             None,
         );
-        let chain = scan(&sys.0, &lookup);
+        let chain = scan(&sys.0, None, &lookup);
         assert_eq!(
             chain.to_string(),
             "sound 1-2 no driver, wifi 0000:03:00.0 no driver"
@@ -544,7 +730,7 @@ mod tests {
             ],
             None,
         );
-        let chain = scan(&sys.0, &lookup);
+        let chain = scan(&sys.0, None, &lookup);
         assert!(chain.to_string().contains("sound 0000:00:05.0 no driver"));
         assert_eq!(chain.stage(Kind::Sound), Some(Stage::Up));
     }
@@ -557,7 +743,7 @@ mod tests {
         sys.class("bluetooth", "virtual/bluetooth/hci0");
         sys.class("bluetooth", "virtual/bluetooth/hci1");
         sys.class("ieee80211", "virtual/mac80211_hwsim/hwsim0/ieee80211/phy0");
-        let chain = scan(&sys.0, &lookup);
+        let chain = scan(&sys.0, None, &lookup);
         assert_eq!(
             chain.to_string(),
             "bluetooth hci0 up, bluetooth hci1 up, wifi phy0 up"
