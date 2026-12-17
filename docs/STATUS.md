@@ -150,7 +150,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
       Messbau: die Lücke auf NVK messen. **Reihenfolge ab hier (mit dem Besitzer 17.12.):**
       2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests
-      (zwei Konten), Neustarten/Ausschalten im Greeter (schlichte Knöpfe, Besitzer 17.12.); dann Messbau 0.5.145
+      (zwei Konten); dann Messbau 0.5.145
       (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
       ST100 nachholen); 3. Architektur 5 mit dem
       Besitzer klären; 4. Design-Agent für Greeter und Sperre (Wünsche unten, „Greeter/Sperre neu
@@ -195,7 +195,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       Benutzerdienst des Greeters (darin `pcrlogin` 60 ms, `beize-compositor-check` läuft
       daneben) 160 ms, bis der Compositor startet 50 ms, bis zum ersten Bild 90 ms, Greeter-UI
       bis gezeigt 130 ms. Kein einzelner Fresser; auf echter Hardware nachmessen (0.5.145);
-      Neustarten/Ausschalten im Greeter fehlt. (`hold_gpus` lässt entfernte Karten los: gebaut
+      Neustarten/Ausschalten im Greeter **gebaut 17.12.** (schlichte Knöpfe unten wie macOS, ohne Rückfrage; mit jemand anderem angemeldet sagt der Greeter, dass es nicht geht; Aussehen mit dem Design-Agenten). (`hold_gpus` lässt entfernte Karten los: gebaut
       17.12., in der VM sichtbar an simpledrms `card0`, eigener Test fehlt.)
       Fehlende Tests: zwei Konten (Neustart des Aufsehers im Start: gebaut 17.12., der Smoke tötet ihn nach „prepared“). Besitzer: keine Logs mehr, sobald die Firmware das
       Bild abgibt; die Lücke von 1,74 s (nouveau übernimmt) und die Zeit bis zur GPU (8,73 s) müssen

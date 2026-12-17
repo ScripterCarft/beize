@@ -29,7 +29,7 @@ const REST_OF_THE_START: &str = "for i in $(seq 600); do \
 const SHELL_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long one command may run.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
-const POWER_OFF_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const POWER_OFF_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The shell prints this plus a tag after each command. It is typed as
 /// `printf 'BZ-DEBUG-%s\n' TAG`, so the echo of the typed line never matches.
@@ -237,6 +237,18 @@ impl Shell {
     /// it did within `grace`.
     pub(super) fn ends(self, command: &str, grace: Duration) -> Result<bool> {
         self.session.type_line(command);
+        self.session.power_off_within(grace)
+    }
+
+    /// Logs the console out, then does `then`, which ends the machine from
+    /// outside it (a click); returns whether it did within `grace`.
+    pub(super) fn leaves_then(
+        self,
+        then: impl FnOnce() -> Result<()>,
+        grace: Duration,
+    ) -> Result<bool> {
+        self.session.type_line("exit");
+        then()?;
         self.session.power_off_within(grace)
     }
 

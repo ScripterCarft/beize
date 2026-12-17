@@ -81,7 +81,7 @@ use crate::vm::console::{
     Answers, OWNER_CONSOLE_CREDENTIALS, SMOKE_PASSWORD, SMOKE_USER, button, click, drag,
     german_presses, hold, keys, right_click, screendump, swipe,
 };
-use crate::vm::debug::Shell;
+use crate::vm::debug::{POWER_OFF_TIMEOUT, Shell};
 use crate::vm::machine::{DESKTOP_MEMORY_MIB, Machine, test_medium};
 
 mod animations;
@@ -882,11 +882,49 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
     phases.done("authentication");
     app_menus(&shell, &machine, &qmp, screen)?;
     phases.done("app menus");
+    // Out to the greeter, whose Shut Down ends the run.
+    shell.capture(
+        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-out \
+         sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
+         beize-shell.service)/cgroup.procs || exit 1; \
+         exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {}'",
+    )?;
+    wait_for_login_status(&shell, "the greeter shows")?;
     journal.passed = true;
     drop(journal);
-    shell.stop()?;
+    greeter_shuts_down(shell, &machine, screen)?;
+    phases.done("Shut Down at the greeter");
     remove_screens(&machine.logs)?;
     machine.remove()
+}
+
+/// The greeter's Shut Down powers the machine off, without a password:
+/// nobody is signed in once the console has left too (with someone, polkit
+/// would ask, and the greeter says it cannot). Its place as beize-login-ui
+/// draws it (`power_centre`): the second of two discs 88 apart, centred, 50
+/// above the bottom.
+fn greeter_shuts_down(shell: Shell, machine: &Machine, (w, h): (usize, usize)) -> Result<()> {
+    let qmp = &machine.qmp();
+    // How it looks, kept with the logs, once it faded in from black
+    // (`opening`, 0.5 s).
+    thread::sleep(Duration::from_millis(1500));
+    screendump(qmp, &machine.logs.join("greeter.png"))?;
+    let at = (i32::try_from(w / 2 + 44)?, i32::try_from(h)? - 50);
+    let off = shell.leaves_then(
+        || {
+            // logind lets the console's session go once its shell ended.
+            thread::sleep(Duration::from_secs(2));
+            click(qmp, (w, h), at, 1)
+        },
+        POWER_OFF_TIMEOUT,
+    )?;
+    ensure!(
+        off,
+        "the greeter's Shut Down should have powered the machine off within {}s",
+        POWER_OFF_TIMEOUT.as_secs()
+    );
+    say!("  ok: Shut Down at the greeter powered the machine off, nobody signed in");
+    Ok(())
 }
 
 /// The compositor ended a window's move to a new place (`animation`).

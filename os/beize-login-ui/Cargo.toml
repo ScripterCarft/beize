@@ -12,6 +12,8 @@ beize-ui = { path = "../beize-ui" }
 # The greeter's socket and the range of persons' accounts.
 beize-login = { path = "../beize-login" }
 beize-varlink = { path = "../beize-varlink" }
+# Restart and Shut Down, as the Beize menu asks logind.
+beize-systemd = { path = "../beize-systemd" }
 # The local time (localtime_r) and the accounts (getpwent_r).
 libc = "0.2"
 tracing = "0.1"

@@ -14,6 +14,12 @@
 //! the first in the list is asked for, Up and Down choose another. Their
 //! pictures and backgrounds come with the store of accounts (ADR 0036
 //! §1.3, step 4 of its build).
+//!
+//! Restart and Shut Down below, as macOS' login window has them: a click
+//! does it, without asking – nobody is signed in to lose anything. logind
+//! decides (polkit: the active local session may); with someone else
+//! signed in it would ask for a password, which the greeter does not, and
+//! says so.
 
 mod accounts;
 mod talk;
@@ -21,8 +27,9 @@ mod time;
 
 use std::process::ExitCode;
 
+use beize_systemd::login::{self, Power};
 use beize_ui::field::{self, Edit, Field};
-use beize_ui::input::{Input, KeyState, Keysym};
+use beize_ui::input::{Button, Input, KeyState, Keysym, Pointer};
 use beize_ui::{App, Appearance, Color, Family, Rect, Scene, Style, Text, Watch, WindowId};
 use tracing::{info, warn};
 use zeroize::Zeroizing;
@@ -54,6 +61,19 @@ const GAP: f32 = 12.0;
 const NOTE_SIZE: f32 = 13.0;
 /// How long the field's dots stay dimmed while PAM decides (field::draw).
 const WAITING: u8 = 0x60;
+/// Restart and Shut Down: discs with their symbol, the label beneath,
+/// centred on the bottom, clear of a note of two lines under the field
+/// (the disc's centre `POWER_BOTTOM` above the bottom).
+const POWER_DISC: f32 = 40.0;
+const POWER_SYMBOL: u32 = 20;
+const POWER_APART: f32 = 88.0;
+const POWER_BOTTOM: f32 = 50.0;
+const LABEL_SIZE: f32 = 12.0;
+/// The two, left to right.
+const POWER: [(Power, &str, &str); 2] = [
+    (Power::Restart, "arrow-clockwise", "Restart"),
+    (Power::ShutDown, "power", "Shut Down"),
+];
 
 #[link(name = "systemd")]
 unsafe extern "C" {
@@ -87,6 +107,11 @@ struct Greeter {
     done: bool,
     talk: Talk,
     redraw: bool,
+    /// Where the pointer is, and the size drawn last: what a click hits.
+    pointer: Option<(f32, f32)>,
+    size: (f32, f32),
+    /// The power button pressed, done once released over it.
+    pressed: Option<Power>,
 }
 
 fn run() -> Result<(), String> {
@@ -109,6 +134,9 @@ fn run() -> Result<(), String> {
         done: false,
         talk: Talk::default(),
         redraw: false,
+        pointer: None,
+        size: (0.0, 0.0),
+        pressed: None,
     };
     let mut shown = false;
     loop {
@@ -143,6 +171,7 @@ fn run() -> Result<(), String> {
         if greeter.redraw && app.ready(window) {
             greeter.redraw = false;
             let size = app.size(window);
+            greeter.size = (size.0 as f32, size.1 as f32);
             let caps = app.modifiers().caps_lock;
             let scene = greeter.draw(app.text(), size, caps);
             app.draw(window, &scene).map_err(|e| e.to_string())?;
@@ -158,8 +187,10 @@ fn run() -> Result<(), String> {
 
 impl Greeter {
     fn input(&mut self, app: &mut App, window: WindowId, input: &Input) {
-        let Input::Key(key) = input else {
-            return;
+        let key = match input {
+            Input::Key(key) => key,
+            Input::Pointer(pointer) => return self.pointer(app, window, pointer),
+            Input::Focus(_) => return,
         };
         if self.done || self.waiting || key.state == KeyState::Released {
             return;
@@ -189,6 +220,66 @@ impl Greeter {
                 Edit::None | Edit::Paste => {}
             },
         }
+    }
+
+    /// The pointer: a press and release over Restart or Shut Down does it.
+    fn pointer(&mut self, app: &mut App, window: WindowId, pointer: &Pointer) {
+        match *pointer {
+            Pointer::Enter(x, y) | Pointer::Motion(x, y) => {
+                self.pointer = Some((x as f32, y as f32))
+            }
+            Pointer::Leave => {
+                self.pointer = None;
+                self.pressed = None;
+            }
+            Pointer::Button {
+                button: Button::Left,
+                pressed,
+            } => {
+                let over = self.power_under();
+                if pressed {
+                    self.pressed = over;
+                } else if let Some(what) = self.pressed.take()
+                    && over == Some(what)
+                    && !self.done
+                {
+                    self.power(app, window, what);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Restart or Shut Down, now. Refused (someone else is signed in,
+    /// polkit would ask), the note says so.
+    fn power(&mut self, app: &mut App, window: WindowId, what: Power) {
+        info!("greeter: {what:?}");
+        if let Err(e) = login::power(what) {
+            warn!("greeter: {what:?}: {e}");
+            let note = match what {
+                Power::Restart => "Beize can't restart right now.",
+                _ => "Beize can't shut down right now.",
+            };
+            // The password typed so far stays.
+            app.shake(window);
+            self.note = Some(note.into());
+            self.redraw = true;
+        }
+    }
+
+    /// The power button under the pointer.
+    fn power_under(&self) -> Option<Power> {
+        let (x, y) = self.pointer?;
+        POWER.iter().enumerate().find_map(|(i, (what, _, _))| {
+            let [cx, cy] = power_centre(self.size, i);
+            let r = POWER_DISC / 2.0;
+            // The disc and its label beneath.
+            (x >= cx - POWER_APART / 2.0
+                && x < cx + POWER_APART / 2.0
+                && y >= cy - r
+                && y < cy + r + GAP / 2.0 + LABEL_SIZE * 1.4)
+                .then_some(*what)
+        })
     }
 
     /// The password to PAM: a new conversation, or the answer to a
@@ -361,7 +452,13 @@ impl Greeter {
             caps_lock,
             self.waiting.then_some(WAITING),
         );
-        if let Some(note) = &self.note {
+        // Under the field: why it did not work, else the hint to the other
+        // accounts.
+        let under = match &self.note {
+            Some(note) => Some(note.as_str()),
+            None => (self.accounts.len() > 1).then_some("↑ ↓ other accounts"),
+        };
+        if let Some(note) = under {
             let layout = text.layout(
                 note,
                 &style(NOTE_SIZE, 400.0, INK_SECONDARY),
@@ -373,16 +470,29 @@ impl Greeter {
                 field_top + field::HEIGHT + GAP,
             );
         }
-        if self.accounts.len() > 1 {
-            let layout = text.layout(
-                "↑ ↓ other accounts",
-                &style(NOTE_SIZE, 400.0, INK_SECONDARY),
-                None,
+        for (i, (_, symbol, label)) in POWER.iter().enumerate() {
+            let [cx, cy] = power_centre((w, h), i);
+            scene.circle([cx, cy], POWER_DISC / 2.0, Color { a: 0x50, ..INK });
+            let half = POWER_SYMBOL as f32 / 2.0;
+            scene.symbol(symbol, cx - half, cy - half, POWER_SYMBOL, INK);
+            let layout = text.layout(label, &style(LABEL_SIZE, 500.0, INK), None);
+            scene.text(
+                &layout,
+                (cx - layout.width() / 2.0).round(),
+                cy + POWER_DISC / 2.0 + GAP / 2.0,
             );
-            scene.text(&layout, ((w - layout.width()) / 2.0).round(), h - 48.0);
         }
         scene
     }
+}
+
+/// The centre of the `i`th power button's disc on a screen of `(w, h)`.
+fn power_centre((w, h): (f32, f32), i: usize) -> [f32; 2] {
+    let first = w / 2.0 - POWER_APART * (POWER.len() - 1) as f32 / 2.0;
+    [
+        (first + POWER_APART * i as f32).round(),
+        (h - POWER_BOTTOM).round(),
+    ]
 }
 
 /// PAM's notes as one line under the field: "The account is locked due to
