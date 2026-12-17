@@ -451,12 +451,12 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     // run0 asks for the owner's password: in `greeter_refuses`, to unplug
     // the screen before the login and plug it in after, to mount the test
     // medium, four times in `screen_comes_back`, twice in `layout_follows`
-    // and once in `still_and_signed_out` (twice when a minute began
+    // and twice in `still_and_signed_out` (three times when a minute began
     // meanwhile), in `reload_keeps_desktop`, `greeter_holds` and
     // `console_takes_over`.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 16]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 17]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;

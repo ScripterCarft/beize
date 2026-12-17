@@ -542,6 +542,21 @@ pub(super) fn still_and_signed_out(
     // (ADR 0036 §1.4); beize-session stops the desktop and, last of all,
     // takes the environment back: waited for that, the rest is done too.
     // Before, the desktop is what shows – the greeter's line below is news.
+    // lavapipe prepares behind only with /dev/udmabuf, which logind gives
+    // the session in front alone (`gpu::preparable`): the first sign-in
+    // took the GPU once in front. From here on – signing out to the greeter,
+    // signing in again (`screen_goes_off`) – everyone may open it, as a
+    // GPU's own render node, and both compositors prepare in full.
+    let (status, lines) = shell.capture(
+        "run0 sh -c 'mkdir -p /etc/udev/rules.d && \
+         echo KERNEL==\\\"udmabuf\\\", MODE=\\\"0666\\\" \
+         > /etc/udev/rules.d/99-beize-smoke-udmabuf.rules && udevadm control --reload && \
+         udevadm trigger --settle --name-match=udmabuf' && ls -l /dev/udmabuf",
+    )?;
+    ensure!(
+        status == 0 && lines.iter().any(|l| l.starts_with("crw-rw-rw-")),
+        "could not let everyone open /dev/udmabuf: {lines:?}"
+    );
     let (_, before) = shell.capture("systemctl show -P StatusText beize-login.service")?;
     ensure!(
         before
@@ -570,6 +585,7 @@ pub(super) fn still_and_signed_out(
         "  ok: signing out brought the greeter back, then stopped the desktop, its shell and \
          terminals and took its environment back"
     );
+    prepared_first(shell, false)?;
     Ok(())
 }
 
@@ -747,7 +763,98 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         "the compositor warned: {unexpected:?}"
     );
     say!("  ok: a key turned the screen on with the desktop as it was");
+    prepared_first(shell, true)?;
     // The session ends in `crash_shows_greeter`.
+    Ok(())
+}
+
+/// The hand-over went "erst vorbereiten, dann umschalten" (ADR 0036 §1.4,
+/// Gutachten Architektur 2, Logik A8): signing in, the desktop prepared in
+/// the background – its compositor said so before its session became
+/// active, which only beize-login's switch makes it –, and the greeter
+/// stayed in front, alive, until then; signing out, the greeter prepared
+/// before the desktop was paused, which stayed alive until then. Read from
+/// beize-login's journal and this session's compositor (its last run).
+fn prepared_first(shell: &Shell, signing_in: bool) -> Result<()> {
+    let (_, lines) = shell.capture(
+        "journalctl -b -q -o short-monotonic -u beize-login.service \
+         | grep -E 'beize-login: (.*s desktop|the greeter) is prepared|logs out$|s desktop shows$' \
+         | sed 's/^/BEIZE-LOGIN /'; \
+         journalctl --user -b -q -o short-monotonic -u beize-compositor.service --invocation=0 \
+         | grep -E 'session (active|paused)$|not in front: preparing|prepared: beize-login' \
+         | sed 's/^/BEIZE-COMPOSITOR /'",
+    )?;
+    // "[   45.015148] host ident[pid]: text": the seconds and the text.
+    let said = |prefix: &str| -> Vec<(f64, String)> {
+        lines
+            .iter()
+            .filter_map(|l| {
+                let rest = l.strip_prefix(prefix)?.strip_prefix('[')?;
+                let (time, rest) = rest.split_once(']')?;
+                let text = rest.splitn(3, ' ').nth(2)?;
+                Some((time.trim().parse().ok()?, text.to_owned()))
+            })
+            .collect()
+    };
+    let login = said("BEIZE-LOGIN ");
+    let compositor = said("BEIZE-COMPOSITOR ");
+    let first = |list: &[(f64, String)], part: &str| {
+        list.iter()
+            .find(|(_, text)| text.contains(part))
+            .map(|(time, _)| *time)
+    };
+    let last = |list: &[(f64, String)], part: &str| {
+        list.iter()
+            .rev()
+            .find(|(_, text)| text.contains(part))
+            .map(|(time, _)| *time)
+    };
+    if signing_in {
+        let preparing = first(&compositor, "not in front: preparing");
+        let ready = first(&compositor, "prepared: beize-login");
+        let active = first(&compositor, "session active");
+        let prepared = last(&login, "desktop is prepared");
+        let shows = last(&login, "desktop shows");
+        let (Some(preparing), Some(ready), Some(active), Some(prepared), Some(shows)) =
+            (preparing, ready, active, prepared, shows)
+        else {
+            bail!(
+                "signing in, the desktop should prepare in the background and beize-login switch \
+                 to it then: {lines:?}"
+            );
+        };
+        ensure!(
+            preparing <= ready && ready <= active && prepared <= active,
+            "signing in, the desktop's session became active before it was prepared (preparing \
+             {preparing}, prepared {ready}, told {prepared}, active {active}): {lines:?}"
+        );
+        say!(
+            "  ok: signing in, the desktop prepared behind the greeter in {:.0} ms; switched to, \
+             it showed {:.0} ms later",
+            (ready - preparing) * 1000.0,
+            (shows - active) * 1000.0
+        );
+    } else {
+        let out = last(&login, "logs out");
+        let prepared = last(&login, "the greeter is prepared");
+        let paused = last(&compositor, "session paused");
+        let (Some(out), Some(prepared), Some(paused)) = (out, prepared, paused) else {
+            bail!(
+                "signing out, the greeter should prepare behind the desktop and beize-login \
+                 switch to it then: {lines:?}"
+            );
+        };
+        ensure!(
+            out <= prepared && prepared <= paused,
+            "signing out, the desktop was paused before the greeter was prepared (logs out {out}, \
+             greeter prepared {prepared}, paused {paused}): {lines:?}"
+        );
+        say!(
+            "  ok: signing out, the desktop stayed in front, alive, until the greeter was \
+             prepared behind it ({:.0} ms)",
+            (prepared - out) * 1000.0
+        );
+    }
     Ok(())
 }
 

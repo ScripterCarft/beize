@@ -24,7 +24,8 @@ pub const CONTROL_SOCKET: &str = "/run/beize-login/control";
 pub const CONTROL: &str = "io.beize.LoginControl";
 
 /// Compositors – the greeter's and each session's – tell the supervisor
-/// that they show their first frame (`Ready`), the greeter's also that no
+/// that they are prepared while not in front (`Prepared`: switch to me
+/// now), that they show their first frame (`Ready`), the greeter's also that no
 /// screen is connected (`NoScreen`). Anyone may connect; the
 /// supervisor knows the caller from the kernel (SO_PEERCRED).
 pub const SESSION_SOCKET: &str = "/run/beize-login/session";

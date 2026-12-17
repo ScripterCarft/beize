@@ -127,8 +127,15 @@ fn choose(
 }
 
 /// Opens the seat's GPU and takes its screen, if one is connected; also
-/// returns what the screen is and the GPU's events.
-pub fn open(session: &mut LibSeatSession) -> Result<(Gpu, Option<Info>, DrmDeviceNotifier)> {
+/// returns what the screen is and the GPU's events. Without `take` – the
+/// session is not in front, the GPU is another's to show on (ADR 0036
+/// §1.4, "erst vorbereiten") – it only reads what the screen is: taking it
+/// needs the master, which comes with the switch (`Gpu::resume`, `scan`).
+/// None: nothing of the GPU can be prepared then (`preparable`).
+pub fn open(
+    session: &mut LibSeatSession,
+    take: bool,
+) -> Result<Option<(Gpu, Option<Info>, DrmDeviceNotifier)>> {
     let seat = session.seat();
     let path = choose(
         udev::primary_gpu(&seat).context("udev")?,
@@ -140,6 +147,9 @@ pub fn open(session: &mut LibSeatSession) -> Result<(Gpu, Option<Info>, DrmDevic
             "only the firmware's picture: {} (no GPU's driver came)",
             path.display()
         );
+    }
+    if !take && !preparable(&path)? {
+        return Ok(None);
     }
     let (drm, events) = device(session, &path)?;
     if !drm.is_atomic() {
@@ -157,11 +167,57 @@ pub fn open(session: &mut LibSeatSession) -> Result<(Gpu, Option<Info>, DrmDevic
         asleep: false,
     };
     // The console probed the connectors already.
-    let info = match gpu.scan(false)? {
-        Change::New(info) => Some(info),
-        _ => None,
+    let info = if take {
+        match gpu.scan(false)? {
+            Change::New(info) => Some(info),
+            _ => None,
+        }
+    } else {
+        to_show(&gpu.connectors(false)?)
+            .map(output::info)
+            .transpose()?
     };
-    Ok((gpu, info, events))
+    Ok(Some((gpu, info, events)))
+}
+
+/// Whether the GPU at `path` can be drawn with while the session is not in
+/// front. Its own Vulkan driver can: the render node is everyone's (udev,
+/// MODE 0666). lavapipe needs /dev/udmabuf to share its images, and logind
+/// lets only the session in front open that (uaccess): created behind, it
+/// would offer clients no dmabufs at all, for good. Then the GPU is taken
+/// once in front, as without preparing.
+fn preparable(path: &Path) -> Result<bool> {
+    let card = rustix::fs::stat(path)
+        .map_err(|e| error(format!("{}: {e}", path.display())))?
+        .st_rdev;
+    let instance = Instance::new(
+        Version::VERSION_1_3,
+        Some(AppInfo {
+            name: "beize-compositor".into(),
+            version: Version::from_raw(vk::make_api_version(0, 0, 1, 0)),
+        }),
+    )
+    .context("Vulkan")?;
+    let own = PhysicalDevice::enumerate(&instance)
+        .context("Vulkan devices")?
+        .any(|d| d.primary_node().ok().flatten().map(|n| n.dev_id()) == Some(card));
+    Ok(own
+        || rustix::fs::access(
+            "/dev/udmabuf",
+            rustix::fs::Access::READ_OK | rustix::fs::Access::WRITE_OK,
+        )
+        .is_ok())
+}
+
+/// Of the connectors, the screen to show: a laptop's own (eDP) first, else
+/// the first one connected.
+fn to_show(connectors: &[connector::Info]) -> Option<&connector::Info> {
+    let shown: Vec<&connector::Info> = connectors.iter().filter(|c| output::connected(c)).collect();
+    shown
+        .iter()
+        .find(|c| c.interface() == connector::Interface::EmbeddedDisplayPort)
+        .or(shown.first())
+        .copied()
 }
 
 fn device(session: &mut LibSeatSession, path: &Path) -> Result<(DrmDevice, DrmDeviceNotifier)> {
@@ -350,13 +406,10 @@ impl Gpu {
         self.screen.as_ref().filter(|_| !self.asleep)
     }
 
-    /// Looks at the connectors anew (`probe`: asks the screens, as at a
-    /// hotplug; else what the kernel knows): keeps the screen shown while
-    /// it is connected in its mode, trains its link anew if it broke, and
-    /// otherwise takes the one to show.
-    pub fn scan(&mut self, probe: bool) -> Result<Change> {
-        let fd = self.drm.device_fd().clone();
-        let connectors: Vec<connector::Info> = fd
+    /// The GPU's connectors (`probe`: asking the screens).
+    fn connectors(&self, probe: bool) -> Result<Vec<connector::Info>> {
+        let fd = self.drm.device_fd();
+        Ok(fd
             .resource_handles()
             .context("DRM resources")?
             .connectors()
@@ -366,7 +419,16 @@ impl Gpu {
                     .inspect_err(|e| warn!("a DRM connector: {e}"))
                     .ok()
             })
-            .collect();
+            .collect())
+    }
+
+    /// Looks at the connectors anew (`probe`: asks the screens, as at a
+    /// hotplug; else what the kernel knows): keeps the screen shown while
+    /// it is connected in its mode, trains its link anew if it broke, and
+    /// otherwise takes the one to show.
+    pub fn scan(&mut self, probe: bool) -> Result<Change> {
+        let fd = self.drm.device_fd().clone();
+        let connectors = self.connectors(probe)?;
         let mut gone = false;
         if let Some(screen) = &mut self.screen {
             let (handle, mode, name) =
@@ -393,13 +455,7 @@ impl Gpu {
             }
             self.screen = None;
         }
-        let shown: Vec<&connector::Info> =
-            connectors.iter().filter(|c| output::connected(c)).collect();
-        let Some(connector) = shown
-            .iter()
-            .find(|c| c.interface() == connector::Interface::EmbeddedDisplayPort)
-            .or(shown.first())
-        else {
+        let Some(connector) = to_show(&connectors) else {
             return Ok(if gone { Change::Gone } else { Change::None });
         };
         // A link that broke while no one showed it.

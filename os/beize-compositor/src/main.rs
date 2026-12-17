@@ -262,7 +262,12 @@ fn run() -> Result<()> {
     if state.session.is_active() {
         state.activate()?;
     } else {
-        info!("waiting for the session to become active");
+        // Not in front – a sign-in: beize-login switches once the desktop
+        // is prepared (ADR 0036 §1.4). The input devices are the session's
+        // in front until then.
+        info!("the session is not in front: preparing");
+        state.libinput.suspend();
+        state.start(false)?;
     }
     event_loop
         .run(None, &mut state, |state| {

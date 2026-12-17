@@ -13,11 +13,24 @@ impl State {
         match &mut self.gpu {
             Some(gpu) => {
                 gpu.resume()?;
-                // The screens may have changed meanwhile.
+                // The screens may have changed meanwhile; prepared in the
+                // background, the screen is taken only now.
                 self.rescan();
-                self.shown_again = true;
+                match self.opening {
+                    // Switched to once prepared: it fades in now, and
+                    // beize-login hears once its first frame shows.
+                    Opening::Prepared => {
+                        self.opening = Opening::fading(self.clock.now().into());
+                        self.shown_again = true;
+                    }
+                    // In front before it was ready (found starting by a
+                    // beize-login that restarted): black until it is, and
+                    // `show_desktop` tells.
+                    Opening::Waiting { .. } => {}
+                    _ => self.shown_again = true,
+                }
             }
-            None => self.start()?,
+            None => self.start(true)?,
         }
         // Coming back to the session is use: a screen gone off comes on.
         self.input_came();
@@ -36,8 +49,21 @@ impl State {
     }
 
     /// Takes the GPU and the screen, and offers the screen to clients.
-    pub(super) fn start(&mut self) -> Result<()> {
-        let (gpu, info, events) = gpu::open(&mut self.session)?;
+    /// Without `take` – the session is not in front – it prepares: the GPU
+    /// and what the screen is, for clients and the shell, the screen itself
+    /// once beize-login switches (ADR 0036 §1.4, "erst vorbereiten").
+    pub fn start(&mut self, take: bool) -> Result<()> {
+        let Some((gpu, info, events)) = gpu::open(&mut self.session, take)? else {
+            // lavapipe without /dev/udmabuf (`gpu::preparable`): the GPU,
+            // the screen and the shell come once in front, as without
+            // preparing; there is nothing to wait for.
+            info!(
+                "prepared: beize-login may switch to it (the GPU only once in front: lavapipe \
+                 needs /dev/udmabuf, the session's in front)"
+            );
+            crate::login::tell_prepared_now();
+            return Ok(());
+        };
         self.handle
             .insert_source(events, |event, metadata, state| match event {
                 DrmEvent::VBlank(crtc) => {
@@ -87,13 +113,31 @@ impl State {
         self.offer_dmabuf(node);
         self.offer_syncobj();
         match info {
-            Some(info) => self.first_screen(&info),
+            Some(info) if take => self.first_screen(&info),
+            Some(info) => self.prepare_screen(&info),
             None => {
                 info!("no screen connected: the desktop starts once one is");
                 crate::login::tell_no_screen();
+                if !take {
+                    // Nothing to prepare: switched to, it waits for a screen
+                    // as one started in front (the greeter's NoScreen says
+                    // the same to beize-login).
+                    crate::login::tell_prepared();
+                }
                 Ok(())
             }
         }
+    }
+
+    /// The first screen of a session not in front: offered to clients, the
+    /// shell starts, nothing is drawn – the screen shows another session
+    /// until beize-login switches, once the shell is ready (`show_desktop`).
+    fn prepare_screen(&mut self, info: &Info) -> Result<()> {
+        info!("preparing in the background: the screen is taken once beize-login switches");
+        self.offer_output(info);
+        self.wait_for_shell()?;
+        crate::notify_ready();
+        Ok(())
     }
 
     /// The first screen: offered to clients, the desktop's start begins
@@ -103,10 +147,25 @@ impl State {
     /// nothing to see.
     pub(super) fn first_screen(&mut self, info: &Info) -> Result<()> {
         self.offer_output(info);
-        // The desktop shows once the shell is ready, at most SHELL_WAIT
-        // from now (`opening`). Black at once sets the mode: the monitor
-        // locks on to it while the shell starts and the next frames draw
-        // the background behind the black.
+        // Black at once sets the mode: the monitor locks on to it while the
+        // shell starts and the next frames draw the background behind the
+        // black.
+        let now = self.wait_for_shell()?;
+        let screen = crate::scale::size(self.screen_area().size, self.scale());
+        let black = scene::veil_over(&self.veil_id, self.veil_commit, screen, 1.0);
+        let scale = self.scale();
+        if let Some(gpu) = &mut self.gpu {
+            gpu.set_scale(scale.x);
+            gpu.render(&[black], None, now, now, Parts::default())?;
+        }
+        self.watch_flip();
+        crate::notify_ready();
+        Ok(())
+    }
+
+    /// The desktop shows once the shell is ready, at most SHELL_WAIT from
+    /// now (`opening`); returns now.
+    fn wait_for_shell(&mut self) -> Result<Duration> {
         let now: Duration = self.clock.now().into();
         self.screen_at = Some(now);
         if self.opening == (Opening::Waiting { shell: true }) {
@@ -128,16 +187,7 @@ impl State {
                 .map_err(|e| error(format!("waiting for the shell: {}", e.error)))?;
             self.wait_timer = Some(token);
         }
-        let screen = crate::scale::size(self.screen_area().size, self.scale());
-        let black = scene::veil_over(&self.veil_id, self.veil_commit, screen, 1.0);
-        let scale = self.scale();
-        if let Some(gpu) = &mut self.gpu {
-            gpu.set_scale(scale.x);
-            gpu.render(&[black], None, now, now, Parts::default())?;
-        }
-        self.watch_flip();
-        crate::notify_ready();
-        Ok(())
+        Ok(now)
     }
 
     /// The GPU changed (udev): its screens are looked at anew (ADR 0029).
@@ -205,7 +255,11 @@ impl State {
             }
         } else if greeters_first {
             // It came after SHELL_WAIT: now there is a password field.
-            crate::login::tell_shown();
+            if self.opening == Opening::Prepared {
+                crate::login::tell_prepared();
+            } else {
+                crate::login::tell_shown();
+            }
         }
     }
 
@@ -221,6 +275,14 @@ impl State {
                 "desktop shown with the shell, {} ms after the screen",
                 after.as_millis()
             );
+        }
+        if !self.session.is_active() {
+            // Ready in the background: beize-login switches to it now, and
+            // it fades in once it is in front (`activate`).
+            info!("prepared: beize-login may switch to it");
+            self.opening = Opening::Prepared;
+            crate::login::tell_prepared();
+            return;
         }
         self.opening = Opening::fading(now);
         self.changed();

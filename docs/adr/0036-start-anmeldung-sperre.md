@@ -272,15 +272,41 @@ Im Benutzermanager des Greeters laufen:
 
 1. Das Passwort stimmt. Der Greeter blendet seine Bedienelemente aus. Stehen bleibt der
    Hintergrund des Kontos, denselben zeigt gleich der Desktop.
-2. Der Aufseher öffnet die Sitzung auf VT N. Er setzt VT N in den Grafikmodus (`KD_GRAPHICS`) und
-   schaltet erst dann um (`VT_ACTIVATE`), wie GDMs `jump_to_vt`. So gibt es kein Rennen mit logind,
-   das den Grafikmodus erst bei `TakeControl` setzt (`logind-session.c:1467-1516`).
+2. Der Aufseher öffnet die Sitzung auf VT N. Er setzt VT N in den Grafikmodus (`KD_GRAPHICS`),
+   schaltet aber noch nicht um: **erst vorbereiten, dann umschalten** (Gutachten Architektur 2,
+   Logik A8). Bis dahin bleibt der Greeter lebendig vorn, nicht eingefroren.
+   - Der Compositor des Kontos startet im Hintergrund. logind gibt einer Sitzung, die nicht vorn
+     ist, die Geräte pausiert (`TakeDevice`, libseat prüft nichts weiter, `logind.c:103-152`). Er
+     baut Vulkan auf dem Render-Knoten, liest die Anschlüsse (ohne Master erlaubt), bietet den
+     Bildschirm den Clients an, meldet systemd „bereit“ und wartet auf die Shell. Was den Master
+     braucht – die Fläche des Bildschirms mit ihren Puffern und der erste Commit –, kommt erst
+     nach dem Umschalten. Die Eingabegeräte ruhen bis dahin.
+   - Das geht mit dem eigenen Vulkan-Treiber der GPU (NVK): Render-Knoten darf jeder öffnen (udev,
+     `0666`). lavapipe braucht `/dev/udmabuf` für seine Puffer, und das gibt logind nur der Sitzung
+     vorn (uaccess). Dahinter erzeugt, böte es den Clients für immer keine dmabufs. Ohne
+     `/dev/udmabuf` meldet der Compositor darum sofort „vorbereitet“ und nimmt GPU und Bildschirm
+     erst vorn, wie ohne Vorbereitung. Der Smoke prüft beide Wege (die erste Anmeldung ohne, danach
+     mit freigegebenem `/dev/udmabuf`).
+   - Sind die Leisten der Shell gezeichnet (oder endet sie, oder `SHELL_WAIT` verstreicht), meldet
+     er „vorbereitet“ (`io.beize.Session.Prepared`, nur vom Compositor selbst, wie „bereit“).
+   - Erst jetzt schaltet der Aufseher um (`VT_ACTIVATE`), wie GDMs `jump_to_vt` nach dem
+     Grafikmodus. So gibt es kein Rennen mit logind, das den Grafikmodus erst bei `TakeControl`
+     setzt (`logind-session.c:1467-1516`).
+   - Zwischen Umschalten und erstem Bild liegen nur noch die Fläche und ein Bild (gemessen
+     0.5.144 vorher: 0,62 s Benutzermanager, Vulkan, Shell, alles nach dem Umschalten).
+   - Ein Konto, dessen Sitzung der Aufseher nach einem eigenen Neustart im Start findet, holt er
+     sofort nach vorn: Ob ihr „vorbereitet“ schon kam, weiß er nicht, und ein Compositor, der
+     vorn ist, zeigt sich auch unvorbereitet.
+   - Kommt „vorbereitet“ nie, hat das ein Ende: Endet die Sitzung, ist der Greeter ohnehin vorn;
+     hängt der Compositor, beendet ihn sein Watchdog (er beginnt mit „bereit“ an systemd).
 3. Der Greeter verliert den Master (`PauseDevice`). Das Bild bleibt stehen. `CLOSEFB` braucht es
    hier nicht: Der Greeter endet erst, wenn das erste Bild des Desktops seinen Framebuffer auf der
    Ebene ersetzt hat. Sein RMFB trifft dann keine Ebene mehr. `CLOSEFB` kommt mit dem Startbild
    (Schritt 3 des Baus), das endet, bevor der Greeter zeichnet.
 4. Der Compositor des Kontos übernimmt den Modus ohne Umstellung (§2) und zeichnet sein erstes
-   Bild: Hintergrund, Menüleiste und Dock blenden ein. Dann meldet er „bereit“. Das zählt nur vom
+   Bild: Hintergrund, Menüleiste und Dock blenden ein – vorerst aus Schwarz; mit den Übergängen
+   (Bau Schritt 3) vom stehenden Bild des Greeters aus, das der neue Master lesen kann
+   (`GETFB2`). Dann meldet er „bereit“. Das zählt nur vom
    Compositor selbst: Der Aufseher prüft die Cgroup des Aufrufers (`SO_PEERPIDFD`), nicht nur die
    UID. Ist das Konto schon angemeldet, schaltet der Aufseher zu dieser Sitzung, und der Compositor
    meldet „bereit“ nach seinem ersten Bild danach. Der Test schickt „bereit“ von einem anderen
@@ -340,8 +366,11 @@ Im Benutzermanager des Greeters laufen:
    der Shell oder dem Compositor des Kontos an (Cgroup wie bei „bereit“), sonst beendet logind die
    Sitzung direkt, wie ohne Aufseher (der Start ohne Desktop). Eine Sitzung, die nicht vorn ist,
    endet sofort, ohne Umschalten.
-2. Der Aufseher startet den Greeter auf VT 1 im Grafikmodus und schaltet um. Der Compositor ist
-   jetzt pausiert.
+2. Der Aufseher startet den Greeter auf VT 1 im Grafikmodus und schaltet um, sobald dessen
+   Compositor „vorbereitet“ meldet (das Passwortfeld ist gezeichnet), wie beim Anmelden. Bis dahin
+   bleibt der Desktop lebendig vorn: kein stehendes Bild mit einem halb ausgeblendeten Dialog
+   (0.5.144). Der Compositor des Kontos ist danach pausiert. Endete die Sitzung schon oder stürzte
+   sie ab, ist nichts mehr zu zeigen: dann schaltet der Aufseher sofort.
 3. Erst wenn der Greeter „bereit“ meldet, beendet der Aufseher die Sitzung bei logind
    (`TerminateSession`), und der Compositor endet. Hätte der Compositor zuerst
    geendet, gäbe logind die Geräte sofort zurück und setzte den VT auf `KD_TEXT`, schon beim Verlust

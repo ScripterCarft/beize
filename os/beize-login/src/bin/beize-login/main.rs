@@ -9,18 +9,22 @@
 //! - `beize-login-auth` asks it to open an account's session once PAM
 //!   allowed it (`OpenSession`, root only): a transient unit that is a login
 //!   like any other (`PAMName=beize-session`, its own VT), which runs
-//!   `beize-session`. It puts the VT into graphics mode and only then
-//!   switches to it, so the console never shows; it answers once the
-//!   session's compositor shows its first frame (`Ready`) and only then
-//!   stops the greeter. If the session ends before, it switches back. An
+//!   `beize-session`. It puts the VT into graphics mode, so the console
+//!   never shows, but switches to it only once the session's compositor is
+//!   prepared in the background (`Prepared`: GPU, shell): until then the
+//!   greeter stays in front, alive. It answers once the compositor shows
+//!   its first frame (`Ready`) and only then stops the greeter. If the
+//!   session ends before, the greeter is still there. An
 //!   account signed in already is switched to, and the greeter goes once
 //!   that desktop shows again; one starting is waited for; one logging out
 //!   ends first – an account never has two sessions, which would share its
 //!   one service manager and so its one desktop.
 //! - Logging out (`Logout`, from the session's own shell) switches first and
-//!   ends after: the greeter starts on VT 1, comes to the front, and once it
-//!   shows, logind ends the session. A session not in front ends at once.
-//! - Compositors say `Ready` and shells `Logout` on the session socket. Only
+//!   ends after: the greeter starts on VT 1, comes to the front once it is
+//!   prepared – the desktop stays alive until then –, and once it shows,
+//!   logind ends the session. A session not in front ends at once.
+//! - Compositors say `Prepared` and `Ready` and shells `Logout` on the
+//!   session socket. Only
 //!   a user's own compositor or shell counts (`peer`); the user it runs as
 //!   comes from the kernel (SO_PEERCRED) in the system's user namespace – not
 //!   in the compositor's, where root would be 65534.
@@ -148,6 +152,8 @@ struct Session {
 
 /// What a connection on the session socket asked, by whom.
 enum Asked {
+    /// A user's compositor is prepared while its session is not in front.
+    Prepared { uid: u32 },
     /// A compositor shows (`compositor`: it is the user's compositor).
     Ready { uid: u32, compositor: bool },
     /// The greeter's compositor has no screen to show on.
@@ -168,6 +174,9 @@ struct Supervisor {
     held: Vec<(String, File)>,
     /// The greeter shows on VT 1 now.
     greeter_shown: bool,
+    /// The greeter starts behind a desktop that is in front: VT 1 comes to
+    /// the front once it is prepared.
+    greeter_switch_waits: bool,
     greeter_uid: u32,
     /// The GPUs' chain while one may still start: the greeter waits for it,
     /// never taking the firmware's picture while the GPU's driver comes
@@ -197,6 +206,7 @@ fn run() -> Result<(), String> {
         pending: Vec::new(),
         held: Vec::new(),
         greeter_shown: false,
+        greeter_switch_waits: false,
         greeter_uid,
         gpus: Some(beize_devices::watch()),
         greeter_waits: false,
@@ -362,6 +372,9 @@ fn serve(
                     .ok()
                     .and_then(|r| beize_varlink::method(r.object(), SESSION).map(str::to_owned));
                 let what = match method.as_deref() {
+                    Some("Prepared") if peer::runs_in(&stream, uid, &[peer::COMPOSITOR]) => {
+                        Ok(Asked::Prepared { uid })
+                    }
                     Some("Ready") => Ok(Asked::Ready {
                         uid,
                         compositor: peer::runs_in(&stream, uid, &[peer::COMPOSITOR]),
@@ -483,7 +496,17 @@ impl Supervisor {
             .iter()
             .find(|s| s.phase == Phase::Shown && front == Some(s.vt))
             .map(|s| s.name.clone());
-        if self.greeter_shown {
+        // One starting: whether it said it is prepared is not known (it may
+        // have before this restart). Its desktop comes to the front – a
+        // compositor in front shows unprepared, too – and the greeter goes
+        // once it shows (Logik A3: before, the greeter came, and its stop
+        // left VT 1 dead in front).
+        let starting = self
+            .sessions
+            .iter()
+            .find(|s| s.phase == Phase::Starting && s.vt != 0)
+            .map(|s| (s.name.clone(), s.vt));
+        if self.greeter_shown && starting.is_none() {
             status("the greeter shows");
             self.started();
             self.end_logged_out();
@@ -491,6 +514,14 @@ impl Supervisor {
             status(&format!("{name}'s desktop shows"));
             self.started();
             self.stop_greeter();
+        } else if let Some((name, vt)) = starting {
+            status(&format!("{name}'s desktop starts"));
+            self.greeter_shown = false;
+            if front != Some(vt)
+                && let Err(e) = vt::activate(vt)
+            {
+                eprintln!("beize-login: switching to VT {vt}: {e}");
+            }
         } else {
             // Nothing shows, or one logging out does: the greeter comes,
             // and then it ends.
@@ -630,18 +661,9 @@ impl Supervisor {
                     eprintln!("beize-login: {name} signs in once the session before has ended");
                     self.pending.push((name.to_owned(), waiting));
                 }
-                Phase::Starting => {
-                    // Its VT comes to the front if it is not (found starting
-                    // after a restart): its desktop shows there.
-                    let vt = self.sessions[at].vt;
-                    if vt != 0
-                        && vt::active().is_ok_and(|front| front != vt)
-                        && let Err(e) = vt::activate(vt)
-                    {
-                        eprintln!("beize-login: switching to VT {vt}: {e}");
-                    }
-                    self.sessions[at].waiting.push(waiting);
-                }
+                // It comes to the front once prepared (found starting after
+                // a restart, it already is).
+                Phase::Starting => self.sessions[at].waiting.push(waiting),
                 Phase::Shown => {
                     // Signed in already: back to that desktop, as macOS
                     // does. Its compositor says Ready once it shows again;
@@ -689,11 +711,9 @@ impl Supervisor {
             let _ = vt::text(vt);
             return failed(&mut waiting, &format!("following {unit}"));
         };
+        // Its VT comes to the front once its desktop is prepared
+        // (`prepared`); the greeter stays until then.
         status(&format!("{name}'s desktop starts"));
-        if let Err(e) = vt::activate(vt) {
-            eprintln!("beize-login: switching to VT {vt}: {e}");
-        }
-        self.greeter_shown = false;
         self.sessions.push(Session {
             name: name.to_owned(),
             uid,
@@ -764,6 +784,7 @@ impl Supervisor {
     fn asked(&mut self, asked: &Receiver<Asked>) {
         while let Ok(what) = asked.try_recv() {
             match what {
+                Asked::Prepared { uid } => self.prepared(uid),
                 Asked::Ready {
                     compositor: false,
                     uid,
@@ -776,11 +797,46 @@ impl Supervisor {
                     eprintln!("beize-login: no screen is connected: the greeter waits for one");
                     status("no screen is connected");
                     self.started();
+                    // Behind a desktop logging out, as prepared as it gets.
+                    self.prepared(uid);
                 }
                 Asked::NoScreen { .. } => {}
                 Asked::Logout { uid } => self.log_out(uid),
             }
         }
+    }
+
+    /// `uid`'s compositor is prepared behind what is in front: its VT comes
+    /// to the front now – a desktop starting, or the greeter behind a
+    /// desktop logging out (ADR 0036 §1.4, "erst vorbereiten, dann
+    /// umschalten").
+    fn prepared(&mut self, uid: u32) {
+        let vt = if uid == self.greeter_uid {
+            if !std::mem::take(&mut self.greeter_switch_waits) {
+                return;
+            }
+            eprintln!("beize-login: the greeter is prepared");
+            vt::GREETER
+        } else {
+            let Some(session) = self
+                .sessions
+                .iter()
+                .find(|s| s.uid == uid && s.phase == Phase::Starting)
+            else {
+                return;
+            };
+            eprintln!("beize-login: {}'s desktop is prepared", session.name);
+            session.vt
+        };
+        if vt::active().is_ok_and(|front| front == vt) {
+            return;
+        }
+        if let Err(e) = vt::activate(vt) {
+            eprintln!("beize-login: switching to VT {vt}: {e}");
+            return;
+        }
+        // A desktop in front now; the greeter is shown once it says so.
+        self.greeter_shown = false;
     }
 
     fn greeter_shows(&mut self) {
@@ -1048,6 +1104,12 @@ impl Supervisor {
             self.greeter_waits = true;
             return;
         }
+        // Still shown in front: a desktop that never showed was never
+        // switched to (it prepares behind the greeter).
+        if self.greeter_shown && vt::active().is_ok_and(|front| front == vt::GREETER) {
+            status("the greeter shows");
+            return;
+        }
         status("the greeter starts");
         // VT 1 is ours to put into graphics mode while it is root's: once
         // the greeter's session has it, logind did so (TakeControl) and
@@ -1056,6 +1118,13 @@ impl Supervisor {
         if ours && let Err(e) = vt::graphics(vt::GREETER) {
             eprintln!("beize-login: VT 1 into graphics mode: {e}");
         }
+        // A desktop alive in front (one logging out) stays until the
+        // greeter is prepared (`prepared`); a greeter running already, or
+        // nothing to show in front – a session that ended or never showed,
+        // the start –, and VT 1 comes at once.
+        let running = self.greeter_running();
+        let desktop_in_front =
+            vt::active().is_ok_and(|front| self.sessions.iter().any(|s| s.vt == front));
         if let Err(e) = call(
             &self.bus,
             SYSTEMD,
@@ -1064,6 +1133,12 @@ impl Supervisor {
         ) {
             eprintln!("beize-login: starting the greeter: {e}");
         }
+        if desktop_in_front && !running {
+            status("the greeter prepares");
+            self.greeter_switch_waits = true;
+            return;
+        }
+        self.greeter_switch_waits = false;
         if let Err(e) = vt::activate(vt::GREETER) {
             eprintln!("beize-login: switching to the greeter: {e}");
         }

@@ -143,15 +143,20 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       gehören zu 8 (Startbild/Übergaben): die Sitzung blendet vor dem Ende aus, der nächste
       Compositor übernimmt das stehende Bild und blendet von ihm über; der Greeter muss beim
       Abmelden nicht ganz neu starten. Die zwei Neustarts (mit/ohne ST100) fehlen noch; die
-      Greeter-Oberfläche selbst findet der Besitzer „noch naja“. 2. vor der Sperre: Architektur 2, 3, 4, 9 mit Logik A3, A8 und
-      den kleinen Punkten A9; 3. Architektur 5 mit dem Besitzer klären; 4. Sperre (7), Startbild
+      Greeter-Oberfläche selbst findet der Besitzer „noch naja“. **Architektur 2 mit A3 und A8
+      gebaut 17.12.** (erst vorbereiten, dann umschalten, ADR 0036 §1.4): VM 112 ms vorbereitet
+      hinter dem Greeter, 108 ms vom Umschalten bis zum Desktop; Abmelden: der Desktop bleibt
+      lebendig vorn, bis der Greeter vorbereitet ist (272 ms). lavapipe ohne `/dev/udmabuf`
+      (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
+      Messbau: die Lücke auf NVK messen. 2. vor der Sperre: Architektur 3, 4, 9 und
+      die kleinen Punkte A9; 3. Architektur 5 mit dem Besitzer klären; 4. Sperre (7), Startbild
       (8); 5. am Ende der schnelle Start (6). Dazu aus dem Bau: der Greeter wartet auf jede GPU,
       auch auf eine zweite, langsame, wenn die des Bildschirms schon da ist (mit 6); ein
       `beize-login-ui`, das erst nach „bereit“ hängt, beendet nichts (kein Watchdog, mit 4).
       **Gutachten Architektur (16.12., Agent; Urteil: Aufteilung bleibt, Übergabe ändern, vor
       Sperre und Startbild). Nichts davon ist vergessen, alles wird besprochen und umgesetzt
       (Besitzer):** (1) auf die echte GPU warten: **gebaut**. (2) **erst vorbereiten, dann
-      umschalten:** heute VT-Wechsel sofort (`main.rs:639`) und erstes Bild schwarz
+      umschalten: gebaut 17.12.** War: heute VT-Wechsel sofort (`main.rs:639`) und erstes Bild schwarz
       (`state/session.rs:124`), also Greeter → schwarz → Desktop; künftig `Prepared`/`Shown`,
       der Greeter läuft weiter bis der Desktop fertig ist (Windows, macOS). (3) Modus übernehmen
       statt neu setzen (kein 60 → 240 Hz beim Anmelden; Fedora flicker-free). (4) Aufseher
@@ -162,8 +167,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       Greeter-Manager vorab, GPU früher bereit – am Ende, erst muss der langsame Start gehen.
       (7) Sperre: sofort, „gesperrt starten“, derselbe PAM-Weg. (8) Bild beim Herunterfahren
       (mit dem Startbild). (9) Aufseher ohne VT-Nummern (`ActivateSession`).
-      **Gutachten Logik (16.12., Agent, Schwere nachgeprüft):** (A1), (A2), (A4), (A5: Messung), (A6): **gebaut**.
-      (A3) Neustart des Aufsehers während eine Sitzung startet: `adopt` zeigt den Greeter, später
+      **Gutachten Logik (16.12., Agent, Schwere nachgeprüft):** (A1), (A2), (A4), (A5: Messung), (A6),
+      (A3), (A8): **gebaut** (A3/A8 17.12.; A3 noch ohne eigenen Test, mit den fehlenden Tests). War: (A3) Neustart des Aufsehers während eine Sitzung startet: `adopt` zeigt den Greeter, später
       stoppt `desktop_shows` ihn, ohne zum VT der Sitzung zu wechseln – VT 1 tot vorn. (A7) = Gutachten (5). (A8) während der Desktop startet, steht der Greeter eingefroren mit
       gedimmtem Feld, dann schwarz = Gutachten (2). (A9) klein: auslaufende Sitzungen beim
       `adopt` nicht übernommen; doppeltes `Logout` beendet vor dem Greeter; Weg zum Greeter
@@ -177,6 +182,19 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       gegengeprüft, dann bauen. Ziel: so früh wie möglich bereit, kein Flackern, kein schwarzer
       Moment, auf jedem Board gleich (eigener Startbildschirm statt Herstellerlogo; Vorbild Fedoras
       flicker-free boot, macOS, ChromeOS).
+      **Greeter/Sperre neu denken (Besitzer 17.12., nach 0.5.144; Design-Agent vor dem Bau der
+      Sperre, mit macOS vergleichen, „was will ein Nutzer“):** heute „halb designt“: Profilkreis zu
+      durchsichtig, Passwortfeld komisch, Uhr. Gewünscht: oben dieselbe Leiste wie im Desktop, aber
+      ganz minimal, nur Anzeige (kein Beize-Menü, kein Kontrollzentrum, nichts zum Bedienen):
+      WLAN/Netz und die Tastatur (Kürzel mit Tastatur-Symbol), später Akku. Das
+      Tastatur-Symbol nur dort, im Desktop nicht. Uhr und Datum groß, Tage abgekürzt
+      („Thu Dec 17“); wie viel Gewicht sie bekommen, entscheidet der Entwurf. Unten zuerst nur das
+      Profil (oder zwei); das Passwortfeld kommt erst mit Klick, Leertaste oder sobald man tippt.
+      Ausschalten, Neustarten (alles, was geht, außer Abmelden) im Greeter, so platziert, dass es
+      nicht stört und man es doch findet. Platz für spätere Mitteilungen. Offen: dasselbe
+      Hintergrundbild für Sperre und Greeter? Zusammen mit den weichen Übergängen (8) und
+      schnelleren Wegen: GPU bereit erst bei 8,3 s nach dem Kernel, Anmelden/Abmelden je ~0,7 bis
+      0,8 s – verbessern, soweit Sicherheit es zulässt.
    d. ADR 0020 erweitern und Updates bauen (3. unten), samt Messung „Update-Neustart bis wieder
       angemeldet“.
    1. **Zeiten, geprüft 15.12. (Agent, nachgeprüft; 0.5.142, 38 Starts seit 26.10.).** Achtung: in

@@ -61,6 +61,24 @@ pub fn tell_shown() {
     tell("Ready", "the screen shows");
 }
 
+/// Tells beize-login that this session, not in front, is prepared
+/// (`io.beize.Session.Prepared`): its shell is ready – the greeter's with
+/// its password field –, so beize-login switches to it now (ADR 0036 §1.4,
+/// "erst vorbereiten, dann umschalten").
+pub fn tell_prepared() {
+    if greeter() && !SCREEN_READY.load(Ordering::Relaxed) {
+        warn!("not told beize-login: the greeter's screen is not ready");
+        return;
+    }
+    tell("Prepared", "it is prepared");
+}
+
+/// Tells beize-login to switch now: nothing can be prepared behind
+/// (`gpu::preparable`), the greeter's screen too comes only once in front.
+pub fn tell_prepared_now() {
+    tell("Prepared", "it is prepared as far as it can be");
+}
+
 /// Tells beize-login that no screen is connected
 /// (`io.beize.Session.NoScreen`): the greeter waits for one, and the start
 /// is none that failed.

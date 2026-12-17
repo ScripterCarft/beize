@@ -97,10 +97,9 @@ pub fn connected(connector: &connector::Info) -> bool {
     connector.state() == connector::State::Connected && !connector.modes().is_empty()
 }
 
-/// The `connector`'s mode ([`best_mode`]) and a CRTC that can drive it.
-pub fn surface(drm: &mut DrmDevice, connector: &connector::Info) -> Result<(DrmSurface, Info)> {
-    let fd = drm.device_fd().clone();
-    let resources = fd.resource_handles().context("DRM resources")?;
+/// What the `connector`'s screen is, in its mode ([`best_mode`]): all
+/// that clients learn of it, read without taking it.
+pub fn info(connector: &connector::Info) -> Result<Info> {
     let modes = connector.modes();
     let mode = *modes
         .get(best_mode(
@@ -115,6 +114,24 @@ pub fn surface(drm: &mut DrmDevice, connector: &connector::Info) -> Result<(DrmS
                 .collect::<Vec<_>>(),
         ))
         .context("the screen names no mode")?;
+    let size_mm = connector.size().unwrap_or_default();
+    Ok(Info {
+        name: name(connector),
+        size_mm: (
+            i32::try_from(size_mm.0).unwrap_or(0),
+            i32::try_from(size_mm.1).unwrap_or(0),
+        ),
+        mode,
+    })
+}
+
+/// Takes the `connector`'s screen in its mode ([`info`]), on a CRTC that
+/// can drive it.
+pub fn surface(drm: &mut DrmDevice, connector: &connector::Info) -> Result<(DrmSurface, Info)> {
+    let fd = drm.device_fd().clone();
+    let resources = fd.resource_handles().context("DRM resources")?;
+    let info = info(connector)?;
+    let mode = info.mode;
     let crtc = connector
         .encoders()
         .iter()
@@ -123,7 +140,7 @@ pub fn surface(drm: &mut DrmDevice, connector: &connector::Info) -> Result<(DrmS
         .next()
         .context("no CRTC for the connector")?;
     let (w, h) = mode.size();
-    let name = name(connector);
+    let name = &info.name;
     // The mode the screen had when taken, the console's: a different
     // one makes the monitor lock on anew (the black gap on the way to
     // the session, as its commit says).
@@ -141,15 +158,6 @@ pub fn surface(drm: &mut DrmDevice, connector: &connector::Info) -> Result<(DrmS
         "screen {name}: {w}x{h} at {} Hz, it had {had}",
         mode.vrefresh()
     );
-    let size_mm = connector.size().unwrap_or_default();
-    let info = Info {
-        name,
-        size_mm: (
-            i32::try_from(size_mm.0).unwrap_or(0),
-            i32::try_from(size_mm.1).unwrap_or(0),
-        ),
-        mode,
-    };
     let surface = drm
         .create_surface(crtc, mode, &[connector.handle()])
         .context("taking the screen")?;

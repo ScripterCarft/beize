@@ -36,6 +36,10 @@ pub enum Opening {
     Waiting {
         shell: bool,
     },
+    /// Ready while its session is not in front (ADR 0036 §1.4, "erst
+    /// vorbereiten"): nothing is drawn – the screen is another's – until
+    /// beize-login switches to it; then it fades in.
+    Prepared,
     /// The desktop fades in: the black's opacity.
     Fading(Motion),
     Open,
@@ -71,7 +75,7 @@ impl Opening {
     /// unseen.
     pub fn veil(&mut self, now: Duration) -> Veil {
         match self {
-            Opening::Waiting { .. } => Veil::Black,
+            Opening::Waiting { .. } | Opening::Prepared => Veil::Black,
             Opening::Fading(black) => {
                 let opacity = black.at(now);
                 if black.moving() {
