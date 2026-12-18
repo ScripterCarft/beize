@@ -150,7 +150,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
       Messbau: die Lücke auf NVK messen. **Reihenfolge ab hier (mit dem Besitzer 17.12.):**
       2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests – **gebaut
-      18.12.**; **als Nächstes: Messbau 0.5.145, baut und signiert der Besitzer**
+      18.12.**; **als Nächstes: Messbau 0.5.145 (Claude baut, der Besitzer signiert)**
       (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
       ST100 nachholen; zu sehen ist noch ein kurzes Schwarz beim An- und Abmelden: der neue
       Compositor blendet „vorerst aus Schwarz“ ein, ADR 0036 §1.4 Schritt 4 – weg mit den
