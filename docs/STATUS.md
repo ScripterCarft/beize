@@ -149,8 +149,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       lebendig vorn, bis der Greeter vorbereitet ist (272 ms). lavapipe ohne `/dev/udmabuf`
       (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
       Messbau: die Lücke auf NVK messen. **Reihenfolge ab hier (mit dem Besitzer 17.12.):**
-      2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests – **gebaut 17.12.** bis auf
-      den eigenen Test für entfernte Karten; dann Messbau 0.5.145
+      2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests – **gebaut
+      18.12.**; **als Nächstes: Messbau 0.5.145, baut und signiert der Besitzer**
       (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
       ST100 nachholen; zu sehen ist noch ein kurzes Schwarz beim An- und Abmelden: der neue
       Compositor blendet „vorerst aus Schwarz“ ein, ADR 0036 §1.4 Schritt 4 – weg mit den
@@ -161,9 +161,15 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       brauchen, die VMs und ihre Wackler an der Wurzel statt Neustart (zuerst der
       Bluetooth-Wettlauf `lost_key`: 17.12. zweimal in vier Gates; Tippen unter Last; das
       CI-Zeitbudget), Fehler in Wegen, die durchlaufen, aber nie angesehen wurden (auch Beize UI und
-      das Terminal). Erste Spur (17.12., nicht verfolgt): auch allein wartet der Compositor im Smoke
-      `desktop` bei Einblendungen 220–290 ms (einmal 1,1 s) im Schritt `sync` auf lavapipe – „Last
-      der parallelen VMs“ erklärt das nicht; 3. Architektur 5 mit dem
+      das Terminal). **Bericht eines Agenten (17.12., nur gelesen):
+      `docs/durchsicht-2026-12.md`**, seine Versuche stehen noch aus. Im Mesa-Quelltext
+      nachgelesen: lavapipe wartet beim Export jedes Fences auf die ganze GPU
+      (`lvp_pipe_export_sync_file` → `DeviceWaitIdle`), der Compositor steht so lange (Schritt
+      `sync`), Eingaben auch. Im Messbau ansehen, ob `sync` auf NVK kurz ist. Ablauf (Besitzer
+      17.12.), in einem neuen Chat: erst reparieren (Warten auf die GPU, Eingabe und Last durch das
+      Testwerkzeug, `lost_key` in der Shell, verworfene Fehler und blockierende Aufrufe in
+      `beize-login`), dann die Dauer von Gate und CI, dann prüft ein Agent alles noch einmal und
+      misst, wie lange jeder Schritt braucht; 3. Architektur 5 mit dem
       Besitzer klären; 4. Design-Agent für Greeter und Sperre (Wünsche unten, „Greeter/Sperre neu
       denken“), Ergebnis in ADR 0036, Besitzer gibt frei; 5. neuer Greeter, dann Sperre (7), danach
       Fingerabdruck/Schlüssel zum Entsperren und Passwort neu setzen mit dem Recovery-Key (ADR 0036
@@ -207,7 +213,7 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       daneben) 160 ms, bis der Compositor startet 50 ms, bis zum ersten Bild 90 ms, Greeter-UI
       bis gezeigt 130 ms. Kein einzelner Fresser; auf echter Hardware nachmessen (0.5.145);
       Neustarten/Ausschalten im Greeter **gebaut 17.12.** (schlichte Knöpfe unten wie macOS, ohne Rückfrage; mit jemand anderem angemeldet sagt der Greeter, dass es nicht geht; Aussehen mit dem Design-Agenten). (`hold_gpus` lässt entfernte Karten los: gebaut
-      17.12., in der VM sichtbar an simpledrms `card0`, eigener Test fehlt.)
+      17.12., geprüft im Smoke `greeter-start` an simpledrms `card0`.)
       Fehlende Tests: gebaut 17.12. (Neustart des Aufsehers im Start: der Smoke tötet ihn nach „prepared“; zwei Konten: „guest“ per Pfeiltaste, eigener VT, danach wieder der Besitzer). Besitzer: keine Logs mehr, sobald die Firmware das
       Bild abgibt; die Lücke von 1,74 s (nouveau übernimmt) und die Zeit bis zur GPU (8,73 s) müssen
       besser – direkt nach dem Startbild angehen, das sie sichtbar und messbar macht.
@@ -480,8 +486,8 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   nur „/r“ (der Smoke zählt jetzt die IRQ-1-Bytes). 17.12. (Gate, `desktop-menus`) „/run/t/bbbbbbample“:
   alle 64 Bytes im Gast, aber der Compositor hing beim Tippen 250–580 ms auf lavapipe (späte
   Bilder, „on the GPU 506 ms“); das Loslassen von „b“ kam spät, die Wiederholung macht der Client,
-  die Tasten dazwischen fehlen. Last der parallelen VMs; wenn es wiederkommt: tippen erst, wenn der
-  Compositor ruhig ist. Bei Rot zuerst `build/work/logs/boot` sichern.
+  die Tasten dazwischen fehlen. Im Gate darauf im Smoke `desktop` „wrong password“ nach dem Neustart
+  des Greeters, dieselben Pausen (200–590 ms): Punkt 2b. Bei Rot zuerst `build/work/logs/boot` sichern.
 - **Anmeldedialog:** Auswahl zwischen mehreren Admins per Menü fehlt (ADR 0031); der Cursor im
   Feld blinkt nicht. Im Smoke nicht abgedeckt: `CancelAuthentication` und die Warteschlange; das
   Klicken ins Terminal wartet fest 300 ms statt auf den Fokus.
