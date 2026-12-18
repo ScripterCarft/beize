@@ -150,7 +150,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
       Messbau: die Lücke auf NVK messen. **Reihenfolge ab hier (mit dem Besitzer 17.12.):**
       2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests – **gebaut
-      18.12.**; **als Nächstes: Messbau 0.5.145 (Claude baut, der Besitzer signiert)**
+      18.12.**; **Messbau 0.5.145 gebaut, signiert, auf dem Stick (18.12.); als
+      Nächstes: der Besitzer testet, dann die Ergebnisse vom Stick (`beize-test/results-*`) auswerten**
       (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
       ST100 nachholen; zu sehen ist noch ein kurzes Schwarz beim An- und Abmelden: der neue
       Compositor blendet „vorerst aus Schwarz“ ein, ADR 0036 §1.4 Schritt 4 – weg mit den
@@ -165,7 +166,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       `docs/durchsicht-2026-12.md`**, seine Versuche stehen noch aus. Im Mesa-Quelltext
       nachgelesen: lavapipe wartet beim Export jedes Fences auf die ganze GPU
       (`lvp_pipe_export_sync_file` → `DeviceWaitIdle`), der Compositor steht so lange (Schritt
-      `sync`), Eingaben auch. Im Messbau ansehen, ob `sync` auf NVK kurz ist. Ablauf (Besitzer
+      `sync`), Eingaben auch. Auf NVK dauerte `sync` in den
+      späten Bildern von 0.5.144 höchstens 0,03 ms; `hw-test.sh` von 0.5.145 zählt es wieder aus. Ablauf (Besitzer
       17.12.), in einem neuen Chat: erst reparieren (Warten auf die GPU, Eingabe und Last durch das
       Testwerkzeug, `lost_key` in der Shell, verworfene Fehler und blockierende Aufrufe in
       `beize-login`), dann die Dauer von Gate und CI, dann prüft ein Agent alles noch einmal und
