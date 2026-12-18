@@ -130,7 +130,9 @@ fn waits_for_the_gpu(shell: &Shell) -> Result<()> {
 
 /// No driver, and no device service the login could wait for: the greeter
 /// comes on the firmware's picture, and back on the GPU once its driver
-/// took that away.
+/// took that away. beize-login, which held the firmware's card, lets go of
+/// it: no open file of a card that is gone, in systemd's fd store only the
+/// cards there are (held, a removed GPU would live on in the kernel).
 fn on_the_firmwares_picture(shell: &Shell) -> Result<()> {
     wait_for_login_status(shell, "the greeter shows")?;
     let (status, lines) = shell.capture(&format!(
@@ -138,7 +140,15 @@ fn on_the_firmwares_picture(shell: &Shell) -> Result<()> {
          n=$(journalctl -b -q -o cat -u beize-login.service | grep -cx \"beize-login: the greeter shows\"); \
          [ \"$n\" -ge 2 ] && break; sleep 0.2; done; echo BEIZE-SHOWN $n; \
          {GREETER_COMPOSITOR} | grep -E \"only the firmware|the GPU is gone\" | sed \"s/^/BEIZE-COMPOSITOR /\"; \
-         journalctl -b -q -o cat -u beize-login.service | grep \"does not wait\" | sed \"s/^/BEIZE-SAID /\"'"
+         journalctl -b -q -o cat -u beize-login.service | grep \"does not wait\" | sed \"s/^/BEIZE-SAID /\"; \
+         for i in $(seq 50); do journalctl -b -q -o cat -u beize-login.service \
+         | grep -q \"is gone: let go\" && break; sleep 0.1; done; \
+         journalctl -b -q -o cat -u beize-login.service | grep -c \"is gone: let go\" \
+         | sed \"s/^/BEIZE-LET-GO /\"; \
+         ls -l /proc/$(systemctl show -P MainPID beize-login.service)/fd \
+         | grep \"/dev/dri/card\" | sed \"s/.* -> /BEIZE-OPEN /\"; \
+         ls /dev/dri | grep -c ^card | sed \"s/^/BEIZE-CARDS /\"; \
+         systemctl show -P NFileDescriptorStore beize-login.service | sed \"s/^/BEIZE-STORE /\"'"
     ))?;
     ensure!(
         status == 0
@@ -153,10 +163,27 @@ fn on_the_firmwares_picture(shell: &Shell) -> Result<()> {
         "without a driver and the device service the greeter should come on the firmware's \
          picture, and back once the GPU's driver took it away: {lines:?}"
     );
+    let after = |prefix: &str| -> Vec<&str> {
+        lines
+            .iter()
+            .filter_map(|l| l.strip_prefix(prefix))
+            .collect()
+    };
+    let open = after("BEIZE-OPEN ");
+    ensure!(
+        after("BEIZE-LET-GO ") == ["1"]
+            && !open.is_empty()
+            && !open.iter().any(|card| card.ends_with("(deleted)"))
+            && after("BEIZE-CARDS ") == [open.len().to_string()]
+            && after("BEIZE-STORE ") == after("BEIZE-CARDS "),
+        "the firmware's card went: beize-login should hold the cards there are and no other, \
+         itself and in the fd store: {lines:?}"
+    );
     wait_for_login_status(shell, "the greeter shows")?;
     say!(
         "  ok: without a driver and the device service the greeter came on the firmware's \
-         picture, and back on the GPU once its driver took that away"
+         picture, and back on the GPU once its driver took that away; beize-login let go of \
+         the firmware's card"
     );
     Ok(())
 }
