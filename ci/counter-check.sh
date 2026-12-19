@@ -16,6 +16,7 @@
 #
 # Do not change the working tree while it starts up and builds. Ends with 0
 # if the check found the fault, 1 if not, 2 if the fault could not be put in.
+# With 1 the whole log and those of failed scenarios stay, and it says where.
 set -euo pipefail
 self=$(readlink -f "$0")
 repo=$(dirname "$(dirname "$self")")
@@ -32,12 +33,34 @@ if [ "${1:-}" != --inside ]; then
     # The overlay's own files may not lie in the tree below it.
     cache=${XDG_CACHE_HOME:-$HOME/.cache}/beize
     mkdir -p "$cache"
+    # One sets up at a time: a fresh one without its lock looks abandoned.
+    exec 8> "$cache/setup"
+    flock 8
     base=$(mktemp -d "$cache/counter-check.XXXXXX")
     mkdir "$base/upper" "$base/work"
-    trap 'chmod -R u+rwX "$base" 2>/dev/null; rm -rf "$base"' EXIT
+    drop() { chmod -R u+rwX "$1" 2>/dev/null; rm -rf "$1"; }
+    # Held by all that runs in here: what a killed run left has no holder.
+    exec 9> "$base/lock"
+    flock 9
+    for old in "$cache"/counter-check.*/; do
+        if [ ! -e "$old/lock" ] || flock -n "$old/lock" true; then
+            drop "$old"
+        fi
+    done
+    trap 'drop "$base"' EXIT
+    exec 8>&-
     status=0
     unshare --user --map-current-user --keep-caps --mount \
         "$self" --mount "$base" "$@" || status=$?
+    if [ "$status" = 1 ] && [ -e "$base/log" ]; then
+        kept=$cache/kept/$(date +%Y%m%d-%H%M%S)-$$
+        mkdir -p "$kept"
+        cp "$base/log" "$kept/"
+        cp "$base"/upper/build/work/logs/failed/* "$kept/" 2>/dev/null || true
+        echo "the whole log: $kept" >&2
+        # The newest ten.
+        ls -d "$cache"/kept/*/ | head -n -10 | while read -r old; do rm -rf "$old"; done
+    fi
     exit "$status"
 fi
 
