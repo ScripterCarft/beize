@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joe Finzel <joe@sudmix.de>
+Date: Sat, 19 Dec 2026 15:00:00 +0100
+Subject: [PATCH] Bluetooth: hci_event: Disconnect a link completed while being
+ aborted
+
+When a BR/EDR connection is aborted (MGMT Unpair Device, for example)
+while its HCI Connection Complete is on the way, hci_conn_set_handle()
+returns the abort reason and hci_conn_complete_evt() removes the hci_conn
+as failed. The controller however has the link, and nothing ends it: HCI
+Create Connection Cancel comes too late. Until the remote device hangs up,
+each new connection to it fails with Connection Already Exists (0x0b).
+
+A headset that lost its link key does this: it reconnects in the moment
+user space unpairs it in order to pair it anew, and the new pairing fails
+until the headset gives up, after some 40 s.
+
+Disconnect the link the controller reports.
+---
+ net/bluetooth/hci_event.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/net/bluetooth/hci_event.c b/net/bluetooth/hci_event.c
+index 6450f8f..afdd029 100644
+--- a/net/bluetooth/hci_event.c
++++ b/net/bluetooth/hci_event.c
+@@ -3310,8 +3310,19 @@ static void hci_conn_complete_evt(struct hci_dev *hdev, void *data,
+ 
+ 	if (!status) {
+ 		status = hci_conn_set_handle(conn, __le16_to_cpu(ev->handle));
+-		if (status)
++		if (status) {
++			struct hci_cp_disconnect cp;
++
++			/* The connection is being aborted, but the controller
++			 * was faster: it has the link and, as only conn is
++			 * removed here, would keep it and refuse any new
++			 * connection to the device.
++			 */
++			cp.handle = ev->handle;
++			cp.reason = HCI_ERROR_REMOTE_USER_TERM;
++			hci_send_cmd(hdev, HCI_OP_DISCONNECT, sizeof(cp), &cp);
+ 			goto done;
++		}
+ 
+ 		if (conn->type == ACL_LINK) {
+ 			conn->state = BT_CONFIG;
+-- 
+2.53.0
