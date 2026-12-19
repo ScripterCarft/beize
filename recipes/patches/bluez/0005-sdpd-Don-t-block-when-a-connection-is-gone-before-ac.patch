@@ -1,0 +1,54 @@
+From c9858ad3c109e4553962d581c7999526bd249816 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Sat, 19 Dec 2026 21:10:48 +0100
+Subject: [PATCH] sdpd: Don't block when a connection is gone before accept()
+
+The SDP server accepts a connection once its listening L2CAP socket is
+readable, but that socket is blocking. If the link goes between poll() and
+accept(), the kernel takes the connection out of the accept queue
+(bt_accept_dequeue() skips closed sockets) and accept() waits for the next
+one: bluetoothd answers nothing any more, neither D-Bus nor the kernel,
+until some device opens an SDP connection.
+
+Seen with two controllers of one bluetoothd, where RemoveDevice
+disconnected the link over which the other side had just opened its SDP
+connection:
+
+  l2cap_sock_accept+0xb0/0x1f0 [bluetooth]
+  do_accept+0x10c/0x1a0
+  __sys_accept4+0x99/0x140
+
+Make the socket non-blocking, as btio does for its listening sockets, and
+take EAGAIN for what it is: nothing to accept any more.
+---
+ src/sdpd-server.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/src/sdpd-server.c b/src/sdpd-server.c
+index 31db93d..92976c6 100644
+--- a/src/sdpd-server.c
++++ b/src/sdpd-server.c
+@@ -55,7 +55,8 @@ static int init_server(uint16_t mtu, int central, int compat)
+ 	register_server_service();
+ 
+ 	/* Create L2CAP socket */
+-	l2cap_sock = socket(PF_BLUETOOTH, SOCK_SEQPACKET, BTPROTO_L2CAP);
++	l2cap_sock = socket(PF_BLUETOOTH, SOCK_SEQPACKET | SOCK_NONBLOCK,
++							BTPROTO_L2CAP);
+ 	if (l2cap_sock < 0) {
+ 		error("opening L2CAP socket: %s", strerror(errno));
+ 		return -1;
+@@ -200,6 +201,10 @@ static gboolean io_accept_event(GIOChannel *chan, GIOCondition cond, gpointer da
+ 		return FALSE;
+ 
+ 	if (nsk < 0) {
++		/* The connection went before it was accepted */
++		if (errno == EAGAIN)
++			return TRUE;
++
+ 		error("Can't accept connection: %s", strerror(errno));
+ 		return TRUE;
+ 	}
+-- 
+2.53.0
+

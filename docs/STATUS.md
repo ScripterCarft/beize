@@ -496,10 +496,8 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
 - **WirePlumber** meldet `g_closure_unref: ref_count > 0` und „Stale file handle“ an
   `api.bluez5.device`, wenn bluetoothd mit einem Gerät endet (19.12., zweimal): sein eigener Fehler;
   der Smoke nimmt ihn nur im Zeitfenster von `lost_key` aus. Reproduzierer fehlt, dann upstream.
-- **bluetoothd stand einmal still (19.12.):** Über zwei Minuten keine Antwort auf D-Bus, als die Shell
-  direkt nach `Disconnect` wieder verband (das tut sie nicht mehr). In 312 schnellen Wechseln aus
-  Trennen und Verbinden nicht wieder aufgetreten; kommt es wieder, steht sein Kernel-Stack in der
-  Diagnose des Smoke (`radio::DIAGNOSIS`). Dann auch `WatchdogSec` für bluetooth.service erwägen.
+- **bluetoothd:** `WatchdogSec` für bluetooth.service erwägen; der Stillstand vom 19.12. ist behoben
+  (BlueZ-Patch 0005).
 - **Beim nächsten Messbau:** AirPods mit verlorenem Schlüssel neu koppeln (Kernel-Patch 0006, Shell).
 - **VM / Smoke, je einmal:** 17.11. erster Start wartete auf
   `/dev/gpt-auto-root-luks`; 18.11. Terminal zeigte
