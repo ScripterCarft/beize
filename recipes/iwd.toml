@@ -69,20 +69,28 @@ cat > "$PKG/usr/lib/beize/test/wifi-access-point" <<'EOF'
 #!/bin/bash
 # wifi-access-point SSID PASSPHRASE: of mac80211_hwsim's two radios iwd
 # drives, the first becomes a WPA2 access point. bz's smoke test only.
-set -eu
+# iwd answers "Busy" while it still brings an interface up
+# (`netdev_set_iftype`), and the AccessPoint interface comes after the mode:
+# asked again until it took both, each refusal in the journal.
+set -u
 devices() {
     busctl tree net.connman.iwd --list 2>/dev/null |
         grep -E '^/net/connman/iwd/[0-9]+/[0-9]+$' || true
 }
-for _ in $(seq 300); do [ "$(devices | wc -l)" = 2 ] && break; sleep 0.2; done
-set -- "$1" "$2" $(devices)
-busctl set-property net.connman.iwd "$3" net.connman.iwd.Device Mode s ap
-for _ in $(seq 300); do
-    busctl introspect net.connman.iwd "$3" net.connman.iwd.AccessPoint >/dev/null 2>&1 && break
+ssid=$1 passphrase=$2
+for _ in $(seq 250); do
+    set -- $(devices)
+    if [ $# = 2 ] &&
+        busctl set-property net.connman.iwd "$1" net.connman.iwd.Device Mode s ap &&
+        busctl call net.connman.iwd "$1" net.connman.iwd.AccessPoint Start ss "$ssid" "$passphrase"
+    then
+        echo "BEIZE-AP started on $1"
+        exit 0
+    fi
     sleep 0.2
 done
-busctl call net.connman.iwd "$3" net.connman.iwd.AccessPoint Start ss "$1" "$2"
-echo "BEIZE-AP started on $3"
+echo "no access point; iwd's devices: $*"
+exit 1
 EOF
 chmod 755 "$PKG/usr/lib/beize/test/wifi-access-point"
 # iwd starts with the first Wi-Fi radio, as systemd's own rule wakes
