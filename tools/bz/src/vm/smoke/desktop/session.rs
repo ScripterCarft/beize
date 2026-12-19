@@ -1262,8 +1262,8 @@ fn restart_while_a_desktop_starts(shell: &Shell, qmp: &Path) -> Result<()> {
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))
         .context("beize-login died as the desktop started: the desktop never showed")?;
     let (_, lines) = shell.capture(&format!(
-        "for i in $(seq 100); do systemctl -q is-active beize-greeter.service || break; \
-         sleep 0.05; done; \
+        "for i in $(seq 100); do [ $(systemctl is-active beize-greeter.service) = inactive ] \
+         && break; sleep 0.05; done; \
          systemctl show -P Result beize-test-killer.service | sed 's/^/BEIZE-KILLER /'; \
          systemctl is-active beize-greeter.service | sed 's/^/BEIZE-GREETER /'; \
          sed 's/^/BEIZE-VT /' /sys/class/tty/tty0/active; \

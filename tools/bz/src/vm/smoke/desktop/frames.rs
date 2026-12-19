@@ -357,14 +357,18 @@ pub(super) fn load(
     // waited for on the event loop, input and clients stood still that long
     // and the kernel dropped typed keys (17.12.). The median: a stand of
     // the VM's is none of it.
-    let sync = pacing
-        .split_once(", sync ")
-        .and_then(|(_, rest)| rest.split_once('/')?.0.parse::<f64>().ok())
-        .with_context(|| format!("no time for sync in {pacing:?}"))?;
-    ensure!(
-        sync < 1.0,
-        "the compositor's event loop waited {sync} ms for each frame to be drawn: {pacing}"
-    );
+    // Exporting a fence waits in `sync`, reading the frame back in `wait`.
+    for part in ["sync", "wait"] {
+        let waited = pacing
+            .split_once(&format!(", {part} "))
+            .and_then(|(_, rest)| rest.split_once('/')?.0.parse::<f64>().ok())
+            .with_context(|| format!("no time for {part} in {pacing:?}"))?;
+        ensure!(
+            waited < 1.0,
+            "the compositor's event loop waited {waited} ms for each frame to be drawn \
+             ({part}): {pacing}"
+        );
+    }
     let least = drawn.iter().min().copied().unwrap_or(0);
     say!(
         "  ok: the load test's {LOAD_WINDOWS} windows each drew {least} frames or more in \
