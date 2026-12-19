@@ -4,7 +4,7 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs` (ausgewertete in `archiv/`). Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (15.12.2026)
+## Stand (19.12.2026)
 
 - **M3 Compositor:** Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
   2560×1440 @ 240 Hz). `main` ist 0.6. Messbau **0.5.142** (14.12., ausgewertet 15.12.,
@@ -49,6 +49,9 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 die Systeme. Nach jeder Stufe läuft Beize (`bz gate` grün). Beize wird erst fertig gebaut, dann
 einmal von Grund auf gestaltet (Phase D, Auftrag in `docs/facelift.md`; der Besitzer startet
 dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht gestaltet.
+
+**Zuerst, eigener Chat, vor allen Punkten unten (Besitzer 19.12.):** der Rettungsplan für Bauen,
+Prüfen und CI, Auftrag in `docs/tempo-auftrag.md`.
 
 0. **Stufe 1 fertig (15.12.):** die vier Regeln (erstes Bild vollständig, eine Ursache löst aus,
    kein stilles Aufgeben, eine Quelle je Wert) sind gebaut (Einzelheiten in Git und ADR 0032/0035)
@@ -98,13 +101,8 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
    b. **Messbau 0.5.143 gemessen (15.12., `D:\beize-test\results-20261215-195112`, nur ein Start):**
       RAM-Löschen parallel 659 ms (vorher 1,87 s), Cleanup übersprungen, xHCI-Trace vollständig
       (127 130 Zeilen, nichts verloren) – Auswertung offen. Die Neustarts ohne/mit ST100 fehlen:
-      der Besitzer misst erst wieder mit 2c. **Neuer Fund:** Neustart nach dem Update (Strg+Alt+Entf,
-      noch 0.5.142) hing: Journal sauber bis „Journal stopped“ (43,96 s), danach Bild aus, PC an,
-      nichts reagiert, 5 s Ausschalter. Derselbe Weg ging um 17:36. Hänger liegt nach dem Journal
-      (systemd-shutdown oder Kernel-Reboot); der Hardware-Watchdog hätte erst nach 10 min
-      (`RebootWatchdogSec`) neu gestartet. Belege fehlen. Besitzer: ein Nutzer ist dann hilflos
-      (schwarz, nichts reagiert) – mit 2d die Ursache finden (letzte Kernel-Meldungen beim
-      Herunterfahren sichtbar), und wie früh der Watchdog eingreifen darf, am Vorbild entscheiden.
+      der Besitzer misst erst wieder mit 2c. Der Hänger beim
+      Neustart steht unten (2b, „Hänger beim Neustart“).
       Weggehen mit den AirPods erst vor dem Release testen, nicht in jedem Messbau (Besitzer). Mit den Debug-Schaltern aus 1. (USB-Audio, udev, TPM, Herunterfahren), dazu die
       Gewinne aus a. (Kernel „deferred pages initialised“, iwd-Stopp, Weg bis zum Prompt) und
       `systemd-analyze plot` (gehört nicht ins Journal, darum hier); während der
@@ -150,28 +148,49 @@ dafür einen neuen Chat auf hoher Stufe). Bis dahin ist alles funktional, nicht 
       (uaccess, nur die Sitzung vorn) bereitet ohne GPU vor. Drei Gegenproben rot. Nächster
       Messbau: die Lücke auf NVK messen. **Reihenfolge ab hier (mit dem Besitzer 17.12.):**
       2. vor der Sperre: die kleinen Punkte A9, die fehlenden Tests – **gebaut
-      18.12.**; **Messbau 0.5.145 gebaut, signiert, auf dem Stick (18.12.); als
-      Nächstes: der Besitzer testet, dann die Ergebnisse vom Stick (`beize-test/results-*`) auswerten**
-      (Übergänge auf NVK, ob der Desktop `mode: taken over` sagt, die zwei Neustarts mit/ohne
-      ST100 nachholen; zu sehen ist noch ein kurzes Schwarz beim An- und Abmelden: der neue
-      Compositor blendet „vorerst aus Schwarz“ ein, ADR 0036 §1.4 Schritt 4 – weg mit den
-      Übergängen vom stehenden Bild, Punkt 6; der Besitzer sagt, wie stark es stört);
-      **2b. gleich nach dem Messbau: Durchsicht von ganz Beize** (Besitzer 17.12.), so kritisch und
-      architektonisch wie bei der Anmeldung, dort, wo noch keiner geschaut hat: alle Tests und die
-      Teststrategie (was prüft wirklich, Gegenproben, Doppeltes), warum Gate und CI so lange
-      brauchen, die VMs und ihre Wackler an der Wurzel statt Neustart (zuerst der
-      Bluetooth-Wettlauf `lost_key`: 17.12. zweimal in vier Gates; Tippen unter Last; das
-      CI-Zeitbudget), Fehler in Wegen, die durchlaufen, aber nie angesehen wurden (auch Beize UI und
-      das Terminal). **Bericht eines Agenten (17.12., nur gelesen):
-      `docs/durchsicht-2026-12.md`**, seine Versuche stehen noch aus. Im Mesa-Quelltext
-      nachgelesen: lavapipe wartet beim Export jedes Fences auf die ganze GPU
-      (`lvp_pipe_export_sync_file` → `DeviceWaitIdle`), der Compositor steht so lange (Schritt
-      `sync`), Eingaben auch. Auf NVK dauerte `sync` in den
-      späten Bildern von 0.5.144 höchstens 0,03 ms; `hw-test.sh` von 0.5.145 zählt es wieder aus. Ablauf (Besitzer
-      17.12.), in einem neuen Chat: erst reparieren (Warten auf die GPU, Eingabe und Last durch das
-      Testwerkzeug, `lost_key` in der Shell, verworfene Fehler und blockierende Aufrufe in
-      `beize-login`), dann die Dauer von Gate und CI, dann prüft ein Agent alles noch einmal und
-      misst, wie lange jeder Schritt braucht; 3. Architektur 5 mit dem
+      18.12.**; **Messbau 0.5.145 gemessen (19.12., `~/hw-logs/results-20261219-112223` und
+      `…-112647`):** Passwort → Desktop 1,08 s, Abmelden → Greeter 0,78 s, jeder Wechsel `mode: taken
+      over`, nur der erste Greeter setzt den Modus; `sync` auf NVK höchstens 0,02 ms. Start 29,0 s:
+      Firmware 18,1, Loader 0,6, Kernel 1,1, initrd 4,1, System 5,2; Greeter sichtbar nach 8,8 s,
+      wartet auf nouveau. Der Besitzer: vor der Anmeldung noch Logs; beim Anmelden ~0,5 s schwarz,
+      wirkt wie „Bild verloren“ (stört 2 von 5); beim Abmelden zu schnell und ohne Zeichen, dass der
+      Klick ankam. Die zwei Neustarts mit/ohne ST100 fehlen weiter (Hänger).
+      **Hänger beim Neustart** (zweimal: 15.12. 0.5.142 nach dem Update, 19.12. 0.5.145 „Restart“ im
+      Greeter; 2 von 16 Neustarts auf 7.3.8, auf älteren Kerneln keiner bekannt): hinter dem letzten
+      Journal-Eintrag, **Ursache nicht bewiesen**. Wahrscheinlichster Verdacht: nouveau macht bei jedem
+      Neustart ein volles Suspend (`nouveau_drm_shutdown`, `nouveau_drm.c:1090`); möglich ist auch die
+      Firmware nach dem Reset. Der Wächter war wirkungslos. Gebaut: drei Netze (ADR 0020). Bericht eines
+      Agenten: `~/scratch/haenger/bericht.md`. Das Szenario `hanging-restart` hält die Platte an und
+      verlangt, dass Kernel-Panik (mit Protokoll) und Wächter den Neustart beenden. **Nächster Messbau:** echte Wächterfrist (iTCO startet
+      evtl. erst beim zweiten Ablauf neu), läuft der Timer nach einem guten Neustart weiter (dann träfe er
+      Windows), mindestens 25 Neustarts, beim Hänger die Q-LED am Board ansehen und 10 min warten; danach
+      `/var/lib/systemd/pstore` und das Journal des Starts vom 19.12. holen (liegt auf der Beize-Platte).
+      nouveau erst ändern, wenn ein Protokoll ihn belegt (gehört dann upstream).
+      **Große Schlussprüfung (Besitzer 19.12.): erst, wenn der Inhalt steht** (nach 3–8 und 2d:
+      Anmeldung, Sperre, Startbild, Updates, offene alte Punkte), sonst schließt der Agent zu viel aus
+      und wir drehen uns im Kreis; 2b endet mit einer Prüfung nur seiner eigenen Änderungen. Davor
+      der Bericht an ihn (was ist messbar besser, wie weit sind wir, welche Nachteile), dann ein oder
+      mehrere Agenten über ganz Beize: alle Dokumente und ADRs gegen den Code, Architektur und Plan; tut jeder
+      Weg wirklich, was er soll; Leistung ohne Rückschritt, jeder Schritt gemessen; wo Werte gesetzt
+      sind und warum; ob Ursachen behoben oder nur verdeckt sind; ob zu viel Eigenes da ist und der
+      Code für seine Lösung minimal; Produktqualität. Kritisch, mit Beleg je Fund.
+      **Designauftrag des Besitzers (19.12.), zu Punkt 4 und 6:** das Feeling fehlt, „weil nichts
+      wirklich schwer ist“: An- und Abmelden brauchen einen Übergang, der Gewicht hat; eine klare
+      Rückmeldung beim Abmelden; der Greeter eine echte Komposition statt „alles steht überall“; keine
+      Logs vor der Anmeldung. Klänge später. Maßstab für alles: sauber, modern, schnell, effizient, wenige
+      Fehlerquellen, ausgewogen.
+      **2b. Durchsicht von ganz Beize** (Besitzer 17.12.; Bericht `docs/durchsicht-2026-12.md`).
+      **Repariert 19.12.**, je mit Gegenprobe: der Compositor wartet nicht mehr auf die GPU (lavapipe
+      hat keine Fences für KMS, ein Thread wartet, `render/waiter.rs`; auf NVK unverändert); der Smoke
+      verlangt `sync` unter 1 ms und keine verworfenen Tasten; `beize-login` ruft systemd und logind
+      ohne zu blockieren und sagt jeden Fehler; Neu-Koppeln wertet das Ergebnis, gleich welche Seite
+      schneller ist; das Testwerkzeug folgt dem Journal, statt alle 200 ms zu fragen; rote Logs tragen
+      Fehler und Stand. **Dauer:** längste Szenarien zuerst (ohne Gewinn: Smoke weiter 352 s); in der CI läuft der Bau neben der Prüfung,
+      und der Kernel kommt aus dem Cache (war bei jedem Push 47 s). Bewusst nicht: schnellere
+      Kompression nur für Tests (geprüft würde dann ein anderes Abbild als das, was ausgeliefert wird).
+      **Offen daraus:** `pam.rs` `recv()` ohne Grenze (eigene Instanz `beize-login-auth@`); weniger
+      vCPUs für die Szenarien ohne Desktop (B4); Shader-Cache in der VM (B5); die Fundstellen B10.
+      Danach: 3. Architektur 5 mit dem
       Besitzer klären; 4. Design-Agent für Greeter und Sperre (Wünsche unten, „Greeter/Sperre neu
       denken“), Ergebnis in ADR 0036, Besitzer gibt frei; 5. neuer Greeter, dann Sperre (7), danach
       Fingerabdruck/Schlüssel zum Entsperren und Passwort neu setzen mit dem Recovery-Key (ADR 0036
@@ -455,14 +474,6 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   `bz debug` ist ein neuer Start; der nächste Smoke installiert neu). Dann WirePlumber mit
   `spa.bluez5:4` im Smoke, dann upstream.
 
-- **Bluetooth neu koppeln, Wettlauf (Smoke `sound` `lost_key`, 13.12. zweimal in sieben Läufen, 17.12. zweimal in vier Gates; erster Punkt der Durchsicht 2b):**
-  bluetoothd verbindet nach dem neuen Schlüssel selbst Profile (44,068 s „Device Security Level
-  Changed“, A2DP/HFP-Versuche); 11 ms später ruft die Shell `Pair` („found again, pairing“), das nach
-  17 ms mit `org.bluez.Error.AuthenticationFailed` endet; die Gegenseite koppelt dann ohne Beizes
-  Dialog, und das Gerät ist verbunden. Der Smoke erwartet die zweite Frage und wird rot. Vermutlich
-  derselbe Weg wie beim AirPods-Fall („Pairing…“ blieb stehen). Richtig wäre: `Pair` erst, wenn
-  bluetoothd mit dem Gerät fertig ist, oder `AuthenticationFailed` bei laufender Verbindung als
-  „verbunden“ werten – mit Regel 3/4 ansehen. Logs: `~/scratch/lost-key-authfailed.log`.
 - **logind:** `session_stop()` wählt das Display neu und speichert nur die gehende Sitzung, nicht
   die neue (`logind-session.c` ~1033, systemd main); prüfen, ob es nach einem logind-Neustart
   falsch wird, dann upstream.
@@ -479,17 +490,13 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
 - **Tests:** der Dialog-Test wartet 26 s (prüft polkits Timeout echt).
 - **CI, Zeitbudget Start (17.12.):** Phase „system“ im zweiten Start zweigeteilt: 2,80/2,84 s
   oder 3,71/3,82/4,07 s (Lauf 50112477581 rot, 0,07 s über `BOOT_BUDGET` in
-  `tools/bz/src/vm/checks.rs`, Grundlage dort Oktober: 2,29–2,64 s). In den langsamen Läufen
-  ist jede Unit langsamer (`systemd-networkd` 0,32–0,59 s statt 0,12–0,15 s), also der Runner;
-  welche CPU, schreibt der Log nicht. Offen: CPU in den Log, dann Budget je Runner-Art oder
-  begründen, warum der Start seit Oktober ~0,3 s mehr braucht.
+  `tools/bz/src/vm/checks.rs`). In den langsamen Läufen ist jede Unit langsamer, also der Runner.
+  Seit 19.12. steht die CPU im Log („CPU:“): nach etwa zehn Läufen nach Modell ordnen, dann das
+  Budget je Modell oder begründen, warum der Start seit Oktober ~0,3 s mehr braucht.
 - **VM / Smoke, je einmal:** 17.11. erster Start wartete auf
   `/dev/gpt-auto-root-luks`; 18.11. Terminal zeigte
-  nur „/r“ (der Smoke zählt jetzt die IRQ-1-Bytes). 17.12. (Gate, `desktop-menus`) „/run/t/bbbbbbample“:
-  alle 64 Bytes im Gast, aber der Compositor hing beim Tippen 250–580 ms auf lavapipe (späte
-  Bilder, „on the GPU 506 ms“); das Loslassen von „b“ kam spät, die Wiederholung macht der Client,
-  die Tasten dazwischen fehlen. Im Gate darauf im Smoke `desktop` „wrong password“ nach dem Neustart
-  des Greeters, dieselben Pausen (200–590 ms): Punkt 2b. Bei Rot zuerst `build/work/logs/boot` sichern.
+  nur „/r“ (der Smoke zählt jetzt die IRQ-1-Bytes). Verlorene Tasten unter Last (17.12.) sollten
+  seit 19.12. weg sein (2b); der Smoke nennt sie jetzt beim Namen (`SYN_DROPPED`). Bei Rot zuerst `build/work/logs/boot` sichern.
 - **Anmeldedialog:** Auswahl zwischen mehreren Admins per Menü fehlt (ADR 0031); der Cursor im
   Feld blinkt nicht. Im Smoke nicht abgedeckt: `CancelAuthentication` und die Warteschlange; das
   Klicken ins Terminal wartet fest 300 ms statt auf den Fokus.
