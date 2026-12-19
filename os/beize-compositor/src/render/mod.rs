@@ -6,8 +6,8 @@
 //! draws (bindless textures, `pipeline`). Two submissions are in flight; the
 //! CPU waits for the GPU only when it is that far behind (`current`, the
 //! `wait` of a frame's parts). A frame's end goes to KMS and into the
-//! dmabufs it touched as a sync_file (`sync`). lavapipe's copy to a dumb
-//! buffer waits, as the CPU has to copy.
+//! dmabufs it touched as a sync_file (`sync`). lavapipe has none: a thread
+//! waits for its frames (`waiter`), never the event loop.
 
 mod device;
 mod frame;
@@ -21,6 +21,7 @@ mod target;
 mod texture;
 mod timing;
 mod traits;
+mod waiter;
 
 use std::collections::HashMap;
 use std::os::fd::AsFd;
@@ -37,6 +38,7 @@ use smithay::backend::renderer::{
 };
 use smithay::backend::vulkan::PhysicalDevice;
 use smithay::reexports::ash::vk;
+use smithay::reexports::calloop::ping::Ping;
 use smithay::reexports::wayland_server::protocol::wl_buffer;
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 use smithay::wayland::compositor::SurfaceData;
@@ -184,6 +186,10 @@ pub struct VkRenderer {
     /// When the GPU's clock was last set against CLOCK_MONOTONIC, and the
     /// nanoseconds to add to a GPU time for it.
     calibration: std::cell::Cell<Option<(std::time::Instant, i128)>>,
+    /// Waits for the frames of a driver without fences (`wait_aside`).
+    waiter: Option<waiter::Waiter>,
+    /// The frame it was last asked to wait for, until `take_unfinished`.
+    unfinished: Option<u64>,
 }
 
 impl std::fmt::Debug for VkRenderer {
@@ -233,6 +239,8 @@ impl VkRenderer {
             lost: false,
             lose_at: lose_at(),
             calibration: std::cell::Cell::new(None),
+            waiter: None,
+            unfinished: None,
         };
         for _ in 0..IN_FLIGHT {
             let frame = renderer.in_flight_new()?;
@@ -262,6 +270,29 @@ impl VkRenderer {
         &self.name
     }
 
+    /// From now on a frame of a driver without fences is waited for on a
+    /// thread, which then calls `wake`; without it, where it is drawn.
+    pub fn wait_aside(&mut self, wake: Ping) {
+        if self.caps.fences {
+            return;
+        }
+        match waiter::Waiter::new(self.shared.clone(), wake) {
+            Ok(waiter) => self.waiter = Some(waiter),
+            Err(e) => warn!("no thread to wait for frames: {e}; the event loop waits"),
+        }
+    }
+
+    /// The submission of the frame just drawn if it is still being waited
+    /// for (`wait_aside`): KMS must not have it before `finished`.
+    pub fn take_unfinished(&mut self) -> Option<u64> {
+        self.unfinished.take()
+    }
+
+    /// Whether the frame `take_unfinished` named is drawn.
+    pub fn finished(&self, submission: u64) -> bool {
+        self.waiter.as_ref().is_none_or(|w| w.waited(submission))
+    }
+
     /// The clients' dmabufs it holds, of them those synchronised
     /// explicitly, and the textures in use: they stay flat while windows
     /// come, go and change size (a leak shows here).
@@ -281,11 +312,13 @@ impl VkRenderer {
         }
     }
 
-    /// Whether frames that read `dmabuf` keep it for its release point.
-    pub fn released_explicitly(&self, dmabuf: &Dmabuf) -> bool {
+    /// Whether frames that read `dmabuf` keep it until they are drawn: for
+    /// its release point, or because no fence in it tells its client how
+    /// long it is read (`Caps::fences`).
+    pub fn kept_while_read(&self, dmabuf: &Dmabuf) -> bool {
         self.dmabufs
             .get(&dmabuf.weak())
-            .is_some_and(VkTexture::released)
+            .is_some_and(|t| t.released() || self.waiter.is_some())
     }
 
     /// The number of the last submission the GPU finished.
@@ -321,6 +354,8 @@ impl Drop for VkRenderer {
             if let Err(e) = d.device_wait_idle() {
                 warn!("waiting for the GPU: {e}");
             }
+            // Its thread waits on the device: ended before anything goes.
+            self.waiter = None;
             for f in self.in_flight.drain(..) {
                 d.destroy_fence(f.fence, None);
                 if let Some(q) = f.queries {

@@ -6,7 +6,8 @@
 //! A frame is drawn only when something changed (Smithay's damage tracker,
 //! with each image's age), at most one waits for its vblank, and KMS shows
 //! it once the GPU's fence signals (IN_FENCE_FD): the CPU never waits for
-//! the GPU. With nothing changing, nothing is drawn or committed – the
+//! the GPU. lavapipe has no fence KMS could wait for: its frame goes to KMS
+//! once a thread saw it finished (`show_drawn`). With nothing changing, nothing is drawn or committed – the
 //! display engine keeps scanning out the last image, as on a Mac.
 //!
 //! The pointer lies on the cursor plane: a move is a commit of that plane
@@ -564,6 +565,22 @@ struct Pending<B: Buffer> {
     learn: bool,
 }
 
+/// A frame on its way to KMS: what its commit needs, at once or, where
+/// the driver has no fences, once it is drawn (`Output::show_drawn`).
+struct Drawn<B: Buffer> {
+    slot: Slot<B>,
+    /// It brings a new image; else only the cursor moved.
+    damaged: bool,
+    clips: Option<PlaneDamageClips>,
+    cursor: Option<PlaneState<'static>>,
+    fence: Option<OwnedFd>,
+    submission: u64,
+    requested: Duration,
+    began: Duration,
+    parts: Parts,
+    learn: bool,
+}
+
 /// What `Output::render` did; with what the frame shows (each element in
 /// view, for presentation feedback).
 #[derive(Debug)]
@@ -620,6 +637,9 @@ pub struct Output<A: Allocator, F: ExportFramebuffer<A::Buffer>> {
     flip_committed: Duration,
     /// Its image, if it brought one, and when it was asked for and drawn.
     pending: Option<Pending<A::Buffer>>,
+    /// Drawn without a fence, not finished yet: not at KMS. As with a commit
+    /// waiting for its vblank, the next frame follows it.
+    drawing: Option<Drawn<A::Buffer>>,
     /// When the next frame is planned to be drawn, and for which vblank
     /// (`draw_at`).
     planned: Option<Plan>,
@@ -686,6 +706,7 @@ where
             flipping: false,
             flip_committed: Duration::ZERO,
             pending: None,
+            drawing: None,
             planned: None,
             shown: None,
             modeset: true,
@@ -729,10 +750,15 @@ where
         self.schedule.from(time)
     }
 
+    /// A frame is on its way: being drawn, or waiting for its vblank.
+    fn busy(&self) -> bool {
+        self.flipping || self.drawing.is_some()
+    }
+
     /// When to draw a change there now (`Schedule`); None while a commit
     /// waits for its vblank, which asks again.
     pub fn draw_at(&mut self) -> Option<Duration> {
-        if self.flipping {
+        if self.busy() {
             return None;
         }
         let now: Duration = self.clock.now().into();
@@ -753,6 +779,9 @@ where
     /// later. KWin commits only once the fences have signalled
     /// (`isReadyFor`), so its timeout too counts from there.
     pub fn flip_since(&self) -> Option<Option<Duration>> {
+        if self.drawing.is_some() {
+            return Some(None);
+        }
         if !self.flipping {
             return None;
         }
@@ -866,7 +895,7 @@ where
         began: Duration,
         mut parts: Parts,
     ) -> Result<Frame> {
-        if self.flipping {
+        if self.busy() {
             return Ok(Frame::Deferred);
         }
         let slot = self
@@ -940,24 +969,7 @@ where
                 .ok()
                 .flatten()
         });
-        let primary = damaged.then(|| PlaneState {
-            handle: self.surface.plane(),
-            config: Some(PlaneConfig {
-                src,
-                dst,
-                transform: Transform::Normal,
-                alpha: 1.0,
-                damage_clips: clips.as_ref().map(PlaneDamageClips::blob),
-                fb: *image.framebuffer.as_ref(),
-                // KMS shows the frame once the GPU is done with it.
-                fence: fence.as_ref().map(|f| f.as_fd()),
-            }),
-        });
-        let planes: Vec<PlaneState<'_>> = primary.into_iter().chain(cursor).collect();
-        if self.modeset {
-            self.say_mode(&planes);
-        }
-        let committing: Duration = self.clock.now().into();
+        let placed: Duration = self.clock.now().into();
         let spent = renderer.take_spent();
         parts.quads = spent.quads;
         parts.wait = spent.wait;
@@ -969,7 +981,7 @@ where
         parts.quads_drawn = spent.quads_drawn;
         parts.draws = spent.draws;
         parts.pending_writes = spent.pending_writes;
-        parts.planes = committing.saturating_sub(placing);
+        parts.planes = placed.saturating_sub(placing);
         parts.damage = placing.saturating_sub(framing).saturating_sub(
             spent.quads
                 + spent.wait
@@ -979,6 +991,102 @@ where
                 + spent.end
                 + spent.queue,
         );
+        let unfinished = renderer.take_unfinished().filter(|_| damaged);
+        let drawn = Drawn {
+            slot,
+            damaged,
+            clips,
+            cursor,
+            fence,
+            submission: renderer.submitted(),
+            requested,
+            began,
+            parts,
+            learn: !setup,
+        };
+        if unfinished.is_some() {
+            self.drawing = Some(drawn);
+            return Ok(Frame::Queued(shown));
+        }
+        Ok(if self.commit(renderer, drawn)? {
+            Frame::Queued(shown)
+        } else {
+            Frame::Taken
+        })
+    }
+
+    /// The frame that was still being drawn, if it is finished now, goes to
+    /// KMS: None if there is none, or not yet; false if another session has
+    /// the screen (`Frame::Taken`).
+    pub fn show_drawn(&mut self, renderer: &mut VkRenderer) -> Option<Result<bool>> {
+        let drawn = self
+            .drawing
+            .take_if(|drawn| renderer.finished(drawn.submission))?;
+        let shown = self.copy_and_commit(renderer, drawn);
+        if shown.is_err() {
+            // As in `render`: the next is drawn in full.
+            self.damage = self.tracker();
+        }
+        Some(shown)
+    }
+
+    fn copy_and_commit(
+        &mut self,
+        renderer: &mut VkRenderer,
+        drawn: Drawn<A::Buffer>,
+    ) -> Result<bool> {
+        drawn
+            .slot
+            .userdata()
+            .get::<Image<F::Framebuffer>>()
+            .context("screen buffer data")?
+            .target
+            .borrow()
+            .copy_out()?;
+        self.commit(renderer, drawn)
+    }
+
+    /// Hands a frame to KMS; false if another session has the screen.
+    fn commit(&mut self, renderer: &mut VkRenderer, drawn: Drawn<A::Buffer>) -> Result<bool> {
+        let Drawn {
+            slot,
+            damaged,
+            clips,
+            cursor,
+            fence,
+            submission,
+            requested,
+            began,
+            mut parts,
+            learn,
+        } = drawn;
+        let size = slot.size();
+        let primary = if damaged {
+            let image = slot
+                .userdata()
+                .get::<Image<F::Framebuffer>>()
+                .context("screen buffer data")?;
+            Some(PlaneState {
+                handle: self.surface.plane(),
+                config: Some(PlaneConfig {
+                    src: Rectangle::from_size(size).to_f64(),
+                    dst: Rectangle::from_size((size.w, size.h).into()),
+                    transform: Transform::Normal,
+                    alpha: 1.0,
+                    damage_clips: clips.as_ref().map(PlaneDamageClips::blob),
+                    fb: *image.framebuffer.as_ref(),
+                    // KMS shows the frame once the GPU is done with it.
+                    fence: fence.as_ref().map(|f| f.as_fd()),
+                }),
+            })
+        } else {
+            None
+        };
+        let planes: Vec<PlaneState<'_>> = primary.into_iter().chain(cursor).collect();
+        if self.modeset {
+            self.say_mode(&planes);
+        }
+        let committing: Duration = self.clock.now().into();
         let committed = if self.modeset {
             self.surface.commit(planes, true)
         } else {
@@ -986,7 +1094,7 @@ where
         };
         match committed {
             Ok(()) => self.modeset = false,
-            Err(e) if taken(&e) => return Ok(Frame::Taken),
+            Err(e) if taken(&e) => return Ok(false),
             Err(e) if self.modeset => return Err(e).context("setting the mode"),
             Err(e) => return Err(e).context("page flip"),
         }
@@ -1018,14 +1126,14 @@ where
             };
             self.pending = Some(Pending {
                 slot,
-                submission: renderer.submitted(),
+                submission,
                 times,
                 fence,
-                learn: !setup,
+                learn,
                 aim: plan.and_then(|p| p.aim),
             });
         }
-        Ok(Frame::Queued(shown))
+        Ok(true)
     }
 
     /// Says whether the commit that sets this screen up takes over the mode
@@ -1167,7 +1275,7 @@ where
     /// frame sets the mode again, drawn in full; the vblanks the schedule
     /// knew are gone.
     pub fn sleep(&mut self) -> Result<bool> {
-        if self.flipping {
+        if self.busy() {
             return Ok(false);
         }
         self.surface.clear().context("turning the screen off")?;
@@ -1203,6 +1311,7 @@ where
         self.swapchain.reset_buffers();
         self.flipping = false;
         self.pending = None;
+        self.drawing = None;
         self.planned = None;
         self.shown = None;
         self.modeset = true;

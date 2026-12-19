@@ -170,6 +170,20 @@ fn main() -> ExitCode {
     }
 }
 
+/// libinput says that the kernel dropped input it was not read in time
+/// (SYN_DROPPED: keys typed are gone) only as information, and by default
+/// it speaks of errors alone: lost keys left no trace (17.12.).
+fn say_lost_input(libinput: &Libinput) {
+    use smithay::reexports::input::{AsRaw, ffi};
+    // SAFETY: a live context; the priority is one of libinput's.
+    unsafe {
+        ffi::libinput_log_set_priority(
+            libinput.as_raw_mut(),
+            ffi::libinput_log_priority_LIBINPUT_LOG_PRIORITY_INFO,
+        );
+    }
+}
+
 fn run() -> Result<()> {
     let mut event_loop: EventLoop<State> = EventLoop::try_new().context("event loop")?;
     let handle = event_loop.handle();
@@ -180,6 +194,7 @@ fn run() -> Result<()> {
 
     let mut libinput =
         Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
+    say_lost_input(&libinput);
     libinput
         .udev_assign_seat(&session.seat())
         .map_err(|()| error("libinput: no seat"))?;

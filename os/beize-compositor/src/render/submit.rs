@@ -290,6 +290,13 @@ impl VkRenderer {
         let target = &mut *frame.target;
         target.filled = true;
         target.last_used = submission;
+        if let Some(readback) = &mut target.readback {
+            readback.last_used = submission;
+        }
+        if self.waiter.as_ref().is_some_and(|w| w.ask(submission)) {
+            self.unfinished = Some(submission);
+            return Ok(SyncPoint::signaled());
+        }
         if let Some(readback) = &target.readback {
             // lavapipe's copy: the CPU copies, so it waits.
             let waiting = Instant::now();

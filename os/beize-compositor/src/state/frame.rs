@@ -484,6 +484,23 @@ impl State {
         }
     }
 
+    /// A frame that was still being drawn when `render` ended is finished
+    /// (`Gpu::wake_with`): it goes to KMS now.
+    pub(super) fn frame_drawn(&mut self) {
+        match self.gpu.as_mut().and_then(Gpu::show_drawn) {
+            None | Some(Ok(true)) => {}
+            // As in `render`: drawn anew once this session is back.
+            Some(Ok(false)) => {
+                info!("a frame was not shown: the screen went to another session");
+                self.redraw = true;
+            }
+            Some(Err(e)) => {
+                warn!("a frame failed: {e:#}");
+                self.retry_frame();
+            }
+        }
+    }
+
     /// An animated pointer (`cursor`): draws again when its next frame is
     /// due; a still one sets no timer.
     pub(super) fn animate_cursor(&mut self, now: Duration) {

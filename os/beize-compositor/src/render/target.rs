@@ -57,6 +57,14 @@ impl Target {
         self.readback.is_some()
     }
 
+    /// Copies the finished frame to the screen buffer, where frames reach
+    /// it so (`copies`).
+    pub fn copy_out(&self) -> Result<()> {
+        self.readback
+            .as_ref()
+            .map_or(Ok(()), |readback| readback.copy_out(self.size))
+    }
+
     pub fn size(&self) -> Size<i32, Buffer> {
         self.size
     }
@@ -260,6 +268,8 @@ pub(super) struct Readback {
     dmabuf: Dmabuf,
     mapping: DmabufMapping,
     stride: usize,
+    /// The submission that last wrote to `buffer`.
+    pub(super) last_used: u64,
 }
 
 impl Readback {
@@ -279,6 +289,7 @@ impl Readback {
                 .map_plane(0, DmabufMappingMode::WRITE)
                 .context("mapping the screen buffer")?,
             stride: dmabuf.strides().next().context("dmabuf without a plane")? as usize,
+            last_used: 0,
         };
         Ok(readback)
     }
@@ -315,9 +326,9 @@ impl Readback {
 
 impl Drop for Readback {
     fn drop(&mut self) {
-        // Copies are waited for before they are read: nothing is pending.
+        // A screen may go while its last frame is still being drawn.
         self.shared.defer(
-            0,
+            self.last_used,
             Garbage::Buffer {
                 buffer: self.buffer,
                 memory: self.memory,

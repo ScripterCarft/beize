@@ -15,6 +15,11 @@ pub struct Caps {
     /// `VK_EXT_image_drm_format_modifier`: dmabufs with any modifier; without
     /// it (lavapipe without udmabuf) linear ones with Vulkan's row pitch.
     pub modifiers: bool,
+    /// The driver's fences are the kernel's (sync_file), which KMS can wait
+    /// for. lavapipe's are not: asked for one, it waits until everything
+    /// submitted is drawn and answers "signalled" (Mesa
+    /// `lvp_pipe_export_sync_file`).
+    pub fences: bool,
     /// Nanoseconds per timestamp tick, if the queue has timestamps.
     pub timestamp_period: Option<f32>,
 }
@@ -76,6 +81,7 @@ pub fn create(phd: &PhysicalDevice) -> Result<Created> {
     Ok(Created {
         caps: Caps {
             modifiers: created.optional[0],
+            fences: phd.ty() != vk::PhysicalDeviceType::CPU,
             timestamp_period: created.timestamp_period,
         },
         shared: created.shared,

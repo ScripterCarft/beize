@@ -53,7 +53,7 @@ impl State {
     /// and what the screen is, for clients and the shell, the screen itself
     /// once beize-login switches (ADR 0036 §1.4, "erst vorbereiten").
     pub fn start(&mut self, take: bool) -> Result<()> {
-        let Some((gpu, info, events)) = gpu::open(&mut self.session, take)? else {
+        let Some((mut gpu, info, events)) = gpu::open(&mut self.session, take)? else {
             // lavapipe without /dev/udmabuf (`gpu::preparable`): the GPU,
             // the screen and the shell come once in front, as without
             // preparing; there is nothing to wait for.
@@ -89,6 +89,12 @@ impl State {
                 DrmEvent::Error(e) => error!("DRM: {e}"),
             })
             .map_err(|e| error(format!("DRM events: {}", e.error)))?;
+        let (wake, woken) =
+            smithay::reexports::calloop::ping::make_ping().context("waking the event loop")?;
+        self.handle
+            .insert_source(woken, |(), _, state| state.frame_drawn())
+            .map_err(|e| error(format!("frames drawn: {}", e.error)))?;
+        gpu.wake_with(wake);
         // Screens that come and go, and links that break, are changes of
         // the GPU's udev device (ADR 0029 §2).
         let device = gpu.device_id();

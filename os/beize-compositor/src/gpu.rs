@@ -23,6 +23,7 @@ use smithay::backend::session::libseat::LibSeatSession;
 use smithay::backend::udev;
 use smithay::backend::vulkan::{AppInfo, Instance, PhysicalDevice, version::Version};
 use smithay::reexports::ash::vk;
+use smithay::reexports::calloop::ping::Ping;
 use smithay::reexports::drm::control::atomic::AtomicModeReq;
 use smithay::reexports::drm::control::{
     AtomicCommitFlags, Device as _, Mode, connector, crtc, property,
@@ -92,6 +93,8 @@ pub struct Gpu {
     /// The screen is off (`idle`), and one that comes stays off until
     /// woken: a monitor in standby may leave and come back by itself.
     asleep: bool,
+    /// Wakes the event loop for `show_drawn` (`wake_with`).
+    wake: Option<Ping>,
 }
 
 /// The refresh rate in millihertz, from the mode's timings: `vrefresh` is
@@ -165,6 +168,7 @@ pub fn open(
         node,
         held: None,
         asleep: false,
+        wake: None,
     };
     // The console probed the connectors already.
     let info = if take {
@@ -346,9 +350,25 @@ impl Gpu {
         // Its images are the old device's.
         self.screen = None;
         self.renderer = renderer;
+        if let Some(wake) = &self.wake {
+            self.renderer.wait_aside(wake.clone());
+        }
         self.images = images;
         self.held = None;
         Ok(())
+    }
+
+    /// Frames of a driver without fences are waited for aside
+    /// (`VkRenderer::wait_aside`); `wake` then asks for `show_drawn`.
+    pub fn wake_with(&mut self, wake: Ping) {
+        self.renderer.wait_aside(wake.clone());
+        self.wake = Some(wake);
+    }
+
+    /// Shows the frame that was still being drawn (`Output::show_drawn`).
+    pub fn show_drawn(&mut self) -> Option<Result<bool>> {
+        let renderer = &mut self.renderer;
+        each!(self.screen.as_mut()?, o => o.show_drawn(renderer))
     }
 
     /// The main device for clients' dmabufs.

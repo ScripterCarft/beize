@@ -318,7 +318,7 @@ pub struct Held {
     _reattached: Vec<Arc<Release>>,
 }
 
-/// The buffer a surface shows, if it is synchronised explicitly.
+/// The buffer a surface shows, if frames keep it (`kept_while_read`).
 pub fn held(renderer: &VkRenderer, states: &SurfaceData) -> Option<Held> {
     let buffer = states
         .data_map
@@ -327,7 +327,7 @@ pub fn held(renderer: &VkRenderer, states: &SurfaceData) -> Option<Held> {
         .ok()?
         .buffer()?
         .clone();
-    if !get_dmabuf(&buffer).is_ok_and(|d| renderer.released_explicitly(d)) {
+    if !get_dmabuf(&buffer).is_ok_and(|d| renderer.kept_while_read(d)) {
         return None;
     }
     let reattached = states

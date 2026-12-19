@@ -4,7 +4,7 @@
 usr = 208212
 
 [programs]
-"usr/lib/beize/beize-compositor" = 7574
+"usr/lib/beize/beize-compositor" = 7843
 "usr/lib/beize/beize-shell" = 5837
 "usr/lib/beize/beize-devicesd" = 400
 "usr/lib/beize/beize-wirelessd" = 543

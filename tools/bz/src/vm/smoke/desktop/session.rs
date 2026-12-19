@@ -415,6 +415,19 @@ pub(super) fn still_and_signed_out(
         "the compositor warned: {unexpected:?}"
     );
     say!("  ok: no warnings from the compositor (but Smithay's known ones)");
+    // Nothing typed or moved was lost: the kernel keeps 64 events of a
+    // device, and libinput says when it had to drop some.
+    let (_, lines) = shell.capture(
+        "journalctl --user -b -u beize-compositor.service -o cat | grep -F SYN_DROPPED; true",
+    )?;
+    let dropped: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.contains("SYN_DROPPED event"))
+        .collect();
+    ensure!(
+        dropped.is_empty(),
+        "the compositor read its input too late, the kernel dropped some: {dropped:?}"
+    );
     // Every text drawn so far – menus, the control center, dialogs, the
     // terminal's title – shows as itself: no box for a character without a
     // glyph, no invisible character in a string (beize-draw `said_unseen`).
