@@ -847,6 +847,7 @@ mod tests {
             icon: Some("audio-headphones".into()),
             paired: true,
             connected: true,
+            resolved: true,
             battery: None,
             doing: None,
         };

@@ -46,16 +46,18 @@
 //! the rest).
 
 use std::os::fd::BorrowedFd;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::bus::{Bus, Error, Event as BusEvent, Value, Wait};
 use super::follow::{Followed, Follower, Handled};
 
 mod agent;
+mod anew;
 mod model;
 
 use agent::Asked;
 pub use agent::{Ask, Question, Reply};
+use anew::{Anew, Fresh, Next};
 use model::Objects;
 pub use model::{Adapter, Device, Doing};
 
@@ -72,7 +74,9 @@ const CAPABILITY: &str = "KeyboardDisplay";
 const REJECTED: &str = "org.bluez.Error.Rejected";
 const CANCELED: &str = "org.bluez.Error.Canceled";
 const ALREADY_EXISTS: &str = "org.bluez.Error.AlreadyExists";
-const AUTHENTICATION_FAILED: &str = "org.bluez.Error.AuthenticationFailed";
+/// `Device1.Disconnected`: this computer ended the link.
+const ENDED_HERE: &str = "org.bluez.Reason.Local";
+const IN_PROGRESS: &str = "org.bluez.Error.InProgress";
 
 /// What happened, for the caller.
 #[derive(Debug)]
@@ -102,6 +106,9 @@ enum Call {
     /// The old pairing of the device to pair anew, forgotten.
     Forget,
     Device(String, Doing),
+    /// Whether the device of this Pair (its cookie) is paired though its
+    /// link went (`link_gone`).
+    Paired(u64),
 }
 
 /// BlueZ, as Beize's desktop sees it.
@@ -119,19 +126,11 @@ pub struct Bluez {
     /// as a search finds it – not only the one that was on when it was
     /// forgotten (0.5.139: the owner went back from the list and opened it
     /// again; the AirPods came as a stranger).
-    pair_when_found: Option<Anew>,
-    /// The device whose pairing anew is on its way for the first time.
-    pairing_found: Option<String>,
-}
-
-/// A device to pair anew.
-struct Anew {
-    path: String,
-    /// BlueZ has forgotten the old pairing, its object went: if it is paired
-    /// now, the device paired by itself.
-    forgotten: bool,
-    /// Its first pairing failed (`Bluez::replied`).
-    again: bool,
+    anew: Option<Anew>,
+    /// The Pair calls (cookies) whose device is connected.
+    linked: Vec<u64>,
+    /// The device just paired, connected once more if its link goes.
+    fresh: Option<Fresh>,
 }
 
 impl Bluez {
@@ -141,6 +140,10 @@ impl Bluez {
         bus.export(AGENT_PATH, AGENT)
             .map_err(|e| format!("the agent's object: {e}"))?;
         let followed = Follower::new(&mut bus, BLUEZ, "/", "/org/bluez")?;
+        // Why a link ended, which BlueZ says before "Connected" goes.
+        bus.add_match(&format!(
+            "type='signal',sender='{BLUEZ}',interface='{DEVICE}',member='Disconnected'"
+        ))?;
         Ok(Bluez {
             bus,
             followed,
@@ -148,8 +151,9 @@ impl Bluez {
             asks: Vec::new(),
             next_ask: 1,
             browsing: None,
-            pair_when_found: None,
-            pairing_found: None,
+            anew: None,
+            linked: Vec::new(),
+            fresh: None,
         })
     }
 
@@ -169,7 +173,8 @@ impl Bluez {
 
     /// When `process` must run even if nothing arrives.
     pub fn timeout(&self) -> Option<Duration> {
-        [self.bus.timeout(), self.followed.timeout()]
+        let anew = self.anew.as_ref().and_then(|a| a.timeout(Instant::now()));
+        [self.bus.timeout(), self.followed.timeout(), anew]
             .into_iter()
             .flatten()
             .min()
@@ -200,6 +205,13 @@ impl Bluez {
         let mut events = Vec::new();
         let mut changed = false;
         for event in arrived {
+            if let BusEvent::Signal(signal) = &event
+                && signal.member == "Disconnected"
+                && signal.args.first().and_then(Value::as_str) == Some(ENDED_HERE)
+            {
+                // Someone here disconnected it, perhaps another program.
+                self.fresh.take_if(|f| f.path == signal.path);
+            }
             let event = match self.followed.handle(&mut self.bus, event) {
                 Handled::Took(Followed::Owner(owner)) => {
                     changed |= self.owner_is(owner.is_some(), &mut events);
@@ -217,15 +229,10 @@ impl Bluez {
                     {
                         self.browsing = None;
                     }
-                    // Not at RemoveDevice's answer: for a device still
-                    // connected BlueZ answers first and removes it then.
-                    if let Some(anew) = &self.pair_when_found
-                        && self.objects().device(&anew.path).is_none()
-                        && let Some(anew) = &mut self.pair_when_found
-                    {
-                        anew.forgotten = true;
-                    }
                     self.paired(&mut events);
+                    self.link_gone();
+                    // At each signal: its object may go and come at once.
+                    self.pair_found(&mut events);
                     continue;
                 }
                 Handled::Took(Followed::Nothing) => continue,
@@ -240,6 +247,7 @@ impl Bluez {
             }
         }
         self.pair_found(&mut events);
+        self.stay_connected();
         if changed {
             events.insert(0, Event::Changed);
         }
@@ -261,6 +269,53 @@ impl Bluez {
             .collect();
         for cookie in paired {
             self.replied(cookie, Ok(Vec::new()), events);
+        }
+    }
+
+    /// Connects the device just paired once more if its link went (`Fresh`).
+    fn stay_connected(&mut self) {
+        let Some(fresh) = &self.fresh else {
+            return;
+        };
+        if fresh.lost(self.objects().device(&fresh.path), Instant::now()) {
+            let path = fresh.path.clone();
+            self.fresh = None;
+            tracing::info!("Bluetooth: its link went after the pairing, connecting again");
+            self.connect(&path);
+        }
+    }
+
+    /// Asks whether a device is paired whose link went while it was paired.
+    /// BlueZ stores the key, then reads the device's services, and says
+    /// "Paired" and answers Pair only after that; if the link goes in
+    /// between, it does neither (19.12.: "Pairing…" without an end).
+    fn link_gone(&mut self) {
+        let mut gone = Vec::new();
+        for (cookie, _, call) in &self.calls {
+            let Call::Device(path, Doing::Pairing) = call else {
+                continue;
+            };
+            let Some(device) = self.followed.model().device(path) else {
+                continue;
+            };
+            let linked = self.linked.iter().position(|c| c == cookie);
+            match (device.connected, linked) {
+                (true, None) => self.linked.push(*cookie),
+                (false, Some(i)) => {
+                    self.linked.swap_remove(i);
+                    gone.push((*cookie, path.clone()));
+                }
+                _ => {}
+            }
+        }
+        for (cookie, path) in gone {
+            self.call(
+                (BLUEZ, &path, PROPERTIES),
+                "Get",
+                &[Value::str(DEVICE), Value::str("Paired")],
+                Wait::Default,
+                Call::Paired(cookie),
+            );
         }
     }
 
@@ -309,8 +364,8 @@ impl Bluez {
     /// Pairs `device` anew: its old pairing – a link key the device no
     /// longer has – is forgotten (`Adapter1.RemoveDevice`), and the device
     /// is paired once a search finds it again (`browse`), which needs it to
-    /// be pairable (AirPods: the case open, its button held). Until then
-    /// `pairing_anew` names it; another `pair_anew` ends that.
+    /// be pairable (AirPods: the case open, its button held). Until
+    /// it is paired, `pairing_anew` names it; another `pair_anew` ends that.
     pub fn pair_anew(&mut self, device: &str) {
         let Some(adapter) = self.objects().device(device).map(|d| d.adapter.clone()) else {
             return;
@@ -322,59 +377,50 @@ impl Bluez {
             Wait::Default,
             Call::Forget,
         ) {
-            self.pair_when_found = Some(Anew {
-                path: device.to_owned(),
-                forgotten: false,
-                again: false,
-            });
+            self.anew = Some(Anew::new(device));
         }
     }
 
-    /// The device forgotten to be paired anew, until its pairing begins.
+    /// The device forgotten to be paired anew, until that ends.
     pub fn pairing_anew(&self) -> Option<&str> {
-        self.pair_when_found.as_ref().map(|a| a.path.as_str())
+        self.anew.as_ref().map(|a| a.path.as_str())
     }
 
-    /// The device to pair anew, once a search finds it there unpaired.
+    /// The device to pair anew, as BlueZ has it now (`Anew::look`).
     fn pair_found(&mut self, events: &mut Vec<Event>) {
-        let Some(Anew {
-            path,
-            forgotten,
-            again,
-        }) = &self.pair_when_found
-        else {
+        let browsing = self.browsing.is_some();
+        let Some(anew) = &mut self.anew else {
             return;
         };
-        let Some(device) = self.objects().device(path) else {
+        let device = self.followed.model().device(&anew.path);
+        let connected = device.is_some_and(|d| d.connected);
+        let Some(next) = anew.look(device, browsing, Instant::now()) else {
             return;
         };
-        if device.doing.is_some() {
-            return;
-        }
-        let (path, again) = (path.clone(), *again);
-        let (paired, connected) = (device.paired, device.connected);
-        if !forgotten {
-            return;
-        }
-        if paired {
-            // The device's own pairing was the faster one, and it connects
-            // by itself: a second connection beside its own ends both.
-            self.pair_when_found = None;
-            tracing::info!("Bluetooth: the device paired by itself");
-            self.set(&path, DEVICE, "Trusted", Value::Bool(true));
-            if !connected {
-                self.connect(&path);
+        let path = anew.path.clone();
+        match next {
+            Next::Pair => {
+                tracing::info!("Bluetooth: found again, pairing");
+                if !self.device_call(&path, "Pair", Doing::Pairing) {
+                    self.anew = None;
+                }
             }
-            events.push(Event::Ended {
-                device: path,
-                doing: Doing::Pairing,
-                result: Ok(()),
-            });
-        } else if self.browsing.is_some() {
-            self.pair_when_found = None;
-            tracing::info!("Bluetooth: found again, pairing");
-            self.pairing_found = (!again).then(|| path.clone());
-            self.pair(&path);
+            Next::Done => {
+                // The device's own pairing was the faster one, and it connects
+                // by itself: a second connection beside its own ends both.
+                self.anew = None;
+                self.fresh = Some(Fresh::new(&path, Instant::now()));
+                tracing::info!("Bluetooth: the device paired by itself");
+                self.set(&path, DEVICE, "Trusted", Value::Bool(true));
+                if !connected {
+                    self.connect(&path);
+                }
+                events.push(Event::Ended {
+                    device: path,
+                    doing: Doing::Pairing,
+                    result: Ok(()),
+                });
+            }
         }
     }
 
@@ -388,6 +434,12 @@ impl Bluez {
     }
 
     pub fn disconnect(&mut self, device: &str) {
+        self.fresh = None;
+        // A Connect still waiting ends with it (BlueZ: "canceled"): what the
+        // user asked for, not a failure.
+        self.calls.retain(
+            |(.., call)| !matches!(call, Call::Device(p, Doing::Connecting) if p == device),
+        );
         self.device_call(device, "Disconnect", Doing::Disconnecting);
     }
 
@@ -398,6 +450,11 @@ impl Bluez {
             return;
         };
         let Asked { device, call, .. } = self.asks.remove(i);
+        if matches!(reply, Reply::No | Reply::Cancel)
+            && let Some(anew) = &mut self.anew
+        {
+            anew.declined(&device);
+        }
         let Some(call) = call else {
             if reply == Reply::Cancel {
                 self.call(
@@ -420,25 +477,28 @@ impl Bluez {
     }
 
     /// Sends Pair, Connect or Disconnect; the device shows what goes on
-    /// until BlueZ answers.
-    fn device_call(&mut self, path: &str, member: &str, doing: Doing) {
+    /// until BlueZ answers. False if it could not be sent.
+    fn device_call(&mut self, path: &str, member: &str, doing: Doing) -> bool {
         if self
             .objects()
             .device(path)
             .is_none_or(|d| d.doing.is_some())
         {
-            return;
+            return false;
         }
-        if self.call(
+        let sent = self.call(
             (BLUEZ, path, DEVICE),
             member,
             &[],
             Wait::Service,
             Call::Device(path.to_owned(), doing),
-        ) && let Some(d) = self.followed.model_mut().device_mut(path)
-        {
+        );
+        if sent && let Some(d) = self.followed.model_mut().device_mut(path) {
             d.doing = Some(doing);
         }
+        // Already connected, its link may go with the next signal.
+        self.link_gone();
+        sent
     }
 
     fn set(&mut self, path: &str, interface: &str, name: &'static str, value: Value) {
@@ -487,6 +547,7 @@ impl Bluez {
             return false;
         };
         let (_, generation, why) = self.calls.swap_remove(i);
+        self.linked.retain(|c| *c != cookie);
         if generation != self.followed.generation() {
             return false;
         }
@@ -502,36 +563,59 @@ impl Bluez {
             }
             (Call::Default, Ok(_)) => tracing::info!("Bluetooth agent registered"),
             (Call::Device(path, doing), result) => {
-                // The device's own pairing was the faster one.
+                // The device's own pairing or connection was the faster one.
                 let result = match result {
-                    Err(e) if doing == Doing::Pairing && e.name == ALREADY_EXISTS => Ok(Vec::new()),
+                    Err(e)
+                        if (doing, e.name.as_str()) == (Doing::Pairing, ALREADY_EXISTS)
+                            || (doing, e.name.as_str()) == (Doing::Connecting, IN_PROGRESS) =>
+                    {
+                        Ok(Vec::new())
+                    }
                     result => result,
                 };
                 let ok = result.is_ok();
                 if let Some(d) = self.followed.model_mut().device_mut(&path) {
                     d.doing = None;
+                    // BlueZ may say so only once it has read the services:
+                    // until then it would show as a stranger nearby.
+                    d.paired |= ok && doing == Doing::Pairing;
                 }
-                let found =
-                    doing == Doing::Pairing && self.pairing_found.take_if(|p| *p == path).is_some();
-                // The device came by itself meanwhile, with the key Beize
-                // has forgotten: the two authentications on one link ended
-                // each other. It is not the device refusing: once more.
-                if found
+                // Its link went right after the pairing: connected again
+                // (`stay_connected`), or it is connected all the same.
+                if doing == Doing::Connecting
                     && let Err(e) = &result
-                    && e.name == AUTHENTICATION_FAILED
+                    && let Some(fresh) = &self.fresh
+                    && fresh.is(&path, Instant::now())
                 {
-                    tracing::info!("Bluetooth: the device came with its old key, once more");
-                    self.pair_when_found = Some(Anew {
-                        path,
-                        forgotten: true,
-                        again: true,
-                    });
+                    tracing::info!("Bluetooth: connecting after the pairing: {e}");
                     return true;
+                }
+                // Its pairing anew met the device's own: not its refusal.
+                if doing == Doing::Pairing
+                    && let Some(anew) = self.anew.as_mut().filter(|a| a.path == path)
+                {
+                    if let Err(e) = &result
+                        && anew.failed(&e.name, Instant::now())
+                    {
+                        tracing::info!("Bluetooth: pairing anew: {e}; once more");
+                        return true;
+                    }
+                    self.anew = None;
                 }
                 if doing == Doing::Pairing && ok {
                     // As gnome-bluetooth: trusted, then connected.
+                    self.fresh = Some(Fresh::new(&path, Instant::now()));
                     self.set(&path, DEVICE, "Trusted", Value::Bool(true));
                     self.connect(&path);
+                    // The pairing made its link, which has the new key: it is
+                    // connected. BlueZ answers Connect only once it has read
+                    // the device's services and reached one, which took it
+                    // over a minute when the device asked the same (19.12.).
+                    if let Some(d) = self.followed.model_mut().device_mut(&path)
+                        && d.connected
+                    {
+                        d.doing = None;
+                    }
                 }
                 events.push(Event::Ended {
                     device: path,
@@ -540,10 +624,18 @@ impl Bluez {
                 });
                 return true;
             }
+            // Not paired: BlueZ still answers Pair itself.
+            (Call::Paired(pair), Ok(values)) => {
+                if values.first().and_then(|v| v.plain().as_bool()) == Some(true) {
+                    return self.replied(pair, Ok(Vec::new()), events);
+                }
+            }
+            // The device is gone, and Pair was answered before.
+            (Call::Paired(_), Err(_)) => {}
             (Call::Other(_) | Call::Forget, Ok(_)) => {}
             (Call::Forget, Err(e)) => {
                 tracing::warn!("BlueZ: RemoveDevice: {e}");
-                self.pair_when_found = None;
+                self.anew = None;
                 return true;
             }
             (Call::Register | Call::Default, Err(e)) => {
@@ -559,9 +651,10 @@ impl Bluez {
     /// Whether something shown changed: the model is empty now.
     fn owner_is(&mut self, there: bool, events: &mut Vec<Event>) -> bool {
         self.calls.clear();
+        self.linked.clear();
+        self.fresh = None;
         self.browsing = None;
-        self.pair_when_found = None;
-        self.pairing_found = None;
+        self.anew = None;
         for asked in self.asks.drain(..) {
             events.push(Event::Withdrawn(asked.id));
         }

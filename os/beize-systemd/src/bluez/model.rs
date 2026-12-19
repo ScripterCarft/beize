@@ -34,6 +34,8 @@ pub struct Device {
     pub icon: Option<String>,
     pub paired: bool,
     pub connected: bool,
+    /// BlueZ has read its services since it connected.
+    pub resolved: bool,
     /// Its battery in %, if it says (headsets through PipeWire, keyboards
     /// and mice over HID).
     pub battery: Option<u8>,
@@ -185,6 +187,7 @@ impl Objects {
                             icon: None,
                             paired: false,
                             connected: false,
+                            resolved: false,
                             battery: None,
                             doing: None,
                         });
@@ -198,6 +201,12 @@ impl Objects {
                 }
                 for name in gone {
                     changed |= device_property(d, name, None);
+                }
+                // Its link is up and its services read: connected. The answer
+                // to Connect may wait for a profile much longer.
+                if d.doing == Some(Doing::Connecting) && d.connected && d.resolved {
+                    d.doing = None;
+                    changed = true;
                 }
             }
             BATTERY => {
@@ -244,6 +253,7 @@ fn device_property(d: &mut Device, name: &str, value: Option<&Value>) -> bool {
         "Icon" => replace(&mut d.icon, text()),
         "Paired" => replace(&mut d.paired, flag()),
         "Connected" => replace(&mut d.connected, flag()),
+        "ServicesResolved" => replace(&mut d.resolved, flag()),
         _ => false,
     }
 }
@@ -300,6 +310,7 @@ mod tests {
                 icon: Some("audio-headphones".into()),
                 paired: true,
                 connected: false,
+                resolved: false,
                 battery: None,
                 doing: None,
             }]
@@ -317,6 +328,19 @@ mod tests {
         // Its name gone: an address again, to a person.
         assert!(model.changed(PODS, DEVICE, &Value::dict(vec![]), &["Name".into()]));
         assert!(!model.devices[0].named);
+    }
+
+    /// A link alone is not yet connected: the device may refuse its key.
+    #[test]
+    fn connecting_ends_with_the_services_read() {
+        let mut model = Objects::default();
+        let set = |name, on| Value::dict(vec![(name, Value::Bool(on))]);
+        model.changed(PODS, DEVICE, &set("Paired", true), &[]);
+        model.devices[0].doing = Some(Doing::Connecting);
+        model.changed(PODS, DEVICE, &set("Connected", true), &[]);
+        assert_eq!(model.devices[0].doing, Some(Doing::Connecting));
+        assert!(model.changed(PODS, DEVICE, &set("ServicesResolved", true), &[]));
+        assert_eq!(model.devices[0].doing, None);
     }
 
     #[test]
