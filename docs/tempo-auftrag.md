@@ -74,7 +74,16 @@ Punkt 2b war im Code weitgehend fertig; das Belegen dauerte danach über eine St
 | Koppel-Test an falscher Stelle rot | ein Lauf | Koppelt das Gerät selbst, bleibt das Kontrollzentrum offen; der Test nahm „zu“ an |
 | Gegenproben sperren den Arbeitsbaum | alles nacheinander | Sie ändern den echten Baum; Gate und Bau müssen warten |
 | Windows und WSL gemischt | Lesefehler, verlorene Starts | Node nur unter Windows; `\\wsl.localhost` lief einmal in ein Zeitlimit, danach fehlte ein Skript |
+| Ein Wettlauf von Millisekunden, geprüft mit ganzen Szenarien | etwa 20 min für vier Versuche (dreimal `sound`, ein Gate) | Das Koppeln ist ein kleiner Teil von `sound`, davor und danach läuft jedes Mal alles andere. Richtig wäre: eine VM, nur dieser Teil, fünfzigmal hintereinander; besser noch ein Unit-Test, der die Signale in jeder Reihenfolge einspielt |
 | Warten im Vordergrund | Chat stand still | Claude wartete auf Läufe, statt Unabhängiges zu tun |
+
+**Testlücken aus der Prüfung von 2b (19.12.):** `hanging-restart` ruft `beize-hang-ends` von Hand
+auf und verkürzt die Wächterfrist auf 20 s; ungeprüft sind der Aufruf durch `systemd-shutdown` und
+ein guter Neustart mit laufendem Wächter. `lost_key` erzwingt die Wettläufe nicht: Antwort auf
+`RemoveDevice` vor dem Entfernen des Geräts, `AlreadyExists`, bluetoothd endet mitten im Koppeln, und `Pair` ohne Antwort (19.12. einmal
+im Gate: die Zeile blieb bei „Pairing…“; seitdem endet das Koppeln am Signal „Paired“, der Fall trat
+seither nicht wieder ein). In BlueZ vergisst `device_bonding_complete` (`device.c:7571`) die
+Anfrage, wenn das Gerät schon gekoppelt ist: nach einem Beleg ein Fall für Upstream.
 
 ## Zahlen (19.12., Rechner des Besitzers)
 
@@ -82,8 +91,8 @@ Punkt 2b war im Code weitgehend fertig; das Belegen dauerte danach über eine St
 - Die längsten: `desktop` 263 s, `greeter-start` 226 s, `sound` 220 s, `animations` 125 s.
   Untere Grenze heute: Installation 28 s + `desktop` 263 s = **291 s**. Die
   längsten zuerst zu starten brachte nichts (352 s vorher und nachher); warum, ist nicht untersucht.
-- CI je Push etwa 9,5 min. Geändert, Wirkung noch nicht gemessen: Bau startet neben `check`
-  (132 s), Kernel aus dem Cache (47 s).
+- CI je Push 8 min 46 s (19.12., Kernel dabei neu gebaut; der Push davor 10 min 54 s): der Bau läuft
+  jetzt neben `check`. Der Kernel-Cache (vorher 47 s je Push) wirkt ab dem Push danach.
 - Nicht gemessen: wie lange der Bau des Abbilds nach einer kleinen Änderung braucht, und wie viel
   eines langen Szenarios reines Warten ist. **Damit anfangen.**
 
