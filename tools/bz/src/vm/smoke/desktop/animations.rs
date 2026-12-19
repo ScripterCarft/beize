@@ -55,7 +55,9 @@ pub(in crate::vm::smoke) fn animations(paths: &Paths, installed: &Installed) -> 
     key_while_control_center_grows(&shell, &qmp, screen)?;
     ring_while_switching(&shell, &qmp)?;
     journal.passed = true;
-    Ok(())
+    drop(journal);
+    drop(shell);
+    machine.remove()
 }
 
 /// The dock starts the terminal, which does not run: with the shell's

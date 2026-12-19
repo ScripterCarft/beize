@@ -12,7 +12,7 @@
 //! Each boot's console goes to `build/work/logs/boot/`. A scenario's output
 //! is shown in one piece when it is done; when it fails, with the end of its
 //! last console. A failed scenario leaves its machine in `build/work` for
-//! `bz debug --machine <name>`.
+//! `bz debug --machine <name>`, until the next `bz smoke`.
 //!
 //! Here: the order of the scenarios and the installation they start from.
 //! The scenarios themselves, by theme: `trust` (Secure Boot and the TPM),
@@ -37,7 +37,7 @@ use super::console::{
     Answers, LAST_CONSOLE, RECOVERY_KEY_SAVED_PROMPT, SETUP_ANSWERS, SETUP_STARTS_OVER, SMOKE_USER,
     find_recovery_key,
 };
-use super::machine::{Machine, Room, clear_boot_logs, preemption_warning};
+use super::machine::{Machine, Room, clear_boot_logs, clear_machines, preemption_warning};
 use crate::paths::Paths;
 use crate::say;
 use crate::stamp::{self, Fingerprint, Stamp};
@@ -339,6 +339,7 @@ impl Scenario {
 pub fn smoke(paths: &Paths, quick: bool, only: &[String], repeat: usize) -> Result<()> {
     let only = chosen(only)?;
     clear_boot_logs(paths)?;
+    clear_machines(&paths.variant_work)?;
     let started = Instant::now();
     let waiting = VecDeque::from([Install]);
     let smoke = Smoke {

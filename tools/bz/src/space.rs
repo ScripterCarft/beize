@@ -1,13 +1,15 @@
 //! What bz keeps on disk: a working tree holds what the current state
 //! needs, so it does not grow with every upgrade (WSL's disk never shrinks
 //! by itself; docs/werkbank.md). At each build, sources no recipe names leave
-//! the cache, releases but each variant's newest leave `build/out`, and
+//! the cache, releases but each variant's newest leave `build/out`, logs of
+//! failed scenarios go after `FAILED_LOGS_STAY`, and
 //! Cargo's target directory starts over when the Rust toolchain changed or
 //! it outgrew `TARGET_BUDGET` – Cargo itself never lets go of what earlier
 //! builds left there (it reached 28 GB once, 25.10.).
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 
@@ -21,13 +23,23 @@ use crate::tree;
 /// over (a few minutes to build again): twice what a healthy tree holds.
 const TARGET_BUDGET: u64 = 10 << 30;
 
+/// How long the logs of failed scenarios stay: a rare failure is compared
+/// with the ones before it.
+const FAILED_LOGS_STAY: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
 /// Directories of the cache that are no source's (Cargo's crates, the
 /// buildroot's packages); `git` holds the sources' clones.
 const CACHE_DIRS: [&str; 3] = ["cargo", "buildroot-packages", "git"];
 
 /// Lets go of what no current build needs, and says how much.
 pub fn tidy(paths: &Paths) -> Result<()> {
-    let freed = cache(paths)? + releases(paths)? + target(paths)?;
+    let freed = cache(paths)?
+        + releases(paths)?
+        + target(paths)?
+        + older(
+            &paths.work.join("logs/failed"),
+            SystemTime::now() - FAILED_LOGS_STAY,
+        )?;
     if freed > 0 {
         say!(
             "  space: let go of {:.1} GiB no build needs any more",
@@ -58,6 +70,21 @@ fn cache(paths: &Paths) -> Result<u64> {
             if !kept && !wanted.contains(&path) {
                 freed += remove(&path)?;
             }
+        }
+    }
+    Ok(freed)
+}
+
+/// Removes what in `dir` was last written before `since`.
+fn older(dir: &Path, since: SystemTime) -> Result<u64> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Ok(0);
+    };
+    let mut freed = 0;
+    for entry in entries {
+        let entry = entry?;
+        if entry.metadata()?.modified()? < since {
+            freed += remove(&entry.path())?;
         }
     }
     Ok(freed)
@@ -137,6 +164,22 @@ fn size(path: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_is_older_goes() {
+        let dir = std::env::temp_dir().join(format!("bz-older-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let now = SystemTime::now();
+        for (name, age) in [("old", 100), ("new", 10)] {
+            let file = fs::File::create(dir.join(name)).unwrap();
+            file.set_modified(now - Duration::from_secs(age)).unwrap();
+        }
+        older(&dir, now - Duration::from_secs(50)).unwrap();
+        assert!(!dir.join("old").exists());
+        assert!(dir.join("new").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_tree_weighs_its_files() {

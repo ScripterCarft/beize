@@ -510,6 +510,26 @@ pub(super) fn clear_boot_logs(paths: &Paths) -> Result<()> {
     Ok(())
 }
 
+/// Removes the machines failed or interrupted scenarios left in `work`
+/// (some 450 MB each), not the installation `--only` starts from.
+pub(super) fn clear_machines(work: &Path) -> Result<()> {
+    let Ok(entries) = fs::read_dir(work) else {
+        return Ok(());
+    };
+    for entry in entries {
+        let file = entry?.file_name();
+        let Some(name) = file.to_str().and_then(|f| f.strip_suffix(".img")) else {
+            continue;
+        };
+        if name.starts_with("smoke-") {
+            for part in [".img", "-vars.fd", "-vars.qmp", "-tpm"] {
+                tree::remove(&work.join(format!("{name}{part}")))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Applies `virt-fw-vars` options to a machine's firmware variables in place.
 pub(super) fn edit_firmware(machine: &Machine, options: &[&str]) -> Result<()> {
     let edited = machine.vars.with_extension("edited");
@@ -691,7 +711,31 @@ fn kvm_available() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Room, without_preemption};
+    use std::fs;
+
+    use super::{Room, clear_machines, without_preemption};
+
+    #[test]
+    fn what_a_red_run_left_goes_and_the_installation_stays() {
+        let work = std::env::temp_dir().join(format!("bz-machines-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&work);
+        for machine in ["smoke", "smoke-sound", "run"] {
+            fs::create_dir_all(work.join(format!("{machine}-tpm"))).unwrap();
+            for part in [".img", "-vars.fd", "-vars.qmp"] {
+                fs::write(work.join(format!("{machine}{part}")), "").unwrap();
+            }
+        }
+        clear_machines(&work).unwrap();
+        let mut left: Vec<_> = fs::read_dir(&work)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        let parts = ["-tpm", "-vars.fd", "-vars.qmp", ".img"];
+        let stay = ["run", "smoke"].map(|m| parts.map(|p| format!("{m}{p}")));
+        assert_eq!(left, stay.concat());
+        fs::remove_dir_all(&work).unwrap();
+    }
 
     #[test]
     fn as_many_vms_as_the_host_holds() {
