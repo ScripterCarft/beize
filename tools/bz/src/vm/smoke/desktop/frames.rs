@@ -38,6 +38,8 @@ pub(super) fn frames(shell: &Shell) -> Result<()> {
              last said: {said:?}"
         );
     };
+    // First which frames did not show: lost ones are missing in the count too.
+    presentation(shell)?;
     // A pause of the VM's ends a run and starts another: all of
     // them since, summed.
     let frames: u32 = lines
@@ -51,7 +53,6 @@ pub(super) fn frames(shell: &Shell) -> Result<()> {
         "the compositor counted {frames} frames of the client's 120: {pacing}"
     );
     say!("  ok: the compositor measured the client's frames: {pacing}");
-    presentation(shell)?;
     // Its window would go by itself later, in the middle of another check.
     shell.capture("systemctl --user stop beize-testclient-frames")?;
     fifo(shell)?;

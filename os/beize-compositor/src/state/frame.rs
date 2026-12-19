@@ -28,6 +28,25 @@ pub(super) fn lift(fifo: Vec<(Barrier, Option<Client>)>) -> Vec<Client> {
         .collect()
 }
 
+/// On a surface: whether it had content when the last frame was drawn, shown
+/// in it or not. A window's first commit has none yet, nor one unmapped.
+#[derive(Default)]
+struct Considered(std::cell::Cell<bool>);
+
+/// Whether a surface the last frame did not show waits for the one to come
+/// instead of counting as hidden: its content is newer than that frame.
+/// Without content no frame will show it, and it waits for none.
+fn awaits_its_frame(to_come: bool, content: bool, considered: bool) -> bool {
+    to_come && content && !considered
+}
+
+fn has_content(states: &SurfaceData) -> bool {
+    states
+        .data_map
+        .get::<smithay::backend::renderer::utils::RendererSurfaceStateUserData>()
+        .is_some_and(|state| state.lock().is_ok_and(|state| state.buffer().is_some()))
+}
+
 /// What a call of `frame_done` gives the surfaces the screen does not show.
 #[derive(Debug, PartialEq, Eq)]
 struct Turn {
@@ -799,6 +818,10 @@ impl State {
         let mut fifo = Vec::new();
         let mut hidden = Vec::new();
         self.each_surface(|surface, states| {
+            states.data_map.insert_if_missing(Considered::default);
+            if let Some(considered) = states.data_map.get::<Considered>() {
+                considered.0.set(has_content(states));
+            }
             if shown.element_was_presented(surface) {
                 let mut attributes = states.cached_state.get::<SurfaceAttributes>();
                 callbacks.append(&mut attributes.current().frame_callbacks);
@@ -976,7 +999,9 @@ impl State {
     /// commit calls this, and each call lifted them all (19.12.). Lifted
     /// here against the last frame, a window's first commit counted as
     /// hidden – not in that frame yet – and its next replaced it unseen
-    /// (25.10.).
+    /// (25.10.). "Frame done" did the same when its second came in those
+    /// milliseconds (19.12.): it waits for the frame to come
+    /// (`awaits_its_frame`).
     pub(super) fn frame_done(&mut self, time: Option<Duration>) {
         let Some(output) = self.output.clone() else {
             return;
@@ -991,6 +1016,7 @@ impl State {
             self.hidden_done = Some(time);
         }
         let drawn = shows.then_some(&self.drawn);
+        let to_come = shows && self.redraw && self.session.is_active();
         let msec = time.as_millis() as u32;
         let mut fifo = Vec::new();
         let mut withheld = false;
@@ -1000,7 +1026,13 @@ impl State {
             }
             let mut attributes = states.cached_state.get::<SurfaceAttributes>();
             let waiting = &mut attributes.current().frame_callbacks;
-            if callbacks {
+            let considered = states.data_map.get::<Considered>();
+            let new = awaits_its_frame(
+                to_come,
+                has_content(states),
+                considered.is_some_and(|c| c.0.get()),
+            );
+            if callbacks && !new {
                 for callback in waiting.drain(..) {
                     callback.done(msec);
                 }
@@ -1082,6 +1114,16 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A new window lost its first frame in 10 of 600 starts; one without
+    /// content, held back as well, heard nothing while another one moved.
+    #[test]
+    fn only_new_content_waits_for_the_frame_to_come() {
+        assert!(awaits_its_frame(true, true, false), "a window just mapped");
+        assert!(!awaits_its_frame(true, true, true), "a hidden window");
+        assert!(!awaits_its_frame(true, false, false), "no content yet");
+        assert!(!awaits_its_frame(false, true, false), "no frame to come");
+    }
 
     /// A FIFO client drew 7 frames in 3 s with the screen off, as each call
     /// lifted its barrier (the gate of 19.12.).
