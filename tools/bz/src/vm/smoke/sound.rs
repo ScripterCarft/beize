@@ -1033,7 +1033,9 @@ fn supervision_timeout(shell: &Shell) -> Result<()> {
 /// pairs it anew, with the usual question, and it is connected again; no
 /// "Couldn't Connect" in between. btvirt pairs by itself when the other
 /// side has no key at all, so Beize's stored key is changed instead, with
-/// bluetoothd stopped; the other side's agent comes again after it.
+/// bluetoothd stopped – and masked meanwhile: anyone asking for BlueZ on the
+/// bus starts it, which cancels the stop –; the other side's agent comes
+/// again after it.
 fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     const ANEW: &str = "Bluetooth: pairing beize anew, it lost Beize's key";
     // btvirt's controllers always give 000000 (`btdev.c`).
@@ -1060,15 +1062,16 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
          ours=$(busctl get-property org.bluez {OURS} org.bluez.Adapter1 Address | cut -d '\"' -f 2); \
          theirs=$(busctl get-property org.bluez $d org.bluez.Device1 Address | cut -d '\"' -f 2); \
          systemctl --user stop {PEER_UNIT}; systemctl --user reset-failed {PEER_UNIT} 2>/dev/null; \
-         run0 sh -c \"systemctl stop bluetooth && sed -i '/^\\[LinkKey\\]/,/^\\[/ \
+         run0 sh -c \"systemctl mask --runtime --quiet bluetooth && systemctl stop bluetooth && sed -i '/^\\[LinkKey\\]/,/^\\[/ \
          s/^Key=.*/Key=00112233445566778899AABBCCDDEEFF/' /var/lib/bluetooth/$ours/$theirs/info \
-         && systemctl start bluetooth\" && \
+         && grep -q '^Key=00112233445566778899AABBCCDDEEFF' /var/lib/bluetooth/$ours/$theirs/info \
+         && systemctl unmask --runtime --quiet bluetooth && systemctl start bluetooth\" && {{ \
          for i in $(seq 100); do busctl get-property org.bluez {THEIRS} org.bluez.Adapter1 Powered \
          2>/dev/null | grep -q true && break; sleep 0.2; done; \
          systemd-run --user --quiet --unit={PEER_UNIT} {PEER} {THEIRS}; \
          for i in $(seq 300); do [ $(journalctl --user -b -u {PEER_UNIT} -o cat \
          | grep -c '^BEIZE-PEER ready') -gt {readies} ] && break; sleep 0.2; done; \
-         echo FORGOTTEN"
+         echo FORGOTTEN; }}"
     ))?;
     ensure!(
         lines.iter().any(|l| l == "FORGOTTEN"),

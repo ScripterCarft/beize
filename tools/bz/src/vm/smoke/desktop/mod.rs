@@ -915,7 +915,7 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
     // login and plug it in after, and to mount the test medium.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 3]),
+        &Answers::passwords(&[SMOKE_PASSWORD; 4]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
