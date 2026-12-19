@@ -22,6 +22,7 @@
 use std::collections::VecDeque;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -43,6 +44,7 @@ use crate::{layout, secureboot, tree, util};
 
 mod access;
 mod desktop;
+mod hangs;
 mod integrity;
 mod radio;
 mod sound;
@@ -53,6 +55,7 @@ mod updates;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Scenario {
     InterruptedUpdate,
+    HangingRestart,
     KeyNotConfirmed,
     Install,
     ChangedBoot,
@@ -83,21 +86,22 @@ use Scenario::*;
 /// What runs once [`Install`] is done – it runs alone, as its second boot
 /// is the one held to the time budget, and work beside it (building an
 /// image takes every CPU) would measure the host. Then the longest first,
-/// so they finish together; the update first of all, since it builds the
-/// release the broken update waits for. Those that start from a copy of
+/// so they finish together (the durations are in every run's summary); the
+/// update before the broken one, which waits for the release it builds. Those that start from a copy of
 /// the installation only if it passed, and only those that
 /// [`Scenario::applies`] to the variant.
-const AFTER_INSTALL: [Scenario; 21] = [
-    Update,
-    InterruptedUpdate,
-    KeyNotConfirmed,
-    OwnerKeys,
-    BrokenUpdate,
+const AFTER_INSTALL: [Scenario; 22] = [
     Desktop,
-    DesktopMenus,
     GreeterStart,
-    Animations,
     Sound,
+    Animations,
+    Update,
+    HangingRestart,
+    DesktopMenus,
+    BrokenUpdate,
+    InterruptedUpdate,
+    OwnerKeys,
+    KeyNotConfirmed,
     OtherTpm,
     ForeignDb,
     Privileges,
@@ -118,6 +122,9 @@ impl Scenario {
     fn title(self) -> &'static str {
         match self {
             Install => "Install, first boot (setup, recovery key) and second boot",
+            HangingRestart => {
+                "A restart that hangs ends by itself: the kernel panics and leaves its log, or the watchdog ends it"
+            }
             InterruptedUpdate => "An update cut short by a power failure installs when tried again",
             KeyNotConfirmed => {
                 "A first start cut short at the recovery key shows a new one, and only that opens"
@@ -233,6 +240,7 @@ impl Scenario {
             ControlCenter => desktop::control_center_pictures(paths, smoke.installed()?),
             Animations => desktop::animations(paths, smoke.installed()?),
             Sound => sound::sound(paths, smoke.installed()?),
+            HangingRestart => hangs::hanging_restart(paths, smoke.installed()?),
             InterruptedUpdate => {
                 updates::interrupted_update(paths, smoke.installed()?, smoke.next_release()?)
             }
@@ -398,7 +406,7 @@ impl Smoke<'_> {
                 if let Err(error) = &result {
                     if let Some(log) = LAST_CONSOLE.with_borrow(Clone::clone) {
                         util::print_tail(&log);
-                        keep_failed(&log);
+                        keep_failed(&log, &format!("{error:#}"));
                     }
                     say!("  FAILED: {error:#}");
                 }
@@ -593,8 +601,10 @@ fn install(paths: &Paths) -> Result<Installed> {
 /// Keeps the whole console of a failed scenario, with its journals, in
 /// `logs/failed/` next to the boot logs: the next `bz smoke` empties
 /// those, and a rare failure is worth all of it (16.12.: a tail of 40
-/// lines hid the cause).
-fn keep_failed(log: &std::path::Path) {
+/// lines hid the cause). On top, why it failed and what was tested: without
+/// them 50 kept logs could not be told apart, a check proven red on purpose
+/// from a real failure (durchsicht-2026-12, B8).
+fn keep_failed(log: &std::path::Path, error: &str) {
     let Some(logs) = log.parent().and_then(std::path::Path::parent) else {
         return;
     };
@@ -606,8 +616,22 @@ fn keep_failed(log: &std::path::Path) {
         .file_name()
         .map_or_else(Default::default, |n| n.to_string_lossy().into_owned());
     let to = kept.join(format!("{since}-{name}"));
-    match std::fs::create_dir_all(&kept).and_then(|()| std::fs::copy(log, &to)) {
-        Ok(_) => say!("  kept: {}", to.display()),
+    let state = util::output(Command::new("git").args([
+        "describe",
+        "--always",
+        "--dirty=, with changes not committed",
+    ]))
+    .unwrap_or_else(|e| format!("unknown state: {e:#}"));
+    let whole = std::fs::read(log).map(|console| {
+        let mut whole = format!("FAILED: {error}\ntested: {}\n\n", state.trim()).into_bytes();
+        whole.extend(console);
+        whole
+    });
+    match std::fs::create_dir_all(&kept)
+        .and(whole)
+        .and_then(|whole| std::fs::write(&to, whole))
+    {
+        Ok(()) => say!("  kept: {}", to.display()),
         Err(e) => say!("  keeping {}: {e}", log.display()),
     }
 }

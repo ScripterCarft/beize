@@ -18,6 +18,9 @@ Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
+# systemd gives a oneshot no limit: one that hangs would hold up the start, or
+# the shutdown, for good.
+TimeoutStartSec=90
 RemainAfterExit=yes
 ExecStart=/usr/lib/systemd/systemd-sysupdate --no-pager vacuum
 # Only once the slots are clear; if vacuum fails, the next start tries again.

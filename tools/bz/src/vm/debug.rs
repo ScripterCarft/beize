@@ -240,6 +240,17 @@ impl Shell {
         self.session.power_off_within(grace)
     }
 
+    /// Types `command` without waiting for it.
+    pub(super) fn begin(&self, command: &str) {
+        self.session.type_line(command);
+    }
+
+    /// As `ends`, with every line the console showed.
+    pub(super) fn ends_saying(self, command: &str, grace: Duration) -> Result<(bool, Vec<String>)> {
+        self.session.type_line(command);
+        self.session.last_words(grace)
+    }
+
     /// Logs the console out, then does `then`, which ends the machine from
     /// outside it (a click); returns whether it did within `grace`.
     pub(super) fn leaves_then(

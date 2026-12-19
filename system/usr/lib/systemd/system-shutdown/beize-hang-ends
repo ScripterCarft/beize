@@ -1,0 +1,16 @@
+#!/usr/bin/bash
+# Once file systems are unmounted or read-only, a kernel that hangs on the way
+# down – a driver waiting for its device for good – panics: it leaves its log
+# in an EFI variable (pstore, collected by systemd-pstore at the next start)
+# and restarts after 10 s (panic=10), instead of a black screen until someone
+# holds the power button (0.5.142 and 0.5.145 on the owner's PC). Also when
+# switching off, for which systemd sets no hardware watchdog. Only here: while
+# the system is used, a task waiting for a slow stick is no reason to panic.
+# 60 s: the last sync may take 30.
+for setting in hung_task_timeout_secs=60 hung_task_panic=1 softlockup_panic=1 hardlockup_panic=1; do
+  file=/proc/sys/kernel/${setting%=*}
+  # Without a hardware counter (a VM) there is no hard lockup detector.
+  if [ -e "$file" ]; then
+    echo "${setting#*=}" >"$file" 2>/dev/console
+  fi
+done

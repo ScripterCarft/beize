@@ -11,6 +11,9 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+# systemd gives a oneshot no limit: one that hangs would hold up the start, or
+# the shutdown, for good.
+TimeoutStartSec=90
 ExecStart=/usr/lib/beize/beize-tpm keymap save
 # Sandbox (images/security.toml): it writes one EFI variable, whose file
 # efivarfs marks immutable (hence CAP_LINUX_IMMUTABLE).

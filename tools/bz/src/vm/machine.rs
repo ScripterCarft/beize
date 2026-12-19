@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -52,6 +53,10 @@ pub(super) struct Machine {
     /// A USB stick plugged in (a raw disk image), as the owner brings an
     /// update to a computer without another one to serve it (ADR 0020).
     pub(super) usb_stick: Option<PathBuf>,
+    /// A USB disk that can stop answering (`console::stick_disk`), and the
+    /// chipset's watchdog able to restart the machine, as on a PC (QEMU
+    /// straps it off): for a restart that hangs.
+    pub(super) stuck_disk: Option<PathBuf>,
     /// Beize's test programs (`test_medium`), read-only: in the guest
     /// `/dev/disk/by-id/virtio-beize-test`. Never part of the image.
     pub(super) test_medium: Option<PathBuf>,
@@ -93,6 +98,7 @@ impl Machine {
             logs: boot_logs(paths),
             unsigned_module: paths.out.join("unsigned-module.ko"),
             usb_stick: None,
+            stuck_disk: None,
             test_medium: None,
             tablet: false,
             sound: false,
@@ -333,19 +339,25 @@ fn enrolled_certificates(firmware: &str) -> Vec<(String, String)> {
     found
 }
 
-/// Creates an empty TPM state directory; swtpm initialises a factory-new TPM in it.
 /// Where packages install programs that only test Beize (`[files] build`).
 const TEST_PROGRAMS: &str = "usr/lib/beize/test";
 
 /// An EROFS image of the test programs the packages installed into the
 /// sysroot, or None if there are none. It goes into the VM beside the disk
-/// (`Machine::test_medium`), so the image itself carries no test code.
+/// (`Machine::test_medium`), so the image itself carries no test code. Made
+/// once a run: the scenarios beside each other share it, and one that made
+/// it anew took it from a VM about to open it.
 pub(super) fn test_medium(paths: &Paths) -> Result<Option<PathBuf>> {
     let programs = paths.sysroot.join(TEST_PROGRAMS);
     if !programs.is_dir() {
         return Ok(None);
     }
+    static MADE: Mutex<bool> = Mutex::new(false);
+    let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
     let medium = paths.variant_work.join("test-medium.erofs");
+    if *made {
+        return Ok(Some(medium));
+    }
     let _ = fs::remove_file(&medium);
     util::run(
         Command::new("mkfs.erofs")
@@ -355,9 +367,11 @@ pub(super) fn test_medium(paths: &Paths) -> Result<Option<PathBuf>> {
             .arg(&medium)
             .arg(&programs),
     )?;
+    *made = true;
     Ok(Some(medium))
 }
 
+/// Creates an empty TPM state directory; swtpm initialises a factory-new TPM in it.
 pub(super) fn new_tpm(dir: &Path) -> Result<()> {
     tree::recreate(dir)?;
     Ok(())
@@ -559,6 +573,16 @@ pub(super) fn qemu(machine: &Machine, tpm: &Swtpm) -> Result<Command> {
                 stick.display()
             ))
             .args(["-device", "usb-storage,bus=xhci.0,drive=stick"]);
+    }
+    if let Some(disk) = &machine.stuck_disk {
+        cmd.args(["-global", "ICH9-LPC.noreboot=false"])
+            .args(["-device", "qemu-xhci,id=xhci,addr=0x10"])
+            .arg("-drive")
+            .arg(format!(
+                "if=none,id=stuck,format=raw,file=blkdebug::{}",
+                disk.display()
+            ))
+            .args(["-device", "usb-storage,bus=xhci.0,drive=stuck"]);
     }
     if let Some(medium) = &machine.test_medium {
         // On a slot of its own, like the stick.

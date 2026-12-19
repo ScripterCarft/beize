@@ -79,8 +79,23 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
 - **Panik und Absturz von PID 1 starten neu** (`panic=10 systemd.crash_action=reboot` in der
   Kernelzeile): Sonst stünde ein Start auf Probe still, und systemd-boot käme nie zur vorigen
   Version. 10 s wie systemds Wartezeit nach einem Absturz; die Meldung steht so lange auf dem
-  Schirm (`DRM_PANIC`). Ein Hänger ohne Panik braucht einen Hardware-Watchdog
-  (`RuntimeWatchdogSec=`, `iTCO_wdt`): erst nach dem Messbau, ob der Chipsatz ihn zulässt.
+  Schirm (`DRM_PANIC`). Ein Hänger ohne Panik **während des Betriebs** braucht
+  `RuntimeWatchdogSec=`: erst nach dem Messbau, ob der Chipsatz ihn zulässt.
+- **Ein Neustart, der hängt, endet von selbst** (19.12.; zweimal stand der PC des Besitzers
+  schwarz, bis er ihn hart ausschaltete). Drei Netze hintereinander, jedes im Smoke
+  `hanging-restart` geprüft:
+  1. `system-shutdown/beize-hang-ends`: sind die Dateisysteme ausgehängt, wird ein Kernel, in
+     dem eine Aufgabe 60 s steht (oder eine CPU), zur Panik; die startet nach 10 s neu. Gilt
+     auch fürs Ausschalten. Warten auf eine Platte zählt nicht (`blk_io_schedule`): das fängt
+     nur 3. Im Betrieb bleibt das aus: dort darf eine Aufgabe auf einen
+     langsamen Stick warten.
+  2. Die Panik hinterlässt ihr Protokoll in einer EFI-Variable (`efi_pstore`), der nächste
+     Start legt es nach `/var/lib/systemd/pstore`.
+  3. Der Wächter des Chipsatzes (`iTCO_wdt`, `RebootWatchdogSec=5min`) für alles andere. Er
+     zählt nur mit `watchdog.stop_on_reboot=0` weiter: sonst hält der Treiber ihn an, bevor
+     das erste Gerät heruntergefahren wird (`iTCO_wdt.c`, `watchdog_stop_on_reboot`). Nur für
+     Neustarts, systemd setzt ihn beim Ausschalten nicht. 5 min: so lange darf
+     `systemd-shutdown` schlimmstenfalls ohne Ping brauchen (30 + 90 + 90 s).
 - **Ein kaputtes `/usr` scheitert sofort:** Für `usrhash=` verknüpft systemds
   veritysetup-Generator `/dev/mapper/usr` nicht mit seinem Dienst (anders als für
   veritytab-Einträge); scheiterte das Einrichten, wartete die initrd trotzdem 90 s. Ein

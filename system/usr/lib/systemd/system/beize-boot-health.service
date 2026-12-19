@@ -7,6 +7,9 @@ Before=boot-complete.target
 
 [Service]
 Type=oneshot
+# systemd gives a oneshot no limit: one that hangs would hold up the start, or
+# the shutdown, for good.
+TimeoutStartSec=90
 RemainAfterExit=yes
 ExecStart=/usr/lib/beize/boot-health
 SyslogIdentifier=beize-boot-health

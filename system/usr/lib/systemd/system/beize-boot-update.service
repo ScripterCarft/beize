@@ -18,6 +18,9 @@ Before=shutdown.target
 
 [Service]
 Type=oneshot
+# systemd gives a oneshot no limit: one that hangs would hold up the start, or
+# the shutdown, for good.
+TimeoutStartSec=90
 RemainAfterExit=yes
 ExecStart=bootctl --variables=no --graceful update
 ExecStart=/usr/lib/beize/loader-conf

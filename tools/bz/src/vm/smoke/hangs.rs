@@ -1,0 +1,116 @@
+//! Restarts that hang in the kernel (ADR 0020): on the owner's PC one stood
+//! still with a black screen until the power button was held (15.12. and
+//! 19.12.2026), as the driver of the hardware watchdog had stopped it.
+
+use std::fs;
+use std::time::Duration;
+
+use anyhow::{Result, ensure};
+
+use super::Installed;
+use crate::layout::MIB;
+use crate::paths::Paths;
+use crate::say;
+use crate::vm::console::{self, Answers};
+use crate::vm::debug::Shell;
+use crate::vm::run::DEBUG_CONSOLE_CREDENTIALS;
+
+/// What the kernel says when it restarts the computer itself.
+const RESTARTS: &str = "reboot: Restarting system";
+const PANIC: &str = "Kernel panic";
+
+/// Both ways a restart that hangs ends by itself:
+///
+/// - A task that waits for good, once `system-shutdown/beize-hang-ends` has
+///   run: the kernel panics, its log is there at the next start.
+/// - The kernel waits for a disk that never answers, shutting its devices
+///   down: the chipset's watchdog restarts the computer – it does so only
+///   with `watchdog.stop_on_reboot=0`.
+///
+/// With shorter times than Beize's, or the test would take minutes.
+pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()> {
+    let mut machine = installed.machine.copy_as(paths, "smoke-hanging-restart")?;
+    let disk = paths.variant_work.join("smoke-stuck-disk.img");
+    fs::File::create(&disk)?.set_len(64 * MIB)?;
+    machine.stuck_disk = Some(disk.clone());
+    let boot = || {
+        Shell::boot(
+            &machine,
+            &Answers::none(),
+            &DEBUG_CONSOLE_CREDENTIALS,
+            false,
+        )
+    };
+
+    let shell = boot()?;
+    let settings = "cd /proc/sys/kernel && echo BEIZE-HANG $(cat hung_task_timeout_secs \
+                    hung_task_panic softlockup_panic)";
+    let (_, before) = shell.capture(settings)?;
+    ensure!(
+        before.iter().any(|l| l == "BEIZE-HANG 120 0 0"),
+        "while the system is used, a task that waits must not panic the kernel: {before:?}"
+    );
+    let (_, after) = shell.capture(&format!(
+        "/usr/lib/systemd/system-shutdown/beize-hang-ends reboot; {settings}"
+    ))?;
+    ensure!(
+        after.iter().any(|l| l == "BEIZE-HANG 60 1 1"),
+        "on the way down, a kernel that hangs should panic: {after:?}"
+    );
+    // A task waiting for pages to be written to a suspended device waits for
+    // good. (Not one waiting for its own read or flush: block I/O is kept
+    // out of the hung task detector, `blk_io_schedule`, `blk_wait_io`.)
+    let (ended, said) = shell.ends_saying(
+        "echo 5 > /proc/sys/kernel/hung_task_timeout_secs; \
+         dmsetup create stuck --table '0 2048 linear /dev/sda 0' && dmsetup suspend --nolockfs stuck && \
+         dd if=/dev/zero of=/dev/mapper/stuck bs=4096 count=1 conv=fsync",
+        Duration::from_secs(60),
+    )?;
+    ensure!(
+        ended && said.iter().any(|l| l.contains(PANIC)),
+        "a task that hung on the way down did not restart the computer (ended: {ended})"
+    );
+
+    let shell = boot()?;
+    let (_, lines) = shell.capture(
+        "grep -rlF 'hung_task: blocked tasks' /var/lib/systemd/pstore | sed 's/^/BEIZE-TRACE /'",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l.starts_with("BEIZE-TRACE /")),
+        "the next start has no log of the kernel that hung: {lines:?}"
+    );
+    say!("  ok: a kernel that hangs on the way down panics, restarts and leaves its log");
+
+    let (_, lines) = shell.capture(
+        "echo 'temporary write back' | tee /sys/class/scsi_disk/*/cache_type; \
+         busctl set-property org.freedesktop.systemd1 /org/freedesktop/systemd1 \
+         org.freedesktop.systemd1.Manager RebootWatchdogUSec t 20000000; \
+         echo BEIZE-WATCHDOG $(journalctl -b -k -o cat | grep -c 'iTCO_wdt.*: initialized') \
+         $(ls /dev/watchdog0) $(systemctl show -P RebootWatchdogUSec) \
+         $(cat /sys/class/scsi_disk/*/cache_type)",
+    )?;
+    ensure!(
+        lines
+            .iter()
+            .any(|l| l == "BEIZE-WATCHDOG 1 /dev/watchdog0 20s write back"),
+        "no watchdog of the chipset's, or no disk to flush: {lines:?}"
+    );
+    let stuck = console::stick_disk(&machine.qmp())?;
+    shell.begin("exec systemctl reboot");
+    // The TCO timer restarts the computer when it ran out twice.
+    let fired = stuck.watchdog_fires(Duration::from_secs(90))?;
+    let (_, said) = shell.ends_saying("", Duration::ZERO)?;
+    ensure!(
+        !said
+            .iter()
+            .any(|l| l.contains(RESTARTS) || l.contains(PANIC)),
+        "the restart did not hang at the disk: nothing was tested"
+    );
+    ensure!(
+        fired,
+        "a restart that hung in the kernel stayed so: the watchdog did not end it"
+    );
+    say!("  ok: the chipset's watchdog ended a restart that hung while devices were shut down");
+    fs::remove_file(&disk)?;
+    machine.remove()
+}

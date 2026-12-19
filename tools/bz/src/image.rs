@@ -101,7 +101,11 @@ pub enum Target {
 /// even one placed there later (ADR 0018). A kernel panic, or PID 1's
 /// crash, restarts after 10 s – systemd's wait after a crash – instead of
 /// standing still: a new version on trial gets to the previous one that way
-/// (ADR 0020). The last `console=` becomes
+/// (ADR 0020). The hardware watchdog keeps counting through a restart
+/// (`watchdog.stop_on_reboot=0`): systemd leaves it running for the rest of
+/// the shutdown on purpose, but iTCO_wdt asks the kernel to stop it before
+/// the first device is shut down, so a driver that hung there hung for good
+/// (0.5.142 and 0.5.145 on the owner's PC). The last `console=` becomes
 /// /dev/console; kernel messages go to every one named.
 ///
 /// In the VM the console is a serial port, which cannot tell its size: PID 1
@@ -114,7 +118,7 @@ fn kernel_cmdline(root_hash: &str, target: Target) -> String {
     let common = format!(
         "usrhash={root_hash} mount.usr=/dev/mapper/usr mount.usrfstype=erofs \
          mount.usrflags=ro,nosuid,nodev rw rootflags=nosuid,nodev loglevel=4 \
-         panic=10 systemd.crash_action=reboot"
+         panic=10 systemd.crash_action=reboot watchdog.stop_on_reboot=0"
     );
     match target {
         Target::Vm => format!(
@@ -533,6 +537,8 @@ mod tests {
             w
         };
         assert_eq!(strip(words(&vm)), strip(words(&hardware)));
+        // A restart that hangs in the kernel ends by the watchdog.
+        assert!(words(&hardware).contains(&"watchdog.stop_on_reboot=0".to_owned()));
         // The last console= is /dev/console: the serial port in the VM; on
         // hardware the screen alone.
         fn consoles(line: &str) -> Vec<&str> {

@@ -500,6 +500,40 @@ impl Tablet {
     }
 }
 
+/// From now on `Machine::stuck_disk` never finishes a flush: QEMU holds it.
+pub(super) fn stick_disk(socket: &Path) -> Result<StuckMachine> {
+    let mut control = Keyboard::connect(socket)?;
+    control.execute(
+        r#"{"execute": "human-monitor-command", "arguments": {"command-line": "qemu-io stuck \"break flush_to_os held\""}}"#,
+    )?;
+    Ok(StuckMachine(control))
+}
+
+/// A machine whose disk no longer answers.
+pub(super) struct StuckMachine(Keyboard);
+
+impl StuckMachine {
+    /// Whether the machine's watchdog restarts it within `grace`, as QEMU
+    /// says. QEMU itself cannot end then (`-no-reboot`): it waits for the
+    /// disk, too.
+    pub(super) fn watchdog_fires(mut self, grace: Duration) -> Result<bool> {
+        let deadline = Instant::now() + grace;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(false);
+            }
+            self.0.commands.set_read_timeout(Some(left))?;
+            match self.0.reply() {
+                Ok(event) if event.contains(r#""WATCHDOG""#) => return Ok(true),
+                Ok(_) => {}
+                // Nothing said until the deadline, or QEMU ended.
+                Err(_) => return Ok(false),
+            }
+        }
+    }
+}
+
 /// The keyboard (and mouse) of a running machine, through QEMU's control
 /// socket (QMP).
 struct Keyboard {
@@ -753,6 +787,12 @@ impl Session {
     /// whether the guest powered off by itself.
     pub(super) fn power_off_within(self, grace: Duration) -> Result<bool> {
         Ok(self.finish(grace)?.0)
+    }
+
+    /// As `power_off_within`, with every line its console showed.
+    pub(super) fn last_words(self, grace: Duration) -> Result<(bool, Vec<String>)> {
+        let (ended, seen) = self.finish(grace)?;
+        Ok((ended, seen.console))
     }
 
     fn stop(&mut self) {

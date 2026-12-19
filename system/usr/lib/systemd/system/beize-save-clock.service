@@ -5,6 +5,9 @@ After=ntpd-rs.service
 
 [Service]
 Type=oneshot
+# systemd gives a oneshot no limit: one that hangs would hold up the start, or
+# the shutdown, for good.
+TimeoutStartSec=90
 ExecStart=/usr/lib/beize/save-clock
 # Sandbox (images/security.toml): it asks timedated and touches one file.
 ProtectSystem=strict
