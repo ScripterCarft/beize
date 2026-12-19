@@ -46,6 +46,8 @@ impl State {
         if let Some(gpu) = &mut self.gpu {
             gpu.pause();
         }
+        // What waits for a frame that comes no more.
+        self.frame_done_later();
     }
 
     /// Takes the GPU and the screen, and offers the screen to clients.
@@ -66,6 +68,8 @@ impl State {
         };
         self.handle
             .insert_source(events, |event, metadata, state| match event {
+                // One of a screen that went says nothing of this one's frame.
+                DrmEvent::VBlank(crtc) if !state.gpu.as_ref().is_some_and(|g| g.is_on(crtc)) => {}
                 DrmEvent::VBlank(crtc) => {
                     state.flip_came(crtc);
                     let sequence = metadata.as_ref().map_or(0, |m| m.sequence);

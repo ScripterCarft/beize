@@ -40,6 +40,7 @@
 
 ```sh
 ./bz check · ./bz gate · ./bz smoke [--quick] [--only desktop] · ./bz build
+./bz smoke --only desktop --part frames    # nur, wann Bilder erscheinen: ~107 s statt ~180 s nach einer Änderung
 ./bz smoke --only bluetooth --repeat 10    # was vom Zufall abhängt, N-mal in derselben VM
 ./bz smoke --only hanging-restart --trace 'tco_*'   # QEMUs Ereignisse ins .qemu.log
 ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
@@ -72,6 +73,12 @@ ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
 - **Das Gate fährt immer alles.** Eine Auswahl nach geänderten Pfaden ist durchgerechnet (19.12., 322
   Commits): im Median nicht schneller, weil das längste betroffene Szenario die Dauer bestimmt; und
   Zufallsfehler zeigen sich nur, wenn alles läuft.
+- **Kein Compositor-Test ohne VM** (gemessen 19.12.): Bauen 45 s, Installation und Anmeldung 47 s, die
+  Bildprüfung selbst 8,5 s. Ohne VM fehlt ein Bildschirm (WSLs Kernel hat kein `vkms`); ein nachgebauter
+  prüfte den Nachbau, nicht den Weg über KMS, in dem die Fehler lagen. Dafür gibt es `--part`.
+- **Keine Messung am alten Stand:** `smoke`, `run`, `debug` und `gate` bauen immer zuerst. Das Gate
+  merkt sich den Stand vom Anfang; was sich währenddessen ändert, lehnt der Push-Haken ab. Nur
+  `bz debug --machine smoke-…` zeigt einen alten Stand, und sagt es.
 - **Messbau für den Test-PC:** `ci/measure.sh start 0.5.N` (Zweig von `main` mit
   `hw-test.sh` und `kernel/measure` des letzten) → `hw-test.sh` auf das kürzen, was dieser Bau
   misst, Messzeilen `MEASURE 0.5.N` einbauen → `ci/measure.sh finish` (Tag, Bau, Smoke,

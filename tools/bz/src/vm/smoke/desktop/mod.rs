@@ -73,12 +73,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 
-use super::Installed;
 use super::access::{
     GUEST_NAME_PROMPT, GUEST_PASSWORD, GUEST_PASSWORD_AGAIN_PROMPT, GUEST_PASSWORD_PROMPT,
     OWN_PASSWORD_PROMPT,
 };
 use super::sound::{JOURNAL_HERE, wait_for_login_status};
+use super::{DesktopPart, Installed};
 use crate::paths::Paths;
 use crate::say;
 use crate::vm::console::{
@@ -534,7 +534,12 @@ pub(super) fn desktop_crash(paths: &Paths, installed: &Installed) -> Result<()> 
 }
 
 /// The desktop's windows, and the desktop at rest after all of it.
-pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
+/// With `part`, only that after signing in.
+pub(super) fn desktop(
+    paths: &Paths,
+    installed: &Installed,
+    part: Option<DesktopPart>,
+) -> Result<()> {
     let mut phases = Phases(Instant::now());
     let mut machine = desktop_machine(paths, installed, "smoke-desktop")?;
     machine.drawing = true;
@@ -548,6 +553,20 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     sign_in(&shell, &machine, &qmp)?;
     screenshot_and_terminals(paths, &shell, &machine, &qmp)?;
     phases.done("boot and sign-in");
+    match part {
+        Some(DesktopPart::Frames) => {
+            frames(&shell, &qmp, screen_size(&machine)?)?;
+            phases.done("frames");
+            no_warnings(&shell)?;
+            say!("  only the part \"frames\": the rest of the scenario was not tested");
+            journal.passed = true;
+            drop(journal);
+            shell.stop()?;
+            remove_screens(&machine.logs)?;
+            return machine.remove();
+        }
+        None => {}
+    }
     // A client started by the service manager, which knows the socket only
     // from beize-session; its desktop file names its icon.
     let (status, lines) = shell.capture(CLIENT_ICON)?;
@@ -720,7 +739,7 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     phases.done("fullscreen");
     dock_glass(&shell, &machine, &qmp, screen, moved, grown)?;
     phases.done("dock glass");
-    frames(&shell)?;
+    frames(&shell, &qmp, screen)?;
     phases.done("frames");
     // Beize UI: its window through Vulkan's WSI shows the sample as the
     // reference has it – the same renderer, glyphs and blending offscreen.

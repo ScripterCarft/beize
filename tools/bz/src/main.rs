@@ -137,6 +137,10 @@ enum Command {
         /// (`bluetooth`: pairing anew), to prove them without a run for each
         #[arg(long, default_value_t = 1, requires = "only")]
         repeat: usize,
+        /// Only this part of `--only desktop` after signing in, for a try at
+        /// one change; the scenario passes only as a whole
+        #[arg(long, requires = "only")]
+        part: Option<vm::DesktopPart>,
         /// Record QEMU's events with these names, e.g. `--trace 'tco_*'` for
         /// the watchdog: in build/work/logs/boot/*.qemu.log
         #[arg(long, requires = "only")]
@@ -278,12 +282,13 @@ fn main() -> Result<()> {
             only,
             share,
             repeat,
+            part,
             trace,
         } => {
             vm::trace(trace);
             vm::tested();
             let only = share.map_or(only, vm::Share::scenarios);
-            build_all(&paths).and_then(|()| vm::smoke(&paths, quick, &only, repeat))
+            build_all(&paths).and_then(|()| vm::smoke(&paths, quick, &only, repeat, part))
         }
         Command::BootTimes { journal, boot, gap } => boottimes::show(&journal, &boot, gap),
         Command::HwCheck { journal, boot } => hwcheck::show(&paths, &journal, &boot),

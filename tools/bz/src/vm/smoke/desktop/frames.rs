@@ -14,7 +14,7 @@ pub(super) fn keep_says(shell: &Shell) -> Result<String> {
 }
 
 /// The compositor sums up a client's run of frames, alone and in full.
-pub(super) fn frames(shell: &Shell) -> Result<()> {
+pub(super) fn frames(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
     // Frames in a row: a second client draws 120, each on "frame done";
     // once they stop, the compositor sums up how they met their vblanks –
     // the next summary, alone: as many frames as it drew, not more. The
@@ -58,8 +58,76 @@ pub(super) fn frames(shell: &Shell) -> Result<()> {
     fifo(shell)?;
     timed(shell)?;
     syncobj(shell)?;
+    paced_pointer(shell, qmp, screen)?;
+    paced_in_background(shell)
+}
 
+/// A pointer image an app draws in the screen's pace (wp_fifo): each frame
+/// shows, and the app hears so. Until 19.12. the second never applied.
+fn paced_pointer(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    const UNIT: &str = "beize-paced-pointer";
+    shell.capture(&format!(
+        "systemd-run --user --unit={UNIT} /run/t/beize-testclient --paced pointer"
+    ))?;
+    let ((x, y), (w, h)) = placed(shell, UNIT, 1)?;
+    let over = (i32::try_from(x + w / 2)?, i32::try_from(y + h / 2)?);
+    drag(qmp, screen, over, over, false)?;
+    let said = paced_said(shell, UNIT)?;
+    park(qmp, screen)?;
+    ensure!(
+        said == "paced pointer: 5 of 5 done, 5 shown",
+        "a pointer image drawn in the screen's pace stood still: {said}"
+    );
+    say!("  ok: a pointer image an app draws in the screen's pace: {said}");
     Ok(())
+}
+
+/// A window drawing in the screen's pace while another session has the
+/// screen goes on, slowly: an app that stood still there heard nothing
+/// either, until one switched back (until 19.12.).
+fn paced_in_background(shell: &Shell) -> Result<()> {
+    const UNIT: &str = "beize-paced-window";
+    let paused = compositor_count(shell, "session paused")?;
+    let active = compositor_count(shell, "session active")?;
+    let (_, lines) = shell.capture(
+        "sed 's/^tty/BEIZE-VT /' /sys/class/tty/tty0/active; run0 chvt 12 || echo BEIZE-NO-CHVT",
+    )?;
+    let vt = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-VT "))
+        .with_context(|| format!("no VT of the desktop: {lines:?}"))?;
+    wait_for_compositor_count(shell, "session paused", paused + 1)?;
+    shell.capture(&format!(
+        "systemd-run --user --unit={UNIT} /run/t/beize-testclient --paced window"
+    ))?;
+    let said = paced_said(shell, UNIT)?;
+    let still_away = compositor_count(shell, "session active")? == active;
+    shell.capture(&format!("run0 chvt {vt}"))?;
+    wait_for_compositor_count(shell, "session active", active + 1)?;
+    ensure!(
+        still_away,
+        "the desktop came back by itself while its app was to draw in the background"
+    );
+    ensure!(
+        said == "paced window: 5 of 5 done, 0 shown",
+        "an app stood still in the background, or showed there: {said}"
+    );
+    say!("  ok: an app drawing while another session has the screen goes on: {said}");
+    Ok(())
+}
+
+/// The last line of a `--paced` client.
+fn paced_said(shell: &Shell, unit: &str) -> Result<String> {
+    let (_, lines) = shell.capture(&format!(
+        "for i in $(seq 200); do journalctl --user -u {unit} -o cat \
+         | grep -q -e '^paced [a-z]*: ' -e '^beize-testclient: ' && break; sleep 0.2; done; \
+         journalctl --user -u {unit} -o cat"
+    ))?;
+    lines
+        .iter()
+        .find(|l| l.starts_with("paced pointer: ") || l.starts_with("paced window: "))
+        .cloned()
+        .with_context(|| format!("no summary of {unit}: {lines:?}"))
 }
 
 /// The client of `frames` heard for each frame when it showed

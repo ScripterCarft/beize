@@ -568,6 +568,13 @@ impl Gpu {
         each!(self.screen.as_ref()?, o => o.flip_since())
     }
 
+    /// The screen is driven by `crtc`.
+    pub fn is_on(&self, crtc: crtc::Handle) -> bool {
+        self.screen
+            .as_ref()
+            .is_some_and(|screen| each!(screen, o => o.crtc() == crtc))
+    }
+
     /// The commit waiting for its vblank is on `crtc` (`Output::flipping_on`).
     pub fn flipping_on(&self, crtc: crtc::Handle) -> bool {
         self.screen

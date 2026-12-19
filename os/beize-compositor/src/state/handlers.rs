@@ -63,6 +63,7 @@ impl CompositorHandler for State {
             self.holds.add(submission, replaced);
         }
         on_commit_buffer_handler::<State>(surface);
+        super::frame::committed(surface);
         // Each surface hears the screen's scale, a subsurface too.
         self.tell_scale(surface);
         if !is_sync_subsurface(surface) {

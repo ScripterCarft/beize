@@ -80,7 +80,7 @@ pub fn gate(paths: &Paths) -> Result<()> {
     check()?;
     util::set_locked(true);
     build_all(paths)?;
-    vm::smoke(paths, false, &[], 1)?;
+    vm::smoke(paths, false, &[], 1, None)?;
     fs::write(&record, tree)?;
     say!("\n  ok: the gate passed in {} s", began.elapsed().as_secs());
     Ok(())

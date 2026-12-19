@@ -33,7 +33,7 @@ use smithay::backend::session::libseat::LibSeatSession;
 use smithay::backend::udev::{UdevBackend, UdevEvent};
 use smithay::desktop::utils::{
     OutputPresentationFeedback, send_frames_surface_tree,
-    surface_presentation_feedback_flags_from_states,
+    surface_presentation_feedback_flags_from_states, take_presentation_feedback_surface_tree,
 };
 use smithay::desktop::{
     LayerSurface, PopupGrab, PopupManager, PopupUngrabStrategy, Space, Window,

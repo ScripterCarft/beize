@@ -40,6 +40,18 @@ fn awaits_its_frame(to_come: bool, content: bool, considered: bool) -> bool {
     to_come && content && !considered
 }
 
+/// After a commit: a window unmapped and mapped again between two frames is
+/// a new one (`awaits_its_frame`).
+pub(super) fn committed(surface: &WlSurface) {
+    smithay::wayland::compositor::with_states(surface, |states| {
+        if !has_content(states)
+            && let Some(considered) = states.data_map.get::<Considered>()
+        {
+            considered.0.set(false);
+        }
+    });
+}
+
 fn has_content(states: &SurfaceData) -> bool {
     states
         .data_map
@@ -72,19 +84,19 @@ impl Turn {
 impl State {
     /// Sets the timer that draws, unless one is set or a commit waits for
     /// its vblank (whose event calls again). Not while another session
-    /// has the screen: `activate` calls again. Without a screen, clients
+    /// has the screen: `activate` calls again. Without the screen, clients
     /// hear "frame done" as hidden ones do.
     pub(super) fn schedule_render(&mut self) {
-        if self.draw_timer.is_some() || !self.session.is_active() {
+        if self.draw_timer.is_some() || self.gpu.is_none() {
+            return;
+        }
+        if !self.on_screen() {
+            self.frame_done_later();
             return;
         }
         let Some(gpu) = &mut self.gpu else {
             return;
         };
-        if !gpu.shows() {
-            self.frame_done_later();
-            return;
-        }
         let Some(at) = gpu.draw_at() else {
             return;
         };
@@ -733,7 +745,7 @@ impl State {
                 state.frame_timer = None;
                 // Without a screen no frame is drawn: what is due applies
                 // now (`timing`).
-                if !state.gpu.as_ref().is_some_and(Gpu::shows) {
+                if !state.on_screen() {
                     let now = state.now();
                     state.release_timed(now);
                 }
@@ -745,6 +757,28 @@ impl State {
         match token {
             Ok(token) => self.frame_timer = Some(token),
             Err(e) => warn!("frame timer: {}", e.error),
+        }
+    }
+
+    /// What is drawn shows: there is a screen, it is on, and it is this
+    /// session's. Until 19.12. a session in the background let no commit go
+    /// that waited for the last one to show: an app with Mesa's FIFO mode
+    /// stood still, events and all, until one switched back.
+    fn on_screen(&self) -> bool {
+        self.session.is_active() && self.gpu.as_ref().is_some_and(Gpu::shows)
+    }
+
+    /// Each surface of the pointer's image, if an app drew it: no element of
+    /// a frame (its pixels are copied), so the frame's states do not name it.
+    pub fn each_pointer_surface(&self, mut f: impl FnMut(&WlSurface, &SurfaceData)) {
+        if let Some(surface) = self.cursor.surface() {
+            with_surface_tree_downward(
+                surface,
+                (),
+                |_, _, &()| TraversalAction::DoChildren(()),
+                |surface, states, &()| f(surface, states),
+                |_, _, &()| true,
+            );
         }
     }
 
@@ -830,6 +864,9 @@ impl State {
                 hidden.extend(take_fifo(surface, states));
             }
         });
+        // The pointer's image shows with the frame; its "frame done" comes at
+        // each vblank (`frame_done`).
+        self.each_pointer_surface(|surface, states| fifo.extend(take_fifo(surface, states)));
         let feedback = self.output.as_ref().map(|output| {
             let mut feedback = OutputPresentationFeedback::new(output);
             let on = |surface: &WlSurface, _: &SurfaceData| {
@@ -838,8 +875,17 @@ impl State {
             let flags = |surface: &WlSurface, _: &SurfaceData| {
                 surface_presentation_feedback_flags_from_states(surface, shown)
             };
-            for window in self.space.elements() {
+            // Minimized ones too: the switcher shows their pictures.
+            for window in self.space.elements().chain(&self.off_screen) {
                 window.take_presentation_feedback(&mut feedback, on, flags);
+            }
+            if let Some(surface) = self.cursor.surface() {
+                take_presentation_feedback_surface_tree(
+                    surface,
+                    &mut feedback,
+                    |_, _| Some(output.clone()),
+                    |_, _| wp_presentation_feedback::Kind::empty(),
+                );
             }
             for panel in layer_map_for_output(output).layers() {
                 panel.take_presentation_feedback(&mut feedback, on, flags);
@@ -1007,7 +1053,7 @@ impl State {
             return;
         };
         let time = time.unwrap_or_else(|| self.clock.now().into());
-        let shows = self.gpu.as_ref().is_some_and(Gpu::shows);
+        let shows = self.on_screen();
         let Turn {
             callbacks,
             barriers,
@@ -1016,7 +1062,7 @@ impl State {
             self.hidden_done = Some(time);
         }
         let drawn = shows.then_some(&self.drawn);
-        let to_come = shows && self.redraw && self.session.is_active();
+        let to_come = shows && self.redraw;
         let msec = time.as_millis() as u32;
         let mut fifo = Vec::new();
         let mut withheld = false;
@@ -1053,6 +1099,9 @@ impl State {
                 }
             }
         });
+        if barriers {
+            self.each_pointer_surface(|surface, states| fifo.extend(take_fifo(surface, states)));
+        }
         self.unblock(lift(fifo));
         // A hidden window waits for its second: someone must wake then. Only a
         // frame of a window still shown did (0.5.127: with all of them covered,
@@ -1072,6 +1121,10 @@ impl State {
         }
         self.space.refresh();
         self.popups.cleanup();
+        // In the background everything stays as it is: `activate` goes on.
+        if !self.session.is_active() {
+            return;
+        }
         // The compositor's own animation (the fade) asks for its next frame
         // here, as a client does on "frame done": the change dates from
         // this vblank and is drawn at the next one's deadline. Asked for

@@ -305,7 +305,7 @@ impl Scenario {
                 smoke.installed()?,
                 smoke.next_release()?,
             ),
-            Desktop => desktop::desktop(paths, smoke.installed()?),
+            Desktop => desktop::desktop(paths, smoke.installed()?, smoke.part),
             DesktopSession => desktop::desktop_session(paths, smoke.installed()?),
             DesktopCrash => desktop::desktop_crash(paths, smoke.installed()?),
             DesktopMenus => desktop::desktop_menus(paths, smoke.installed()?),
@@ -336,8 +336,18 @@ impl Scenario {
 /// The whole test; with `only`, the installation and just those scenarios
 /// (their names as `bz smoke --only` lists them), for a quick look at one
 /// change. A commit needs the whole (`bz gate`).
-pub fn smoke(paths: &Paths, quick: bool, only: &[String], repeat: usize) -> Result<()> {
+pub fn smoke(
+    paths: &Paths,
+    quick: bool,
+    only: &[String],
+    repeat: usize,
+    part: Option<DesktopPart>,
+) -> Result<()> {
     let only = chosen(only)?;
+    ensure!(
+        part.is_none() || only == [Desktop],
+        "--part is one of --only desktop"
+    );
     clear_boot_logs(paths)?;
     clear_machines(&paths.variant_work)?;
     let started = Instant::now();
@@ -347,6 +357,7 @@ pub fn smoke(paths: &Paths, quick: bool, only: &[String], repeat: usize) -> Resu
         quick,
         only,
         repeat,
+        part,
         installed: OnceLock::new(),
         next_release: OnceLock::new(),
         test_keys: secureboot::Keys::test(paths, secureboot::Profile::WithWindows)?,
@@ -407,6 +418,13 @@ fn chosen(names: &[String]) -> Result<Vec<Scenario>> {
                 })
         })
         .collect()
+}
+
+/// A part of [`Desktop`] that stands on its own (`--part`).
+#[derive(Clone, Copy, Debug, PartialEq, clap::ValueEnum)]
+pub enum DesktopPart {
+    /// When frames show, and what clients hear of it
+    Frames,
 }
 
 /// A part of the whole test for one of several computers, as `bz smoke
@@ -524,6 +542,8 @@ struct Smoke<'a> {
     only: Vec<Scenario>,
     /// How often the parts that race with chance run (`--repeat`).
     repeat: usize,
+    /// Only this part of [`Desktop`] (`--part`).
+    part: Option<DesktopPart>,
     installed: OnceLock<Installed>,
     /// The release of the next version, signed with the test keys, which
     /// the updates install: built once, by the first scenario that needs it

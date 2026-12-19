@@ -52,6 +52,9 @@
 //!
 //! `--syncobj` checks explicit sync instead of all that (`syncobj`).
 //!
+//! `--paced pointer` and `--paced window` check what waits for a frame where
+//! none names its surface (`paced`).
+//!
 //! `--copy TEXT` and `--paste` copy and paste instead (`clipboard`).
 //!
 //! `--polkit-helper COOKIE` talks to polkit's helper as an agent does
@@ -60,6 +63,7 @@
 mod clipboard;
 mod grabs;
 mod helper;
+mod paced;
 mod protocol;
 mod syncobj;
 
@@ -387,6 +391,9 @@ fn run() -> Result<()> {
         }
         Some("--copy") => return clipboard::copy(&args.next().ok_or("--copy needs a text")?),
         Some("--paste") => return clipboard::paste(),
+        Some("--paced") => {
+            return paced::run(&args.next().ok_or("--paced needs pointer or window")?);
+        }
         _ => {}
     }
     let options = options()?;

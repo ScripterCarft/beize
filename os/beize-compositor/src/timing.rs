@@ -33,7 +33,7 @@ use smithay::wayland::commit_timing::{
     CommitTimerBarrierStateUserData, CommitTimerStateUserData, Timestamp,
 };
 use smithay::wayland::compositor::{
-    BufferAssignment, SurfaceAttributes, add_blocker, add_pre_commit_hook, with_states,
+    BufferAssignment, SurfaceAttributes, SurfaceData, add_blocker, add_pre_commit_hook, with_states,
 };
 use smithay::wayland::dmabuf::get_dmabuf;
 use tracing::warn;
@@ -95,7 +95,7 @@ impl State {
     pub fn release_timed(&mut self, vblank: Duration) {
         let mut released = Vec::new();
         let mut next: Option<Duration> = None;
-        self.each_surface(|surface, states| {
+        let mut release = |surface: &WlSurface, states: &SurfaceData| {
             let Some(timers) = states.data_map.get::<CommitTimerBarrierStateUserData>() else {
                 return;
             };
@@ -111,7 +111,9 @@ impl State {
                 let time = duration(time);
                 next = Some(next.map_or(time, |n| n.min(time)));
             }
-        });
+        };
+        self.each_surface(&mut release);
+        self.each_pointer_surface(&mut release);
         self.unblock(released);
         if let Some(next) = next {
             self.wake_for(next);
