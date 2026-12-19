@@ -68,6 +68,15 @@ pub(super) const ROOT_SETUP: &str = concat!(
 
 pub(super) const BTMON_FILE: &str = btmon_file!();
 
+/// What the Bluetooth controllers and the kernel said to each other last,
+/// after a failure: without the searches, which drown the rest.
+pub(super) const TRACE: &str = concat!(
+    "/run/t/btmon -t -r ",
+    btmon_file!(),
+    " 2>/dev/null | awk '/^[<>@=]/ { skip = /RAW (Open|Close)|Inquiry|bluetoothd:|LE |Device Found|Discover|\
+     Number of Completed|Vendor|Extended Adv/ } !skip' | tail -n 700"
+);
+
 /// udevd busy with each change of an rfkill device for 2 s, and
 /// systemd-rfkill's udev monitor opened 3 s late (`slow_monitor`): its
 /// wait for udevd hits the window systemd patch 0004 closes every time –
@@ -751,9 +760,13 @@ fn networks(wifi: &Value) -> impl Iterator<Item = &Value> {
 pub(super) const DIAGNOSIS: &str = "journalctl -b --no-hostname -o short-monotonic -n 60 \
      _SYSTEMD_UNIT=bluetooth.service + _SYSTEMD_UNIT=iwd.service \
      + _SYSTEMD_UNIT=beize-btvirt.service + _SYSTEMD_UNIT=systemd-networkd.service; \
-     busctl tree org.bluez --list; \
-     for d in $(busctl tree org.bluez --list | grep '/dev_[0-9A-F_]*$'); do \
-     echo $d Paired Bonded Connected ServicesResolved: $(busctl get-property org.bluez $d \
+     journalctl -b --no-hostname -o short-monotonic -n 20 -u beize-smoke-ap.service; \
+     b='busctl --timeout=5'; $b tree org.bluez --list || { p=$(pidof bluetoothd); \
+     run0 sh -c \"cat /proc/$p/stack /proc/$p/syscall /proc/$p/status /proc/$p/stat; \
+     for s in 1 2 3; do sleep 1; cat /proc/$p/wchan /proc/$p/stat; done; \
+     echo w > /proc/sysrq-trigger; dmesg | tail -n 150\"; }; \
+     for d in $($b tree org.bluez --list | grep '/dev_[0-9A-F_]*$'); do \
+     echo $d Paired Bonded Connected ServicesResolved: $($b get-property org.bluez $d \
      org.bluez.Device1 Paired Bonded Connected ServicesResolved); done; busctl tree net.connman.iwd --list; ip -br addr; \
      ip route; networkctl list --no-legend; \
      journalctl -b --no-hostname -o short-monotonic SYSLOG_IDENTIFIER=beize-wirelessd \

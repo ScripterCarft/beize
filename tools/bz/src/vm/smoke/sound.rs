@@ -51,6 +51,9 @@
 //! Last, Wi-Fi and Bluetooth switched off in the control center stay off
 //! across a restart (rfkill, `radio::switch_off`, `radio::restored`).
 
+use std::thread;
+use std::time::{Duration, Instant};
+
 use anyhow::{Context, Result, ensure};
 
 use super::desktop::{
@@ -100,6 +103,12 @@ const TWO_PCS_RESET: (&str, &str) = (
     "ext_connect() Hands-Free ",
     ": Connection reset by peer (104)",
 );
+/// The same once more: the refused channel was closed before the connecting
+/// side's callback looked at it (`ext_connect`, `bt_io_get`; 19.12.).
+const TWO_PCS_CLOSED: (&str, &str) = (
+    "ext_connect() Unable to get connect data for Hands-Free ",
+    ": getpeername: Transport endpoint is not connected (107)",
+);
 /// The brightness of the monitor made up (os/beize-brightness/tests), a file
 /// of the owner's, and what root does once for it: first the real service
 /// asked outside any session, then the monitor in its place (as the owner of
@@ -110,7 +119,7 @@ const BRIGHTNESS_SETUP: &str = r#"{ systemd-run --quiet --wait --pipe --uid=nobo
 const OURS: &str = "/org/bluez/hci0";
 const THEIRS: &str = "/org/bluez/hci1";
 
-pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
+pub(super) fn sound(paths: &Paths, installed: &Installed, repeat: usize) -> Result<()> {
     let mut machine = installed.machine.copy_as(paths, "smoke-sound")?;
     machine.test_medium = test_medium(paths)?;
     machine.sound = true;
@@ -135,11 +144,11 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
     // session for an administrator.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 13]),
+        &Answers::passwords(&vec![SMOKE_PASSWORD; 13 + repeat.max(1)]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;
-    let result = check(&shell, &machine.qmp());
+    let result = check(&shell, &machine.qmp(), repeat);
     if result.is_err() {
         let (_, lines) = shell.capture(
             "journalctl -b --no-hostname -o short-monotonic -n 60 \
@@ -156,9 +165,10 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
         for line in lines {
             say!("  | {line}");
         }
-        let (_, lines) = shell.capture(radio::DIAGNOSIS)?;
-        for line in lines {
-            say!("  | {line}");
+        for command in [radio::DIAGNOSIS, radio::TRACE] {
+            for line in shell.capture(command)?.1 {
+                say!("  | {line}");
+            }
         }
     }
     result?;
@@ -180,9 +190,10 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
     )?;
     let result = repaired(&shell).and_then(|()| radio::restored(&shell, &machine.qmp()));
     if result.is_err() {
-        let (_, lines) = shell.capture(radio::DIAGNOSIS)?;
-        for line in lines {
-            say!("  | {line}");
+        for command in [radio::DIAGNOSIS, radio::TRACE] {
+            for line in shell.capture(command)?.1 {
+                say!("  | {line}");
+            }
         }
     }
     result?;
@@ -206,7 +217,7 @@ fn repaired(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
-fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+fn check(shell: &Shell, qmp: &std::path::Path, repeat: usize) -> Result<()> {
     // The card: the HDA controller's driver and its codec's.
     let (_, lines) = shell.capture(
         "cat /proc/asound/cards; for c in /sys/bus/hdaudio/devices/*/driver; do \
@@ -386,7 +397,10 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // light/dark, volume.
     volume(shell, qmp)?;
     bluetooth(shell, qmp)?;
-    lost_key(shell, qmp)?;
+    // Which of the two sides is faster is chance: one run shows one order.
+    for _ in 0..repeat.max(1) {
+        lost_key(shell, qmp)?;
+    }
     radio::wifi_join(shell, qmp)?;
     radio::wifi_changed(shell)?;
     media(shell, qmp)?;
@@ -409,14 +423,18 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
          b() {{ w _SYSTEMD_UNIT=bluetooth.service + _SYSTEMD_USER_UNIT=wireplumber.service \
          \"$@\"; }}; \
          b | head -n -$(b --after-cursor=\"$(sed -n 1p {LOST_KEY_TIMES})\" | wc -l); \
-         b --after-cursor=\"$(sed -n 2p {LOST_KEY_TIMES})\"; }} \
+         b --after-cursor=\"$(tail -n 1 {LOST_KEY_TIMES})\"; }} \
          | sed 's/^/BEIZE-WARNING /'"
     ))?;
     let warnings: Vec<&String> = lines
         .iter()
         .filter(|l| l.starts_with("BEIZE-WARNING "))
         .filter(|l| !TWO_PCS.iter().any(|said| l.ends_with(said)))
-        .filter(|l| !(l.contains(TWO_PCS_RESET.0) && l.ends_with(TWO_PCS_RESET.1)))
+        .filter(|l| {
+            ![TWO_PCS_RESET, TWO_PCS_CLOSED]
+                .iter()
+                .any(|(start, end)| l.contains(start) && l.ends_with(end))
+        })
         .collect();
     ensure!(
         warnings.is_empty(),
@@ -943,7 +961,10 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     const ASKED: &str = "Bluetooth dialog: confirm 000000";
     const BY_ITSELF: &str = "Bluetooth: the device paired by itself";
     const DONE: &str = "Bluetooth: Pairing beize: done";
-    shell.capture(&format!("{JOURNAL_HERE} > {LOST_KEY_TIMES}"))?;
+    const MET: &str = "Bluetooth: pairing anew: ";
+    shell.capture(&format!(
+        "[ -e {LOST_KEY_TIMES} ] || {JOURNAL_HERE} > {LOST_KEY_TIMES}"
+    ))?;
     let readies = shell
         .capture(&format!(
             "journalctl --user -b -u {PEER_UNIT} -o cat | grep -c '^BEIZE-PEER ready'"
@@ -980,7 +1001,8 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let modules = shell_count(shell, "control center: module Devices")?;
     let asked = shell_count(shell, ASKED)?;
     let done = shell_count(shell, DONE)?;
-    let answered = shell_count(shell, "Bluetooth answered: yes")?;
+    let by_itself = shell_count(shell, BY_ITSELF)?;
+    let met = shell_count_starting(shell, MET)?;
     let dialogs = compositor_count(shell, "animation: dialog appeared")?;
     let (_, button) = bar_buttons(shell)?;
     click(qmp, SCREEN, button, 1)?;
@@ -1017,27 +1039,40 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         said.contains("nearby 0"),
         "the device paired anew should stay among the user's, not show as nearby: {said}"
     );
-    // It comes by itself in the same moment, with the key Beize has just
-    // forgotten, as headphones do once they hear their computer.
+    // Now it can be found. That the device also comes by itself in the same
+    // milliseconds, as headphones do, is played in every order by the tests
+    // of `bluez/anew.rs`; here it would be another order in each run.
     shell.capture(&format!(
-        "d=$(busctl tree org.bluez --list | grep '^{THEIRS}/dev_' | head -n 1); \
-         systemd-run --user --quiet --collect busctl call org.bluez $d org.bluez.Device1 Connect; \
-         busctl set-property org.bluez {THEIRS} org.bluez.Adapter1 Discoverable b true"
+        "busctl set-property org.bluez {THEIRS} org.bluez.Adapter1 Discoverable b true"
     ))?;
-    // Which of the two is faster is a matter of milliseconds. The device's
-    // own pairing asks the other side's agent, the default one.
+    // The other side's bluetoothd may still reconnect by itself and be the
+    // faster one: its pairing asks its own agent, the default one.
     let begun = wait_for_shell_line(shell, {
         let nth = |line: &'static str, before: usize| {
             let before = std::cell::Cell::new(before);
             move |l: &str| l == line && before.replace(before.get().saturating_sub(1)) == 0
         };
         let (asked, done) = (nth(ASKED, asked), nth(DONE, done));
-        move |l| l == BY_ITSELF || asked(l) || done(l)
+        let by_itself = nth(BY_ITSELF, by_itself);
+        move |l| by_itself(l) || asked(l) || done(l)
     })?;
     if begun == ASKED {
-        wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
-        keys(qmp, &["ret"])?;
-        wait_for_shell_count(shell, "Bluetooth answered: yes", answered + 1)?;
+        // Once, or again for each time the two pairings met and ended each
+        // other (`bluez/anew.rs`).
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut yes = 0;
+        while shell_count(shell, DONE)? == done && shell_count(shell, BY_ITSELF)? == by_itself {
+            ensure!(
+                Instant::now() < deadline,
+                "paired anew, the device was not paired after {yes} answers"
+            );
+            if shell_count(shell, ASKED)? > asked + yes {
+                wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + yes + 1)?;
+                keys(qmp, &["ret"])?;
+                yes += 1;
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
     } else {
         // No question of Beize's, which would have closed the control center.
         let closed = shell_count(shell, "ControlCenter closed")?;
@@ -1053,10 +1088,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // The failures it was made for warn in bluetoothd's journal: the
     // check for warnings at the end leaves this out.
     shell.capture(&format!("{JOURNAL_HERE} >> {LOST_KEY_TIMES}"))?;
-    let met = shell_count(
-        shell,
-        "Bluetooth: the device came with its old key, once more",
-    )?;
+    let met = shell_count_starting(shell, MET)? - met;
     let faster = if begun == ASKED {
         "Beize"
     } else {
@@ -1069,7 +1101,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-/// When `lost_key` began and ended, a line each.
+/// When `lost_key` first began and each time it ended, a line each.
 const LOST_KEY_TIMES: &str = "/tmp/beize-lost-key";
 
 /// The journal's place now, its cursor: what came after is after it, by
@@ -1285,6 +1317,17 @@ pub(super) fn bluetooth_said(shell: &Shell, start: &str, part: &str) -> Result<S
         "the shell's Bluetooth should begin with {start:?} and hold {part:?}: {line}"
     );
     Ok(line.to_owned())
+}
+
+/// How many of the shell's lines of this boot begin with `start`.
+fn shell_count_starting(shell: &Shell, start: &str) -> Result<usize> {
+    let (_, lines) = shell.capture(&format!(
+        "journalctl --user -b -u beize-shell.service -o cat | grep -c '^{start}'"
+    ))?;
+    lines
+        .first()
+        .and_then(|n| n.parse().ok())
+        .with_context(|| format!("no count of {start:?}: {lines:?}"))
 }
 
 /// The shell's first line that begins with `start`, once it said one.

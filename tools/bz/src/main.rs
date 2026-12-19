@@ -129,6 +129,10 @@ enum Command {
         /// (a wrong name lists them); for a quick look, never instead of the gate
         #[arg(long)]
         only: Vec<String>,
+        /// Run the parts that race with chance so often in their machine
+        /// (`sound`: pairing anew), to prove them without a run for each
+        #[arg(long, default_value_t = 1, requires = "only")]
+        repeat: usize,
     },
     /// Show where a boot spent its time, from its journal (e.g. one copied
     /// from real hardware, see docs/hardware.md)
@@ -257,9 +261,11 @@ fn main() -> Result<()> {
         Command::Gate => check::gate(&paths),
         // Never the image of an earlier state or another branch; nothing
         // changed costs 0.1 s.
-        Command::Smoke { quick, only } => {
-            build_all(&paths).and_then(|()| vm::smoke(&paths, quick, &only))
-        }
+        Command::Smoke {
+            quick,
+            only,
+            repeat,
+        } => build_all(&paths).and_then(|()| vm::smoke(&paths, quick, &only, repeat)),
         Command::BootTimes { journal, boot, gap } => boottimes::show(&journal, &boot, gap),
         Command::HwCheck { journal, boot } => hwcheck::show(&paths, &journal, &boot),
         Command::Outdated => outdated::show(&paths),

@@ -239,7 +239,7 @@ impl Scenario {
             Gallery => desktop::gallery(paths, smoke.installed()?),
             ControlCenter => desktop::control_center_pictures(paths, smoke.installed()?),
             Animations => desktop::animations(paths, smoke.installed()?),
-            Sound => sound::sound(paths, smoke.installed()?),
+            Sound => sound::sound(paths, smoke.installed()?, smoke.repeat),
             HangingRestart => hangs::hanging_restart(paths, smoke.installed()?),
             InterruptedUpdate => {
                 updates::interrupted_update(paths, smoke.installed()?, smoke.next_release()?)
@@ -258,7 +258,7 @@ impl Scenario {
 /// The whole test; with `only`, the installation and just those scenarios
 /// (their names as `bz smoke --only` lists them), for a quick look at one
 /// change. A commit needs the whole (`bz gate`).
-pub fn smoke(paths: &Paths, quick: bool, only: &[String]) -> Result<()> {
+pub fn smoke(paths: &Paths, quick: bool, only: &[String], repeat: usize) -> Result<()> {
     let only = chosen(only)?;
     clear_boot_logs(paths)?;
     let started = Instant::now();
@@ -267,6 +267,7 @@ pub fn smoke(paths: &Paths, quick: bool, only: &[String]) -> Result<()> {
         paths,
         quick,
         only,
+        repeat,
         installed: OnceLock::new(),
         next_release: OnceLock::new(),
         test_keys: secureboot::Keys::test(paths, secureboot::Profile::WithWindows)?,
@@ -350,6 +351,8 @@ struct Smoke<'a> {
     quick: bool,
     /// Only these after the installation (`--only`); all when empty.
     only: Vec<Scenario>,
+    /// How often the parts that race with chance run (`--repeat`).
+    repeat: usize,
     installed: OnceLock<Installed>,
     /// The release of the next version, signed with the test keys, which
     /// the updates install: built once, by the first scenario that needs it
