@@ -73,21 +73,20 @@ pub(super) struct Machine {
     /// The factor the desktop draws at (ADR 0034), as the test sets it in
     /// `BEIZE_SCALE`: checks of the screen measure in points times this.
     pub(super) scale: f64,
-    /// Its virtual CPUs (`CPUS`, more where frames are measured).
-    pub(super) cpus: usize,
-    /// The guest's memory in MiB (`MEMORY_MIB`, more for the desktop).
-    pub(super) memory_mib: u32,
+    /// It draws a desktop whose frames are measured, with many windows: more
+    /// CPUs and memory (`DRAWING_CPUS`, `DRAWING_MEMORY_MIB`).
+    pub(super) drawing: bool,
 }
 
 /// A test VM's memory: a boot to the end of the boot report uses ~310 MiB
 /// (measured 25.10., MemTotal less MemAvailable), so 1 GiB leaves it room.
 /// Each VM holds all of it from the start (`prealloc`); with 2 GiB each,
 /// five side by side held 10 of WSL's 16 GiB.
-pub(super) const MEMORY_MIB: u32 = 1024;
+const MEMORY_MIB: u32 = 1024;
 
-/// The desktop's: ~560 MiB in use under the load test (12 windows on
+/// With many windows: ~560 MiB in use under the load test (12 windows on
 /// lavapipe; the user's slice peaked at 486 MiB), measured 25.10.
-pub(super) const DESKTOP_MEMORY_MIB: u32 = 1536;
+const DRAWING_MEMORY_MIB: u32 = 1536;
 
 impl Machine {
     pub(super) fn named(paths: &Paths, name: &str) -> Self {
@@ -106,8 +105,7 @@ impl Machine {
             sound: false,
             screen: None,
             scale: 1.0,
-            cpus: CPUS,
-            memory_mib: MEMORY_MIB,
+            drawing: false,
         }
     }
 
@@ -115,6 +113,18 @@ impl Machine {
     /// its keyboard through it.
     pub(super) fn qmp(&self) -> PathBuf {
         self.vars.with_extension("qmp")
+    }
+
+    fn cpus(&self) -> usize {
+        if self.drawing { DRAWING_CPUS } else { CPUS }
+    }
+
+    fn memory_mib(&self) -> u32 {
+        if self.drawing {
+            DRAWING_MEMORY_MIB
+        } else {
+            MEMORY_MIB
+        }
     }
 
     /// The machine's name, as in its file names.
@@ -252,11 +262,11 @@ fn without_preemption(cmdline: &str, config: impl FnOnce() -> Option<String>) ->
 /// What a VM takes on the host beside its guest's memory. Measured 25.10.
 /// over a whole smoke test: the largest QEMU held 1.6 GB (the desktop's,
 /// 1.5 GiB guest), the others 1.1 GB.
-const VM_OVERHEAD_MIB: u64 = 256;
+const VM_OVERHEAD_MIB: u64 = 160;
 
 /// What stays for the host: bz beside the VMs (the releases and images the
 /// scenarios build) and the disks' page cache.
-const HOST_RESERVE_MIB: u64 = 2560;
+const HOST_RESERVE_MIB: u64 = 1792;
 
 /// The virtual CPUs of a test VM. Two: a start waits for most of its time, and
 /// with more virtual CPUs than the host has real ones they hold each other
@@ -265,7 +275,7 @@ const HOST_RESERVE_MIB: u64 = 2560;
 const CPUS: usize = 2;
 
 /// Where lavapipe's frames are counted against the screen's pace.
-pub(super) const DRAWING_CPUS: usize = 4;
+const DRAWING_CPUS: usize = 4;
 
 /// What the VMs side by side may take of the host.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -299,10 +309,15 @@ impl Room {
         }
     }
 
-    /// What a VM with `memory_mib` takes; `drawing`: with `DRAWING_CPUS`.
-    pub(super) fn of_vm(memory_mib: u32, drawing: bool) -> Self {
+    /// What a VM takes (`Machine::drawing`).
+    pub(super) fn of_vm(drawing: bool) -> Self {
+        let (cpus, memory_mib) = if drawing {
+            (DRAWING_CPUS, DRAWING_MEMORY_MIB)
+        } else {
+            (CPUS, MEMORY_MIB)
+        };
         Self {
-            cpus: if drawing { DRAWING_CPUS } else { CPUS },
+            cpus,
             memory_mib: u64::from(memory_mib) + VM_OVERHEAD_MIB,
         }
     }
@@ -556,8 +571,8 @@ pub(super) fn qemu(machine: &Machine, tpm: &Swtpm) -> Result<Command> {
     cmd.arg("-nodefaults")
         .args(["-global", "driver=cfi.pflash01,property=secure,value=on"])
         .arg("-smp")
-        .arg(machine.cpus.to_string())
-        .args(["-m", &format!("{}M", machine.memory_mib), "-no-reboot"])
+        .arg(machine.cpus().to_string())
+        .args(["-m", &format!("{}M", machine.memory_mib()), "-no-reboot"])
         // virtio-gpu, the GPU VMs use today, in the standard VGA's place
         // (the other devices keep their PCI addresses): atomic KMS with a
         // cursor plane for the compositor, lavapipe draws into its dumb
@@ -577,7 +592,7 @@ pub(super) fn qemu(machine: &Machine, tpm: &Swtpm) -> Result<Command> {
             "-object",
             &format!(
                 "memory-backend-ram,id=ram,size={}M,prealloc=on",
-                machine.memory_mib
+                machine.memory_mib()
             ),
         ])
         .args(["-machine", "memory-backend=ram"])
@@ -675,24 +690,20 @@ fn kvm_available() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{DESKTOP_MEMORY_MIB, MEMORY_MIB, Room, without_preemption};
+    use super::{Room, without_preemption};
 
     #[test]
     fn as_many_vms_as_the_host_holds() {
-        let side_by_side = |room: Room, memory_mib| {
-            std::iter::successors(Some(room), |left| {
-                left.without(Room::of_vm(memory_mib, false))
-            })
-            .count()
-                - 1
+        let side_by_side = |room: Room, drawing| {
+            std::iter::successors(Some(room), |left| left.without(Room::of_vm(drawing))).count() - 1
         };
         // The owner's PC under WSL: 24 CPUs, 15.5 GiB.
         let pc = Room::of(24, Some(16_214_988));
-        assert_eq!(side_by_side(pc, DESKTOP_MEMORY_MIB), 7);
-        assert_eq!(side_by_side(pc, MEMORY_MIB), 10);
+        assert_eq!(side_by_side(pc, true), 6);
+        assert_eq!(side_by_side(pc, false), 11);
         // The CI's runner: none fits, so one at a time (`Smoke::next`).
         let runner = Room::of(4, Some(16 * 1024 * 1024));
-        assert_eq!(side_by_side(runner, MEMORY_MIB), 0);
+        assert_eq!(side_by_side(runner, false), 0);
     }
 
     const NONE: &str = "CONFIG_PREEMPT_BUILD=y\nCONFIG_PREEMPT_NONE=y\nCONFIG_PREEMPT_DYNAMIC=y\n";

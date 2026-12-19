@@ -86,7 +86,7 @@ use crate::vm::console::{
     german_presses, hold, keys, right_click, screendump, swipe,
 };
 use crate::vm::debug::{POWER_OFF_TIMEOUT, Shell};
-use crate::vm::machine::{DESKTOP_MEMORY_MIB, DRAWING_CPUS, Machine, test_medium};
+use crate::vm::machine::{Machine, test_medium};
 
 mod animations;
 mod auth;
@@ -448,7 +448,6 @@ fn desktop_machine(paths: &Paths, installed: &Installed, name: &str) -> Result<M
     machine.test_medium = test_medium(paths)?;
     // Drags land on the pixel (`console::drag`).
     machine.tablet = true;
-    machine.memory_mib = DESKTOP_MEMORY_MIB;
     ensure!(
         machine.test_medium.is_some(),
         "no test medium: the test client is missing"
@@ -538,7 +537,7 @@ pub(super) fn desktop_crash(paths: &Paths, installed: &Installed) -> Result<()> 
 pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     let mut phases = Phases(Instant::now());
     let mut machine = desktop_machine(paths, installed, "smoke-desktop")?;
-    machine.cpus = DRAWING_CPUS;
+    machine.drawing = true;
     let shell = desktop_boot(&machine)?;
     let mut journal = JournalOnFailure {
         shell: &shell,
@@ -887,7 +886,6 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
     machine.test_medium = test_medium(paths)?;
     // Clicks land on the pixel (`console::click`).
     machine.tablet = true;
-    machine.memory_mib = DESKTOP_MEMORY_MIB;
     ensure!(
         machine.test_medium.is_some(),
         "no test medium: the test client is missing"

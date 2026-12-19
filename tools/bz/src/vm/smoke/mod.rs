@@ -37,9 +37,7 @@ use super::console::{
     Answers, LAST_CONSOLE, RECOVERY_KEY_SAVED_PROMPT, SETUP_ANSWERS, SETUP_STARTS_OVER, SMOKE_USER,
     find_recovery_key,
 };
-use super::machine::{
-    DESKTOP_MEMORY_MIB, MEMORY_MIB, Machine, Room, clear_boot_logs, preemption_warning,
-};
+use super::machine::{Machine, Room, clear_boot_logs, preemption_warning};
 use crate::paths::Paths;
 use crate::say;
 use crate::stamp::{self, Fingerprint, Stamp};
@@ -100,31 +98,31 @@ use Scenario::*;
 /// the installation only if it passed, and only those that
 /// [`Scenario::applies`] to the variant.
 const AFTER_INSTALL: [Scenario; 28] = [
-    Bluetooth,
     DesktopSession,
     Animations,
-    GreeterBroken,
     Desktop,
-    Wifi,
+    GreeterBroken,
     Update,
-    GreeterWaits,
-    GreeterStart,
-    HangingRestart,
     DesktopMenus,
-    Sound,
-    DesktopCrash,
     BrokenUpdate,
-    InterruptedUpdate,
     OwnerKeys,
-    KeyNotConfirmed,
+    Bluetooth,
+    Wifi,
+    HangingRestart,
+    InterruptedUpdate,
+    GreeterWaits,
+    DesktopCrash,
+    GreeterStart,
     OtherTpm,
+    Sound,
     ForeignDb,
+    KeyNotConfirmed,
     Privileges,
     SecureBootUpdate,
     SecureBootOff,
-    Recovery,
     WithoutAdditions,
     CorruptedUsr,
+    Recovery,
     UnsignedUki,
     ChangedBoot,
     EmergencyGate,
@@ -219,7 +217,7 @@ impl Scenario {
         match self {
             WithoutAdditions => paths.variant.extended().is_some(),
             Sound | Wifi | Bluetooth => paths.variant.packages().iter().any(|p| p == "pipewire"),
-            _ if self.draws() => paths
+            _ if self.has_desktop() => paths
                 .variant
                 .packages()
                 .iter()
@@ -228,9 +226,8 @@ impl Scenario {
         }
     }
 
-    /// Whether its machine draws a desktop or the greeter's screens: it has
-    /// `DESKTOP_MEMORY_MIB`, the others `MEMORY_MIB`.
-    fn draws(self) -> bool {
+    /// Whether it is about the desktop or the greeter's screens.
+    fn has_desktop(self) -> bool {
         matches!(
             self,
             Desktop
@@ -249,15 +246,12 @@ impl Scenario {
         )
     }
 
-    /// What its machine takes of the host.
+    /// What its machine takes of the host (`Machine::drawing`).
     fn room(self) -> Room {
-        let memory_mib = if self.draws() {
-            DESKTOP_MEMORY_MIB
-        } else {
-            MEMORY_MIB
-        };
-        let drawing = matches!(self, Desktop | Animations | Gallery | ControlCenter);
-        Room::of_vm(memory_mib, drawing)
+        Room::of_vm(matches!(
+            self,
+            Desktop | Animations | Gallery | ControlCenter
+        ))
     }
 
     /// Whether it starts from a copy of the installation; the others

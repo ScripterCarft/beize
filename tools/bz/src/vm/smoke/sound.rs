@@ -69,7 +69,7 @@ use crate::vm::console::{
     move_to,
 };
 use crate::vm::debug::Shell;
-use crate::vm::machine::{DESKTOP_MEMORY_MIB, Machine, test_medium};
+use crate::vm::machine::{Machine, test_medium};
 
 /// The tools that ask and play as an app does (libpulse), on the test medium.
 const PACTL: &str = "/run/t/pactl";
@@ -185,8 +185,6 @@ fn machine(paths: &Paths, installed: &Installed, name: &str) -> Result<Machine> 
     let mut machine = installed.machine.copy_as(paths, name)?;
     machine.test_medium = test_medium(paths)?;
     machine.sound = true;
-    // The desktop runs (the display session); its memory, as in its tests.
-    machine.memory_mib = DESKTOP_MEMORY_MIB;
     // A press on the control center lands on the pixel (`console::click`).
     machine.tablet = true;
     ensure!(

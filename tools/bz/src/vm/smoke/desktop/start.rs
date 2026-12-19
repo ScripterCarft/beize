@@ -31,7 +31,7 @@ const GREETER_COMPOSITOR: &str = "journalctl -b -q -o cat _UID=$(id -u beize-gre
                                   _SYSTEMD_USER_UNIT=beize-compositor.service";
 
 pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> {
-    let machine = machine(paths, installed, "smoke-greeter-start")?;
+    let machine = installed.machine.copy_as(paths, "smoke-greeter-start")?;
     for check in [on_the_gpu, waits_for_the_gpu] {
         let shell = boot(&machine)?;
         checked(&shell, check)?;
@@ -47,7 +47,7 @@ pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> 
 /// The greeter without a screen, on a machine of its own: the start's
 /// timeout, 60 s, is most of it.
 pub(crate) fn greeter_waits(paths: &Paths, installed: &Installed) -> Result<()> {
-    let machine = machine(paths, installed, "smoke-greeter-waits")?;
+    let machine = installed.machine.copy_as(paths, "smoke-greeter-waits")?;
     let shell = boot(&machine)?;
     wait_for_login_status(&shell, "the greeter shows")?;
     checked(&shell, without_a_screen)?;
@@ -58,7 +58,7 @@ pub(crate) fn greeter_waits(paths: &Paths, installed: &Installed) -> Result<()> 
 
 /// The greeter whose screen never gets its password field.
 pub(crate) fn greeter_broken(paths: &Paths, installed: &Installed) -> Result<()> {
-    let machine = machine(paths, installed, "smoke-greeter-broken")?;
+    let machine = installed.machine.copy_as(paths, "smoke-greeter-broken")?;
     // Its screen has no password field: the console, and no good boot.
     let shell = boot(&machine)?;
     checked(&shell, breaks_the_greeters_screen)?;
@@ -67,12 +67,6 @@ pub(crate) fn greeter_broken(paths: &Paths, installed: &Installed) -> Result<()>
     checked(&shell, screen_never_ready)?;
     shell.stop()?;
     machine.remove()
-}
-
-fn machine(paths: &Paths, installed: &Installed, name: &str) -> Result<Machine> {
-    let mut machine = installed.machine.copy_as(paths, name)?;
-    machine.memory_mib = DESKTOP_MEMORY_MIB;
-    Ok(machine)
 }
 
 fn boot(machine: &Machine) -> Result<Shell> {
