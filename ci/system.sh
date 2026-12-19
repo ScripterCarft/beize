@@ -20,6 +20,8 @@ esac
 
 # What the build runs on (build jobs and test VMs follow from it).
 echo "build host: $(nproc) CPUs, $(awk '/MemTotal/ {printf "%.1f", $2 / 1048576}' /proc/meminfo) GiB, $(df -h --output=avail . | tail -1) free"
+# GitHub's runners differ: a start over its time budget is read by this.
+echo "CPU:$(sed -n 's/^model name.*://p' /proc/cpuinfo | head -n 1)"
 echo "buildroot: $(cat /etc/beize-buildroot)"
 
 # Every source's signature again (CI: weekly and by hand); a build verifies

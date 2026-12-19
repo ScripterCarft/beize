@@ -174,10 +174,12 @@ jobs:
 
   system:
     name: Build and boot
-    needs: [buildroot, check, nightly]
+    # Beside the check, not after it: either one red makes the run red, and
+    # every push passed `bz gate` before, the check included.
+    needs: [buildroot, nightly]
     # For main and by hand; at night only for a commit not yet checked in full.
     if: >-
-      !cancelled() && needs.check.result == 'success'
+      !cancelled() && needs.buildroot.result == 'success'
       && (needs.nightly.result == 'skipped' || needs.nightly.outputs.run == 'true')
       && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -237,6 +239,22 @@ jobs:
             build/work/secureboot-test
           key: build-
           restore-keys: build-
+      # What the kernel step made (16 MB), named by its stamp: without it the
+      # step builds again whatever the stamp says, 47 s on every push. Apart
+      # from the state above: with another list of paths GitHub finds none of
+      # the states saved before.
+      - name: Restore the kernel
+        id: kernel
+        if: env.WEEKLY != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &kernel |
+            build/out/vmlinuz
+            build/out/kernel-cert.pem
+            build/out/kernel.release
+            build/out/modules
+            build/out/unsigned-module.ko
+          key: kernel-${{ hashFiles('build/work/stamps/step-kernel') }}
       # The weekly run and one by hand check every source's signature again,
       # to notice when an upstream download or signature changes; on other
       # runs the build verifies new sources itself.
@@ -266,6 +284,17 @@ jobs:
             build/work/microcode.cpio
             build/work/secureboot-test
           key: ${{ steps.state.outputs.key }}
+      - name: Name the kernel
+        id: built-kernel
+        if: always()
+        run: |
+          echo "key=kernel-${{ hashFiles('build/work/stamps/step-kernel') }}" >> "$GITHUB_OUTPUT"
+      - name: Save the kernel
+        if: always() && steps.built-kernel.outputs.key != 'kernel-' && steps.built-kernel.outputs.key != steps.kernel.outputs.cache-matched-key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *kernel
+          key: ${{ steps.built-kernel.outputs.key }}
       # The image for trying it out, when a run is started by hand.
       - name: Upload disk image
         if: github.event_name == 'workflow_dispatch'
