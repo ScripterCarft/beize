@@ -80,3 +80,69 @@ CLAUDE.md gilt: Vorbild statt Eigenerfindung (ohne Präzedenz kein eigener Weg),
 Bewegung: Apples Gefühl, wo es sauber geht (Genie mit echtem Netz), mit den dokumentierten Federn aus
 SwiftUI; kein Wackeln, kein Hüpfen. Gute Quellen: Apple HIG (Bilder @2x), Newsroom-Pressepakete,
 Apple Design Resources. „Sift“ heißt Beizes Dateimanager.
+
+## Gesammelte Wünsche und Funde
+
+- Gutachten-Werte: Dialog-Ränder 20 statt 12, Knopf 35 statt 32, Text bei 28 (dann konzentrisch);
+  Menüzeilen 30 statt 28; Alt+Tab-Auswahl und Pillen der Leiste „Fläche gewählt“ (ADR 0033 §6).
+- Platzhalter im dunklen Feld: Tinte 2 hält im schwersten Fall nur 2 : 1 (`tokens.rs`, Test).
+- Ampelfarben der Titelleiste stehen in `titlebar.rs`, nicht in `tokens`.
+- Kontrollzentrum-Module: das Raster blendet beim Öffnen bis zur Hälfte des Wachsens aus, beim
+  Zurückgehen in der zweiten Hälfte des Schrumpfens ein, samt Glas (`beize_glass_v1.set_opacity`,
+  je Fläche eine Multiplikation im Shader); der Inhalt der Kachel kommt an ihrem Ort, Schließen
+  0,15 s statt 0,2 s. Auf Hardware ungesehen: beim nächsten Messbau ansehen, GPU-Zeit im
+  Pacing-Log mit 0.5.139 vergleichen (dort Median 0,15 ms, Blur 0,35 ms).
+- Bluetooth, neu koppeln nach verlorenem Schlüssel: die Zeile steht mit „Pairing…“; ein Hinweis,
+  das Gerät sichtbar zu machen (Etui-Knopf), wäre besser (Gutachten 12.12.).
+- Galerie-Zustand des WLAN-Moduls mit Netzen (heute nur ohne WLAN-Gerät, mit Ethernet; Netze
+  zeigt der Smoke `radio`, aber ohne Bild).
+- Galerie wackelt (schon vor 0.5.139, auf 8209e7a nachgestellt): nach einigen Modulen geht ein
+  Klick ins Kontrollzentrum daneben, ein Testfenster taucht kurz im Dock auf und wieder ab, das
+  Kontrollzentrum schließt; mal beim Netzwerk-Modul, mal beim Ton-Modul im dunklen Durchgang.
+- Feinschliff für den neuen Chat (Besitzer 12.12.):
+  - Hover als ein System (Besitzer 12.12.): der Knopf des Reglers erst beim Überfahren, schnell
+    eingeblendet, beim Ziehen mit Rasterung; Dock-Vergrößerung beim Überfahren; alle Elemente
+    gleich. Gegen den Entscheid „Knopf auch in Ruhe“ (ADR 0035, 12.12.) abwägen: ohne Maus (Tastatur,
+    Touch) braucht der Wert einen sichtbaren Griff; Vorbild prüfen (macOS 26 zeigt ihn in Ruhe).
+  - Regler mit leichter Rasterung (Detents) statt Gummi: wenige Rastpunkte (0, 50, 100, beim
+    Monitor seine Strom-Grenze), schwach, nur langsam spürbar, Knopf pulsiert kaum merklich;
+    Tastatur und Mausrad in Schritten, „Bewegung reduzieren“ ohne Puls; jeder Wert erreichbar.
+  - Helligkeit: nach dem Loslassen einmal vom Monitor zurücklesen (~1 s) und den Regler sanft
+    dorthin gleiten lassen; der Monitor des Besitzers fragt über 65 % nach und bleibt beim alten
+    Wert, der Regler zeigte 100 % bis zum Wiederöffnen. Kein ständiges Abfragen (DDC langsam).
+  - Neu koppeln: Zeile bleibt stehen mit Ladekreis wie Apples (nicht nur drehend) und kurzem
+    Text, Wortlaut nach `D:\beize-ref\` und HIG.
+  - Alle Texte des Kontrollzentrums prüfen und überarbeiten; mehr Tiefe und Materialität in allen
+    Elementen, ohne Gummi.
+- Vom Besitzer nach Messbau 0.5.139 (erledigt seither: Zahl beim Drücken, Gleiten bei Änderung von
+  selbst; jedes Gerät behält seine Lautstärke schon):
+  - Das Kontrollzentrum erscheint, während Elemente noch nachladen: 0.5.140 beantwortet, es waren
+    die Regler beim ersten Öffnen (glitten von 0, behoben, siehe Stand). Ob das Kontrollzentrum
+    selbst beim ersten Öffnen „schnell reinfliegt“ (Besitzer, „ähnlich wie das Popup“), ist nicht
+    belegt: beim nächsten Messbau ansehen, sonst mit langsamen Animationen filmen.
+  - Idee (Besitzer 12.12., für später): ein Status oben in der Mitte, wie die Dynamic Island,
+    für Laufendes: Timer, AirDrop, Aufnahme, beim Verbinden der AirPods ihr Name mit Akku. Am
+    Monitor ohne Aussparung reine Oberfläche, muss sich durch Inhalt lohnen; mit den
+    Mitteilungen (C1) und eigenem ADR planen. Lautstärke bleibt oben rechts. Den Akku der AirPods
+    bekommt Beize heute nicht (0.5.140: kein `Battery1`, nur A2DP); einen Gesamtwert gäbe es über
+    HFP (PipeWire), links/rechts/Case nur aus Apples BLE-Werbung.
+  - Eigenes Symbol für In-Ears (Besitzer 12.12., „morgen vielleicht“): zwei Ohrhörer nebeneinander,
+    voneinander weggedreht, inspiriert von AirPods, nicht Apples Zeichen.
+  - Lautstärke-Anzeige gebaut (`shell/hud.rs`, `control_center::Hud`, Galerie
+    `control-center-level-*`): die Ton-Kachel allein oben rechts, wo das Kontrollzentrum öffnet,
+    Zahl über dem Knopf, gleitet, bleibt 1,5 s, Klicks gehen durch. Auf Hardware abgenommen
+    (0.5.140); ob macOS 26 genau so aussieht, ist nicht an einem Bild belegt (in `D:\beize-ref\`
+    keins). Die Helligkeit nutzt dasselbe, sobald Tasten sie ändern (Laptops). Der Besitzer fand
+    den Wechsel des Symbols im Knopf zum Kopfhörer „hektisch“: im Facelift überblenden.
+  - Beim Trennen der AirPods springt die Vorgabe kurz über den HyperX (47 %) zum EDIFIER (WirePlumber
+    wählt neu); mit dem Gleiten sieht man es kaum, prüfen, ob die Shell Zwischenstände zeigen muss.
+- Zur Entscheidung des Besitzers: Tinte der transparenten Menüleiste (weiß auf hellem Grund
+  2,3 : 1, bewusst wie macOS, ADR 0028 §3).
+- **Liquid Glass im Dock** (Besitzer 10.12.): echt, mit Brechung, Spiegelung und Einfärbung, kein
+  bloßer Blur, ohne viel Last (messen). Das frühere (156f655, entfernt in dda690c) wirkte nicht
+  aus einem Guss. Wird es nicht richtig gut, bleibt das Glas von heute. Menüs bleiben, wie sie sind.
+- Medien-Kachel: Play größer als Zurück und Weiter (heute alle 20 px), wie macOS.
+- Die Bilder in `D:\beize-ref\` sind Anregung, keine Vorlage.
+- Lautstärke-Regler beim Erscheinen: steht heute sofort auf dem neuen Wert (`glide` in
+  `shell/control.rs`); ob er vom alten Wert gleitet, am Vorbild entscheiden (Besitzer 0.5.142).
+- Systemklänge, wenn das Facelift Klänge wählt; benannte Größen der Skalierung in den Einstellungen.

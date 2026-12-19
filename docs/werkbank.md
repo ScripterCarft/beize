@@ -79,6 +79,12 @@ ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
 - **Keine Messung am alten Stand:** `smoke`, `run`, `debug` und `gate` bauen immer zuerst. Das Gate
   merkt sich den Stand vom Anfang; was sich währenddessen ändert, lehnt der Push-Haken ab. Nur
   `bz debug --machine smoke-…` zeigt einen alten Stand, und sagt es.
+- **Szenarien teilen nichts, was eines ändert:** Jede VM hat eigene Platte, TPM und einen eigenen Ordner für
+  Bilder (`logs/boot/<maschine>/`). Bis 19.12. lagen alle Bilder in einem Ordner: ein Test konnte das
+  Bild einer anderen VM prüfen.
+- **Langsamer wird gesagt:** `bz` merkt sich die letzten zehn Smoke-Dauern und meldet „SLOWER“ ab 10 % über
+  dem Median. Mehr Funktionen heißen mehr Szenarien; sie laufen nebeneinander, die Dauer bestimmt das
+  längste. Wird eines zu lang, teilen.
 - **Messbau für den Test-PC:** `ci/measure.sh start 0.5.N` (Zweig von `main` mit
   `hw-test.sh` und `kernel/measure` des letzten) → `hw-test.sh` auf das kürzen, was dieser Bau
   misst, Messzeilen `MEASURE 0.5.N` einbauen → `ci/measure.sh finish` (Tag, Bau, Smoke,

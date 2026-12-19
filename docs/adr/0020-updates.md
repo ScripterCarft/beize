@@ -151,3 +151,24 @@ Notfall-Tor, ebenso eine frische Installation mit kaputtem `/usr`. Gegenproben: 
 Liste, falsche Signatur, ältere Version und veränderte Datei werden abgelehnt, nichts wird
 geschrieben; ohne Neustart-Regel, ohne die Bedingungen „auf Probe“ und „andere Version“ und
 ohne das verity-Drop-in wird der Test rot.
+
+## Noch zu bauen: Updates übers Internet (Besitzer 15.12.2026)
+
+- **Quelle GitHub Releases** des Repos, kein eigener Server. Signieren und Veröffentlichen bleibt beim
+  Besitzer (`bz release`). Abzuwägen: reproduzierbarer Bau aus der CI (#5), Herkunftsnachweis (GitHub
+  Attestations/SLSA), SBOM (gibt es), Ablaufdatum in der signierten Liste gegen eingefrorene Updates
+  (TUF), Deltas statt ~245 MB je Version (`/usr` 214 MB, UKI 29 MB), Fortsetzen abgebrochener
+  Downloads, im Hintergrund mit niedriger Priorität.
+- **Ablauf bleibt A/B:** im Betrieb schreiben, aktiv beim nächsten Start von Beize, egal wann, nie
+  erzwungen; ein Neustart reicht.
+- **BootNext nur auf Wunsch:** Wartet ein Update, heißt der Menüeintrag „Aktualisieren und neu starten“.
+  Nur er setzt EFI `BootNext` auf Beize, damit der Rechner ohne F8 zurückkommt; nur `beize-updated`
+  darf es setzen (Rechte-Tabelle). Normales Neustarten und Herunterfahren setzen es nicht.
+- Tägliche Prüfung; „Zurück zur vorigen Version“ durch den Nutzer (#15); Bedienung erst im Terminal
+  (`beize-update`), die Frage als Mitteilung.
+- **Stromausfall überall:** `/usr`-Slot und UKI sind belegt (Smoke `interrupted-update`). Ungeprüft ist
+  die ESP (FAT, ohne Journal) beim Ersetzen von systemd-boot (`bootctl update`) und `loader.conf`:
+  eigenes Szenario.
+- Messen: Dauer eines Updates (Holen, Prüfen, Schreiben) und „Update-Neustart bis wieder angemeldet“.
+- **Selbst heilen** (Besitzer 12.12., keine stillen Fehler): `beize-boot-health` prüft, dass jeder
+  Benutzer aus `sysusers.d` existiert, legt fehlende an und sagt es im Journal.
