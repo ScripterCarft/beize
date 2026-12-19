@@ -493,14 +493,14 @@ Journal); `cargo --timings` messen, dann gemeinsames Target je gleiche Features,
   `tools/bz/src/vm/checks.rs`). In den langsamen Läufen ist jede Unit langsamer, also der Runner.
   Seit 19.12. steht die CPU im Log („CPU:“): nach etwa zehn Läufen nach Modell ordnen, dann das
   Budget je Modell oder begründen, warum der Start seit Oktober ~0,3 s mehr braucht.
-- **Rot im Gate 19.12., Ursache gelesen, nicht behoben:** (1) `desktop`: bei ausgeschaltetem Schirm
-  zeichnete ein Fenster 7 Bilder in 3 s (Grenze 6, sonst 5). `frame_done` (`state/frame.rs`) bremst nur
-  „frame done“ auf eines je Sekunde; die fifo-Sperren löst ohne Bildschirm jeder Aufruf, und
-  `frame_timer`, `hidden_timer` und Commits der Leisten rufen ihn unabhängig. Aus dem Code erschlossen;
-  beide gleich bremsen, mit Gegenprobe, die Grenze nicht anheben. (2) `sound`: WirePlumber meldet
-  `g_closure_unref: ref_count > 0` und „Stale file handle“ an `api.bluez5.device` (zum zweiten Mal):
-  WirePlumbers eigener Fehler, wenn bluetoothd mit einem Gerät endet; der Smoke nimmt WirePlumber nur
-  noch im Zeitfenster von `lost_key` aus. Reproduzierer fehlt, dann upstream.
+- **WirePlumber** meldet `g_closure_unref: ref_count > 0` und „Stale file handle“ an
+  `api.bluez5.device`, wenn bluetoothd mit einem Gerät endet (19.12., zweimal): sein eigener Fehler;
+  der Smoke nimmt ihn nur im Zeitfenster von `lost_key` aus. Reproduzierer fehlt, dann upstream.
+- **bluetoothd stand einmal still (19.12.):** Über zwei Minuten keine Antwort auf D-Bus, als die Shell
+  direkt nach `Disconnect` wieder verband (das tut sie nicht mehr). In 312 schnellen Wechseln aus
+  Trennen und Verbinden nicht wieder aufgetreten; kommt es wieder, steht sein Kernel-Stack in der
+  Diagnose des Smoke (`radio::DIAGNOSIS`). Dann auch `WatchdogSec` für bluetooth.service erwägen.
+- **Beim nächsten Messbau:** AirPods mit verlorenem Schlüssel neu koppeln (Kernel-Patch 0006, Shell).
 - **VM / Smoke, je einmal:** 17.11. erster Start wartete auf
   `/dev/gpt-auto-root-luks`; 18.11. Terminal zeigte
   nur „/r“ (der Smoke zählt jetzt die IRQ-1-Bytes). Verlorene Tasten unter Last (17.12.) sollten
