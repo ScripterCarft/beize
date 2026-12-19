@@ -40,7 +40,7 @@
 
 ```sh
 ./bz check · ./bz gate · ./bz smoke [--quick] [--only desktop] · ./bz build
-./bz smoke --only sound --repeat 10        # was vom Zufall abhängt, N-mal in derselben VM
+./bz smoke --only bluetooth --repeat 10    # was vom Zufall abhängt, N-mal in derselben VM
 ./bz smoke --only hanging-restart --trace 'tco_*'   # QEMUs Ereignisse ins .qemu.log
 ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
 #   Gegenprobe: baut den Fehler in einem Overlay ein und verlangt Rot mit TEXT; mehrere zugleich gehen
@@ -66,8 +66,9 @@ ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
   steht, was rot ist, warum, bei welchem Stand und wo das Log liegt. Ein roter Desktop-Check gibt Warnungen ins Konsolen-Log; die Maschine bleibt liegen.
 - Zeiten: nichts geändert 0,1 s; eine Datei in einer eigenen Crate ~35 s (Cargo-Target bleibt je
   Rezept); Einzelversuch mit `--only` ab ~12 s (nimmt die Installation des
-  letzten Laufs, solange Abbild und Installationstest gleich sind; das Gate installiert immer neu); Smoke ~3,8 min, `bz gate` ~230 s; der Desktop in zwei Szenarien
-  (`desktop` ~150 s, `desktop-menus` ~120 s, `time:` je Teil); Bau von null ~10 min.
+  letzten Laufs, solange Abbild und Installationstest gleich sind; das Gate installiert immer neu); Smoke und `bz gate` ~4 min (bis 11 VMs
+  zugleich, so viele Speicher und CPUs tragen: `Room` in `machine.rs`); am längsten `desktop-session`
+  ~170 s (`time:` je Teil); Bau von null ~10 min. Wer Zeiten misst, lässt nichts daneben laufen.
 - **Messbau für den Test-PC:** `ci/measure.sh start 0.5.N` (Zweig von `main` mit
   `hw-test.sh` und `kernel/measure` des letzten) → `hw-test.sh` auf das kürzen, was dieser Bau
   misst, Messzeilen `MEASURE 0.5.N` einbauen → `ci/measure.sh finish` (Tag, Bau, Smoke,

@@ -265,8 +265,9 @@ fn without_preemption(cmdline: &str, config: impl FnOnce() -> Option<String>) ->
 const VM_OVERHEAD_MIB: u64 = 160;
 
 /// What stays for the host: bz beside the VMs (the releases and images the
-/// scenarios build) and the disks' page cache.
-const HOST_RESERVE_MIB: u64 = 1792;
+/// scenarios build) and the disks' page cache. With eleven VMs at once 3 GiB
+/// were still available at the least (19.12.).
+const HOST_RESERVE_MIB: u64 = 1728;
 
 /// The virtual CPUs of a test VM. Two: a start waits for most of its time, and
 /// with more virtual CPUs than the host has real ones they hold each other
@@ -701,6 +702,10 @@ mod tests {
         let pc = Room::of(24, Some(16_214_988));
         assert_eq!(side_by_side(pc, true), 6);
         assert_eq!(side_by_side(pc, false), 11);
+        // Beside the two whose frames are measured, as the gate begins.
+        let drawing = Room::of_vm(true);
+        let left = pc.without(drawing).and_then(|left| left.without(drawing));
+        assert_eq!(left.map(|left| side_by_side(left, false)), Some(9));
         // The CI's runner: none fits, so one at a time (`Smoke::next`).
         let runner = Room::of(4, Some(16 * 1024 * 1024));
         assert_eq!(side_by_side(runner, false), 0);
