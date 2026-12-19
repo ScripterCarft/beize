@@ -65,8 +65,8 @@ use super::{Installed, radio};
 use crate::paths::Paths;
 use crate::say;
 use crate::vm::console::{
-    Answers, OWNER_CONSOLE_CREDENTIALS, SMOKE_PASSWORD, SMOKE_USER, click, german_presses, keys,
-    move_to,
+    Answers, OWNER_CONSOLE_CREDENTIALS, SMOKE_PASSWORD, SMOKE_USER, click, drag, german_presses,
+    keys, move_to,
 };
 use crate::vm::debug::Shell;
 use crate::vm::machine::{Machine, test_medium};
@@ -277,6 +277,21 @@ fn repaired(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
+/// Moves the pointer, which is drawn into the frame here, until the device
+/// was lost. On a busy host the desktop comes up in fewer frames than
+/// `BEIZE_LOSE_DEVICE` counts and rests then: the loss would never come
+/// (19.12.).
+fn draw_until_lost(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    const MOVES: usize = 20;
+    for _ in 0..MOVES {
+        if compositor_count(shell, "the GPU dropped the Vulkan device: a new one")? > 0 {
+            break;
+        }
+        drag(qmp, SCREEN, (600, 400), (680, 400), false)?;
+    }
+    Ok(())
+}
+
 fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // The card: the HDA controller's driver and its codec's.
     let (_, lines) = shell.capture(
@@ -313,6 +328,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // goes on drawing on a new one, as all that follows shows.
     shell.capture("systemctl --user set-environment BEIZE_LOSE_DEVICE=30")?;
     sign_in_at_greeter(shell, qmp)?;
+    draw_until_lost(shell, qmp)?;
     wait_for_compositor_line(shell, "drawing goes on, on a new Vulkan device")?;
     let (_, lines) = shell.capture(
         "sleep 3; journalctl --user -b -u beize-compositor.service -o cat \
