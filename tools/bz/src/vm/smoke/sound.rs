@@ -395,7 +395,8 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     input(shell, qmp)?;
 
     // All of it without a warning: no plugin missing, no request refused.
-    // bluetoothd without the time of `lost_key`, whose failures are made.
+    // bluetoothd and WirePlumber, which follows its devices, without the
+    // time of `lost_key`, whose failures are made.
     let units = radio::UNITS
         .iter()
         .filter(|unit| **unit != "bluetooth.service")
@@ -404,8 +405,9 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let (_, lines) = shell.capture(&format!(
         "w() {{ journalctl -b -p warning -o cat --no-hostname \"$@\"; }}; \
          {{ w _SYSTEMD_USER_UNIT=pipewire.service + _SYSTEMD_USER_UNIT=pipewire-pulse.service \
-         + _SYSTEMD_USER_UNIT=wireplumber.service {units}; \
-         b() {{ w _SYSTEMD_UNIT=bluetooth.service \"$@\"; }}; \
+         {units}; \
+         b() {{ w _SYSTEMD_UNIT=bluetooth.service + _SYSTEMD_USER_UNIT=wireplumber.service \
+         \"$@\"; }}; \
          b | head -n -$(b --after-cursor=\"$(sed -n 1p {LOST_KEY_TIMES})\" | wc -l); \
          b --after-cursor=\"$(sed -n 2p {LOST_KEY_TIMES})\"; }} \
          | sed 's/^/BEIZE-WARNING /'"
@@ -940,6 +942,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // btvirt's controllers always give 000000 (`btdev.c`).
     const ASKED: &str = "Bluetooth dialog: confirm 000000";
     const BY_ITSELF: &str = "Bluetooth: the device paired by itself";
+    const DONE: &str = "Bluetooth: Pairing beize: done";
     shell.capture(&format!("{JOURNAL_HERE} > {LOST_KEY_TIMES}"))?;
     let readies = shell
         .capture(&format!(
@@ -976,6 +979,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let opened = shell_count(shell, "ControlCenter open")?;
     let modules = shell_count(shell, "control center: module Devices")?;
     let asked = shell_count(shell, ASKED)?;
+    let done = shell_count(shell, DONE)?;
     let answered = shell_count(shell, "Bluetooth answered: yes")?;
     let dialogs = compositor_count(shell, "animation: dialog appeared")?;
     let (_, button) = bar_buttons(shell)?;
@@ -1023,10 +1027,12 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // Which of the two is faster is a matter of milliseconds. The device's
     // own pairing asks the other side's agent, the default one.
     let begun = wait_for_shell_line(shell, {
-        let before = std::cell::Cell::new(asked);
-        move |l| {
-            l == BY_ITSELF || (l == ASKED && before.replace(before.get().saturating_sub(1)) == 0)
-        }
+        let nth = |line: &'static str, before: usize| {
+            let before = std::cell::Cell::new(before);
+            move |l: &str| l == line && before.replace(before.get().saturating_sub(1)) == 0
+        };
+        let (asked, done) = (nth(ASKED, asked), nth(DONE, done));
+        move |l| l == BY_ITSELF || asked(l) || done(l)
     })?;
     if begun == ASKED {
         wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;

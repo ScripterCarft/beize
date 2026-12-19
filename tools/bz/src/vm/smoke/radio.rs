@@ -751,7 +751,10 @@ fn networks(wifi: &Value) -> impl Iterator<Item = &Value> {
 pub(super) const DIAGNOSIS: &str = "journalctl -b --no-hostname -o short-monotonic -n 60 \
      _SYSTEMD_UNIT=bluetooth.service + _SYSTEMD_UNIT=iwd.service \
      + _SYSTEMD_UNIT=beize-btvirt.service + _SYSTEMD_UNIT=systemd-networkd.service; \
-     busctl tree org.bluez --list; busctl tree net.connman.iwd --list; ip -br addr; \
+     busctl tree org.bluez --list; \
+     for d in $(busctl tree org.bluez --list | grep '/dev_[0-9A-F_]*$'); do \
+     echo $d Paired Bonded Connected ServicesResolved: $(busctl get-property org.bluez $d \
+     org.bluez.Device1 Paired Bonded Connected ServicesResolved); done; busctl tree net.connman.iwd --list; ip -br addr; \
      ip route; networkctl list --no-legend; \
      journalctl -b --no-hostname -o short-monotonic SYSLOG_IDENTIFIER=beize-wirelessd \
      + _SYSTEMD_UNIT=polkit.service; \
