@@ -40,7 +40,8 @@ use super::console::{
 use super::machine::{Machine, clear_boot_logs, parallel_vms, preemption_warning};
 use crate::paths::Paths;
 use crate::say;
-use crate::{layout, secureboot, tree, util};
+use crate::stamp::{self, Fingerprint, Stamp};
+use crate::{image, layout, secureboot, tree, util};
 
 mod access;
 mod desktop;
@@ -210,7 +211,22 @@ impl Scenario {
         let paths = smoke.paths;
         match self {
             Install => {
-                let installed = install(paths)?;
+                // A single try starts from the installation of the run
+                // before, if nothing it came from changed; the whole test
+                // always installs.
+                let kept = Kept::of(paths)?;
+                let installed = match kept.installed(paths).filter(|_| !smoke.only.is_empty()) {
+                    Some(installed) => {
+                        say!("  the installation of an earlier run: the same image and steps");
+                        installed
+                    }
+                    None => {
+                        kept.0.clear()?;
+                        let installed = install(paths)?;
+                        kept.keep(paths, &installed)?;
+                        installed
+                    }
+                };
                 let _ = smoke.installed.set(installed);
                 Ok(())
             }
@@ -294,9 +310,6 @@ pub fn smoke(paths: &Paths, quick: bool, only: &[String], repeat: usize) -> Resu
         "the smoke test failed: {}",
         failed.join("; ")
     );
-    if let Some(installed) = smoke.installed.into_inner() {
-        installed.machine.remove()?;
-    }
     tree::remove(&next_release_dir(paths))
 }
 
@@ -344,6 +357,59 @@ struct Installed {
     machine: Machine,
     recovery_key: String,
 }
+
+/// The installation kept for the next single try. The scenarios work on
+/// copies of it, so it stays as the second boot left it.
+struct Kept(Stamp);
+
+impl Kept {
+    /// Its stamp: the image, and the code that installs it, types the
+    /// answers of the first boots and checks them.
+    fn of(paths: &Paths) -> Result<Self> {
+        let machine = Machine::named(paths, INSTALLED);
+        let fingerprint = Fingerprint::new()?
+            .file(&stamp::file(paths, &image::stamp_name(paths)))?
+            .text(include_str!("mod.rs"))
+            .text(include_str!("../checks.rs"))
+            .text(include_str!("../machine.rs"))
+            .text(include_str!("../console.rs"));
+        let outputs = [
+            machine.disk.as_path(),
+            &machine.vars,
+            &machine.tpm,
+            &Self::key_file(paths),
+        ];
+        Ok(Self(Stamp::new(
+            paths,
+            "smoke-installed",
+            fingerprint,
+            &outputs,
+        )))
+    }
+
+    /// The test machine's recovery key, beside its disk.
+    fn key_file(paths: &Paths) -> PathBuf {
+        paths.variant_work.join("smoke-recovery-key")
+    }
+
+    fn installed(&self, paths: &Paths) -> Option<Installed> {
+        if !self.0.is_current() {
+            return None;
+        }
+        Some(Installed {
+            machine: Machine::named(paths, INSTALLED),
+            recovery_key: std::fs::read_to_string(Self::key_file(paths)).ok()?,
+        })
+    }
+
+    fn keep(&self, paths: &Paths, installed: &Installed) -> Result<()> {
+        std::fs::write(Self::key_file(paths), &installed.recovery_key)?;
+        self.0.write()
+    }
+}
+
+/// The name of the machine the installation is made on.
+const INSTALLED: &str = "smoke";
 
 /// The shared state of a smoke test run.
 struct Smoke<'a> {
@@ -560,7 +626,7 @@ fn short(why: &str) -> String {
 /// Installs the image, boots it twice and checks everything a first and a
 /// later start must do.
 fn install(paths: &Paths) -> Result<Installed> {
-    let machine = Machine::install(paths, "smoke")?;
+    let machine = Machine::install(paths, INSTALLED)?;
 
     let first = boot_healthy(&machine, 1, &Answers::none())?;
     check_partitions(&machine.disk)?;

@@ -182,6 +182,11 @@ fn ukify(paths: &Paths) -> Result<Command> {
     Ok(cmd)
 }
 
+/// The name of the stamp of the variant's test image.
+pub fn stamp_name(paths: &Paths) -> String {
+    format!("image-{}", paths.variant.id)
+}
+
 /// Builds the variant's boot chain, signs it with the test keys and writes
 /// `out/<variant>/disk.img`.
 pub fn build(paths: &Paths) -> Result<PathBuf> {
@@ -212,7 +217,7 @@ pub fn build(paths: &Paths) -> Result<PathBuf> {
     }
     let stamp = Stamp::new(
         paths,
-        &format!("image-{}", paths.variant.id),
+        &stamp_name(paths),
         inputs,
         &[&disk, &unsigned_uki(paths), &paths.image.join("beize.efi")],
     );
