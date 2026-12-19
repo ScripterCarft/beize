@@ -330,9 +330,10 @@ pub(super) fn wait_for_dock(
 
 /// Waits until the `nth` control center of this boot has grown out of its
 /// button (ADR 0032 §5): what is measured on it is the control center at
-/// rest, not a frame of its growing. Counted, so an earlier one's
+/// rest, not a frame of its growing, and a click on it lands: before it is
+/// on the screen, the click is beside it and closes it. Counted, so an earlier one's
 /// "appeared" never stands in for it.
-pub(super) fn wait_for_control_center_grown(shell: &Shell, nth: usize) -> Result<()> {
+pub(in crate::vm::smoke) fn wait_for_control_center_grown(shell: &Shell, nth: usize) -> Result<()> {
     let (_, lines) = shell.capture(&format!(
         "for i in $(seq 300); do journalctl --user -b -u beize-compositor.service -o cat \
          | awk -v n={nth} '/^animation: control center appears$/ {{ c++ }} \

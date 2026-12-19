@@ -58,8 +58,8 @@ use anyhow::{Context, Result, ensure};
 
 use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
-    shell_count, wait_for_compositor_count, wait_for_compositor_line, wait_for_shell_count,
-    wait_for_shell_line,
+    shell_count, wait_for_compositor_count, wait_for_compositor_line,
+    wait_for_control_center_grown, wait_for_shell_count, wait_for_shell_line,
 };
 use super::{Installed, radio};
 use crate::paths::Paths;
@@ -635,7 +635,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let (_, button) = bar_buttons(shell)?;
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_compositor_line(shell, "animation: control center appeared")?;
+    wait_for_control_center_grown(shell, opened + 1)?;
     let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
     let left = SCREEN.0 - BAR_MARGIN - width;
     let top = MENU_BAR + CONTROL_CENTER_GAP;
@@ -777,6 +777,7 @@ fn greyed_network(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let (_, button) = bar_buttons(shell)?;
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    wait_for_control_center_grown(shell, opened + 1)?;
     // The network's tile: top left, two cells wide.
     let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
     let left = SCREEN.0 - BAR_MARGIN - width;
@@ -826,6 +827,7 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let opened = shell_count(shell, "ControlCenter open")?;
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    wait_for_control_center_grown(shell, opened + 1)?;
     let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
     let left = SCREEN.0 - BAR_MARGIN - width;
     let top = MENU_BAR + CONTROL_CENTER_GAP;
@@ -870,6 +872,7 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let opened = shell_count(shell, "ControlCenter open")?;
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    wait_for_control_center_grown(shell, opened + 1)?;
     let shown = shell_count(shell, "control center: module Outputs shown")?;
     click(qmp, SCREEN, outputs, 1)?;
     wait_for_shell_count(shell, "control center: module Outputs shown", shown + 1)?;
@@ -1083,6 +1086,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let (_, button) = bar_buttons(shell)?;
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
+    wait_for_control_center_grown(shell, opened + 1)?;
     let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
     let left = SCREEN.0 - BAR_MARGIN - width;
     let tile = (

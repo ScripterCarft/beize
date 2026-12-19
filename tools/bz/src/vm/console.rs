@@ -717,6 +717,7 @@ impl Session {
     ) -> Result<Self> {
         let tpm = Swtpm::start(&machine.tpm)?;
         fs::create_dir_all(&machine.logs)?;
+        fs::create_dir_all(&machine.screens)?;
         let log_path = machine.logs.join(format!(
             "{:02}-{}.log",
             BOOTS.fetch_add(1, Ordering::Relaxed) + 1,

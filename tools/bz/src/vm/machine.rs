@@ -47,6 +47,10 @@ pub(super) struct Machine {
     pub(super) rtc: Option<&'static str>,
     /// Where the console of each boot is logged.
     pub(super) logs: PathBuf,
+    /// Where pictures of its screen go: its own, for machines run side by
+    /// side. In one directory they wrote the same files, and a check could
+    /// read half a picture, or another machine's (19.12.).
+    pub(super) screens: PathBuf,
     /// An unsigned kernel module the boot report tries to load (ADR 0015),
     /// passed in through QEMU's fw_cfg.
     pub(super) unsigned_module: PathBuf,
@@ -97,6 +101,7 @@ impl Machine {
             smbios: Vec::new(),
             rtc: None,
             logs: boot_logs(paths),
+            screens: boot_logs(paths).join(name),
             unsigned_module: paths.out.join("unsigned-module.ko"),
             usb_stick: None,
             stuck_disk: None,

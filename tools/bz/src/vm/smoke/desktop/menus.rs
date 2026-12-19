@@ -72,7 +72,7 @@ pub(super) fn confirmation(
     };
     ask(1)?;
     let asked = self::screen(machine, "confirm")?;
-    asked.write_png(&machine.logs.join("confirm.png"))?;
+    asked.write_png(&machine.screens.join("confirm.png"))?;
     // Side by side (ADR 0031): Cancel on the left not in the accent colour,
     // the action on the right in it, beside their labels (os/beize-ui's
     // dialog, 148 px high, its buttons 19 to 54 px below the middle).
@@ -199,7 +199,8 @@ pub(super) fn app_menus(
     };
     // The Beize menu, the app's name, File, Edit, Window.
     let bar = places(5)?;
-    self::screen(machine, "app-menus-bar")?.write_png(&machine.logs.join("app-menus-bar.png"))?;
+    self::screen(machine, "app-menus-bar")?
+        .write_png(&machine.screens.join("app-menus-bar.png"))?;
     let (file, edit) = (bar[2], bar[3]);
     let row = |at: (i32, i32), i: i32| {
         (
@@ -213,7 +214,7 @@ pub(super) fn app_menus(
     click(qmp, screen, edit, 1)?;
     wait_for_shell_count(shell, edit_open, n + 1)?;
     wait_for_menu(shell, menus + 1)?;
-    self::screen(machine, "app-menu")?.write_png(&machine.logs.join("app-menu.png"))?;
+    self::screen(machine, "app-menu")?.write_png(&machine.screens.join("app-menu.png"))?;
     // Onto File's title: File opens, Edit closes.
     let fades = compositor_count(shell, "animation: menu closes")?;
     let m = shell_count(shell, "AppMenu(0) open")?;
@@ -361,7 +362,7 @@ pub(super) fn system_menus(
 
     // By the pointer: Left, then back.
     open_move()?;
-    self::screen(machine, "window-menu")?.write_png(&machine.logs.join("window-menu.png"))?;
+    self::screen(machine, "window-menu")?.write_png(&machine.screens.join("window-menu.png"))?;
     let snapped = "snapped beize-terminal Left";
     let n = shell_count(shell, snapped)?;
     click(qmp, screen, beside(0), 1)?;
@@ -406,7 +407,7 @@ pub(super) fn system_menus(
     wait_for_shell_count(shell, "about", about + 1)?;
     // It has the keyboard, for Escape.
     wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
-    self::screen(machine, "about")?.write_png(&machine.logs.join("about.png"))?;
+    self::screen(machine, "about")?.write_png(&machine.screens.join("about.png"))?;
     let closed = shell_count(shell, "about closed")?;
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "about closed", closed + 1)?;
@@ -506,7 +507,7 @@ pub(super) fn context_menus(
         );
         Ok(())
     })?;
-    self::screen(machine, "context-menu")?.write_png(&machine.logs.join("context-menu.png"))?;
+    self::screen(machine, "context-menu")?.write_png(&machine.screens.join("context-menu.png"))?;
     // Copy with nothing selected: nothing; the menu stays. That nothing
     // happens takes a while to show; a pause can only let a fault pass.
     click(qmp, screen, row(0), 1)?;
@@ -602,7 +603,7 @@ pub(super) fn context_menus(
     right_click(qmp, screen, tile)?;
     wait_for_shell_count(shell, "DockMenu open", asked + 1)?;
     wait_for_menu(shell, menus + 1)?;
-    self::screen(machine, "dock-menu")?.write_png(&machine.logs.join("dock-menu.png"))?;
+    self::screen(machine, "dock-menu")?.write_png(&machine.screens.join("dock-menu.png"))?;
     // Above the dock, on its top edge (the tile's padding above it): its
     // window, a line, New Window, Quit. Upwards: Quit, then New Window.
     let new_window = (
@@ -694,7 +695,7 @@ pub(super) fn menus(
         );
         Ok(())
     })?;
-    self::screen(machine, "beize-menu")?.write_png(&machine.logs.join("beize-menu.png"))?;
+    self::screen(machine, "beize-menu")?.write_png(&machine.screens.join("beize-menu.png"))?;
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "BeizeMenu closed", 1)?;
     // Elsewhere: the screen's middle (the terminal), far from the shell.
@@ -719,7 +720,7 @@ pub(super) fn menus(
     // (os/beize-shell/src/control_center.rs).
     let tile = appearance_tile(screen)?;
     self::screen(machine, "control-center")?
-        .write_png(&machine.logs.join("control-center-light.png"))?;
+        .write_png(&machine.screens.join("control-center-light.png"))?;
     let light = left_mean(&self::screen(machine, "light")?);
     click(qmp, screen, tile, 1)?;
     wait_for_compositor_line(shell, "appearance Dark, chosen")?;
@@ -736,7 +737,7 @@ pub(super) fn menus(
     })?;
     thread::sleep(Duration::from_millis(500));
     self::screen(machine, "control-center")?
-        .write_png(&machine.logs.join("control-center-dark.png"))?;
+        .write_png(&machine.screens.join("control-center-dark.png"))?;
     click(qmp, screen, tile, 1)?;
     wait_for_compositor_line(shell, "appearance Light, chosen")?;
     let kept = keep_says(shell)?;

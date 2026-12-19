@@ -78,7 +78,7 @@ pub(super) fn switcher(
         }
         Ok(())
     })?;
-    self::screen(machine, "switcher-open")?.write_png(&machine.logs.join("switcher.png"))?;
+    self::screen(machine, "switcher-open")?.write_png(&machine.screens.join("switcher.png"))?;
     // Escape: nothing chosen, nothing raised.
     let chosen = compositor_count(&chose("beize-terminal"))?;
     keys(qmp, &["esc"])?;
@@ -106,7 +106,7 @@ pub(super) fn switcher(
         l.starts_with("switcher: ") && l.contains(" with 4 windows")
     })?;
     self::screen(machine, "switcher-joined")?
-        .write_png(&machine.logs.join("switcher-joined.png"))?;
+        .write_png(&machine.screens.join("switcher-joined.png"))?;
     hold(qmp, "alt", false)?;
     wait_for_said(shell, &chose("beize-terminal"), chosen + 1)?;
     shell.capture("systemctl --user stop beize-switcher-late")?;
@@ -431,7 +431,7 @@ pub(super) fn fullscreen(
     };
     drag(qmp, screen, to(middle)?, to(middle)?, false)?;
     keys(qmp, &["meta_l+f"])?;
-    let difference = machine.logs.join("fullscreen-difference.ppm");
+    let difference = machine.screens.join("fullscreen-difference.ppm");
     wait_until_screen(machine, "fullscreen", |shown| {
         // The pointer lies over the window there.
         let pointer = |x: usize, y: usize| x.abs_diff(middle.0) < 32 && y.abs_diff(middle.1) < 32;
@@ -670,7 +670,7 @@ pub(super) fn viewport(shell: &Shell, machine: &Machine) -> Result<()> {
         VIEWPORT_SIZE.0,
         VIEWPORT_SIZE.1
     );
-    let difference = machine.logs.join("viewport-difference.ppm");
+    let difference = machine.screens.join("viewport-difference.ppm");
     let looked = poll_screen(machine, "viewport", |screen| {
         let window = screen.crop(at, size)?;
         compare(
@@ -934,8 +934,8 @@ pub(super) fn arrow_body(
     at: (i32, i32),
     name: &str,
 ) -> Result<usize> {
-    let with = machine.logs.join(format!("{name}-screen.ppm"));
-    let without = machine.logs.join(format!("{name}-parked.ppm"));
+    let with = machine.screens.join(format!("{name}-screen.ppm"));
+    let without = machine.screens.join(format!("{name}-parked.ppm"));
     // A frame for the pointer's last move.
     thread::sleep(Duration::from_millis(300));
     screendump(qmp, &with)?;
@@ -956,7 +956,7 @@ pub(super) fn arrow_body(
         }
     }
     if differ < ARROW_SHOWS {
-        a.write_png(&machine.logs.join(format!("{name}-screen.png")))?;
+        a.write_png(&machine.screens.join(format!("{name}-screen.png")))?;
     }
     Ok(differ)
 }

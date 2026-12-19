@@ -28,7 +28,7 @@ pub(super) fn centre_mean(screen: &Image) -> f64 {
 
 /// The screen's size, from a screendump.
 pub(super) fn screen_size(machine: &Machine) -> Result<(usize, usize)> {
-    let file = machine.logs.join("desktop-screen.ppm");
+    let file = machine.screens.join("desktop-screen.ppm");
     screendump(&machine.qmp(), &file)?;
     let screen = Image::read_ppm(&fs::read(&file)?)?;
     Ok((screen.width, screen.height))
@@ -49,7 +49,7 @@ pub(super) fn wait_for_pattern(
     size: (usize, usize),
     name: &str,
 ) -> Result<()> {
-    let difference = machine.logs.join(format!("{name}-difference.ppm"));
+    let difference = machine.screens.join(format!("{name}-difference.ppm"));
     let looked = poll_screen(machine, name, |screen| {
         let clear = (screen.height - DOCK_ZONE - DOCK_SHADOW_ABOVE).saturating_sub(at.1);
         compare(
@@ -79,7 +79,7 @@ pub(super) const SCREEN_POLL: Duration = Duration::from_millis(100);
 
 /// Where the screen a wait named `name` looked at last lies.
 pub(super) fn screen_file(machine: &Machine, name: &str) -> PathBuf {
-    machine.logs.join(format!("{name}-screen.ppm"))
+    machine.screens.join(format!("{name}-screen.ppm"))
 }
 
 /// Looks at the screen until `check` passes on it – at once, then every
@@ -134,7 +134,7 @@ pub(super) fn wait_for_image(
     what: &str,
     name: &str,
 ) -> Result<()> {
-    let difference = machine.logs.join(format!("{name}-difference.ppm"));
+    let difference = machine.screens.join(format!("{name}-difference.ppm"));
     let looked = poll_screen(machine, name, |screen| {
         let window = screen.crop(at, size)?;
         match wanted {
@@ -157,7 +157,7 @@ pub(super) fn wait_for_image(
         return Ok(());
     };
     // The window alone: to look at, and to take over as the reference.
-    let shown = machine.logs.join(format!("{name}-screen.png"));
+    let shown = machine.screens.join(format!("{name}-screen.png"));
     screen.crop(at, size)?.write_png(&shown)?;
     Err(e.context(format!("the window is {}", shown.display())))
 }
@@ -181,7 +181,7 @@ pub(super) fn wait_until_screen(
     let Err((screen, e)) = poll_screen(machine, name, check)? else {
         return Ok(());
     };
-    let shown = machine.logs.join(format!("{name}-screen.png"));
+    let shown = machine.screens.join(format!("{name}-screen.png"));
     screen.write_png(&shown)?;
     Err(e.context(format!("the screen is {}", shown.display())))
 }
@@ -385,7 +385,7 @@ pub(super) fn wait_for_gone(
     let Err((screen, e)) = looked else {
         return Ok(());
     };
-    let png = machine.logs.join(format!("{name}-screen.png"));
+    let png = machine.screens.join(format!("{name}-screen.png"));
     screen.crop(at, size)?.write_png(&png)?;
     Err(e.context(png.display().to_string()))
 }

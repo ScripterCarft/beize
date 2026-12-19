@@ -358,7 +358,7 @@ pub(super) fn load(
         screen.0 / 2,
         screen.1 - DOCK_ZONE + DOCK_PADDING + DOCK_TILE + 1,
     );
-    let file = machine.logs.join("load-glass-screen.ppm");
+    let file = machine.screens.join("load-glass-screen.ppm");
     screendump(qmp, &file)?;
     let before = Image::read_ppm(&fs::read(&file)?)?.pixel(glass_at.0, glass_at.1);
     wait_for_live_glass(machine, glass_at, before)?;

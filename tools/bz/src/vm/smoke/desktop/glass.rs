@@ -22,7 +22,7 @@ pub(super) fn dock_glass(
         screen.0 / 2 - 60,
         screen.1 - DOCK_ZONE + DOCK_PADDING + DOCK_TILE + 1,
     );
-    let file = machine.logs.join("dock-glass-screen.ppm");
+    let file = machine.screens.join("dock-glass-screen.ppm");
     screendump(&machine.qmp(), &file)?;
     let before = Image::read_ppm(&fs::read(&file)?)?.pixel(glass_at.0, glass_at.1);
     let grip = point(
@@ -41,7 +41,7 @@ pub(super) fn dock_glass(
     wait_for_live_glass(machine, glass_at, before)?;
     // For the owner: the dock over the window's blue and white quarters.
     self::screen(machine, "dock-over-window")?
-        .write_png(&machine.logs.join("dock-over-window.png"))?;
+        .write_png(&machine.screens.join("dock-over-window.png"))?;
     // For comparing glass before and after a change to its rendering: the
     // window's hard edge beside the dock, within and past the blur's reach
     // (ADR 0033 §6). The dock of two apps ends 80 px from the middle.
@@ -56,7 +56,7 @@ pub(super) fn dock_glass(
         there = next;
         park(qmp, screen)?;
         thread::sleep(Duration::from_secs(1));
-        self::screen(machine, name)?.write_png(&machine.logs.join(format!("{name}.png")))?;
+        self::screen(machine, name)?.write_png(&machine.screens.join(format!("{name}.png")))?;
     }
     drag_window(shell, qmp, screen, there, grip)?;
     park(qmp, screen)?;
@@ -184,7 +184,7 @@ pub(super) fn control_center_glass(
         check(shown, GLASS_TINT_LIGHT, GLASS_DENSE_LIGHT, true)
     })?;
     self::screen(machine, "glass-open")?
-        .write_png(&machine.logs.join("control-center-light.png"))?;
+        .write_png(&machine.screens.join("control-center-light.png"))?;
     let (light_tone, light_expected, light_contrast) = measured.get();
     let tile = appearance_tile(screen)?;
     let (darks, lights) = (
@@ -201,7 +201,7 @@ pub(super) fn control_center_glass(
         check(shown, GLASS_TINT_DARK, GLASS_DENSE_DARK, false)
     })?;
     self::screen(machine, "glass-dark-open")?
-        .write_png(&machine.logs.join("control-center-dark.png"))?;
+        .write_png(&machine.screens.join("control-center-dark.png"))?;
     let (dark_tone, dark_expected, dark_contrast) = measured.get();
     click(qmp, screen, tile, 1)?;
     wait_for_shell_count(shell, "appearance Light", lights + 1)?;

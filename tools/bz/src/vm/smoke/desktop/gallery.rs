@@ -189,7 +189,7 @@ fn pictures(
             wait_for_shell_count(&shell, "level display gone", gone + 1)?;
         }
         shell.stop()?;
-        remove_screens(&machine.logs)?;
+        remove_screens(&machine.screens)?;
         machine.remove()?;
         return Ok(taken);
     }
@@ -319,7 +319,7 @@ fn pictures(
     bluetooth(&shell, &qmp, screen, &mut shot)?;
     modules(&shell, &qmp, screen, &mut shot)?;
     shell.stop()?;
-    remove_screens(&machine.logs)?;
+    remove_screens(&machine.screens)?;
     machine.remove()?;
     Ok(taken)
 }
@@ -335,6 +335,9 @@ fn open(
     let before = shell_count(shell, opened)?;
     click(qmp, screen, at, 1)?;
     wait_for_shell_count(shell, opened, before + 1)?;
+    if opened == "ControlCenter open" {
+        wait_for_control_center_grown(shell, before + 1)?;
+    }
     park(qmp, screen)
 }
 

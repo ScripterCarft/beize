@@ -440,7 +440,7 @@ pub(super) use self::menus::bar_buttons;
 pub(super) use self::start::{greeter_broken, greeter_start, greeter_waits};
 pub(super) use self::wait::{
     compositor_count, shell_count, wait_for_compositor_count, wait_for_compositor_line,
-    wait_for_shell_count, wait_for_shell_line,
+    wait_for_control_center_grown, wait_for_shell_count, wait_for_shell_line,
 };
 
 /// A desktop's machine: the test medium, and a pointer that lands on the
@@ -504,7 +504,7 @@ pub(super) fn desktop_session(paths: &Paths, installed: &Installed) -> Result<()
     journal.passed = true;
     drop(journal);
     shell.stop()?;
-    remove_screens(&machine.logs)?;
+    remove_screens(&machine.screens)?;
     machine.remove()
 }
 
@@ -531,7 +531,7 @@ pub(super) fn desktop_crash(paths: &Paths, installed: &Installed) -> Result<()> 
     journal.passed = true;
     drop(journal);
     shell.stop()?;
-    remove_screens(&machine.logs)?;
+    remove_screens(&machine.screens)?;
     machine.remove()
 }
 
@@ -564,7 +564,7 @@ pub(super) fn desktop(
             journal.passed = true;
             drop(journal);
             shell.stop()?;
-            remove_screens(&machine.logs)?;
+            remove_screens(&machine.screens)?;
             return machine.remove();
         }
         None => {}
@@ -637,7 +637,7 @@ pub(super) fn desktop(
     );
     wait_for_pattern(&shell, &machine, at, size, "desktop")?;
     // Its corner is round: the corner pixel shows what is below.
-    let desktop = Image::read_ppm(&fs::read(machine.logs.join("desktop-screen.ppm"))?)?;
+    let desktop = Image::read_ppm(&fs::read(machine.screens.join("desktop-screen.ppm"))?)?;
     ensure!(
         desktop.pixel(at.0, at.1) != QUADRANTS[0],
         "the client's window has a square corner"
@@ -806,7 +806,7 @@ pub(super) fn desktop(
     )?;
     // Its buttons, as the screen shows them now (the window active, the
     // pointer away): the compositor's frame has to show the same.
-    let restored = machine.logs.join("beize-ui-restored-screen.ppm");
+    let restored = machine.screens.join("beize-ui-restored-screen.ppm");
     let restored_screen = Image::read_ppm(&fs::read(&restored)?)?;
     let ui_shown = restored_screen.crop(content((moved, (w, h))).0, content((moved, (w, h))).1)?;
     let ui_buttons = restored_screen.crop(
@@ -893,7 +893,7 @@ pub(super) fn desktop(
     journal.passed = true;
     drop(journal);
     shell.stop()?;
-    remove_screens(&machine.logs)?;
+    remove_screens(&machine.screens)?;
     machine.remove()
 }
 
@@ -982,7 +982,7 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
     drop(journal);
     greeter_shuts_down(shell, &machine, screen)?;
     phases.done("Shut Down at the greeter");
-    remove_screens(&machine.logs)?;
+    remove_screens(&machine.screens)?;
     machine.remove()
 }
 
@@ -996,7 +996,7 @@ fn greeter_shuts_down(shell: Shell, machine: &Machine, (w, h): (usize, usize)) -
     // How it looks, kept with the logs, once it faded in from black
     // (`opening`, 0.5 s).
     thread::sleep(Duration::from_millis(1500));
-    screendump(qmp, &machine.logs.join("greeter.png"))?;
+    screendump(qmp, &machine.screens.join("greeter.png"))?;
     let at = (i32::try_from(w / 2 + 44)?, i32::try_from(h)? - 50);
     let off = shell.leaves_then(
         || {
@@ -1034,6 +1034,13 @@ mod tests {
             height,
             pixels,
         }
+    }
+
+    #[test]
+    fn two_machines_never_share_a_picture() {
+        let paths = Paths::new(crate::variant::DEFAULT).unwrap();
+        let file = |name| image::screen_file(&Machine::named(&paths, name), "panels");
+        assert_ne!(file("smoke-a"), file("smoke-b"));
     }
 
     #[test]

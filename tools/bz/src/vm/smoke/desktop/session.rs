@@ -20,7 +20,7 @@ pub(super) fn screen_comes_back(
     at: (usize, usize),
     size: (usize, usize),
 ) -> Result<()> {
-    let restored = Image::read_ppm(&fs::read(machine.logs.join("restored-screen.ppm"))?)?;
+    let restored = Image::read_ppm(&fs::read(machine.screens.join("restored-screen.ppm"))?)?;
     let shown = restored.crop(at, size)?;
     // Twice, the second time in the mode of the first (virtio-gpu has 75 Hz
     // until probed): the compositor draws the returned screen itself.
@@ -334,13 +334,13 @@ pub(super) fn shell_restarts(
         lines.iter().any(|l| l == "inactive") && lines.iter().any(|l| l == "BEIZE-KEPT-2"),
         "the shell did not stop, or the compositor did not keep its panels: {lines:?}"
     );
-    let file = machine.logs.join("kept-screen.ppm");
+    let file = machine.screens.join("kept-screen.ppm");
     screendump(qmp, &file)?;
     let kept = Image::read_ppm(&fs::read(&file)?)?;
     if let Err(e) =
         menu_bar(&kept, machine.scale).and_then(|()| dock(&kept, machine.scale).map(|_| ()))
     {
-        let shown = machine.logs.join("kept-screen.png");
+        let shown = machine.screens.join("kept-screen.png");
         kept.write_png(&shown)?;
         return Err(e.context(format!(
             "the stopped shell's panels did not stay; the screen is {}",
@@ -1006,8 +1006,8 @@ pub(super) fn dpms(shell: &Shell) -> Result<String> {
 
 /// The screen dumps of a passed run go (3 MB each, some 30 a run); a failed
 /// run keeps them beside its logs, with the PNGs it wrote for the owner.
-pub(super) fn remove_screens(logs: &Path) -> Result<()> {
-    for entry in fs::read_dir(logs)? {
+pub(super) fn remove_screens(screens: &Path) -> Result<()> {
+    for entry in fs::read_dir(screens)? {
         let path = entry?.path();
         if path.extension().is_some_and(|e| e == "ppm") {
             fs::remove_file(&path)?;
@@ -1024,7 +1024,7 @@ pub(super) fn screenshot(shell: &Shell, machine: &Machine) -> Result<(usize, usi
     park(&qmp, screen_size(machine)?)?;
     thread::sleep(Duration::from_secs(1));
     let dump = |name: &str| -> Result<Image> {
-        let file = machine.logs.join(format!("{name}.ppm"));
+        let file = machine.screens.join(format!("{name}.ppm"));
         screendump(&qmp, &file)?;
         Image::read_ppm(&fs::read(&file)?)
     };
@@ -1070,12 +1070,12 @@ pub(super) fn screenshot(shell: &Shell, machine: &Machine) -> Result<(usize, usi
         after.width,
         after.height
     );
-    shot.write_png(&machine.logs.join("screenshot.png"))?;
+    shot.write_png(&machine.screens.join("screenshot.png"))?;
     compare(
         &after,
         |x, y| shot.pixel(x, y),
         "the screenshot",
-        &machine.logs.join("screenshot-difference.ppm"),
+        &machine.screens.join("screenshot-difference.ppm"),
     )?;
     Ok((shot.width, shot.height))
 }

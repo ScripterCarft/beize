@@ -101,7 +101,7 @@ pub(super) fn authentication(
     // The lock carries the terminal's own icon, as the dock draws it.
     wait_for_shell_count(shell, "authentication badge: terminal-bold", 1)?;
     thread::sleep(Duration::from_millis(500));
-    self::screen(machine, "auth")?.write_png(&machine.logs.join("auth.png"))?;
+    self::screen(machine, "auth")?.write_png(&machine.screens.join("auth.png"))?;
     // Beyond the bus timeout before anything is typed.
     thread::sleep((BUS_TIMEOUT + Duration::from_secs(1)).saturating_sub(asking.elapsed()));
     // A wrong password: the dialog stays and says so, the field empty – the
@@ -112,7 +112,7 @@ pub(super) fn authentication(
     wait_for_compositor_line(shell, "animation: dialog shakes")?;
     wait_for_compositor_line(shell, "animation: dialog shook")?;
     thread::sleep(Duration::from_millis(500));
-    self::screen(machine, "auth-failed")?.write_png(&machine.logs.join("auth-failed.png"))?;
+    self::screen(machine, "auth-failed")?.write_png(&machine.screens.join("auth-failed.png"))?;
     ensure!(
         shell_count(shell, "authentication: allowed")? == 0 && outcomes()?.is_empty(),
         "a wrong password let run0 run"
