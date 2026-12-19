@@ -63,7 +63,7 @@ use std::thread;
 use std::time::Duration;
 
 use beize_login::{CONTROL, GREETER_USER, MAX_MESSAGE, SESSION, is_person, uid_of};
-use beize_systemd::bus::{Bus, Event, Match, Value};
+use beize_systemd::bus::{Bus, Event, Match, Value, Wait};
 use beize_varlink::json::Json;
 use beize_varlink::{error_message, read_message, write_message};
 use rustix::event::{PollFd, PollFlags, poll};
@@ -193,6 +193,8 @@ struct Supervisor {
     /// systemd knows how the start ended (`started`).
     told_started: bool,
     bus: Bus,
+    /// What was ordered (`order`) and is not answered yet, by its cookie.
+    orders: Vec<(u64, String)>,
 }
 
 fn run() -> Result<(), String> {
@@ -217,6 +219,7 @@ fn run() -> Result<(), String> {
         greeter_waits: false,
         told_started: false,
         bus,
+        orders: Vec::new(),
     };
     // Who starts it wants a greeter: four tries anew, also after the
     // console's login had taken over.
@@ -287,8 +290,13 @@ fn run() -> Result<(), String> {
             .process()
             .map_err(|e| format!("the system bus: {e}"))?;
         for event in events {
-            let Event::Signal(signal) = event else {
-                continue;
+            let signal = match event {
+                Event::Signal(signal) => signal,
+                Event::Reply { cookie, result } => {
+                    supervisor.ordered(cookie, result.err());
+                    continue;
+                }
+                Event::Call(_) => continue,
             };
             match signal.member.as_str() {
                 "UnitRemoved" => {
@@ -481,6 +489,29 @@ struct LogindSession {
 }
 
 impl Supervisor {
+    /// Tells systemd or logind to do something whose answer nothing here
+    /// waits for: a service that answers late (25 s at most, sd-bus'
+    /// default) holds up no one signing in or out. What failed, the journal
+    /// says (`ordered`); the bus keeps the order of what was sent.
+    fn order(&mut self, to: (&str, &str, &str), member: &str, args: &[Value], what: String) {
+        match self.bus.call_async(to, member, args, Wait::Default) {
+            Ok(cookie) => self.orders.push((cookie, what)),
+            Err(e) => eprintln!("beize-login: {what}: {e}"),
+        }
+    }
+
+    /// An order's answer.
+    fn ordered(&mut self, cookie: u64, error: Option<beize_systemd::bus::Error>) {
+        let Some(at) = self.orders.iter().position(|(c, _)| *c == cookie) else {
+            return;
+        };
+        let (_, what) = self.orders.swap_remove(at);
+        // A greeter not loaded has no start limit to reset.
+        if let Some(e) = error.filter(|e| !(what == FORGET_STARTS && e.name == NO_SUCH_UNIT)) {
+            eprintln!("beize-login: {what}: {e}");
+        }
+    }
+
     /// What there is after a (re)start: the sessions of people on seat 0 as
     /// if this supervisor had opened them, each where it was – starting
     /// while its unit starts, logging out where marked so or while its unit
@@ -770,19 +801,19 @@ impl Supervisor {
         }
         let unit = session_unit(name);
         if let Err(e) = self.start_session(&unit, name, vt) {
-            let _ = vt::text(vt);
+            back_to_text(vt);
             return failed(&mut waiting, &format!("starting {unit}: {e}"));
         }
         eprintln!("beize-login: {name}'s session starts on VT {vt} ({unit})");
         let Some((path, following)) = self.watch(&unit) else {
             // Unfollowed, its end would go unseen: not opened at all.
-            let _ = call(
-                &self.bus,
+            self.order(
                 SYSTEMD,
                 "StopUnit",
                 &[Value::str(&unit), Value::str("replace")],
+                format!("stopping {unit}"),
             );
-            let _ = vt::text(vt);
+            back_to_text(vt);
             return failed(&mut waiting, &format!("following {unit}"));
         };
         // Its VT comes to the front once its desktop is prepared
@@ -942,16 +973,13 @@ impl Supervisor {
     /// What counts towards the greeter's start limit is a greeter that
     /// never shows, not signing out often, nor one that went on purpose
     /// (every start counts, the supervisor's own too).
-    fn forget_greeter_starts(&self) {
-        if let Err(e) = call(
-            &self.bus,
+    fn forget_greeter_starts(&mut self) {
+        self.order(
             SYSTEMD,
             "ResetFailedUnit",
             &[Value::str(GREETER_UNIT)],
-        ) && e.name != NO_SUCH_UNIT
-        {
-            eprintln!("beize-login: resetting the greeter's start limit: {e}");
-        }
+            FORGET_STARTS.into(),
+        );
     }
 
     /// Tells systemd, once, that the start ended well (Type=notify; see
@@ -1036,14 +1064,12 @@ impl Supervisor {
         let Some(found) = self.user_session(uid) else {
             return;
         };
-        if let Err(e) = call(
-            &self.bus,
+        self.order(
             LOGIND,
             "TerminateSession",
             &[Value::str(&found.id)],
-        ) {
-            eprintln!("beize-login: ending session {}: {e}", found.id);
-        }
+            format!("ending session {}", found.id),
+        );
     }
 
     /// A followed unit's properties changed: a session that ended, or the
@@ -1125,7 +1151,7 @@ impl Supervisor {
                 );
             }
             if session.vt != 0 {
-                let _ = vt::text(session.vt);
+                back_to_text(session.vt);
             }
             self.show_greeter();
         } else {
@@ -1218,14 +1244,12 @@ impl Supervisor {
         let running = self.greeter_running();
         let desktop_in_front =
             vt::active().is_ok_and(|front| self.sessions.iter().any(|s| s.vt == front));
-        if let Err(e) = call(
-            &self.bus,
+        self.order(
             SYSTEMD,
             "StartUnit",
             &[Value::str(GREETER_UNIT), Value::str("replace")],
-        ) {
-            eprintln!("beize-login: starting the greeter: {e}");
-        }
+            "starting the greeter".into(),
+        );
         if desktop_in_front && !running {
             status("the greeter prepares");
             return;
@@ -1236,14 +1260,12 @@ impl Supervisor {
     }
 
     fn stop_greeter(&mut self) {
-        if let Err(e) = call(
-            &self.bus,
+        self.order(
             SYSTEMD,
             "StopUnit",
             &[Value::str(GREETER_UNIT), Value::str("replace")],
-        ) {
-            eprintln!("beize-login: stopping the greeter: {e}");
-        }
+            "stopping the greeter".into(),
+        );
         self.forget_greeter_starts();
     }
 
@@ -1261,9 +1283,9 @@ impl Supervisor {
             .sessions
             .iter()
             .any(|s| s.phase == Phase::Shown && front == Some(s.vt));
-        let _ = vt::text(vt::GREETER);
-        if !desktop_in_front {
-            let _ = vt::activate(vt::GREETER);
+        back_to_text(vt::GREETER);
+        if !desktop_in_front && let Err(e) = vt::activate(vt::GREETER) {
+            eprintln!("beize-login: switching to the console's login: {e}");
         }
         if let Err(e) = call(
             &self.bus,
@@ -1312,6 +1334,17 @@ impl Supervisor {
 fn failed(stream: &mut UnixStream, reason: &str) {
     eprintln!("beize-login: {reason}");
     let _ = write_message(stream, &error_message(CONTROL, "SessionFailed", reason));
+}
+
+/// The order of `forget_greeter_starts`.
+const FORGET_STARTS: &str = "resetting the greeter's start limit";
+
+/// Puts `vt` back into text mode: left in graphics mode with no one in
+/// control, the kernel would not let it be left again.
+fn back_to_text(vt: u32) {
+    if let Err(e) = vt::text(vt) {
+        eprintln!("beize-login: VT {vt} back into text mode: {e}");
+    }
 }
 
 /// The mark of where a session is.
