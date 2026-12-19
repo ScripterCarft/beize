@@ -221,7 +221,11 @@ impl Shell {
             let Some(line) = output_line(&line, &echo) else {
                 continue;
             };
-            if let Some(status) = line.strip_prefix(&done) {
+            // Glued to the output if that ends without a line break.
+            if let Some((output, status)) = line.split_once(&done) {
+                if !output.is_empty() {
+                    lines.push(output.to_owned());
+                }
                 return Ok((status.parse()?, lines));
             }
             lines.push(line);
@@ -260,7 +264,9 @@ impl Shell {
     /// Ends the console's login for good and waits until logind has let the
     /// user go, then does `then`, which ends the machine from outside it (a
     /// click); returns whether it did within `grace`. Only logged out, the
-    /// console would sign the user in again by itself.
+    /// console would sign the user in again by itself. The login may end in
+    /// the middle of an escape sequence, which would swallow what follows on
+    /// its line: hence the empty line first.
     pub(super) fn leaves_then(
         self,
         then: impl FnOnce() -> Result<()>,
@@ -270,7 +276,8 @@ impl Shell {
         self.session.type_line(&format!(
             "exec run0 systemd-run --quiet --no-block sh -c 'systemctl stop \
              serial-getty@ttyS0.service; while loginctl show-user smoke -P State \
-             2>/dev/null | grep -qE \"active|online\"; do sleep 0.1; done; echo {LEFT} > /dev/ttyS0'"
+             2>/dev/null | grep -qE \"active|online\"; do sleep 0.1; done; \
+             {{ echo; echo {LEFT}; }} > /dev/ttyS0'"
         ));
         ensure!(
             self.wait_for(COMMAND_TIMEOUT, false, |line| line.trim() == LEFT)?,
