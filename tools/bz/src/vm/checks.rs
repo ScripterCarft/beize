@@ -16,6 +16,56 @@ use crate::layout::{self, MIB};
 use crate::say;
 use crate::{boottimes, image, util, variant};
 
+/// What checks that only read found wrong: all of it is said at the end, as
+/// a run shows one fault only once another is out of the way otherwise.
+/// Not for a check the next one builds on.
+#[derive(Default)]
+#[must_use = "what was found counts only with `finish`"]
+pub(super) struct Findings {
+    wrong: Vec<String>,
+    /// How many there were when `clean` last looked.
+    seen: usize,
+}
+
+impl Findings {
+    pub(super) fn add(&mut self, wrong: String) {
+        self.wrong.push(wrong);
+    }
+
+    /// Whether nothing was found since the last look: only then an "ok" may
+    /// be said for what was checked in between.
+    pub(super) fn clean(&mut self) -> bool {
+        let before = std::mem::replace(&mut self.seen, self.wrong.len());
+        before == self.wrong.len()
+    }
+
+    /// Fails with everything found, numbered if it is more than one.
+    pub(super) fn finish(self) -> Result<()> {
+        match self.wrong.as_slice() {
+            [] => Ok(()),
+            [one] => bail!("{one}"),
+            all => {
+                let all: Vec<String> = all
+                    .iter()
+                    .enumerate()
+                    .map(|(i, wrong)| format!("({}) {wrong}", i + 1))
+                    .collect();
+                bail!("{} faults: {}", all.len(), all.join("; "))
+            }
+        }
+    }
+}
+
+/// As `ensure!`, but goes on and keeps what is wrong in the `Findings`.
+macro_rules! note {
+    ($found:expr, $ok:expr, $($why:tt)+) => {
+        if !$ok {
+            $found.add(format!($($why)+));
+        }
+    };
+}
+pub(super) use note;
+
 /// A healthy boot: its report and what appeared on the console.
 pub(super) struct HealthyBoot {
     pub(super) report: BootReport,
@@ -47,17 +97,22 @@ pub(super) fn boot_healthy(
             REPORT_TIMEOUT.as_secs()
         );
     };
-    ensure!(
+    // All of it is read from one report: every fault is said, not the first.
+    let mut found = Findings::default();
+    note!(
+        found,
         report.usr == "verity",
         "/usr is not protected by dm-verity (usr={})",
         report.usr
     );
-    ensure!(
+    note!(
+        found,
         report.root == "encrypted",
         "the root partition is not encrypted (root={})",
         report.root
     );
-    ensure!(
+    note!(
+        found,
         report.secure_boot == "on",
         "the system booted without Secure Boot (secureboot={})",
         report.secure_boot
@@ -65,126 +120,148 @@ pub(super) fn boot_healthy(
     // "notbound" (this TPM holds no key for the volume) says nothing about
     // the initrd-only policy; it is expected only where the TPM did not
     // unlock in the initrd either, i.e. the boot needed the recovery key.
-    ensure!(
+    note!(
+        found,
         report.system_unlock == "refused" || (run.prompted && report.system_unlock == "notbound"),
         "the TPM must unlock the root partition only in the initrd, but for the \
          running system it reported systemunlock={}",
         report.system_unlock
     );
-    ensure!(
+    note!(
+        found,
         report.state == "running" && report.failed.is_empty(),
         "boot finished in state {:?}; failed units: {}",
         report.state,
         report.failed.join(", ")
     );
-    ensure!(
+    note!(
+        found,
         run.failures.is_empty(),
         "units failed during boot (initrd or system):\n  {}",
         run.failures.join("\n  ")
     );
     // The console misses what fails while it is muted (recovery key, setup).
-    ensure!(
+    note!(
+        found,
         report.boot_failed.is_empty(),
         "units failed during boot according to the journal: {}",
         report.boot_failed.join(", ")
     );
-    ensure!(
+    note!(
+        found,
         report.network == "routable",
         "the wired network did not come up via DHCP (network={})",
         report.network
     );
-    ensure!(
+    note!(
+        found,
         report.dns == [SLIRP_DNS],
         "the DNS servers are not the network's: expected {SLIRP_DNS}, got {:?}",
         report.dns
     );
-    ensure!(
+    note!(
+        found,
         report.lookup.iter().any(|address| address == SLIRP_GATEWAY),
         "name lookup through NSS failed: _gateway resolved to {:?}",
         report.lookup
     );
-    ensure!(
+    note!(
+        found,
         report.time_zone == SMOKE_TIME_ZONE,
         "the time zone chosen in the setup is not set: expected {SMOKE_TIME_ZONE}, got {}",
         report.time_zone
     );
     // The key between T and U gives z only with the German keymap loaded.
-    ensure!(
+    note!(
+        found,
         report.keymap == SMOKE_KEYMAP && report.yz_key == "z",
         "the keyboard chosen in the setup is not in use: expected keymap {SMOKE_KEYMAP} \
          (y/z key: z), got {} (y/z key: {})",
         report.keymap,
         report.yz_key
     );
-    ensure!(
+    note!(
+        found,
         report.efi_keymap == SMOKE_KEYMAP,
         "the console keymap is not kept for the initrd: the EFI variable holds {}",
         report.efi_keymap
     );
-    ensure!(
+    note!(
+        found,
         run.powered_off,
         "the system did not power off cleanly after reporting"
     );
     // The orderly power-off wiped the root partition's key from memory, then
     // withdrew the request that the firmware clear memory (beize-tpm
     // wipe-keys, CONFIG_RESET_ATTACK_MITIGATION): OVMF has the variable.
-    ensure!(
+    note!(
+        found,
         run.console.iter().any(|line| line.contains(KEYS_WIPED)),
         "the power-off did not say \"{KEYS_WIPED}\": the keys may still be in memory, or the \
          firmware clears it at every start"
     );
-    ensure!(
+    note!(
+        found,
         report.boot == expected_boot,
         "expected boot #{expected_boot}, the system reports boot #{}",
         report.boot
     );
     // A missing measurement must not pass a time budget as "0 s".
-    ensure!(
+    note!(
+        found,
         report.kernel > 0 && report.initrd > 0 && report.userspace > 0,
         "systemd did not measure the boot phases (kernel={} initrd={} userspace={} µs)",
         report.kernel,
         report.initrd,
         report.userspace
     );
-    ensure!(
+    note!(
+        found,
         report.chain > 0,
         "beize-boot-chain wrote no critical chain into the journal"
     );
     // Where the CPU has shadow stacks, systemd must run with one (ADR 0014).
-    ensure!(
+    note!(
+        found,
         matches!(report.shstk.as_str(), "on" | "nohw"),
         "the CPU has shadow stacks, but PID 1 runs without one (shstk={})",
         report.shstk
     );
     // ADR 0015: lockdown, enforced module signatures, a driver for every device.
-    ensure!(
+    note!(
+        found,
         report.lockdown == "integrity",
         "the kernel runs without lockdown \"integrity\" (lockdown={})",
         report.lockdown
     );
-    ensure!(
+    note!(
+        found,
         report.unsigned == "refused",
         "the kernel did not refuse an unsigned module (unsigned={})",
         report.unsigned
     );
-    ensure!(
+    note!(
+        found,
         report.signed == "loaded",
         "the signed module from the image did not load (signed={})",
         report.signed
     );
-    ensure!(
+    note!(
+        found,
         report.no_driver.is_empty(),
         "PCI devices without a driver (vendor:device): {}",
         report.no_driver.join(", ")
     );
     // ADR 0024: the boot report names the display mode and the entry.
-    ensure!(
+    note!(
+        found,
         report.display != "none" && report.entry != "none",
         "the boot report misses the display mode or the boot loader entry \
          (display={} entry={})",
         report.display,
         report.entry
     );
+    found.finish()?;
     say!(
         "  ok: boot #{} running under Secure Boot after {} guest uptime \
          ({:.1}s including firmware; kernel {} + initrd {} + system {}), network via DHCP, \
@@ -611,6 +688,20 @@ pub(super) fn uki_listing(disk: &Path) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn findings_say_every_fault_and_no_ok_after_one() {
+        let mut found = Findings::default();
+        assert!(found.clean());
+        note!(found, 1 == 2, "one is not {}", 2);
+        assert!(!found.clean());
+        note!(found, true, "never said");
+        assert!(found.clean(), "nothing since the last look");
+        note!(found, false, "and this");
+        let said = found.finish().unwrap_err().to_string();
+        assert_eq!(said, "2 faults: (1) one is not 2; (2) and this");
+        assert!(Findings::default().finish().is_ok());
+    }
 
     #[test]
     fn boot_budget_names_every_phase_over_it() {

@@ -133,6 +133,10 @@ enum Command {
         /// (`sound`: pairing anew), to prove them without a run for each
         #[arg(long, default_value_t = 1, requires = "only")]
         repeat: usize,
+        /// Record QEMU's events with these names, e.g. `--trace 'tco_*'` for
+        /// the watchdog: in build/work/logs/boot/*.qemu.log
+        #[arg(long, requires = "only")]
+        trace: Vec<String>,
     },
     /// Show where a boot spent its time, from its journal (e.g. one copied
     /// from real hardware, see docs/hardware.md)
@@ -265,7 +269,11 @@ fn main() -> Result<()> {
             quick,
             only,
             repeat,
-        } => build_all(&paths).and_then(|()| vm::smoke(&paths, quick, &only, repeat)),
+            trace,
+        } => {
+            vm::trace(trace);
+            build_all(&paths).and_then(|()| vm::smoke(&paths, quick, &only, repeat))
+        }
         Command::BootTimes { journal, boot, gap } => boottimes::show(&journal, &boot, gap),
         Command::HwCheck { journal, boot } => hwcheck::show(&paths, &journal, &boot),
         Command::Outdated => outdated::show(&paths),

@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail, ensure};
 use super::Installed;
 use crate::paths::Paths;
 use crate::say;
-use crate::vm::checks::{boot_healthy, check_units, damage_root_file_system};
+use crate::vm::checks::{Findings, boot_healthy, check_units, damage_root_file_system, note};
 use crate::vm::console::{
     Answers, ConsoleEvent, EMERGENCY_HEADLINE, EMERGENCY_SHELL_STARTS, EMERGENCY_WRONG_KEY,
     OWNER_CONSOLE_CREDENTIALS, PASSWORD_PAUSE, RECOVERY_HEADLINE, SMOKE_CREDENTIALS,
@@ -309,13 +309,16 @@ fn base_tools(shell: &Shell) -> Result<()> {
         // (/etc/profile): otherwise programs fall back to ASCII.
         ("the locale C.UTF-8", "locale charmap 2>&1", "UTF-8"),
     ];
+    let mut found = Findings::default();
     for (tools, command, answer) in checks {
         let (_, lines) = shell.capture(&format!("echo BEIZE-TOOL-$({command})"))?;
-        ensure!(
+        note!(
+            found,
             lines.iter().any(|l| *l == format!("BEIZE-TOOL-{answer}")),
             "{tools} did not answer `{command}` with {answer}: {lines:?}"
         );
     }
+    found.finish()?;
     say!(
         "  ok: the base tools work for the owner (grep, sed, awk, find, diff, tar, ps, less, ip, nano, ...)"
     );
@@ -409,13 +412,16 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         "while read -r _ _ _ _ m o _; do case $m in /|/usr) echo \"BEIZE-MOUNT $m $o\";; esac; \
          done < /proc/self/mountinfo",
     )?;
+    // What only reads: every fault is said (`Findings`).
+    let mut found = Findings::default();
     for mount in ["/", "/usr"] {
         let options = lines
             .iter()
             .find_map(|l| l.strip_prefix(&format!("BEIZE-MOUNT {mount} ")))
             .with_context(|| format!("{mount} is not mounted: {lines:?}"))?;
         let options: Vec<&str> = options.split(',').collect();
-        ensure!(
+        note!(
+            found,
             options.contains(&"nosuid") && options.contains(&"nodev"),
             "{mount} is mounted without nosuid,nodev: {options:?}"
         );
@@ -445,10 +451,12 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         status != 0,
         "a file with a capability in /var read /etc/shadow for the owner"
     );
-    say!(
-        "  ok: / and /usr are mounted nosuid,nodev; a setuid file and a file capability \
-         in /var grant nothing"
-    );
+    if found.clean() {
+        say!(
+            "  ok: / and /usr are mounted nosuid,nodev; a setuid file and a file capability \
+             in /var grant nothing"
+        );
+    }
     // Units' system call filters are in force (systemd with libseccomp):
     // mode 2 is "filter" in /proc/<pid>/status.
     for unit in ["systemd-journald", "ntpd-rs"] {
@@ -456,12 +464,15 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
             "while read -r k v; do [ \"$k\" = Seccomp: ] && echo BEIZE-SECCOMP-$v; \
              done < /proc/$(systemctl show -P MainPID {unit})/status"
         ))?;
-        ensure!(
+        note!(
+            found,
             lines.iter().any(|l| l == "BEIZE-SECCOMP-2"),
             "{unit} runs without its system call filter: {lines:?}"
         );
     }
-    say!("  ok: units run with their system call filters (seccomp)");
+    if found.clean() {
+        say!("  ok: units run with their system call filters (seccomp)");
+    }
     // ping and tracepath as the owner, with neither setuid nor capabilities:
     // ICMP datagram sockets (net.ipv4.ping_group_range).
     for command in [
@@ -470,22 +481,31 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         "tracepath -n -m 2 127.0.0.1",
     ] {
         let (status, lines) = shell.capture(&format!("{command} > /dev/null"))?;
-        ensure!(
+        note!(
+            found,
             status == 0,
             "`{command}` failed for the owner (exit status {status}): {lines:?}"
         );
     }
-    say!("  ok: the owner pings (IPv4, IPv6) and traces a path without privileges");
+    if found.clean() {
+        say!("  ok: the owner pings (IPv4, IPv6) and traces a path without privileges");
+    }
     // lsblk as the owner shows what udev knows (recipes/lsblk.toml).
     let (_, lines) = shell.capture("lsblk -n -o PARTLABEL,FSTYPE")?;
-    ensure!(
+    note!(
+        found,
         lines
             .iter()
             .any(|l| l.split_whitespace().collect::<Vec<_>>() == ["root", "crypto_LUKS"]),
         "lsblk shows the owner no partition names and file systems: {lines:?}"
     );
-    say!("  ok: lsblk shows the owner partition names and file systems");
-    base_tools(&shell)?;
+    if found.clean() {
+        say!("  ok: lsblk shows the owner partition names and file systems");
+    }
+    if let Err(wrong) = base_tools(&shell) {
+        found.add(format!("{wrong:#}"));
+    }
+    found.finish()?;
     // A crash of the owner's program, reported to the owner with its stack
     // trace (ADR 0023): systemd-coredump unwinds it with libdw. main in
     // sleep and __libc_start_call_main in glibc are in no dynamic symbol

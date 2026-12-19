@@ -109,6 +109,24 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// Base64 as systemd reads it in a credential (RFC 4648, padded).
+pub fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for part in bytes.chunks(3) {
+        let at = |i: usize| u32::from(part.get(i).copied().unwrap_or(0));
+        let bits = at(0) << 16 | at(1) << 8 | at(2);
+        for i in 0..4 {
+            if i > part.len() {
+                text.push('=');
+            } else {
+                text.push(char::from(DIGITS[(bits >> (18 - 6 * i) & 63) as usize]));
+            }
+        }
+    }
+    text
+}
+
 /// How many jobs that each need `cpus_each` CPUs and `memory_each_mib` of
 /// memory this machine runs side by side, the CPUs of `spare` jobs left
 /// for other work (at least one).
@@ -262,6 +280,19 @@ mod tests {
         assert_eq!(meminfo_kib(info, "MemAvailable"), Some(15_000_000));
         assert_eq!(meminfo_kib("MemFree: 1 kB\n", "MemTotal"), None);
         assert_eq!(meminfo_kib("MemTotalX: 1 kB\n", "MemTotal"), None);
+    }
+
+    #[test]
+    fn encodes_base64_as_the_rfc_does() {
+        for (plain, encoded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(plain.as_bytes()), encoded);
+        }
     }
 
     #[test]

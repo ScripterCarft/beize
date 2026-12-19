@@ -10,6 +10,7 @@ mod run;
 mod serve;
 mod smoke;
 
+pub use console::trace;
 pub use debug::debug;
 pub use run::run;
 pub use smoke::smoke;

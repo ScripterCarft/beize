@@ -178,12 +178,16 @@ impl Shell {
             session: Session::start(machine, answers, credentials)?,
             key_given,
         };
-        ensure!(
-            shell.wait_for(REPORT_TIMEOUT, false, |line| line.contains(BOOTED)
-                || line.contains(LOGGED_IN))?,
-            "the system did not finish booting within {}s",
-            REPORT_TIMEOUT.as_secs()
-        );
+        let booted = shell.wait_for(REPORT_TIMEOUT, false, |line| {
+            line.contains(BOOTED) || line.contains(LOGGED_IN)
+        })?;
+        if !booted {
+            shell.still_there("while it booted")?;
+            bail!(
+                "the system did not finish booting within {}s",
+                REPORT_TIMEOUT.as_secs()
+            );
+        }
         shell.wait_until_ready()?;
         let (status, _) = shell.capture(REST_OF_THE_START)?;
         ensure!(
@@ -221,6 +225,7 @@ impl Shell {
             }
             lines.push(line);
         }
+        self.still_there(&format!("during `{command}`"))?;
         bail!(
             "`{command}` did not finish within {}s",
             COMMAND_TIMEOUT.as_secs()
@@ -310,6 +315,15 @@ impl Shell {
             }
         }
         Ok(false)
+    }
+
+    /// Fails with QEMU's own words if it is gone, at once and not after the
+    /// timeout of whatever was waited for.
+    fn still_there(&self, when: &str) -> Result<()> {
+        match self.session.ended() {
+            Some(why) => bail!("{when}: {why}"),
+            None => Ok(()),
+        }
     }
 
     /// Types the marker until the shell answers: getty starts a moment after

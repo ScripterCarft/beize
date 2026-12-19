@@ -8,7 +8,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -40,11 +40,37 @@ pub(super) const SMOKE_CREDENTIALS: [&str; 2] = [
 /// the power-off allows for half a megabyte.
 const JOURNAL_DISK_SIZE: u64 = 16 << 20;
 
+/// The same disk of a boot with a shell, which the test ends without a
+/// report: the guest writes its whole journal there as it goes
+/// ([`JOURNAL_UNIT`]), so a red run has it up to the last two seconds.
+const LIVE_JOURNAL_SIZE: u64 = 128 << 20;
+
+/// Follows the journal onto the journal disk. Passed as a credential
+/// (systemd.exec(5), `systemd.extra-unit.`), never in the image.
+const JOURNAL_UNIT: &str = r#"[Unit]
+Description=The journal for bz
+DefaultDependencies=no
+After=systemd-journald.service
+ConditionPathExists=/dev/disk/by-id/virtio-beize-journal
+[Service]
+ExecStart=/usr/bin/sh -c 'd=/dev/disk/by-id/virtio-beize-journal; while sleep 2; do sync $d; done & exec journalctl -b -f -n all -q -o short-monotonic --no-hostname > $d'
+"#;
+/// Starts it with the first target that has the disk.
+const JOURNAL_WANTED: &str = "[Unit]\nWants=beize-smoke-journal.service\n";
+
 /// What the guest wrote to the journal disk: everything before the first
 /// zero byte, as the disk started out zeroed.
 fn written(disk: &[u8]) -> &[u8] {
     let end = disk.iter().position(|&b| b == 0).unwrap_or(disk.len());
     &disk[..end]
+}
+
+/// QEMU's events to record in each boot's `.qemu.log` (`bz smoke --trace`).
+static TRACE: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Records QEMU's `events` from now on.
+pub fn trace(events: Vec<String>) {
+    let _ = TRACE.set(events);
 }
 
 /// Numbers the boot logs in the order of the boots.
@@ -669,13 +695,15 @@ struct Seen {
 /// reader thread logs every line, answers the console's questions as the
 /// owner would and passes the lines on. Dropping it stops QEMU.
 pub(super) struct Session {
-    child: Child,
+    child: Mutex<Child>,
     stdin: Arc<Mutex<ChildStdin>>,
     events: mpsc::Receiver<ConsoleEvent>,
     reader: Option<thread::JoinHandle<Seen>>,
     started: Instant,
     /// The journal disk (see [`JOURNAL_DISK_SIZE`]), later the journal.
     journal: PathBuf,
+    /// What QEMU itself said (stderr), its traces too.
+    qemu_log: PathBuf,
     /// Kept until QEMU is stopped.
     _tpm: Swtpm,
 }
@@ -695,8 +723,16 @@ impl Session {
             machine.name()
         ));
         let log = File::create(&log_path)?;
-        let journal = log_path.with_extension("journal.json");
-        File::create(&journal)?.set_len(JOURNAL_DISK_SIZE)?;
+        // A shell on the console: no boot report, the journal as it goes,
+        // as text.
+        let live = !credentials.contains(&SMOKE_CREDENTIALS[0]);
+        let journal = log_path.with_extension(if live { "journal.txt" } else { "journal.json" });
+        File::create(&journal)?.set_len(if live {
+            LIVE_JOURNAL_SIZE
+        } else {
+            JOURNAL_DISK_SIZE
+        })?;
+        let qemu_log = log_path.with_extension("qemu.log");
         LAST_CONSOLE.set(Some(log_path));
         // Left by a QEMU that was killed; QEMU would refuse to start.
         let _ = fs::remove_file(machine.qmp());
@@ -704,6 +740,24 @@ impl Session {
         let mut qemu = qemu(machine, &tpm)?;
         for credential in credentials {
             qemu.args(["-smbios", credential]);
+        }
+        for events in TRACE.get().into_iter().flatten() {
+            qemu.args(["-trace", events]);
+        }
+        if live {
+            for (name, text) in [
+                (
+                    "systemd.extra-unit.beize-smoke-journal.service",
+                    JOURNAL_UNIT,
+                ),
+                ("systemd.unit-dropin.multi-user.target", JOURNAL_WANTED),
+            ] {
+                let text = util::base64(text.as_bytes());
+                // QEMU reads a comma in an option doubled; base64 has none.
+                qemu.arg("-smbios").arg(format!(
+                    "type=11,value=io.systemd.credential.binary:{name}={text}"
+                ));
+            }
         }
         let mut child = qemu
             .args(["-display", "none", "-serial", "stdio", "-monitor", "none"])
@@ -721,6 +775,7 @@ impl Session {
             ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(File::create(&qemu_log)?)
             .spawn()
             .context("starting qemu")?;
         let stdout = child.stdout.take().context("qemu stdout")?;
@@ -733,12 +788,13 @@ impl Session {
             thread::spawn(move || read_console(stdout, log, &stdin, &answers, &qmp, &tx))
         };
         Ok(Self {
-            child,
+            child: Mutex::new(child),
             stdin,
             events,
             reader: Some(reader),
             started,
             journal,
+            qemu_log,
             _tpm: tpm,
         })
     }
@@ -748,6 +804,46 @@ impl Session {
         self.events
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .ok()
+    }
+
+    /// Why no more comes from the console, if QEMU itself ended: its status
+    /// and last words. None while it runs.
+    pub(super) fn ended(&self) -> Option<String> {
+        // The console closes a moment before the process is gone.
+        for _ in 0..20 {
+            if let Some(status) = self.lock().try_wait().ok().flatten() {
+                let said = fs::read_to_string(&self.qemu_log).unwrap_or_default();
+                let last: Vec<&str> = said.lines().rev().take(8).collect();
+                let last: Vec<&str> = last.into_iter().rev().collect();
+                return Some(format!(
+                    "QEMU ended by itself ({status}); it said: {}",
+                    if last.is_empty() {
+                        "nothing".to_owned()
+                    } else {
+                        last.join(" | ")
+                    }
+                ));
+            }
+            if self.events_open() {
+                return None;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        None
+    }
+
+    /// Whether QEMU ended with an error, not because the guest did.
+    fn qemu_failed(&self) -> bool {
+        matches!(self.lock().try_wait(), Ok(Some(status)) if !status.success())
+    }
+
+    /// Whether the reader still follows the console.
+    fn events_open(&self) -> bool {
+        self.reader.as_ref().is_some_and(|r| !r.is_finished())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Child> {
+        self.child.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Types a line at the console.
@@ -761,23 +857,17 @@ impl Session {
     /// Returns whether the guest powered off and what its console showed.
     fn finish(mut self, grace: Duration) -> Result<(bool, Seen)> {
         let deadline = Instant::now() + grace;
-        while self.child.try_wait()?.is_none() && Instant::now() < deadline {
+        while self.lock().try_wait()?.is_none() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(100));
         }
-        let powered_off = self.child.try_wait()?.is_some();
+        let powered_off = self.lock().try_wait()?.is_some();
         self.stop();
         let mut seen = self
             .reader
             .take()
             .and_then(|reader| reader.join().ok())
             .unwrap_or_default();
-        // Only a boot that reported wrote its journal; keep just that.
-        let disk = fs::read(&self.journal).unwrap_or_default();
-        let json = written(&disk);
-        if json.is_empty() {
-            let _ = fs::remove_file(&self.journal);
-        } else {
-            fs::write(&self.journal, json)?;
+        if keep_written(&self.journal)? {
             seen.journal = Some(self.journal.clone());
         }
         Ok((powered_off, seen))
@@ -796,16 +886,35 @@ impl Session {
     }
 
     fn stop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
-            let _ = self.child.kill();
+        let mut child = self.lock();
+        if matches!(child.try_wait(), Ok(None)) {
+            let _ = child.kill();
         }
-        let _ = self.child.wait();
+        let _ = child.wait();
     }
+}
+
+/// Cuts the journal disk to what the guest wrote; a disk it left empty goes
+/// (false).
+fn keep_written(journal: &Path) -> Result<bool> {
+    let disk = fs::read(journal).unwrap_or_default();
+    let text = written(&disk);
+    if text.is_empty() {
+        let _ = fs::remove_file(journal);
+        return Ok(false);
+    }
+    File::options()
+        .write(true)
+        .open(journal)?
+        .set_len(text.len() as u64)?;
+    Ok(true)
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
         self.stop();
+        // A test that failed drops its session: its journal is the evidence.
+        let _ = keep_written(&self.journal);
     }
 }
 
@@ -963,6 +1072,12 @@ pub(super) fn watch_boot<T>(
             ConsoleEvent::Prompted if answers.recovery_key.is_none() => break,
             ConsoleEvent::Prompted => {}
         }
+    }
+    if answer.is_none()
+        && let Some(why) = session.ended()
+        && session.qemu_failed()
+    {
+        bail!("{why}");
     }
     // A healthy guest powers off right after reporting; give it a moment.
     let grace = Duration::from_secs(if answer.is_some() { 10 } else { 0 });

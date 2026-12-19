@@ -369,7 +369,20 @@ struct Smoke<'a> {
 struct State {
     waiting: VecDeque<Scenario>,
     running: usize,
-    done: Vec<(Scenario, Duration, bool)>,
+    done: Vec<Done>,
+}
+
+/// A scenario that ran.
+struct Done {
+    scenario: Scenario,
+    took: Duration,
+    failed: Option<Failed>,
+}
+
+/// Why a scenario is red, and its console, kept.
+struct Failed {
+    why: String,
+    log: Option<PathBuf>,
 }
 
 impl Smoke<'_> {
@@ -403,19 +416,21 @@ impl Smoke<'_> {
         while let Some(scenario) = self.next() {
             let started = Instant::now();
             LAST_CONSOLE.set(None);
-            let (passed, said) = util::capture(|| {
+            let (mut why, mut kept) = (None, None);
+            let (_, said) = util::capture(|| {
                 let result = panic::catch_unwind(AssertUnwindSafe(|| scenario.run(self)))
                     .unwrap_or_else(|_| Err(anyhow!("the test itself panicked")));
                 if let Err(error) = &result {
                     if let Some(log) = LAST_CONSOLE.with_borrow(Clone::clone) {
                         util::print_tail(&log);
-                        keep_failed(&log, &format!("{error:#}"));
+                        kept = keep_failed(&log, &format!("{error:#}"));
                     }
+                    why = Some(format!("{error:#}"));
                     say!("  FAILED: {error:#}");
                 }
-                result.is_ok()
             });
-            self.done(scenario, started.elapsed(), passed, &said);
+            let failed = why.map(|why| Failed { why, log: kept });
+            self.done(scenario, started.elapsed(), failed, &said);
         }
     }
 
@@ -436,7 +451,8 @@ impl Smoke<'_> {
         }
     }
 
-    fn done(&self, scenario: Scenario, took: Duration, passed: bool, said: &[String]) {
+    fn done(&self, scenario: Scenario, took: Duration, failed: Option<Failed>, said: &[String]) {
+        let passed = failed.is_none();
         let mut state = self.lock();
         // In one piece: other workers print only while holding the lock, too.
         util::step(scenario.title());
@@ -456,25 +472,33 @@ impl Smoke<'_> {
             state.waiting.extend(next);
         }
         state.running -= 1;
-        state.done.push((scenario, took, passed));
+        state.done.push(Done {
+            scenario,
+            took,
+            failed,
+        });
         self.changed.notify_all();
     }
 
     /// Lists every scenario with its duration; returns the failed ones.
     fn summary(&self, took: Duration) -> Vec<&'static str> {
         let mut state = self.lock();
-        state.done.sort();
+        state.done.sort_by_key(|d| d.scenario);
         util::step("Summary");
         let mut failed = Vec::new();
-        for &(scenario, took, passed) in &state.done {
+        for done in &state.done {
+            let title = done.scenario.title();
             say!(
-                "  {:<6} {:>4.0}s  {}",
-                if passed { "ok" } else { "FAILED" },
-                took.as_secs_f64(),
-                scenario.title()
+                "  {:<6} {:>4.0}s  {title}",
+                if done.failed.is_some() {
+                    "FAILED"
+                } else {
+                    "ok"
+                },
+                done.took.as_secs_f64(),
             );
-            if !passed {
-                failed.push(scenario.title());
+            if done.failed.is_some() {
+                failed.push(title);
             }
         }
         if !self.quick && self.installed.get().is_none() {
@@ -494,8 +518,43 @@ impl Smoke<'_> {
             },
             took.as_secs_f64()
         );
+        // What a person needs first, last on the screen: what is red, why,
+        // in which state, and where its log is.
+        if !failed.is_empty() {
+            util::step(&format!("Red, tested at {}", tested()));
+            for done in &state.done {
+                let Some(red) = &done.failed else { continue };
+                say!("  {}: {}", name(done.scenario), short(&red.why));
+                if let Some(log) = &red.log {
+                    say!("    log: {}", log.display());
+                }
+            }
+        }
         failed
     }
+}
+
+/// What was tested: the commit, and whether the tree had changes.
+fn tested() -> String {
+    util::output(Command::new("git").args([
+        "describe",
+        "--always",
+        "--dirty=, with changes not committed",
+    ]))
+    .map_or_else(|e| format!("unknown state: {e:#}"), |s| s.trim().to_owned())
+}
+
+/// The begin and the end of a long reason: some carry the whole journal.
+fn short(why: &str) -> String {
+    const BEGIN: usize = 240;
+    const END: usize = 120;
+    let chars: Vec<char> = why.replace('\n', " ").chars().collect();
+    if chars.len() <= BEGIN + END {
+        return chars.into_iter().collect();
+    }
+    let begin: String = chars[..BEGIN].iter().collect();
+    let end: String = chars[chars.len() - END..].iter().collect();
+    format!("{begin} […] {end}")
 }
 
 /// Installs the image, boots it twice and checks everything a first and a
@@ -607,10 +666,9 @@ fn install(paths: &Paths) -> Result<Installed> {
 /// lines hid the cause). On top, why it failed and what was tested: without
 /// them 50 kept logs could not be told apart, a check proven red on purpose
 /// from a real failure (durchsicht-2026-12, B8).
-fn keep_failed(log: &std::path::Path, error: &str) {
-    let Some(logs) = log.parent().and_then(std::path::Path::parent) else {
-        return;
-    };
+/// Beside it what the guest's journal and QEMU said. Returns where it is.
+fn keep_failed(log: &std::path::Path, error: &str) -> Option<PathBuf> {
+    let logs = log.parent().and_then(std::path::Path::parent)?;
     let kept = logs.join("failed");
     let since = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -619,14 +677,9 @@ fn keep_failed(log: &std::path::Path, error: &str) {
         .file_name()
         .map_or_else(Default::default, |n| n.to_string_lossy().into_owned());
     let to = kept.join(format!("{since}-{name}"));
-    let state = util::output(Command::new("git").args([
-        "describe",
-        "--always",
-        "--dirty=, with changes not committed",
-    ]))
-    .unwrap_or_else(|e| format!("unknown state: {e:#}"));
+    let state = tested();
     let whole = std::fs::read(log).map(|console| {
-        let mut whole = format!("FAILED: {error}\ntested: {}\n\n", state.trim()).into_bytes();
+        let mut whole = format!("FAILED: {error}\ntested: {state}\n\n").into_bytes();
         whole.extend(console);
         whole
     });
@@ -635,6 +688,18 @@ fn keep_failed(log: &std::path::Path, error: &str) {
         .and_then(|whole| std::fs::write(&to, whole))
     {
         Ok(()) => say!("  kept: {}", to.display()),
-        Err(e) => say!("  keeping {}: {e}", log.display()),
+        Err(e) => {
+            say!("  keeping {}: {e}", log.display());
+            return None;
+        }
     }
+    for extension in ["journal.json", "journal.txt", "qemu.log"] {
+        let beside = log.with_extension(extension);
+        if std::fs::metadata(&beside).is_ok_and(|m| m.len() > 0)
+            && let Err(e) = std::fs::copy(&beside, to.with_extension(extension))
+        {
+            say!("  keeping {}: {e}", beside.display());
+        }
+    }
+    Some(to)
 }
