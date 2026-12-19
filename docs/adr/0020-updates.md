@@ -86,16 +86,17 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
   `hanging-restart` geprüft:
   1. `system-shutdown/beize-hang-ends`: sind die Dateisysteme ausgehängt, wird ein Kernel, in
      dem eine Aufgabe 60 s steht (oder eine CPU), zur Panik; die startet nach 10 s neu. Gilt
-     auch fürs Ausschalten. Warten auf eine Platte zählt nicht (`blk_io_schedule`): das fängt
+     auch fürs Ausschalten: dann startet der PC neu, statt auszugehen. Warten auf eine Platte zählt nicht (`blk_io_schedule`): das fängt
      nur 3. Im Betrieb bleibt das aus: dort darf eine Aufgabe auf einen
      langsamen Stick warten.
   2. Die Panik hinterlässt ihr Protokoll in einer EFI-Variable (`efi_pstore`), der nächste
      Start legt es nach `/var/lib/systemd/pstore`.
-  3. Der Wächter des Chipsatzes (`iTCO_wdt`, `RebootWatchdogSec=5min`) für alles andere. Er
+  3. Der Wächter des Chipsatzes (`iTCO_wdt`, systemds Vorgabe von 10 min) für alles andere. Er
      zählt nur mit `watchdog.stop_on_reboot=0` weiter: sonst hält der Treiber ihn an, bevor
      das erste Gerät heruntergefahren wird (`iTCO_wdt.c`, `watchdog_stop_on_reboot`). Nur für
-     Neustarts, systemd setzt ihn beim Ausschalten nicht. 5 min: so lange darf
-     `systemd-shutdown` schlimmstenfalls ohne Ping brauchen (30 + 90 + 90 s).
+     Neustarts, systemd setzt ihn beim Ausschalten nicht. Nicht
+     kürzer: `systemd-shutdown` pingt erst nach dem Sync, und der darf dauern, solange er
+     vorankommt (viel Ungeschriebenes auf einem langsamen Stick); ein Reset darin kostet Daten.
 - **Ein kaputtes `/usr` scheitert sofort:** Für `usrhash=` verknüpft systemds
   veritysetup-Generator `/dev/mapper/usr` nicht mit seinem Dienst (anders als für
   veritytab-Einträge); scheiterte das Einrichten, wartete die initrd trotzdem 90 s. Ein
