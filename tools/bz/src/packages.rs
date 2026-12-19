@@ -12,7 +12,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use sha2::{Digest, Sha256};
 
 use crate::jobserver::{self, Jobserver};
@@ -79,12 +79,8 @@ pub fn build(paths: &Paths, names: &[String]) -> Result<Vec<Recipe>> {
             visible.extend(closures[dep].iter().cloned());
         }
 
-        let fingerprint = fingerprint(
-            &environment,
-            recipe,
-            &repo_digest(paths, recipe)?,
-            &fingerprints,
-        );
+        let repo = repo_digest(paths, recipe)?;
+        let fingerprint = fingerprint(&environment, recipe, &repo, &fingerprints);
         if fs::read_to_string(stamps.join(&recipe.name)).is_ok_and(|s| s == fingerprint) {
             if util::verbose() {
                 say!("  {} {} is up to date", recipe.name, recipe.version);
@@ -94,6 +90,7 @@ pub fn build(paths: &Paths, names: &[String]) -> Result<Vec<Recipe>> {
                 recipe,
                 target_key: self::fingerprint(&environment, recipe, "", &fingerprints),
                 fingerprint: fingerprint.clone(),
+                repo,
                 visible: visible.clone(),
             });
         }
@@ -116,6 +113,8 @@ pub fn build(paths: &Paths, names: &[String]) -> Result<Vec<Recipe>> {
 struct Planned<'a> {
     recipe: &'a Recipe,
     fingerprint: String,
+    /// The repository's content it builds from (`repo_digest`).
+    repo: String,
     /// The fingerprint without the repository's content: what Cargo cannot
     /// see of a build (`cargo_target`).
     target_key: String,
@@ -243,6 +242,15 @@ fn build_planned(paths: &Paths, planned: &[Planned]) -> Result<()> {
             running.remove(name);
             match result {
                 Ok(measured) => {
+                    // Edited while it built, the program may be of either
+                    // content: it gets no stamp and is built again.
+                    if repo_digest(paths, built.recipe)? != built.repo {
+                        failed.get_or_insert(anyhow!(
+                            "{name}: its sources changed while it was built; build again"
+                        ));
+                        continue;
+                    }
+                    fs::write(output_file(paths, name), output_digest(paths, name)?)?;
                     if built.recipe.stage == Some(Stage::Target) {
                         install::merge(paths, name, &paths.work.join("pkg").join(name))?;
                     }
@@ -326,11 +334,29 @@ fn sweep(paths: &Paths) -> Result<()> {
     Ok(())
 }
 
-/// The fingerprint a package was last built with: what a step that uses
-/// the package puts into its own fingerprint.
-pub fn built_fingerprint(paths: &Paths, name: &str) -> Result<String> {
-    fs::read_to_string(paths.work.join("stamps").join(name))
+/// What a step that uses the package puts into its own fingerprint: the
+/// files it installed, not what it was built from. A program that came out
+/// otherwise makes the step run whatever the sources say, and one that came
+/// out the same (a comment changed) does not. Toolchains and packages built
+/// before this was kept: their fingerprint.
+pub fn built(paths: &Paths, name: &str) -> Result<String> {
+    fs::read_to_string(output_file(paths, name))
+        .or_else(|_| fs::read_to_string(paths.work.join("stamps").join(name)))
         .with_context(|| format!("{name} has not been built"))
+}
+
+/// Where the digest of what a package installed is kept.
+fn output_file(paths: &Paths, name: &str) -> PathBuf {
+    paths.work.join("stamps").join(format!("output-{name}"))
+}
+
+/// The digest of what a package's build installed into its staging tree.
+fn output_digest(paths: &Paths, name: &str) -> Result<String> {
+    let pkg = paths.work.join("pkg").join(name);
+    let mut hasher = Sha256::new();
+    stamp::hash_tree(&mut hasher, &pkg, &pkg)?;
+    stamp::hash_modes(&mut hasher, &pkg)?;
+    Ok(util::hex(&hasher.finalize()))
 }
 
 /// Loads the given recipes and their dependencies, dependencies first.

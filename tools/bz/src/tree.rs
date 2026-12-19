@@ -39,7 +39,7 @@ pub fn assembly_inputs(
             .text(&format!(
                 "{} {}",
                 recipe.name,
-                packages::built_fingerprint(paths, &recipe.name)?
+                packages::built(paths, &recipe.name)?
             ))
             .text(&recipe.metadata_text);
     }

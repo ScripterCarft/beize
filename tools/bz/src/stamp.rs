@@ -7,6 +7,7 @@
 //! what only tests or reports redoes nothing.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -87,6 +88,31 @@ pub fn hash_tree(hasher: &mut Sha256, root: &Path, entry: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Adds the permissions of every file and directory under `root`, in a
+/// stable order: `hash_tree` sees only contents, the image has both.
+pub fn hash_modes(hasher: &mut Sha256, root: &Path) -> Result<()> {
+    let mut pending = vec![root.to_owned()];
+    let mut modes = Vec::new();
+    while let Some(path) = pending.pop() {
+        let meta = fs::symlink_metadata(&path)?;
+        if meta.is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            for child in fs::read_dir(&path)? {
+                pending.push(child?.path());
+            }
+        }
+        modes.push((path, meta.permissions().mode()));
+    }
+    modes.sort();
+    for (path, mode) in modes {
+        let rel = path.strip_prefix(root).unwrap_or(&path);
+        hasher.update(format!("{mode:o} {}\n", rel.display()));
+    }
+    Ok(())
+}
+
 /// Where the fingerprint of `step` is stored; a later step can take it as an
 /// input that stands for everything the earlier one was built from.
 pub fn file(paths: &Paths, step: &str) -> PathBuf {
@@ -137,6 +163,74 @@ impl Stamp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `ci/source-times.sh`, which `bz` runs before cargo: cargo goes by
+    /// dates, so new content must never have an old one (19.12.: a file put
+    /// back with `cp -a`, and the old program under the new stamp).
+    #[test]
+    fn changed_sources_get_a_new_time_and_others_keep_theirs() {
+        use std::time::{Duration, SystemTime};
+        let root = std::env::temp_dir().join(format!("bz-times-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for dir in ["os", "tools", "system/usr/lib/beize"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in [
+            "os/a b.rs",
+            "system/usr/lib/beize/loader.conf",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+        ] {
+            fs::write(root.join(file), "one").unwrap();
+        }
+        let source = root.join("os/a b.rs");
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ci/source-times.sh");
+        let run = || {
+            let status = std::process::Command::new("bash")
+                .arg(script)
+                .current_dir(&root)
+                .status();
+            assert!(status.unwrap().success());
+            fs::metadata(&source).unwrap().modified().unwrap()
+        };
+        let set = |time| {
+            let file = fs::File::options().append(true).open(&source).unwrap();
+            file.set_modified(time).unwrap();
+        };
+        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_577_836_800);
+
+        let first = run();
+        set(old);
+        assert_eq!(run(), first, "dated anew, the content is the same");
+        fs::write(&source, "two").unwrap();
+        set(old);
+        let second = run();
+        assert!(second > first, "new content with an old date");
+        fs::write(&source, "one").unwrap();
+        set(first);
+        assert!(run() > second, "put back with its old date");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// What a package installed decides whether the image is made anew: its
+    /// content and its permissions.
+    #[test]
+    fn the_tree_digest_sees_permissions() {
+        let root = std::env::temp_dir().join(format!("bz-modes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("program"), "x").unwrap();
+        let digest = |mode| {
+            fs::set_permissions(root.join("program"), fs::Permissions::from_mode(mode)).unwrap();
+            let mut hasher = Sha256::new();
+            hash_modes(&mut hasher, &root).unwrap();
+            hasher.finalize()
+        };
+        assert_eq!(digest(0o755), digest(0o755));
+        assert_ne!(digest(0o755), digest(0o644));
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("bz-stamp-{name}-{}", std::process::id()));

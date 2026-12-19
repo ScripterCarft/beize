@@ -86,10 +86,7 @@ pub fn build(paths: &Paths) -> Result<Kernel> {
     // fragments are the configuration; the toolchain compiles it.
     let mut inputs = Fingerprint::new()?.text(&recipe.text);
     for tool in TOOLCHAIN {
-        inputs = inputs.text(&format!(
-            "{tool} {}",
-            packages::built_fingerprint(paths, tool)?
-        ));
+        inputs = inputs.text(&format!("{tool} {}", packages::built(paths, tool)?));
     }
     for fragment in &fragments {
         inputs = inputs.file(fragment)?;

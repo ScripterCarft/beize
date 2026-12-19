@@ -13,6 +13,8 @@ cd "$(dirname "$0")"
 repo=$PWD
 
 run_bz() {
+    # Cargo goes by dates, bz by content: never an old program for new code.
+    ci/source-times.sh
     if [ "${1:-}" = exec ]; then
         shift
         exec "$@"
