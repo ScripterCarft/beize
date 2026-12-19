@@ -141,6 +141,11 @@ fn power_off() -> ! {
         sync();
         reboot(RB_POWER_OFF);
     }
+    // Not on with the start all the same: that would open the data.
+    println!(
+        "The computer could not be turned off ({}). Turn it off with its power button.",
+        std::io::Error::last_os_error()
+    );
     loop {
         std::thread::sleep(std::time::Duration::from_secs(3600));
     }
@@ -156,7 +161,7 @@ fn reseal() -> Result<(), String> {
     let current_srk = read(CURRENT_SRK)?;
     let bound_srk = fs::read(BOUND_SRK).ok();
 
-    let typed = keyring::cached_passphrases("cryptsetup");
+    let typed = keyring::cached_passphrases("cryptsetup")?;
     if typed.is_empty() {
         // The TPM unlocked: it is the one the data is bound to.
         if bound_srk.as_deref() != Some(current_srk.as_slice()) {

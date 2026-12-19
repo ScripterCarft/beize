@@ -142,7 +142,11 @@ fn shell() -> Result<(), String> {
     }
     // A key the initrd took this start (the recovery, a Secure Boot update)
     // proves as much as a typed one.
-    for cached in keyring::cached_passphrases("cryptsetup") {
+    let typed = keyring::cached_passphrases("cryptsetup").unwrap_or_else(|error| {
+        println!("{error}; the key is asked for.");
+        Vec::new()
+    });
+    for cached in typed {
         let cached = normalized(&cached);
         if luks::opens(device, &cached)? {
             return open_shell();

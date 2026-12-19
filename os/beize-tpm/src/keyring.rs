@@ -6,24 +6,38 @@
 //! `KeyringMode=shared`, like systemd-cryptsetup@.service itself.
 
 use std::ffi::{CString, c_char, c_long};
+use std::io;
 
 // x86_64 system call numbers; glibc has no wrappers for these.
 const SYS_REQUEST_KEY: c_long = 249;
 const SYS_KEYCTL: c_long = 250;
 const KEYCTL_READ: c_long = 11;
+/// No key of that name: nothing was typed in this boot.
+const ENOKEY: i32 = 126;
 
 unsafe extern "C" {
     fn syscall(number: c_long, ...) -> c_long;
 }
 
 /// The passphrases cached under `name`: every one typed, a mistyped one too.
-pub fn cached_passphrases(name: &str) -> Vec<String> {
-    read_key(name).unwrap_or_default()
+/// None if there is no such key; a keyring that cannot be read is an error,
+/// for "nothing was typed" means that the TPM unlocked.
+pub fn cached_passphrases(name: &str) -> Result<Vec<String>, String> {
+    read_key(name).or_else(|error| none_or_error(name, &error))
 }
 
-fn read_key(name: &str) -> Option<Vec<String>> {
-    let kind = CString::new("user").ok()?;
-    let description = CString::new(name).ok()?;
+fn none_or_error(name: &str, error: &io::Error) -> Result<Vec<String>, String> {
+    if error.raw_os_error() == Some(ENOKEY) {
+        return Ok(Vec::new());
+    }
+    Err(format!(
+        "reading the key \"{name}\" in the keyring: {error}"
+    ))
+}
+
+fn read_key(name: &str) -> io::Result<Vec<String>> {
+    let kind = CString::new("user")?;
+    let description = CString::new(name)?;
     // SAFETY: both strings are NUL-terminated and outlive the call; no
     // callout and no destination keyring are passed.
     let serial = unsafe {
@@ -36,7 +50,7 @@ fn read_key(name: &str) -> Option<Vec<String>> {
         )
     };
     if serial < 0 {
-        return None;
+        return Err(io::Error::last_os_error());
     }
     let mut buffer = vec![0u8; 4096];
     // SAFETY: the buffer is valid for writes of its length; the kernel writes
@@ -50,7 +64,9 @@ fn read_key(name: &str) -> Option<Vec<String>> {
             buffer.len(),
         )
     };
-    let length = usize::try_from(length).ok()?.min(buffer.len());
+    let length = usize::try_from(length)
+        .map_err(|_| io::Error::last_os_error())?
+        .min(buffer.len());
     buffer.truncate(length);
     let passphrases = buffer
         .split(|&b| b == 0)
@@ -58,5 +74,20 @@ fn read_key(name: &str) -> Option<Vec<String>> {
         .filter_map(|passphrase| String::from_utf8(passphrase.to_vec()).ok())
         .collect();
     buffer.fill(0);
-    Some(passphrases)
+    Ok(passphrases)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_missing_key_means_nothing_was_typed() {
+        const EACCES: i32 = 13;
+        const EKEYEXPIRED: i32 = 127;
+        let said = |code| none_or_error("cryptsetup", &io::Error::from_raw_os_error(code));
+        assert_eq!(said(ENOKEY), Ok(Vec::new()));
+        assert!(said(EACCES).is_err());
+        assert!(said(EKEYEXPIRED).is_err());
+    }
 }
