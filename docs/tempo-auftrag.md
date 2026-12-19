@@ -123,6 +123,14 @@ Anfrage, wenn das Gerät schon gekoppelt ist: nach einem Beleg ein Fall für Ups
 (`hw-test.sh` auf dem Messzweig) einmal durchgehen: jeden Handgriff zählen, kürzen, und am Ende
 auf dem Bildschirm sagen, was grün ist und was fehlt.
 
+**Platz (Besitzer 19.12.):** etwa 75 GB auf Windows, davon 60 GB in WSL belegt (`~/beize` 27 GB, davon
+`build/` 16 GB; `~/upstream` 19 GB; `~/hw-logs` 4 GB; `~/scratch` 4 GB). Klären, was davon gebraucht
+wird; `bz` räumt Wiederherstellbares (alte Releases, Stempel, rote Logs) nach klaren Regeln selbst
+auf. Messdaten und Upstream-Arbeit nur nach Rückfrage löschen. Die WSL-Platte wird nicht von selbst kleiner.
+
+**Beize auf Beize bauen:** das Ziel nach den Updates (ADR 0004: das Werkzeug hängt nicht an WSL). Jetzt
+nur: nichts bauen, was WSL voraussetzt, und aufschreiben, was auf Beize noch fehlt.
+
 **Für KI:** `docs/STATUS.md` ist über 500 Zeilen lang und wird in jedem Chat ganz gelesen. Auf
 Stand, nächste Schritte und offene Punkte kürzen; Verlauf gehört in Git.
 
