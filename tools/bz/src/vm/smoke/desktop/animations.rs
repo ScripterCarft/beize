@@ -22,6 +22,7 @@ pub(in crate::vm::smoke) fn animations(paths: &Paths, installed: &Installed) -> 
     // The sign-in moves the pointer to a place (`console::drag`).
     machine.tablet = true;
     machine.memory_mib = DESKTOP_MEMORY_MIB;
+    machine.cpus = DRAWING_CPUS;
     ensure!(
         machine.test_medium.is_some(),
         "no test medium: the test client is missing"

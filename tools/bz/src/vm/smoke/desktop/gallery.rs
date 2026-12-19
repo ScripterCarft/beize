@@ -84,6 +84,7 @@ fn pictures(
     // shows working.
     machine.sound = true;
     machine.memory_mib = DESKTOP_MEMORY_MIB;
+    machine.cpus = DRAWING_CPUS;
     machine.screen = Some(size);
     machine.scale = scale.parse()?;
     // run0 asks for the owner's password: to unplug the screen before the

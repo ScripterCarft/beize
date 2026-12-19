@@ -43,6 +43,7 @@ pub(super) fn machine(paths: &Paths) -> Result<Machine> {
     let mut machine = Machine::named(paths, "run");
     // By hand the desktop runs too.
     machine.memory_mib = super::machine::DESKTOP_MEMORY_MIB;
+    machine.cpus = super::machine::DRAWING_CPUS;
     let outdated = |p: &Path| -> Result<bool> {
         Ok(!p.exists() || fs::metadata(p)?.modified()? < fs::metadata(&image)?.modified()?)
     };

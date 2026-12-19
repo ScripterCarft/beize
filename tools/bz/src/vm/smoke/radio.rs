@@ -29,7 +29,7 @@ use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
     shell_count, wait_for_compositor_count, wait_for_shell_count, wait_for_shell_line,
 };
-use super::sound::{SCREEN, bluetooth_said, rows_said, sign_in_at_greeter};
+use super::sound::{JOURNAL_HERE, SCREEN, bluetooth_said, rows_said, sign_in_at_greeter};
 use crate::say;
 use crate::vm::console::{SMOKE_PASSWORD, click, german_presses, keys};
 use crate::vm::debug::Shell;
@@ -667,7 +667,11 @@ fn joined(shell: &Shell, ssid: &str, passphrase: Option<&str>) -> Result<Value> 
 
 /// Connect to the network named `ssid`, with `passphrase` if given, once a
 /// scan found it: Ok, or the service's error. iwd still busy joining on its
-/// own (a known network in range) answers InProgress: asked again.
+/// own (a known network in range) answers InProgress: asked again. So is a
+/// Connect that never reached the router: a scan may miss its beacons, the
+/// more so on a busy host (19.12.), and the kernel gives up without having
+/// sent a frame (`cfg80211_sme_scan_done`, iwd's "connect-timeout") – which
+/// says nothing of the password, neither that it is right nor wrong.
 fn join(
     shell: &Shell,
     ssid: &str,
@@ -691,14 +695,28 @@ fn join(
             parameters["passphrase"] = passphrase.into();
         }
         let (status, lines) = shell.capture(&format!(
-            "systemd-run --user --wait --pipe --quiet varlinkctl --no-pager call {SOCKET} \
-             io.beize.Wireless.Connect '{parameters}' 2>&1"
+            "here=$({JOURNAL_HERE}); \
+             systemd-run --user --wait --pipe --quiet varlinkctl --no-pager call {SOCKET} \
+             io.beize.Wireless.Connect '{parameters}' 2>&1; s=$?; \
+             journalctl -b -q -u iwd.service -o cat --after-cursor=\"$here\" \
+             | grep -q '^event: connect-timeout' && echo BEIZE-UNHEARD; (exit $s)"
         ))?;
         let text = lines.join("\n");
         if status == 0 || text.contains("AlreadyConnected") {
             return Ok(Ok(()));
         }
-        if (text.contains("InProgress") || text.contains("Busy")) && Instant::now() < deadline {
+        let unheard = lines.iter().any(|l| l == "BEIZE-UNHEARD");
+        if unheard {
+            ensure!(
+                Instant::now() < deadline,
+                "the station did not hear {ssid} for a minute: {text}"
+            );
+            say!("  the station did not hear {ssid}; asked again");
+            wireless(shell, "Scan", "{}")?;
+        }
+        if unheard
+            || (text.contains("InProgress") || text.contains("Busy")) && Instant::now() < deadline
+        {
             thread::sleep(Duration::from_millis(500));
             continue;
         }
@@ -910,7 +928,7 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
          (exit status {status}): {lines:?}"
     );
     let (_, lines) = shell.capture(&format!(
-        "{RFKILL}; for i in $(seq 300); do [ \"$(rf | grep -c ' 1$')\" = 4 ] && break; \
+        "{RFKILL}; for i in $(seq 300); do [ \"$(rf | grep -c ' 1$')\" = 5 ] && break; \
          sleep 0.2; done; rf"
     ))?;
     let radios: Vec<&String> = lines

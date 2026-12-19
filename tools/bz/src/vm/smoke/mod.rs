@@ -251,11 +251,13 @@ impl Scenario {
 
     /// What its machine takes of the host.
     fn room(self) -> Room {
-        Room::of_vm(if self.draws() {
+        let memory_mib = if self.draws() {
             DESKTOP_MEMORY_MIB
         } else {
             MEMORY_MIB
-        })
+        };
+        let drawing = matches!(self, Desktop | Animations | Gallery | ControlCenter);
+        Room::of_vm(memory_mib, drawing)
     }
 
     /// Whether it starts from a copy of the installation; the others

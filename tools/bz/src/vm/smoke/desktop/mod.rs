@@ -86,7 +86,7 @@ use crate::vm::console::{
     german_presses, hold, keys, right_click, screendump, swipe,
 };
 use crate::vm::debug::{POWER_OFF_TIMEOUT, Shell};
-use crate::vm::machine::{DESKTOP_MEMORY_MIB, Machine, test_medium};
+use crate::vm::machine::{DESKTOP_MEMORY_MIB, DRAWING_CPUS, Machine, test_medium};
 
 mod animations;
 mod auth;
@@ -537,7 +537,8 @@ pub(super) fn desktop_crash(paths: &Paths, installed: &Installed) -> Result<()> 
 /// The desktop's windows, and the desktop at rest after all of it.
 pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
     let mut phases = Phases(Instant::now());
-    let machine = desktop_machine(paths, installed, "smoke-desktop")?;
+    let mut machine = desktop_machine(paths, installed, "smoke-desktop")?;
+    machine.cpus = DRAWING_CPUS;
     let shell = desktop_boot(&machine)?;
     let mut journal = JournalOnFailure {
         shell: &shell,

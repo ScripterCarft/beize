@@ -80,6 +80,7 @@ pub fn debug(
     let screen_size = (w as usize, h as usize);
     // By hand the desktop runs too.
     machine.memory_mib = super::machine::DESKTOP_MEMORY_MIB;
+    machine.cpus = super::machine::DRAWING_CPUS;
     let answers = recovery_key.map_or_else(Answers::none, Answers::recovery_key);
 
     util::step(&format!("Booting {}", machine.name()));
