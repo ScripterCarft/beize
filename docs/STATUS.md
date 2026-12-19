@@ -128,10 +128,6 @@ dem Release für Firmen (heute tut ein Klick nichts, `wifi.rs` `press`).
 - **Seltenes, nur verfolgen, wenn es wiederkommt** (das Log bleibt in `build/work/logs/failed`): der
   Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.).
 - **Rettungsplan, noch zu tun** (Auftrag `docs/tempo-auftrag.md`, wird nach der Abnahme gelöscht):
-  - Vier feste Wartezeiten im Smoke können unter Last einen guten Lauf rot machen: `windows.rs` (zweimal
-    300 ms für ein Bild mit dem Zeiger; 500 ms, bis ein Testfenster weg ist), `desktop/mod.rs` (500 ms vor
-    dem Beenden der Terminals; 2 s, bis logind die Konsolensitzung gehen lässt). Auf das Ereignis warten.
-    Die übrigen zeigen, dass nichts geschieht, oder gelten nur einem Bild.
   - Review der Patches Kernel 0006, BlueZ 0004 und 0005 (`docs/upstream.md`).
   - Danach Abnahme: zehn Gates nacheinander, ein frischer Agent baut Fehler ein und sucht Fallen.
 - **Anmeldung, mit 1.3:** `beize-login` ruft systemd und logind synchron auf (bis 25 s je Aufruf); der

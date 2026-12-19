@@ -874,7 +874,7 @@ fn install(paths: &Paths) -> Result<Installed> {
 /// those, and a rare failure is worth all of it (16.12.: a tail of 40
 /// lines hid the cause). On top, why it failed and what was tested: without
 /// them 50 kept logs could not be told apart, a check proven red on purpose
-/// from a real failure (durchsicht-2026-12, B8).
+/// from a real failure.
 /// Beside it what the guest's journal and QEMU said. Returns where it is.
 fn keep_failed(log: &std::path::Path, error: &str) -> Option<PathBuf> {
     let logs = log.parent().and_then(std::path::Path::parent)?;

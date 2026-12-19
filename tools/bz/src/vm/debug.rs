@@ -257,14 +257,25 @@ impl Shell {
         self.session.last_words(grace)
     }
 
-    /// Logs the console out, then does `then`, which ends the machine from
-    /// outside it (a click); returns whether it did within `grace`.
+    /// Ends the console's login for good and waits until logind has let the
+    /// user go, then does `then`, which ends the machine from outside it (a
+    /// click); returns whether it did within `grace`. Only logged out, the
+    /// console would sign the user in again by itself.
     pub(super) fn leaves_then(
         self,
         then: impl FnOnce() -> Result<()>,
         grace: Duration,
     ) -> Result<bool> {
-        self.session.type_line("exit");
+        const LEFT: &str = "BEIZE-LEFT";
+        self.session.type_line(&format!(
+            "exec run0 systemd-run --quiet --no-block sh -c 'systemctl stop \
+             serial-getty@ttyS0.service; while loginctl show-user smoke -P State \
+             2>/dev/null | grep -qE \"active|online\"; do sleep 0.1; done; echo {LEFT} > /dev/ttyS0'"
+        ));
+        ensure!(
+            self.wait_for(COMMAND_TIMEOUT, false, |line| line.trim() == LEFT)?,
+            "the user did not leave with the console's login"
+        );
         then()?;
         self.session.power_off_within(grace)
     }

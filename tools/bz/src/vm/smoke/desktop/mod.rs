@@ -934,13 +934,16 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
     let ((x, y), (w, h)) = terminal;
     let over = (i32::try_from(x + w)? - 16, i32::try_from(y + h)? - 13);
     drag(&qmp, screen, over, over, false)?;
-    thread::sleep(Duration::from_millis(500));
+    wait_for_compositor_line(&shell, "cursor text: 1 frame at 24 px")?;
     // With no terminal left, the dock's first tile starts one.
+    const GONE: &str = "destroyed beize-terminal";
+    let gone = compositor_count(&shell, GONE)? + terminals(&shell)?.len();
     let (_, lines) = shell.capture("systemctl --user stop 'app-beize\\x2dterminal@*'")?;
     ensure!(
         terminals(&shell)?.is_empty(),
         "the terminals did not stop: {lines:?}"
     );
+    wait_for_compositor_count(&shell, GONE, gone)?;
     let body = arrow_body(&machine, &qmp, screen, over, "closed-pointer")?;
     ensure!(
         body >= ARROW_SHOWS,
@@ -998,14 +1001,7 @@ fn greeter_shuts_down(shell: Shell, machine: &Machine, (w, h): (usize, usize)) -
     thread::sleep(Duration::from_millis(1500));
     screendump(qmp, &machine.screens.join("greeter.png"))?;
     let at = (i32::try_from(w / 2 + 44)?, i32::try_from(h)? - 50);
-    let off = shell.leaves_then(
-        || {
-            // logind lets the console's session go once its shell ended.
-            thread::sleep(Duration::from_secs(2));
-            click(qmp, (w, h), at, 1)
-        },
-        POWER_OFF_TIMEOUT,
-    )?;
+    let off = shell.leaves_then(|| click(qmp, (w, h), at, 1), POWER_OFF_TIMEOUT)?;
     ensure!(
         off,
         "the greeter's Shut Down should have powered the machine off within {}s",

@@ -109,8 +109,9 @@ pub(super) fn switcher(
         .write_png(&machine.screens.join("switcher-joined.png"))?;
     hold(qmp, "alt", false)?;
     wait_for_said(shell, &chose("beize-terminal"), chosen + 1)?;
+    let gone = compositor_count("destroyed beize-testclient")?;
     shell.capture("systemctl --user stop beize-switcher-late")?;
-    thread::sleep(Duration::from_millis(500));
+    wait_for_said(shell, "destroyed beize-testclient", gone + 1)?;
     tap("beize-testclient")?;
     // Tab, Tab, Shift+Tab: on the second window; Alt let go chooses it.
     let chosen = compositor_count(&chose("beize-terminal"))?;
@@ -926,7 +927,9 @@ pub(super) fn fast_resize(
 
 /// How many pixels of the arrow's body (`ARROW_BODY`) show with the
 /// pointer at `at`: the screen then against the screen with the pointer
-/// parked. The pointer is drawn into the frame in the VM. Parks it.
+/// parked. The pointer is drawn into the frame in the VM. Parks it. If no
+/// pointer at all showed there, the frame with it had not come yet: again,
+/// for a picture without one says nothing of the arrow.
 pub(super) fn arrow_body(
     machine: &Machine,
     qmp: &Path,
@@ -936,17 +939,31 @@ pub(super) fn arrow_body(
 ) -> Result<usize> {
     let with = machine.screens.join(format!("{name}-screen.ppm"));
     let without = machine.screens.join(format!("{name}-parked.ppm"));
-    // A frame for the pointer's last move.
-    thread::sleep(Duration::from_millis(300));
-    screendump(qmp, &with)?;
-    park(qmp, screen)?;
-    thread::sleep(Duration::from_millis(300));
-    screendump(qmp, &without)?;
-    let (a, b) = (
-        Image::read_ppm(&fs::read(&with)?)?,
-        Image::read_ppm(&fs::read(&without)?)?,
-    );
     let (x, y) = (usize::try_from(at.0)?, usize::try_from(at.1)?);
+    let deadline = Instant::now() + DEADLINE;
+    let (a, b) = loop {
+        // A frame for the pointer's last move.
+        thread::sleep(Duration::from_millis(300));
+        screendump(qmp, &with)?;
+        park(qmp, screen)?;
+        thread::sleep(Duration::from_millis(300));
+        screendump(qmp, &without)?;
+        let a = Image::read_ppm(&fs::read(&with)?)?;
+        let b = Image::read_ppm(&fs::read(&without)?)?;
+        // Every pointer is around its hotspot, whatever it looks like.
+        let shows = (y.saturating_sub(POINTER_SIZE)..(y + POINTER_SIZE).min(a.height)).any(|y| {
+            (x.saturating_sub(POINTER_SIZE)..(x + POINTER_SIZE).min(a.width))
+                .any(|x| a.pixel(x, y) != b.pixel(x, y))
+        });
+        if shows {
+            break (a, b);
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "no pointer showed at {at:?} ({name}): the check would prove nothing"
+        );
+        drag(qmp, screen, at, at, false)?;
+    };
     let mut differ = 0;
     for dy in ARROW_BODY.1.clone() {
         for dx in ARROW_BODY.0.clone() {
