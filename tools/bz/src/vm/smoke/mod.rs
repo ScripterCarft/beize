@@ -408,6 +408,48 @@ fn chosen(names: &[String]) -> Result<Vec<Scenario>> {
         .collect()
 }
 
+/// A part of the whole test for one of several computers, as `bz smoke
+/// --share 2/4` names it: each installs and runs its part, all of them
+/// together every scenario once.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Share {
+    number: usize,
+    of: usize,
+}
+
+impl std::str::FromStr for Share {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        text.split_once('/')
+            .and_then(|(number, of)| {
+                let (number, of): (usize, usize) = (number.parse().ok()?, of.parse().ok()?);
+                ((1..=of).contains(&number) && of <= AFTER_INSTALL.len())
+                    .then_some(Self { number, of })
+            })
+            .ok_or_else(|| format!("{text:?} is no share; 2/4 is the second of four"))
+    }
+}
+
+impl Share {
+    /// Its scenarios, by name. Dealt out from the longest on, to and fro:
+    /// the shares take about as long as each other.
+    pub fn scenarios(self) -> Vec<String> {
+        AFTER_INSTALL
+            .chunks(self.of)
+            .enumerate()
+            .filter_map(|(round, dealt)| {
+                let at = if round % 2 == 0 {
+                    self.number - 1
+                } else {
+                    self.of - self.number
+                };
+                dealt.get(at).copied().map(name)
+            })
+            .collect()
+    }
+}
+
 /// Where the release of the next version that the updates share lies.
 fn next_release_dir(paths: &Paths) -> PathBuf {
     paths.variant_work.join("smoke-next-release")
@@ -840,4 +882,35 @@ fn keep_failed(log: &std::path::Path, error: &str) -> Option<PathBuf> {
         }
     }
     Some(to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scenario in no share would never run in the CI's full test.
+    #[test]
+    fn the_shares_hold_every_scenario_once() {
+        let mut all: Vec<String> = AFTER_INSTALL.into_iter().map(name).collect();
+        all.sort();
+        for of in 1..=AFTER_INSTALL.len() {
+            let mut dealt: Vec<String> = (1..=of)
+                .flat_map(|number| {
+                    let share = format!("{number}/{of}").parse::<Share>().unwrap();
+                    let scenarios = share.scenarios();
+                    assert!(!scenarios.is_empty(), "{share:?}: empty means all");
+                    scenarios
+                })
+                .collect();
+            dealt.sort();
+            assert_eq!(dealt, all, "of {of}");
+        }
+    }
+
+    #[test]
+    fn what_is_no_share() {
+        for text in ["", "2", "0/4", "5/4", "1/0", "a/4", "1/29"] {
+            assert!(text.parse::<Share>().is_err(), "{text:?}");
+        }
+    }
 }

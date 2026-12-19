@@ -129,6 +129,10 @@ enum Command {
         /// (a wrong name lists them); for a quick look, never instead of the gate
         #[arg(long)]
         only: Vec<String>,
+        /// This part of the scenarios, e.g. `--share 2/4`: the whole test on
+        /// four computers side by side (the CI's nights)
+        #[arg(long, conflicts_with_all = ["quick", "only"])]
+        share: Option<vm::Share>,
         /// Run the parts that race with chance so often in their machine
         /// (`bluetooth`: pairing anew), to prove them without a run for each
         #[arg(long, default_value_t = 1, requires = "only")]
@@ -268,10 +272,12 @@ fn main() -> Result<()> {
         Command::Smoke {
             quick,
             only,
+            share,
             repeat,
             trace,
         } => {
             vm::trace(trace);
+            let only = share.map_or(only, vm::Share::scenarios);
             build_all(&paths).and_then(|()| vm::smoke(&paths, quick, &only, repeat))
         }
         Command::BootTimes { journal, boot, gap } => boottimes::show(&journal, &boot, gap),

@@ -1,8 +1,9 @@
 name: CI
 
 # Two levels (ci/system.sh): every push gets the quick smoke test, the
-# night and a run by hand the full one – the one a release needs. A push
-# that changes only documentation builds nothing.
+# night and a run by hand the full one – the one a release needs. Runners
+# side by side share either (`part` below). A push that changes only
+# documentation builds nothing.
 on:
   push:
     branches: [main]
@@ -173,7 +174,7 @@ jobs:
           retention-days: 30
 
   system:
-    name: Build and boot
+    name: Build and boot (${{ matrix.part }})
     # Beside the check, not after it: either one red makes the run red, and
     # every push passed `bz gate` before, the check included.
     needs: [buildroot, nightly]
@@ -184,6 +185,20 @@ jobs:
       && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    strategy:
+      # A red part says nothing of the others: each shows what it finds.
+      fail-fast: false
+      matrix:
+        # The base and the desktop beside each other; by night and by hand
+        # the desktop's scenarios on four runners. The weekly run builds
+        # from scratch, for hours: not on each of four.
+        part: >-
+          ${{ fromJSON((github.event.schedule == '17 3 * * *' || github.event_name == 'workflow_dispatch')
+          && '["base", "1/4", "2/4", "3/4", "4/4"]' || '["base", "desktop"]') }}
+    env:
+      # One of the parts with the desktop keeps the build state for the next
+      # run: it has the base's packages too.
+      KEEPS_STATE: ${{ matrix.part == 'desktop' || matrix.part == '1/4' }}
     container:
       image: ${{ needs.buildroot.outputs.image }}
       credentials:
@@ -260,7 +275,8 @@ jobs:
       # runs the build verifies new sources itself.
       - run: ci/system.sh
         env:
-          VERIFY_SOURCES: ${{ env.WEEKLY == 'true' || github.event_name == 'workflow_dispatch' }}
+          PART: ${{ matrix.part }}
+          VERIFY_SOURCES: ${{ matrix.part == 'base' && (env.WEEKLY == 'true' || github.event_name == 'workflow_dispatch') }}
           SMOKE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'quick' }}
       # Named by the stamps of what it holds, so a run that rebuilt nothing
       # saves nothing; saved also after a failed or cancelled run, so a long
@@ -271,7 +287,7 @@ jobs:
         run: |
           echo "key=build-${{ hashFiles('build/work/stamps/*', '!build/work/stamps/step-usr-*', '!build/work/stamps/step-initrd', '!build/work/stamps/step-image-*') }}" >> "$GITHUB_OUTPUT"
       - name: Save build state
-        if: always() && steps.state.outputs.key != 'build-' && steps.state.outputs.key != steps.restore.outputs.cache-matched-key
+        if: always() && env.KEEPS_STATE == 'true' && steps.state.outputs.key != 'build-' && steps.state.outputs.key != steps.restore.outputs.cache-matched-key
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -290,14 +306,14 @@ jobs:
         run: |
           echo "key=kernel-${{ hashFiles('build/work/stamps/step-kernel') }}" >> "$GITHUB_OUTPUT"
       - name: Save the kernel
-        if: always() && steps.built-kernel.outputs.key != 'kernel-' && steps.built-kernel.outputs.key != steps.kernel.outputs.cache-matched-key
+        if: always() && env.KEEPS_STATE == 'true' && steps.built-kernel.outputs.key != 'kernel-' && steps.built-kernel.outputs.key != steps.kernel.outputs.cache-matched-key
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *kernel
           key: ${{ steps.built-kernel.outputs.key }}
       # The image for trying it out, when a run is started by hand.
       - name: Upload disk image
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && env.KEEPS_STATE == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: beize-disk-image
@@ -306,7 +322,7 @@ jobs:
       # The lists behind ci/digest.sh's digests: a difference from a local
       # build traced to its file (#5). Small text files.
       - name: Upload digest lists
-        if: always()
+        if: always() && matrix.part == 'base'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-lists
@@ -317,6 +333,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: build-logs
+          name: build-logs-${{ strategy.job-index }}
           path: build/work/logs/
           retention-days: 7

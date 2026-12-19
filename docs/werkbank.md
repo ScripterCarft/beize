@@ -69,6 +69,9 @@ ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
   letzten Laufs, solange Abbild und Installationstest gleich sind; das Gate installiert immer neu); Smoke und `bz gate` ~4 min (bis 11 VMs
   zugleich, so viele Speicher und CPUs tragen: `Room` in `machine.rs`); am längsten `desktop-session`
   ~170 s (`time:` je Teil); Bau von null ~10 min. Wer Zeiten misst, lässt nichts daneben laufen.
+- **Das Gate fährt immer alles.** Eine Auswahl nach geänderten Pfaden ist durchgerechnet (19.12., 322
+  Commits): im Median nicht schneller, weil das längste betroffene Szenario die Dauer bestimmt; und
+  Zufallsfehler zeigen sich nur, wenn alles läuft.
 - **Messbau für den Test-PC:** `ci/measure.sh start 0.5.N` (Zweig von `main` mit
   `hw-test.sh` und `kernel/measure` des letzten) → `hw-test.sh` auf das kürzen, was dieser Bau
   misst, Messzeilen `MEASURE 0.5.N` einbauen → `ci/measure.sh finish` (Tag, Bau, Smoke,
@@ -76,8 +79,9 @@ ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
   `cmp`, zurück auf `main`). Ergebnisse: `D:\beize-test\results-*` nach `~/hw-logs`. Messcode
   kommt nie auf `main`.
 - **CI** (`.github/workflows/ci.yml`): Buildroot-Image in GHCR; `./bz check` je Push; auf `main`
-  `ci/system.sh` mit KVM: jeder Push `SMOKE=quick`, nachts/manuell/wöchentlich voll (wöchentlich
-  von null, mit verify und Fuzzing). Jede Nacht `bz cve` als eigener Job („Known
+  `ci/system.sh` mit KVM: jeder Push `SMOKE=quick`, Basis und Desktop auf je einem Runner;
+  nachts/manuell voll, die Szenarien auf vier Runner verteilt (`bz smoke --share 2/4`);
+  wöchentlich voll von null, mit verify und Fuzzing. Jede Nacht `bz cve` als eigener Job („Known
   vulnerabilities“: NVD + RustSec; rot = aktualisieren oder bewerten, nicht kaputt).
   Nur-Doku-Pushes bauen nichts. Release nur von einem Commit mit grünem vollem Lauf. Runner
   4 vCPU/16 GB.
