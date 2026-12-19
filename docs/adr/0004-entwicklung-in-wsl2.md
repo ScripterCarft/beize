@@ -21,3 +21,15 @@ schnelle Testläufe.
 
 - Builds laufen mit voller Geschwindigkeit, ein Kernel-Build dauert wenige Minuten.
 - Später kann Beize sich selbst bauen. Das Build-Werkzeug ist dafür nicht an WSL gebunden.
+
+## Was zum Bauen auf Beize fehlt (Stand 2026-12-19)
+
+Gebaut wird im Buildroot (ADR 0021), der bringt seine Programme mit. Dem Rechner darunter fehlt:
+
+- **Programme:** `git`, `bwrap` (startet den Buildroot), `ssh` (Push). Vorhanden: `bash`, `curl`, `tar`.
+- **Den Buildroot anlegen:** `ci/buildroot/create.sh` braucht `mmdebstrap`, `apt` und Sub-UIDs. Auf
+  Beize stattdessen das fertige Image der CI aus GHCR auspacken (Digest geprüft).
+- **Kernel:** `CONFIG_KVM` mit `KVM_INTEL`/`KVM_AMD` ist aus; ohne läuft kein `bz smoke`.
+  `CONFIG_OVERLAY_FS` ist aus; `ci/counter-check.sh` braucht es. `USER_NS` ist an.
+- **Nur unter Windows:** `ci/measure.sh stick` hängt den Stick mit `drvfs` ein; 1Password läuft über
+  `op.exe` (`$BZ_OP` nimmt auch ein `op` für Linux).

@@ -5,7 +5,8 @@
 #                                 the last one's hw-test.sh and kernel/measure
 #                                 (less what kernel/patches has now);
 #                                 then edit hw-test.sh (only what this build
-#                                 measures) and add MEASURE lines to the code
+#                                 measures, with want and never of
+#                                 ci/hw-verdict.sh) and add MEASURE lines to the code
 #   ci/measure.sh finish          commit, tag, build, the whole smoke test, and
 #                                 the stick's files in build/out/desktop/stick;
 #                                 the owner then runs `./bz release`
@@ -31,6 +32,15 @@ start)
     git checkout -q -b "measure/desktop-$version"
     mkdir -p measure
     git show "refs/tags/$last:measure/hw-test.sh" | sed "s/0\.5\.[0-9]\+/$version/g" > measure/hw-test.sh
+    # Its last word is the verdict (ci/hw-verdict.sh).
+    grep -q '^ *hw_verdict' measure/hw-test.sh || cat >> measure/hw-test.sh <<'END'
+
+# What is green, what is red and what was not measured.
+. "$here/hw-verdict.sh"
+hw_common "$out"
+# What this build measures, with want and never:
+hw_verdict
+END
     chmod +x measure/hw-test.sh
     if git cat-file -e "refs/tags/$last:kernel/measure" 2>/dev/null; then
         git checkout "refs/tags/$last" -- kernel/measure
@@ -53,6 +63,7 @@ finish)
     [[ $branch =~ ^measure/desktop-(0\.5\.[0-9]+)$ ]] || fail "finish on a measurement branch"
     version=${BASH_REMATCH[1]}
     bash -n measure/hw-test.sh || fail "measure/hw-test.sh does not parse"
+    grep -q '^ *hw_verdict' measure/hw-test.sh || fail "measure/hw-test.sh gives no verdict (ci/hw-verdict.sh)"
     grep -q "\"$version\"" tools/bz/src/layout.rs || fail "layout.rs is not at $version"
     git add -A
     git commit -q -m "measure/desktop: version $version" -m "Measurement build on main (ci/measure.sh): main, kernel/measure, hw-test.sh and the MEASURE lines of this build.
@@ -64,7 +75,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
     rm -rf "$stick_dir"
     mkdir -p "$stick_dir"
     cp build/sysroot/usr/lib/beize/test/{beize-testclient,beize-ui-test,beize-load-test,beize-terminal-sample,beize-media-player,btmon,pacat,pactl} build/sysroot/usr/bin/wpctl \
-        measure/hw-test.sh "$stick_dir/"
+        measure/hw-test.sh ci/hw-verdict.sh "$stick_dir/"
     (cd "$stick_dir" && sha256sum -- * > SHA256SUMS)
     echo "measure/desktop-$version built and smoked; stick files in $stick_dir."
     echo "The owner: ./bz release (1Password), then 'Release fertig'."
@@ -88,7 +99,7 @@ stick)
     echo "On the stick, compared: D:\\beize-$version and D:\\beize-test. Back on main."
     ;;
 *)
-    sed -n '2,15p' "$0"
+    sed -n '2,16p' "$0"
     exit 1
     ;;
 esac

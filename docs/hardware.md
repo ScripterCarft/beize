@@ -65,24 +65,19 @@ Der IRQ-Fix steckt in Linux 7.3.8; ohne `kernel/patches/0001` (EDID) hat `main` 
 
 ## Desktop testen (Messbau)
 
-Prüft auf dem echten Rechner, was die VM nicht kann: NVK, 1440p @ 240 Hz, den **Zeitplan**
-des Compositors, den **Lasttest**, Shell, Glas, das **Terminal** und die Schrift von Beize UI
-auf dem Monitor. Messbau =
-Zweig `measure/desktop`: `main` + `kernel/measure/*.patch` (nouveau-Patches, die upstream
-noch fehlen) + `measure/hw-test.sh`, Version `0.5.<n>` (`OS_VERSION` auf dem Zweig); 0.6
-von `main` ersetzt ihn. Claude baut und prüft ihn (Smoke, Skript in der VM) und taggt ihn
-als `measure/desktop-0.5.<n>`; der Besitzer signiert nur. Ergebnisse: ADR 0027 §6, Logs in
-`~/hw-logs/results-*`. Der letzte steht in `docs/STATUS.md`.
+Prüft auf dem echten Rechner, was die VM nicht kann: NVK, 1440p @ 240 Hz, USB-Audio, WLAN,
+Bluetooth, TPM. Messbau = Zweig `measure/desktop-0.5.<n>`: `main` + `kernel/measure/*.patch` +
+`measure/hw-test.sh` (nur was dieser Bau misst). Der letzte steht in `docs/STATUS.md`, die Logs in
+`~/hw-logs/results-*`.
 
-**A. Vorbereiten (WSL, dein eigenes Terminal, 1Password entsperrt)**
+**A. Vorbereiten**
 
-1. `cd ~/beize && git switch measure/desktop-0.5.<n> && ./bz build && ./bz release`
-   Erwartet: kaum Bauzeit, dann `build/out/desktop/release/0.5.<n>/` (6 Dateien).
-2. `git switch main` (zurück; WSL bleibt auf `main`).
-3. Claude sagen „Release fertig“: Claude kopiert es als `D:\beize-0.5.<n>` und das Skript
-   samt Testprogrammen als `D:\beize-test` auf den Stick **BEIZE**.
+1. Claude: `ci/measure.sh start 0.5.<n>`, Skript und Messzeilen, `ci/measure.sh finish`.
+2. Du, in WSL, 1Password entsperrt: `cd ~/beize && ./bz release`
+   Erwartet: `build/out/desktop/release/0.5.<n>/` (6 Dateien). Dann Claude sagen: „Release fertig“.
+3. Claude: `ci/measure.sh stick` kopiert auf den Stick **BEIZE** und vergleicht.
 
-**B. Update installieren (Beize, tty1, als du angemeldet)**
+**B. Update installieren (Beize, angemeldet)**
 
 4. ```sh
    run0 mkdir -p /run/stick
@@ -95,95 +90,31 @@ als `measure/desktop-0.5.<n>`; der Besitzer signiert nur. Ergebnisse: ADR 0027 �
    (F8 → Samsung) ohne Recovery-Key. **Kein Bild beim Start:** neu starten, Leertaste
    halten, die vorige Version wählen, Claude Bescheid geben.
 
-**C. Desktop und Terminal (alles im Terminal, kein Wechsel nach tty2 mehr)**
+**C. Messen**
 
-5. Nach dem Start kommt die Anmeldung (Greeter, ADR 0036) von selbst: Passwort, Return.
-   Kommt statt ihrer nach einer Weile die Text-Konsole auf tty1, konnte die Anmeldung nicht
-   starten: dort anmelden, weiter mit 9. Erwartet: kurz schwarz, dann blendet der
-   Desktop als Ganzes ein – blauer Hintergrund mit Bändern, oben die Menüleiste ohne
-   Hintergrund (Uhr rechts), unten das Dock auf Glas mit dem Terminal-Symbol. Es öffnet sich
-   **kein** Fenster (wie macOS). **Strg+Alt+T** (oder Klick aufs Terminal im Dock): ein
-   Terminal mit Titelleiste und drei Knöpfen, `beize ~ $`. `ls` tippen: kommt die Ausgabe?
-   Wirkt die weiße Schrift der Menüleiste scharf, nicht zu dick?
-   - Zurück an der Anmeldung statt am Desktop: Foto, weiter mit 9.
+5. Anmelden, **Strg+Alt+T** öffnet das Terminal.
+   - Zurück an der Anmeldung statt am Desktop, oder die Text-Konsole auf tty1: Foto, weiter mit 9.
    - Schwarz oder eingefroren, Strg+Alt+F2 hilft nicht: Reset-Taste. Nichts geht verloren;
      nach dem Neustart weiter mit 9 (`-1`).
-6. Im Terminal den Stick **beschreibbar** einhängen und das Skript starten (run0 fragt dein
-   Passwort hier im Terminal):
+6. Den Stick **beschreibbar** einhängen und das Skript starten:
    ```sh
    run0 mkdir -p /run/stick
    run0 mount -o uid=$(id -u),gid=$(id -g) /dev/disk/by-label/BEIZE /run/stick
    bash /run/stick/beize-test/hw-test.sh
    ```
-7. Das Skript sagt jeden Teil selbst an, weiter jeweils mit Enter; Fotos (Super+Shift+3, jederzeit)
-   legt es zu den Ergebnissen. „Bildschirm aus“ prüft es nicht mehr (0.5.111 hat es gezeigt). Die
-   wichtigsten Teile:
-   1. **Terminal-Probe.** Erwartet, Zeile für Zeile: „Grüße aus Beize: äöü ÄÖÜ ß é ñ €
-      „Zitat“ – é“; „fett“ (kräftiger), „schwach“ (grauer), „unterstrichen“,
-      „durchgestrichen“, „invers“ (dunkel auf hell); die Wörter rot, grün, gelb, blau,
-      magenta, cyan in ihren Farben; zwei Reihen mit je 8 Farbfeldern (dunkel, dann hell);
-      ein Grauverlauf schwarz → weiß; ein Farbverlauf türkis → magenta; drei Kästen (dünn
-      mit runden Ecken und Trennstrich, dick, doppelt) mit „Ab Cd“, „Ef“, „Gh“, daneben
-      Schattierungen und Halbblöcke. Linien der Kästen ohne Lücken? Schrift scharf, nicht
-      pixelig?
-   2. **Beize UI**, 30 Sekunden ein Fenster mit Text in Inter und JetBrains Mono, hell auf
-      dunkel und dunkel auf hell. Wirken heller und dunkler Text gleich kräftig? Danach
-      schließt es sich von selbst.
-   3. **Bildtakt**, 20 Sekunden das Testfenster: oben rot und grün, unten blau und weiß, durch
-      den oberen Rand läuft ein dunkler Balken. Gleichmäßig, ohne Ruckler oder Risse? Dabei
-      a, s, d tippen, die Maus über das Fenster bewegen, einmal links klicken.
-   4. **Lasttest** (ADR 0028 §9), 40 Sekunden zwölf Fenster mit wandernden Farbverläufen und
-      gleitenden Blöcken. Gleich zu Beginn das vorderste an seiner Titelleiste nach unten
-      ziehen, bis es zur Hälfte hinter dem Dock liegt, dann die Maus ruhen lassen. Läuft alles
-      flüssig? Scheinen die Farben verschwommen und bewegt durchs Dock?
-   5. **Fenstergröße**: mit Strg+Alt+T ein zweites Terminal öffnen und es 20 Sekunden lang an
-      der rechten unteren Ecke immer wieder ganz groß und klein ziehen. Bleibt es offen?
-      Bleibt der Prompt eine saubere Zeile `beize ~ $` (in 0.5.104 vervielfachte er sich)?
-      Eine Zeile länger als das Fenster tippen: bricht sie um (bis 0.5.109 schob sie mit `<`
-      nach links), bleibt nach Pfeil hoch/runter kein Rest stehen? Danach `exit` darin.
-
-   Dann fragt run0 noch einmal dein Passwort (Journal des Kernels), und das Ergebnis steht da.
-   Erwartet:
-   - `GPU /dev/dri/card… (nouveau)`, `renderer on NVIDIA GeForce RTX 3070 Ti (NVK …)`,
-     `screen DP-…: 2560x1440 at 240 Hz, it had …` (der Modus der Konsole davor),
-     `rendering with … straight into the screen buffer`, `desktop shown with the shell, … ms`
-   - `frames: 4800 of 4800, 4.17 ms apart on average`
-   - unter „Bildtakt des Testfensters“: **`pacing: … 0 late (drawing 0, GPU 0, display 0)`**
-     und **`change to screen median` höchstens ein Bild** (4,17 ms) – der Prüfwert für den
-     Zeitplan; `ready median … before the vblank begins, least …` über 0 (der Spielraum);
-     `busy` nur wenige Prozent. Sind doch Bilder spät, sagt die Klammer, welcher Teil des
-     Modells nicht hält, und je spätem Bild eine Zeile `late frame (…)` seine Zeiten.
-   - unter „Lasttest“: die `pacing:`-Zeilen der Szene, Ziel **`0 late`** und **`GPU median`
-     unter 1 ms**; `load: 12 windows, … frames in 40 s` – flüssig sind 12 × 240 × 40 ≈
-     115 000 Bilder.
-   - unter „Puffer des Compositors“: `held: … dmabufs of clients, … textures` bleibt nach
-     dem Ziehen so klein wie davor (in 0.5.103 wuchs es mit jeder Größe, bis der
-     Grafikspeicher voll war)
-   - `Tasten im Fenster: 7` (das Loslassen der Enter-Taste, die das Fenster startete, gehört
-     ihm, wie Wayland es will), `Klicks: 2`
-   - Warnungen: nur „Unable to become drm master …“ und nach dem Wiedereinschalten „Failed to
-     destroy old mode property blob …“ (beide bekannt, Smithay)
-8. Noch von Hand (je kurz, Foto nur bei Fehlern):
-   - **Fenster:** das Terminal an der Titelleiste ziehen, am Rand größer ziehen, gelber Knopf
-     (ins Dock, Klick aufs Symbol holt es zurück), **Super+F** (Vollbild; Maus an den oberen
-     Rand holt die Menüleiste auf Glas), noch einmal Super+F.
-   - **Strg+Alt+T**: ein zweites Terminal öffnet sich darüber. Darin `exit`: es schließt sich,
-     das erste ist wieder da und nimmt Tasten an.
-   - **Kopieren:** mit der Maus Text markieren (Doppelklick = Wort), **Strg+Shift+C**,
-     dann **Strg+Shift+V**: der Text erscheint am Prompt (mit Strg+U wieder löschen).
-   - **Mausrad:** `seq 300` eingeben, dann das Rad nach oben drehen: die Zahlen laufen
-     zurück bis 1; nach unten wieder bis 300.
-   - **Tote Taste:** `^` und dann `e` ergibt ê am Prompt, `^` und dann Shift+`o` ergibt Ô.
-     Mit Strg+U wieder löschen.
+7. Das Skript sagt jeden Schritt selbst an, auch Ab- und Anmelden oder Neustarts; Fotos mit
+   Super+Shift+3, jederzeit. Zum Sammeln der Logs fragt run0 noch einmal dein Passwort.
+8. Als Letztes steht das Ergebnis da (`ci/hw-verdict.sh`): „11 grün, 0 rot, 0 nicht gemessen“.
+   **ROT** nennt die Zeile aus dem Log, **OFFEN** heißt, das Log dafür fehlt. Beides ist kein
+   Grund zu wiederholen: Claude liest die Logs.
 9. Ging etwas schief, statt 6–8: Strg+Alt+F2, auf tty2 anmelden, Stick wie in 6 einhängen,
    dann `bash /run/stick/beize-test/hw-test.sh logs` (derselbe Start) oder
    `bash /run/stick/beize-test/hw-test.sh -1` (nach Reset: die Logs des Starts davor).
-10. Ende: `run0 umount /run/stick`, `systemctl reboot` (beendet auch den Desktop). Den Stick
-    stecken lassen und Claude sagen: „Hardware-Test fertig“, dazu was du gesehen hast
-    (Desktop als Ganzes eingeblendet? Schrift der Menüleiste? Glas und Hintergrund in echt?
-    Terminal-Probe richtig? Heller und dunkler Text gleich kräftig? Testfenster und Lasttest
-    flüssig? Fenster, Vollbild, Strg+Alt+T, Kopieren, Mausrad, ê?). Die Ergebnisse holt Claude
-    selbst vom Stick.
+10. Ende: `run0 umount /run/stick`, `systemctl reboot`. Den Stick stecken lassen und Claude
+    sagen: „Hardware-Test fertig“, dazu was dir aufgefallen ist.
+
+Prüfwerte, wenn ein Bau den Bildtakt misst (ADR 0027, 0028): `pacing: … 0 late`, `change to screen
+median` höchstens ein Bild (4,17 ms); im Lasttest `GPU median` unter 1 ms.
 
 ## Startzeit messen
 

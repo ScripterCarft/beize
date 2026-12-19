@@ -76,7 +76,8 @@ ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
   `hw-test.sh` und `kernel/measure` des letzten) → `hw-test.sh` auf das kürzen, was dieser Bau
   misst, Messzeilen `MEASURE 0.5.N` einbauen → `ci/measure.sh finish` (Tag, Bau, Smoke,
   Stick-Dateien) → Besitzer: `./bz release` → `ci/measure.sh stick` (auf D:,
-  `cmp`, zurück auf `main`). Ergebnisse: `D:\beize-test\results-*` nach `~/hw-logs`. Messcode
+  `cmp`, zurück auf `main`). Am Ende des Tests steht, was grün, rot und nicht gemessen ist;
+  `ci/hw-verdict.sh ~/hw-logs/results-*` sagt es auch hier. Ergebnisse: `D:\beize-test\results-*` nach `~/hw-logs`. Messcode
   kommt nie auf `main`.
 - **CI** (`.github/workflows/ci.yml`): Buildroot-Image in GHCR; `./bz check` je Push; auf `main`
   `ci/system.sh` mit KVM: jeder Push `SMOKE=quick`, Basis und Desktop auf je einem Runner;
