@@ -28,6 +28,28 @@ pub(super) fn lift(fifo: Vec<(Barrier, Option<Client>)>) -> Vec<Client> {
         .collect()
 }
 
+/// What a call of `frame_done` gives the surfaces the screen does not show.
+#[derive(Debug, PartialEq, Eq)]
+struct Turn {
+    /// "Frame done".
+    callbacks: bool,
+    /// Their fifo barriers are lifted; with a screen each draw does that.
+    barriers: bool,
+}
+
+impl Turn {
+    /// At `time`, the last turn at `last`: both at most every
+    /// HIDDEN_FRAMES, however often the call comes – timers and any
+    /// client's commit make it.
+    fn of_hidden(last: Option<Duration>, time: Duration, shows: bool) -> Turn {
+        let callbacks = last.is_none_or(|last| time.saturating_sub(last) >= HIDDEN_FRAMES);
+        Turn {
+            callbacks,
+            barriers: callbacks && !shows,
+        }
+    }
+}
+
 impl State {
     /// Sets the timer that draws, unless one is set or a commit waits for
     /// its vblank (whose event calls again). Not while another session
@@ -658,9 +680,6 @@ impl State {
         }
     }
 
-    /// "Frame done" one refresh from now, for clients that committed
-    /// without changing what the screen shows; without a screen, as for
-    /// hidden ones.
     /// "Frame done" for the hidden windows in `after`.
     pub(super) fn hidden_tick(&mut self, after: Duration) {
         if self.hidden_timer.is_some() {
@@ -679,6 +698,9 @@ impl State {
         }
     }
 
+    /// "Frame done" one refresh from now, for clients that committed
+    /// without changing what the screen shows; without a screen, as for
+    /// hidden ones.
     pub(super) fn frame_done_later(&mut self) {
         if self.frame_timer.is_some() {
             return;
@@ -950,18 +972,21 @@ impl State {
     /// HIDDEN_FRAMES, at `time` (the vblank) or now; and for the pointer's.
     /// Those shown hear it once their frame is drawn (`render`). Their fifo
     /// barriers are lifted by each draw (`take_shown`), which knows what it
-    /// shows; here only without a screen. Lifted here against the last
-    /// frame, a window's first commit counted as hidden – not in that frame
-    /// yet – and its next replaced it unseen (25.10.).
+    /// shows; here only without a screen, at the same pace: any client's
+    /// commit calls this, and each call lifted them all (19.12.). Lifted
+    /// here against the last frame, a window's first commit counted as
+    /// hidden – not in that frame yet – and its next replaced it unseen
+    /// (25.10.).
     pub(super) fn frame_done(&mut self, time: Option<Duration>) {
         let Some(output) = self.output.clone() else {
             return;
         };
         let time = time.unwrap_or_else(|| self.clock.now().into());
         let shows = self.gpu.as_ref().is_some_and(Gpu::shows);
-        let callbacks = self
-            .hidden_done
-            .is_none_or(|last| time.saturating_sub(last) >= HIDDEN_FRAMES);
+        let Turn {
+            callbacks,
+            barriers,
+        } = Turn::of_hidden(self.hidden_done, time, shows);
         if callbacks {
             self.hidden_done = Some(time);
         }
@@ -983,7 +1008,17 @@ impl State {
                 withheld = true;
             }
             if !shows {
-                fifo.extend(take_fifo(surface, states));
+                if barriers {
+                    fifo.extend(take_fifo(surface, states));
+                } else if states
+                    .cached_state
+                    .get::<FifoBarrierCachedState>()
+                    .current()
+                    .barrier
+                    .is_some()
+                {
+                    withheld = true;
+                }
             }
         });
         self.unblock(lift(fifo));
@@ -1041,5 +1076,31 @@ impl State {
             Ok((size, rgb)) => crate::screenshot::save(size, rgb),
             Err(e) => warn!("screenshot: {e}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A FIFO client drew 7 frames in 3 s with the screen off, as each call
+    /// lifted its barrier (the gate of 19.12.).
+    #[test]
+    fn without_a_screen_barriers_go_at_the_pace_of_frame_done() {
+        let turns = |shows: bool| {
+            let (mut last, mut callbacks, mut barriers) = (None, 0, 0);
+            // Called every 70 ms for 3 s.
+            for time in (0..3000).step_by(70).map(Duration::from_millis) {
+                let turn = Turn::of_hidden(last, time, shows);
+                if turn.callbacks {
+                    last = Some(time);
+                }
+                callbacks += usize::from(turn.callbacks);
+                barriers += usize::from(turn.barriers);
+            }
+            (callbacks, barriers)
+        };
+        assert_eq!(turns(false), (3, 3));
+        assert_eq!(turns(true), (3, 0), "with a screen each draw lifts them");
     }
 }
