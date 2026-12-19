@@ -13,4 +13,4 @@ mod smoke;
 pub use console::trace;
 pub use debug::debug;
 pub use run::run;
-pub use smoke::{Share, smoke};
+pub use smoke::{Share, smoke, tested};

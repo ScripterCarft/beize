@@ -64,7 +64,8 @@ pub fn check() -> Result<()> {
 }
 
 /// All of it: `check`, the build as the CI runs it, the whole smoke test.
-/// On success, remembers the working tree for `.githooks/pre-push`.
+/// On success, remembers the working tree for `.githooks/pre-push`: as it
+/// was at the start, for what changed since was not tested.
 pub fn gate(paths: &Paths) -> Result<()> {
     let began = Instant::now();
     let record = paths.work.join("gate-passed");
@@ -74,11 +75,13 @@ pub fn gate(paths: &Paths) -> Result<()> {
         }
         _ => {}
     }
+    let tree = working_tree(paths)?;
+    vm::tested();
     check()?;
     util::set_locked(true);
     build_all(paths)?;
     vm::smoke(paths, false, &[], 1)?;
-    fs::write(&record, working_tree(paths)?)?;
+    fs::write(&record, tree)?;
     say!("\n  ok: the gate passed in {} s", began.elapsed().as_secs());
     Ok(())
 }

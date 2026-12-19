@@ -62,6 +62,7 @@ pub fn debug(
             paths.work.display()
         );
         clear_boot_logs(paths)?;
+        say!("  {machine}: as its test left it, not the current code");
         found
     };
     if let Some(tpm) = tpm {

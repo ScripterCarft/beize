@@ -715,8 +715,16 @@ impl Smoke<'_> {
     }
 }
 
-/// What was tested: the commit, and whether the tree had changes.
-fn tested() -> String {
+/// The state under test, as it was before its build.
+static TESTED: OnceLock<String> = OnceLock::new();
+
+/// What is tested: the commit, and whether the tree had changes. Asked for
+/// before the build: by the time a test is red, work may have gone on.
+pub fn tested() -> &'static str {
+    TESTED.get_or_init(state_of_the_tree)
+}
+
+fn state_of_the_tree() -> String {
     util::output(Command::new("git").args([
         "describe",
         "--always",

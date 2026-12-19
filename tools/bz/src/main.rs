@@ -234,7 +234,7 @@ fn main() -> Result<()> {
         Command::Initrd => initrd::build(&paths).map(drop),
         Command::Image => image::build(&paths).map(drop),
         Command::Build => build_all(&paths),
-        Command::Run => vm::run(&paths),
+        Command::Run => build_all(&paths).and_then(|()| vm::run(&paths)),
         Command::Debug {
             machine,
             recovery_key,
@@ -256,6 +256,10 @@ fn main() -> Result<()> {
                 .into_iter()
                 .chain(commands)
                 .collect();
+            // The current code; a machine a test left is what it was then.
+            if machine == "run" {
+                build_all(&paths)?;
+            }
             vm::debug(
                 &paths,
                 &machine,
@@ -277,6 +281,7 @@ fn main() -> Result<()> {
             trace,
         } => {
             vm::trace(trace);
+            vm::tested();
             let only = share.map_or(only, vm::Share::scenarios);
             build_all(&paths).and_then(|()| vm::smoke(&paths, quick, &only, repeat))
         }
