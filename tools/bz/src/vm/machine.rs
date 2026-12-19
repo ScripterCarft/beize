@@ -202,23 +202,6 @@ fn copy_sparse(from: &Path, to: &Path) -> Result<()> {
     )
 }
 
-/// How many VMs run side by side, on any machine: each has 4 virtual CPUs
-/// and at most 1.5 GiB (`qemu`), plus room for QEMU and swtpm themselves
-/// (`VM_RESERVE_MIB`) – as many as CPUs and memory hold, at least one. Not
-/// more VMs than CPUs allow: a boot computes for most of its time (firmware
-/// with Secure Boot, the kernel clearing memory, cryptography). Measured
-/// 2026-10-17 on 4 CPUs (the CI's runner, `taskset -c 0-3`): two VMs side by
-/// side took as long as one after the other (579 s against 585 s), each
-/// scenario twice as long, and one ran into its timeout. And one VM's CPUs
-/// stay for bz beside them (the releases and images scenarios build).
-/// Measured 25.10. on 24 CPUs: six VMs took 128 s a run, five 141 s; with
-/// six, a guest's CPU hung in the serial port's interrupts for up to 21 s and
-/// broke the desktop in 2 of 12 runs; the cause is gone (#41, `serve`), six
-/// not measured again.
-pub(super) fn parallel_vms() -> usize {
-    util::parallel(VM_CPUS, VM_RESERVE_MIB, 1)
-}
-
 /// A warning when the host's kernel does not preempt its own work for the
 /// VMs: without preemption (`preempt=none`, or no `preempt=` on its command
 /// line and `CONFIG_PREEMPT_NONE`) a kernel worker keeps its CPU for as long
@@ -263,14 +246,74 @@ fn without_preemption(cmdline: &str, config: impl FnOnce() -> Option<String>) ->
     }
 }
 
-/// The memory a VM takes on the host: the largest guest and what QEMU
-/// needs beside it. Measured 25.10. over a whole smoke test: the largest
-/// QEMU held 1.6 GB (the desktop's, 1.5 GiB guest), the others 1.1 GB, and
-/// with five side by side 8.9 of 15.6 GiB stayed free.
-const VM_RESERVE_MIB: u64 = DESKTOP_MEMORY_MIB as u64 + 512;
+/// What a VM takes on the host beside its guest's memory. Measured 25.10.
+/// over a whole smoke test: the largest QEMU held 1.6 GB (the desktop's,
+/// 1.5 GiB guest), the others 1.1 GB.
+const VM_OVERHEAD_MIB: u64 = 256;
 
-/// The virtual CPUs of a test VM.
-const VM_CPUS: usize = 4;
+/// What stays for the host: bz beside the VMs (the releases and images the
+/// scenarios build) and the disks' page cache.
+const HOST_RESERVE_MIB: u64 = 2560;
+
+/// The virtual CPUs of a test VM with `memory_mib`: four where lavapipe
+/// draws a desktop, two for the others, which wait for most of their time –
+/// with four they took no second less (19.12., a whole smoke test each).
+fn cpus(memory_mib: u32) -> usize {
+    if memory_mib >= DESKTOP_MEMORY_MIB {
+        4
+    } else {
+        2
+    }
+}
+
+/// What the VMs side by side may take of the host.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Room {
+    cpus: usize,
+    memory_mib: u64,
+}
+
+impl Room {
+    /// All there is, on any machine: a quarter more virtual CPUs than real
+    /// ones, less four for bz itself; the memory less `HOST_RESERVE_MIB`.
+    /// A VM waits more than it computes: measured 19.12. on 24 CPUs, seven
+    /// VMs kept a third of them busy, and each scenario took a twentieth
+    /// longer than with five. On the CI's runner (4 CPUs) this leaves one at
+    /// a time, as measured there 2026-10-17: two side by side took as long
+    /// as one after the other, and one ran into its timeout.
+    pub(super) fn of_host() -> Self {
+        let cpus = thread::available_parallelism().map_or(1, |n| n.get());
+        let memory_kib = fs::read_to_string("/proc/meminfo")
+            .ok()
+            .and_then(|info| util::meminfo_kib(&info, "MemTotal"));
+        Self::of(cpus, memory_kib)
+    }
+
+    fn of(cpus: usize, memory_kib: Option<u64>) -> Self {
+        Self {
+            cpus: (cpus * 5 / 4).saturating_sub(4),
+            memory_mib: memory_kib.map_or(u64::MAX, |kib| {
+                (kib / 1024).saturating_sub(HOST_RESERVE_MIB)
+            }),
+        }
+    }
+
+    /// What a VM with `memory_mib` takes.
+    pub(super) fn of_vm(memory_mib: u32) -> Self {
+        Self {
+            cpus: cpus(memory_mib),
+            memory_mib: u64::from(memory_mib) + VM_OVERHEAD_MIB,
+        }
+    }
+
+    /// What is left without `vm`; None if it does not fit.
+    pub(super) fn without(self, vm: Self) -> Option<Self> {
+        Some(Self {
+            cpus: self.cpus.checked_sub(vm.cpus)?,
+            memory_mib: self.memory_mib.checked_sub(vm.memory_mib)?,
+        })
+    }
+}
 
 /// Certificates the firmware must hold after enrollment (profile "with
 /// Windows"): Beize's own, Microsoft's KEK (Windows' Secure Boot updates)
@@ -512,7 +555,7 @@ pub(super) fn qemu(machine: &Machine, tpm: &Swtpm) -> Result<Command> {
     cmd.arg("-nodefaults")
         .args(["-global", "driver=cfi.pflash01,property=secure,value=on"])
         .arg("-smp")
-        .arg(VM_CPUS.to_string())
+        .arg(cpus(machine.memory_mib).to_string())
         .args(["-m", &format!("{}M", machine.memory_mib), "-no-reboot"])
         // virtio-gpu, the GPU VMs use today, in the standard VGA's place
         // (the other devices keep their PCI addresses): atomic KMS with a
@@ -631,7 +674,22 @@ fn kvm_available() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::without_preemption;
+    use super::{DESKTOP_MEMORY_MIB, MEMORY_MIB, Room, without_preemption};
+
+    #[test]
+    fn as_many_vms_as_the_host_holds() {
+        let side_by_side = |room: Room, memory_mib| {
+            std::iter::successors(Some(room), |left| left.without(Room::of_vm(memory_mib))).count()
+                - 1
+        };
+        // The owner's PC under WSL: 24 CPUs, 15.5 GiB.
+        let pc = Room::of(24, Some(16_214_988));
+        assert_eq!(side_by_side(pc, DESKTOP_MEMORY_MIB), 6);
+        assert_eq!(side_by_side(pc, MEMORY_MIB), 10);
+        // The CI's runner: none fits, so one at a time (`Smoke::next`).
+        let runner = Room::of(4, Some(16 * 1024 * 1024));
+        assert_eq!(side_by_side(runner, MEMORY_MIB), 0);
+    }
 
     const NONE: &str = "CONFIG_PREEMPT_BUILD=y\nCONFIG_PREEMPT_NONE=y\nCONFIG_PREEMPT_DYNAMIC=y\n";
     const FULL: &str = "CONFIG_PREEMPT_BUILD=y\nCONFIG_PREEMPT=y\nCONFIG_PREEMPT_DYNAMIC=y\n";

@@ -398,12 +398,8 @@ pub(super) fn layout_follows(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
-/// No warnings, the still desktop does not wake, and signing out stops it.
-pub(super) fn still_and_signed_out(
-    shell: &Shell,
-    qmp: &Path,
-    screen: (usize, usize),
-) -> Result<()> {
+/// This desktop warned of nothing, lost no input, and drew every text whole.
+pub(super) fn no_warnings(shell: &Shell) -> Result<()> {
     // This desktop's compositor, its run since the login: the one before,
     // kept from starting on purpose (`greeter_refuses`), rightly failed.
     let (_, lines) = shell.capture(
@@ -440,7 +436,11 @@ pub(super) fn still_and_signed_out(
         "text that does not show as itself: {unseen:?}"
     );
     say!("  ok: every text drawn has its glyphs and no invisible characters");
+    Ok(())
+}
 
+/// The still desktop does not wake.
+pub(super) fn still(shell: &Shell) -> Result<()> {
     // Still, nothing of the desktop wakes (ADR 0027 §6: events, no
     // polling): for IDLE_SECONDS the compositor, the shell and the terminal
     // switch to no other task, not one of their threads – measured off the
@@ -549,7 +549,11 @@ pub(super) fn still_and_signed_out(
             ""
         }
     );
+    Ok(())
+}
 
+/// Signing out stops the desktop.
+pub(super) fn signed_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
     // Signing out, from the Beize menu with its confirmation: beize-login
     // brings the greeter to the front first, then logind ends the session
     // (ADR 0036 §1.4); beize-session stops the desktop and, last of all,
@@ -815,7 +819,6 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
     );
     say!("  ok: a key turned the screen on with the desktop as it was");
     prepared_first(shell, true)?;
-    // The session ends in `crash_shows_greeter`.
     Ok(())
 }
 

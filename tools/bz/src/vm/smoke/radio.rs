@@ -465,6 +465,11 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
 /// The WPA3 access point (`wifi-sae-access-point`, hostapd on the third
 /// radio) and its passphrase.
 const SAE_SSID: &str = "beize-smoke-sae";
+/// Its name as a WPA2 router: one of its own, so that the station finds it
+/// only once it heard it. Under the old name a scan that missed it left the
+/// kernel's entry of the WPA3 router (kept 30 s), and the station asked for
+/// SAE (status 43; 12.12., again 19.12. with a scan that had ended).
+const WPA2_SSID: &str = "beize-smoke-wpa2";
 const SAE_PASSPHRASE: &str = "beize-smoke-sae-wlan";
 /// What its passphrase becomes: for WPA3, for WPA3 with a router that
 /// confirms at once, then for WPA2.
@@ -517,7 +522,7 @@ pub(super) fn wifi_changed(shell: &Shell) -> Result<()> {
 
     // The password changes at the router.
     restart(shell, &[&format!("wpa_passphrase={CHANGED}")], true)?;
-    changed(shell, "WPA3", CHANGED)?;
+    changed(shell, SAE_SSID, "WPA3", CHANGED)?;
     restart(
         shell,
         &[
@@ -528,24 +533,24 @@ pub(super) fn wifi_changed(shell: &Shell) -> Result<()> {
     )?;
     changed(
         shell,
+        SAE_SSID,
         "WPA3 (the router confirming at once)",
         CHANGED_AT_ONCE,
     )?;
-    // The same router as a WPA2 one, joined anew – iwd would not take the
-    // saved WPA3 network to WPA2 (12.12.) –; then its password changes.
+    // A WPA2 router, joined anew; then its password changes.
     forget_all(shell)?;
-    restart(shell, &["wpa_key_mgmt=WPA-PSK", "ieee80211w=1"], true)?;
-    // A scan that has ended: before it iwd still knew the router as WPA3
-    // and asked for SAE (status 43, 12.12.).
-    wireless(shell, "Scan", "{}")?;
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while wireless(shell, "Watch", "{}")?["scanning"] != false {
-        ensure!(Instant::now() < deadline, "the scan did not end");
-        thread::sleep(Duration::from_millis(200));
-    }
-    joined(shell, SAE_SSID, Some(CHANGED_AT_ONCE))?;
+    restart(
+        shell,
+        &[
+            &format!("ssid={WPA2_SSID}"),
+            "wpa_key_mgmt=WPA-PSK",
+            "ieee80211w=1",
+        ],
+        true,
+    )?;
+    joined(shell, WPA2_SSID, Some(CHANGED_AT_ONCE))?;
     restart(shell, &[&format!("wpa_passphrase={CHANGED_AGAIN}")], true)?;
-    changed(shell, "WPA2", CHANGED_AGAIN)?;
+    changed(shell, WPA2_SSID, "WPA2", CHANGED_AGAIN)?;
 
     // As before: nothing known, hostapd quiet.
     forget_all(shell)?;
@@ -577,12 +582,14 @@ fn restart(shell: &Shell, settings: &[&str], left: bool) -> Result<()> {
     if left {
         loop {
             let wifi = wireless(shell, "Watch", "{}")?;
-            if !networks(&wifi).any(|n| n["name"] == SAE_SSID && n["connected"] == true) {
+            if !networks(&wifi).any(|n| {
+                (n["name"] == SAE_SSID || n["name"] == WPA2_SSID) && n["connected"] == true
+            }) {
                 break;
             }
             ensure!(
                 Instant::now() < deadline,
-                "the station should have left {SAE_SSID}: {wifi}"
+                "the station should have left the access point: {wifi}"
             );
             thread::sleep(Duration::from_millis(200));
         }
@@ -592,15 +599,15 @@ fn restart(shell: &Shell, settings: &[&str], left: bool) -> Result<()> {
 
 /// After a `kind` password changed to `passphrase` at the router: the
 /// saved one is refused, the new one joins.
-fn changed(shell: &Shell, kind: &str, passphrase: &str) -> Result<()> {
-    let saved = join(shell, SAE_SSID, None)?;
+fn changed(shell: &Shell, ssid: &str, kind: &str, passphrase: &str) -> Result<()> {
+    let saved = join(shell, ssid, None)?;
     ensure!(
         saved.is_err(),
-        "with its {kind} password changed {SAE_SSID} should refuse the saved one: {saved:?}"
+        "with its {kind} password changed {ssid} should refuse the saved one: {saved:?}"
     );
-    joined(shell, SAE_SSID, Some(passphrase))?;
+    joined(shell, ssid, Some(passphrase))?;
     say!(
-        "  ok: with its {kind} password changed, {SAE_SSID} refused the saved one and joined \
+        "  ok: with its {kind} password changed, {ssid} refused the saved one and joined \
          with the new one"
     );
     Ok(())

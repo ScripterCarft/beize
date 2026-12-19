@@ -31,17 +31,7 @@ const GREETER_COMPOSITOR: &str = "journalctl -b -q -o cat _UID=$(id -u beize-gre
                                   _SYSTEMD_USER_UNIT=beize-compositor.service";
 
 pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> {
-    let mut machine = installed.machine.copy_as(paths, "smoke-greeter-start")?;
-    machine.memory_mib = DESKTOP_MEMORY_MIB;
-    let boot = |machine: &Machine| {
-        Shell::boot(
-            machine,
-            &Answers::passwords(&[SMOKE_PASSWORD; 5]),
-            &OWNER_CONSOLE_CREDENTIALS,
-            false,
-        )
-    };
-
+    let machine = machine(paths, installed, "smoke-greeter-start")?;
     for check in [on_the_gpu, waits_for_the_gpu] {
         let shell = boot(&machine)?;
         checked(&shell, check)?;
@@ -49,10 +39,26 @@ pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> 
     }
     let shell = boot(&machine)?;
     checked(&shell, on_the_firmwares_picture)?;
+    checked(&shell, supervisor_cannot_start)?;
+    shell.stop()?;
+    machine.remove()
+}
+
+/// The greeter without a screen, on a machine of its own: the start's
+/// timeout, 60 s, is most of it.
+pub(crate) fn greeter_waits(paths: &Paths, installed: &Installed) -> Result<()> {
+    let machine = machine(paths, installed, "smoke-greeter-waits")?;
+    let shell = boot(&machine)?;
+    wait_for_login_status(&shell, "the greeter shows")?;
     checked(&shell, without_a_screen)?;
     checked(&shell, stuck_before_its_first_frame)?;
-    checked(&shell, supervisor_cannot_start)?;
-    shell.power_off()?;
+    shell.stop()?;
+    machine.remove()
+}
+
+/// The greeter whose screen never gets its password field.
+pub(crate) fn greeter_broken(paths: &Paths, installed: &Installed) -> Result<()> {
+    let machine = machine(paths, installed, "smoke-greeter-broken")?;
     // Its screen has no password field: the console, and no good boot.
     let shell = boot(&machine)?;
     checked(&shell, breaks_the_greeters_screen)?;
@@ -61,6 +67,21 @@ pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> 
     checked(&shell, screen_never_ready)?;
     shell.stop()?;
     machine.remove()
+}
+
+fn machine(paths: &Paths, installed: &Installed, name: &str) -> Result<Machine> {
+    let mut machine = installed.machine.copy_as(paths, name)?;
+    machine.memory_mib = DESKTOP_MEMORY_MIB;
+    Ok(machine)
+}
+
+fn boot(machine: &Machine) -> Result<Shell> {
+    Shell::boot(
+        machine,
+        &Answers::passwords(&[SMOKE_PASSWORD; 5]),
+        &OWNER_CONSOLE_CREDENTIALS,
+        false,
+    )
 }
 
 /// One boot's checks; failed, they leave its journal in the log.
@@ -317,16 +338,14 @@ fn stuck_before_its_first_frame(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
-/// Removes what the checks before left, and breaks the greeter's screen for
-/// the next boot: it runs, but never draws.
+/// Breaks the greeter's screen for the next boot: it runs, but never draws.
 fn breaks_the_greeters_screen(shell: &Shell) -> Result<()> {
     wait_for_login_status(shell, "the greeter shows")?;
-    let (status, lines) = shell.capture(&format!(
-        "run0 sh -c 'rm -f {NO_GPU_DRIVER}; systemctl unmask --quiet beize-devices.socket; \
-         mkdir -p /etc/systemd/user/beize-login-ui.service.d \
+    let (status, lines) = shell.capture(
+        "run0 sh -c 'mkdir -p /etc/systemd/user/beize-login-ui.service.d \
          && printf \"[Service]\\nTimeoutStartSec=3\\nExecStart=\\nExecStart=/usr/bin/sleep infinity\\n\" \
-         > /etc/systemd/user/beize-login-ui.service.d/broken.conf'"
-    ))?;
+         > /etc/systemd/user/beize-login-ui.service.d/broken.conf'",
+    )?;
     ensure!(
         status == 0,
         "could not break the greeter's screen: {lines:?}"

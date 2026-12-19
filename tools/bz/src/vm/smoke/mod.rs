@@ -37,7 +37,9 @@ use super::console::{
     Answers, LAST_CONSOLE, RECOVERY_KEY_SAVED_PROMPT, SETUP_ANSWERS, SETUP_STARTS_OVER, SMOKE_USER,
     find_recovery_key,
 };
-use super::machine::{Machine, clear_boot_logs, parallel_vms, preemption_warning};
+use super::machine::{
+    DESKTOP_MEMORY_MIB, MEMORY_MIB, Machine, Room, clear_boot_logs, preemption_warning,
+};
 use crate::paths::Paths;
 use crate::say;
 use crate::stamp::{self, Fingerprint, Stamp};
@@ -74,10 +76,16 @@ enum Scenario {
     Update,
     BrokenUpdate,
     Desktop,
+    DesktopSession,
+    DesktopCrash,
     DesktopMenus,
     GreeterStart,
+    GreeterWaits,
+    GreeterBroken,
     Animations,
     Sound,
+    Wifi,
+    Bluetooth,
     Gallery,
     ControlCenter,
 }
@@ -91,14 +99,20 @@ use Scenario::*;
 /// update before the broken one, which waits for the release it builds. Those that start from a copy of
 /// the installation only if it passed, and only those that
 /// [`Scenario::applies`] to the variant.
-const AFTER_INSTALL: [Scenario; 22] = [
-    Desktop,
-    GreeterStart,
-    Sound,
+const AFTER_INSTALL: [Scenario; 28] = [
+    Bluetooth,
+    DesktopSession,
     Animations,
+    GreeterBroken,
+    Desktop,
+    Wifi,
     Update,
+    GreeterWaits,
+    GreeterStart,
     HangingRestart,
     DesktopMenus,
+    Sound,
+    DesktopCrash,
     BrokenUpdate,
     InterruptedUpdate,
     OwnerKeys,
@@ -165,7 +179,13 @@ impl Scenario {
                 "An update that does not start falls back to the previous version after its last try"
             }
             Desktop => {
-                "The greeter refuses wrong passwords and locks after five; its login starts the desktop, signing out or a crash brings it back"
+                "The desktop's windows move, snap, switch and draw as they should, and it rests when nothing happens"
+            }
+            DesktopSession => {
+                "The greeter refuses wrong passwords and locks after five; its login starts the desktop, signing out brings it back; the screen goes off"
+            }
+            DesktopCrash => {
+                "A desktop or greeter that crashes or hangs leads back to the greeter, or to the console's login"
             }
             DesktopMenus => {
                 "The shell's menus and dialogs open, act and close as on macOS, polkit's too"
@@ -173,8 +193,18 @@ impl Scenario {
             GreeterStart => {
                 "The greeter waits for a GPU whose driver comes late; the console takes VT 1 only when the login cannot start"
             }
+            GreeterWaits => {
+                "The greeter waits for a screen; a compositor stuck before its first frame ends"
+            }
+            GreeterBroken => {
+                "A greeter without a password field gives VT 1 to the console, and the boot is no good one"
+            }
             Sound => {
-                "Sound reaches the card, rtkit gives real time; Bluetooth and Wi-Fi come with their hardware"
+                "Sound reaches the card, rtkit gives real time; the shell follows volume, player and brightness"
+            }
+            Wifi => "Wi-Fi comes with its hardware; networks join, and again with a new password",
+            Bluetooth => {
+                "Bluetooth comes with its hardware and pairs; switched off, the radios stay off after a restart"
             }
             Gallery => "The gallery: every state of the desktop, light and dark, as pictures",
             ControlCenter => "The control center, light and dark, as pictures",
@@ -188,14 +218,44 @@ impl Scenario {
     fn applies(self, paths: &Paths) -> bool {
         match self {
             WithoutAdditions => paths.variant.extended().is_some(),
-            Desktop | DesktopMenus | GreeterStart | Animations | Gallery | ControlCenter => paths
+            Sound | Wifi | Bluetooth => paths.variant.packages().iter().any(|p| p == "pipewire"),
+            _ if self.draws() => paths
                 .variant
                 .packages()
                 .iter()
                 .any(|p| p == "beize-session"),
-            Sound => paths.variant.packages().iter().any(|p| p == "pipewire"),
             _ => true,
         }
+    }
+
+    /// Whether its machine draws a desktop or the greeter's screens: it has
+    /// `DESKTOP_MEMORY_MIB`, the others `MEMORY_MIB`.
+    fn draws(self) -> bool {
+        matches!(
+            self,
+            Desktop
+                | DesktopSession
+                | DesktopCrash
+                | DesktopMenus
+                | GreeterStart
+                | GreeterWaits
+                | GreeterBroken
+                | Animations
+                | Sound
+                | Wifi
+                | Bluetooth
+                | Gallery
+                | ControlCenter
+        )
+    }
+
+    /// What its machine takes of the host.
+    fn room(self) -> Room {
+        Room::of_vm(if self.draws() {
+            DESKTOP_MEMORY_MIB
+        } else {
+            MEMORY_MIB
+        })
     }
 
     /// Whether it starts from a copy of the installation; the others
@@ -250,12 +310,18 @@ impl Scenario {
                 smoke.next_release()?,
             ),
             Desktop => desktop::desktop(paths, smoke.installed()?),
+            DesktopSession => desktop::desktop_session(paths, smoke.installed()?),
+            DesktopCrash => desktop::desktop_crash(paths, smoke.installed()?),
             DesktopMenus => desktop::desktop_menus(paths, smoke.installed()?),
             GreeterStart => desktop::greeter_start(paths, smoke.installed()?),
+            GreeterWaits => desktop::greeter_waits(paths, smoke.installed()?),
+            GreeterBroken => desktop::greeter_broken(paths, smoke.installed()?),
             Gallery => desktop::gallery(paths, smoke.installed()?),
             ControlCenter => desktop::control_center_pictures(paths, smoke.installed()?),
             Animations => desktop::animations(paths, smoke.installed()?),
-            Sound => sound::sound(paths, smoke.installed()?, smoke.repeat),
+            Sound => sound::sound(paths, smoke.installed()?),
+            Wifi => sound::wifi(paths, smoke.installed()?),
+            Bluetooth => sound::bluetooth(paths, smoke.installed()?, smoke.repeat),
             HangingRestart => hangs::hanging_restart(paths, smoke.installed()?),
             InterruptedUpdate => {
                 updates::interrupted_update(paths, smoke.installed()?, smoke.next_release()?)
@@ -287,20 +353,20 @@ pub fn smoke(paths: &Paths, quick: bool, only: &[String], repeat: usize) -> Resu
         installed: OnceLock::new(),
         next_release: OnceLock::new(),
         test_keys: secureboot::Keys::test(paths, secureboot::Profile::WithWindows)?,
+        host: Room::of_host(),
         state: Mutex::new(State {
             waiting,
-            running: 0,
+            running: Vec::new(),
             done: Vec::new(),
         }),
         changed: Condvar::new(),
     };
-    let workers = parallel_vms();
-    say!("  {workers} machines side by side");
     if let Some(warning) = preemption_warning() {
         say!("  {warning}");
     }
     thread::scope(|scope| {
-        for _ in 0..workers {
+        // One for each scenario; how many run is for `next` to say.
+        for _ in AFTER_INSTALL {
             scope.spawn(|| smoke.work());
         }
     });
@@ -427,6 +493,8 @@ struct Smoke<'a> {
     /// The test keys, loaded once: loading them may sign their enrollment
     /// files, which scenarios building releases read meanwhile.
     test_keys: secureboot::Keys,
+    /// What the machines side by side may take.
+    host: Room,
     state: Mutex<State>,
     /// Signalled whenever a scenario ends (new ones may be waiting).
     changed: Condvar,
@@ -434,7 +502,7 @@ struct Smoke<'a> {
 
 struct State {
     waiting: VecDeque<Scenario>,
-    running: usize,
+    running: Vec<Scenario>,
     done: Vec<Done>,
 }
 
@@ -503,11 +571,19 @@ impl Smoke<'_> {
     fn next(&self) -> Option<Scenario> {
         let mut state = self.lock();
         loop {
-            if let Some(scenario) = state.waiting.pop_front() {
-                state.running += 1;
+            // The first that fits beside the running ones; alone, any does.
+            let left = state
+                .running
+                .iter()
+                .try_fold(self.host, |left, s| left.without(s.room()));
+            let fits = state.waiting.iter().position(|s| {
+                state.running.is_empty() || left.is_some_and(|l| l.without(s.room()).is_some())
+            });
+            if let Some(scenario) = fits.and_then(|i| state.waiting.remove(i)) {
+                state.running.push(scenario);
                 return Some(scenario);
             }
-            if state.running == 0 {
+            if state.running.is_empty() {
                 return None;
             }
             state = self
@@ -537,7 +613,7 @@ impl Smoke<'_> {
             });
             state.waiting.extend(next);
         }
-        state.running -= 1;
+        state.running.retain(|s| *s != scenario);
         state.done.push(Done {
             scenario,
             took,

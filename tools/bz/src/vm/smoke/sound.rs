@@ -13,9 +13,9 @@
 //! polkit grants rtkit's real time by the user's display session – not to
 //! the serial console's login; both share the owner's service manager.
 //!
-//! Bluetooth and Wi-Fi in the same machine (`radio`): PipeWire's Bluetooth
-//! plugin needs the session that plays sound, and one boot fewer keeps the
-//! gate short.
+//! Wi-Fi and Bluetooth (`radio`) on machines of their own beside it, each
+//! with the same card, test devices and desktop: PipeWire's Bluetooth
+//! plugin needs the session that plays sound.
 //!
 //! The shell knows how far each device got (ADR 0035 §6, `devices`): the
 //! HDA card is up, an AC'97 chip – for which Beize builds no driver – has
@@ -69,7 +69,7 @@ use crate::vm::console::{
     move_to,
 };
 use crate::vm::debug::Shell;
-use crate::vm::machine::{DESKTOP_MEMORY_MIB, test_medium};
+use crate::vm::machine::{DESKTOP_MEMORY_MIB, Machine, test_medium};
 
 /// The tools that ask and play as an app does (libpulse), on the test medium.
 const PACTL: &str = "/run/t/pactl";
@@ -119,8 +119,70 @@ const BRIGHTNESS_SETUP: &str = r#"{ systemd-run --quiet --wait --pipe --uid=nobo
 const OURS: &str = "/org/bluez/hci0";
 const THEIRS: &str = "/org/bluez/hci1";
 
-pub(super) fn sound(paths: &Paths, installed: &Installed, repeat: usize) -> Result<()> {
-    let mut machine = installed.machine.copy_as(paths, "smoke-sound")?;
+pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
+    let machine = machine(paths, installed, "smoke-sound")?;
+    let shell = boot(&machine, 0)?;
+    diagnosed(&shell, check(&shell, &machine.qmp()))?;
+    shell.stop()?;
+    machine.remove()
+}
+
+/// Wi-Fi (`radio`): iwd comes with the radios, the shell joins a network, and
+/// known ones again once their password changed.
+pub(super) fn wifi(paths: &Paths, installed: &Installed) -> Result<()> {
+    let machine = machine(paths, installed, "smoke-wifi")?;
+    let shell = boot(&machine, 0)?;
+    let qmp = machine.qmp();
+    let check = || {
+        radios_come(&shell, &qmp)?;
+        radio::wifi(&shell)?;
+        radio::wifi_join(&shell, &qmp)?;
+        radio::wifi_changed(&shell)?;
+        no_warnings(&shell)
+    };
+    diagnosed(&shell, check())?;
+    shell.stop()?;
+    machine.remove()
+}
+
+/// Bluetooth (`radio`): the shell pairs, also with a device that lost its key
+/// (`repeat` times); and what is switched off stays off.
+pub(super) fn bluetooth(paths: &Paths, installed: &Installed, repeat: usize) -> Result<()> {
+    let machine = machine(paths, installed, "smoke-bluetooth")?;
+    let shell = boot(&machine, repeat)?;
+    let qmp = machine.qmp();
+    let check = || {
+        radios_come(&shell, &qmp)?;
+        radio::bluetooth(&shell)?;
+        pairing(&shell, &qmp)?;
+        // Which of the two sides is faster is chance: one run shows one order.
+        for _ in 0..repeat.max(1) {
+            lost_key(&shell, &qmp)?;
+        }
+        radio::switch_off(&shell, &qmp)?;
+        no_warnings(&shell)
+    };
+    diagnosed(&shell, check())?;
+
+    // Switched off stays off: after a restart – the kernel's rfkill starts
+    // unblocked – the test devices come again, and systemd-rfkill blocks
+    // them as it saved. One run0: the test medium and the devices.
+    // The file system noted an error, as after a crash or a bad block: the
+    // next start repairs it before it mounts.
+    let (status, lines) =
+        shell.capture("run0 sh -c 'echo smoke | tee /sys/fs/ext4/dm-*/trigger_fs_error'")?;
+    ensure!(status == 0, "could not damage the file system: {lines:?}");
+    shell.power_off()?;
+    let shell = boot(&machine, 0)?;
+    let after = repaired(&shell).and_then(|()| radio::restored(&shell, &qmp));
+    diagnosed(&shell, after)?;
+    shell.stop()?;
+    machine.remove()
+}
+
+/// The machine of these tests: a sound card, the test medium, a desktop.
+fn machine(paths: &Paths, installed: &Installed, name: &str) -> Result<Machine> {
+    let mut machine = installed.machine.copy_as(paths, name)?;
     machine.test_medium = test_medium(paths)?;
     machine.sound = true;
     // The desktop runs (the display session); its memory, as in its tests.
@@ -131,7 +193,13 @@ pub(super) fn sound(paths: &Paths, installed: &Installed, repeat: usize) -> Resu
         machine.test_medium.is_some(),
         "no test medium: pactl, pacat and btvirt are missing"
     );
-    // polkit asks for the owner's password thirteen times: run0 to mount the
+    Ok(machine)
+}
+
+/// Starts it, with a password for each question: `repeat` more, for each
+/// `lost_key`.
+fn boot(machine: &Machine, repeat: usize) -> Result<Shell> {
+    // All three tests together: polkit asks for the owner's password thirteen times: run0 to mount the
     // test medium and bring up Bluetooth and Wi-Fi test devices, to call
     // the Wi-Fi service outside any session (`radio::wifi`), to slow udev
     // down for systemd-rfkill (`radio::switch_off`), to start the WPA3 access point
@@ -142,13 +210,16 @@ pub(super) fn sound(paths: &Paths, installed: &Installed, repeat: usize) -> Resu
     // the file system's error, the restart – the serial console's session is not the seat's active
     // one (the desktop's session is), and logind's power-off asks such a
     // session for an administrator.
-    let shell = Shell::boot(
-        &machine,
-        &Answers::passwords(&vec![SMOKE_PASSWORD; 13 + repeat.max(1)]),
+    Shell::boot(
+        machine,
+        &Answers::passwords(&vec![SMOKE_PASSWORD; 14 + repeat]),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
-    )?;
-    let result = check(&shell, &machine.qmp(), repeat);
+    )
+}
+
+/// `result`; failed, with what the services say and their journals.
+fn diagnosed(shell: &Shell, result: Result<()>) -> Result<()> {
     if result.is_err() {
         let (_, lines) = shell.capture(
             "journalctl -b --no-hostname -o short-monotonic -n 60 \
@@ -171,33 +242,24 @@ pub(super) fn sound(paths: &Paths, installed: &Installed, repeat: usize) -> Resu
             }
         }
     }
-    result?;
+    result
+}
 
-    // Switched off stays off: after a restart – the kernel's rfkill starts
-    // unblocked – the test devices come again, and systemd-rfkill blocks
-    // them as it saved. One run0: the test medium and the devices.
-    // The file system noted an error, as after a crash or a bad block: the
-    // next start repairs it before it mounts.
-    let (status, lines) =
-        shell.capture("run0 sh -c 'echo smoke | tee /sys/fs/ext4/dm-*/trigger_fs_error'")?;
-    ensure!(status == 0, "could not damage the file system: {lines:?}");
-    shell.power_off()?;
-    let shell = Shell::boot(
-        &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD]),
-        &OWNER_CONSOLE_CREDENTIALS,
-        false,
-    )?;
-    let result = repaired(&shell).and_then(|()| radio::restored(&shell, &machine.qmp()));
-    if result.is_err() {
-        for command in [radio::DIAGNOSIS, radio::TRACE] {
-            for line in shell.capture(command)?.1 {
-                say!("  | {line}");
-            }
-        }
-    }
-    result?;
-    shell.stop()
+/// The owner signs in, and the Bluetooth and Wi-Fi test devices come: the
+/// shell sees them up, and the control center has their rows.
+fn radios_come(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    sign_in_at_greeter(shell, qmp)?;
+    let (status, lines) = shell.capture(&format!(
+        "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
+         && {}'",
+        radio::ROOT_SETUP
+    ))?;
+    ensure!(
+        status == 0,
+        "could not mount the test medium or bring up the Bluetooth and Wi-Fi test devices \
+         (exit status {status}): {lines:?}"
+    );
+    radios_seen(shell)
 }
 
 /// systemd checked the root file system in the initrd; ext4 mounts what it
@@ -217,7 +279,7 @@ fn repaired(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
-fn check(shell: &Shell, qmp: &std::path::Path, repeat: usize) -> Result<()> {
+fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // The card: the HDA controller's driver and its codec's.
     let (_, lines) = shell.capture(
         "cat /proc/asound/cards; for c in /sys/bus/hdaudio/devices/*/driver; do \
@@ -370,77 +432,14 @@ fn check(shell: &Shell, qmp: &std::path::Path, repeat: usize) -> Result<()> {
          time, granted by rtkit"
     );
 
-    radio::bluetooth(shell)?;
-    radio::wifi(shell)?;
-    // hci_vhci's controllers and mac80211_hwsim's radios have no bus: they
-    // are up, with the driver of the radio (its device's).
-    let said = devices_said(shell, &["bluetooth hci1", "wifi phy2"])?;
-    let radios: Vec<&String> = said
-        .iter()
-        .filter(|d| d.starts_with("bluetooth ") || d.starts_with("wifi "))
-        .collect();
-    ensure!(
-        radios.len() == 5
-            && said.contains(&"bluetooth hci0 up".to_owned())
-            && said.contains(&"bluetooth hci1 up".to_owned())
-            && radios
-                .iter()
-                .filter(|d| d.starts_with("wifi phy") && d.ends_with(" up"))
-                .count()
-                == 3,
-        "after the test devices came, the shell should see two Bluetooth controllers and \
-         three Wi-Fi radios up: {said:?}"
-    );
-    say!("  ok: the shell saw the Bluetooth and Wi-Fi test devices come, up");
-
     // With them the control center has its rows: network, Bluetooth,
     // light/dark, volume.
+    radios_seen(shell)?;
     volume(shell, qmp)?;
-    bluetooth(shell, qmp)?;
-    // Which of the two sides is faster is chance: one run shows one order.
-    for _ in 0..repeat.max(1) {
-        lost_key(shell, qmp)?;
-    }
-    radio::wifi_join(shell, qmp)?;
-    radio::wifi_changed(shell)?;
     media(shell, qmp)?;
     brightness(shell, qmp)?;
-    radio::switch_off(shell, qmp)?;
     input(shell, qmp)?;
-
-    // All of it without a warning: no plugin missing, no request refused.
-    // bluetoothd and WirePlumber, which follows its devices, without the
-    // time of `lost_key`, whose failures are made.
-    let units = radio::UNITS
-        .iter()
-        .filter(|unit| **unit != "bluetooth.service")
-        .map(|unit| format!("+ _SYSTEMD_UNIT={unit} "))
-        .collect::<String>();
-    let (_, lines) = shell.capture(&format!(
-        "w() {{ journalctl -b -p warning -o cat --no-hostname \"$@\"; }}; \
-         {{ w _SYSTEMD_USER_UNIT=pipewire.service + _SYSTEMD_USER_UNIT=pipewire-pulse.service \
-         {units}; \
-         b() {{ w _SYSTEMD_UNIT=bluetooth.service + _SYSTEMD_USER_UNIT=wireplumber.service \
-         \"$@\"; }}; \
-         b | head -n -$(b --after-cursor=\"$(sed -n 1p {LOST_KEY_TIMES})\" | wc -l); \
-         b --after-cursor=\"$(tail -n 1 {LOST_KEY_TIMES})\"; }} \
-         | sed 's/^/BEIZE-WARNING /'"
-    ))?;
-    let warnings: Vec<&String> = lines
-        .iter()
-        .filter(|l| l.starts_with("BEIZE-WARNING "))
-        .filter(|l| !TWO_PCS.iter().any(|said| l.ends_with(said)))
-        .filter(|l| {
-            ![TWO_PCS_RESET, TWO_PCS_CLOSED]
-                .iter()
-                .any(|(start, end)| l.contains(start) && l.ends_with(end))
-        })
-        .collect();
-    ensure!(
-        warnings.is_empty(),
-        "PipeWire, pipewire-pulse, WirePlumber, bluetoothd or iwd warned: {warnings:?}"
-    );
-    say!("  ok: PipeWire, pipewire-pulse, WirePlumber, bluetoothd and iwd ran without a warning");
+    no_warnings(shell)?;
 
     // The driver releases the HDA controller, as iwlwifi releases a device
     // whose firmware fails (`device_release_driver`): a driver exists, but
@@ -469,6 +468,69 @@ fn check(shell: &Shell, qmp: &std::path::Path, repeat: usize) -> Result<()> {
         "bound again, the HDA card should be up: {said:?}"
     );
     say!("  ok: released by its driver the sound card cannot start, bound again it is up");
+    Ok(())
+}
+
+/// The shell saw the test devices come: hci_vhci's controllers and
+/// mac80211_hwsim's radios have no bus, they are up, with the driver of the
+/// radio (its device's).
+fn radios_seen(shell: &Shell) -> Result<()> {
+    let said = devices_said(shell, &["bluetooth hci1", "wifi phy2"])?;
+    let radios: Vec<&String> = said
+        .iter()
+        .filter(|d| d.starts_with("bluetooth ") || d.starts_with("wifi "))
+        .collect();
+    ensure!(
+        radios.len() == 5
+            && said.contains(&"bluetooth hci0 up".to_owned())
+            && said.contains(&"bluetooth hci1 up".to_owned())
+            && radios
+                .iter()
+                .filter(|d| d.starts_with("wifi phy") && d.ends_with(" up"))
+                .count()
+                == 3,
+        "after the test devices came, the shell should see two Bluetooth controllers and \
+         three Wi-Fi radios up: {said:?}"
+    );
+    say!("  ok: the shell saw the Bluetooth and Wi-Fi test devices come, up");
+    Ok(())
+}
+
+/// All of it without a warning: no plugin missing, no request refused.
+/// bluetoothd and WirePlumber, which follows its devices, without the
+/// time of `lost_key`, whose failures are made.
+fn no_warnings(shell: &Shell) -> Result<()> {
+    let units = radio::UNITS
+        .iter()
+        .filter(|unit| **unit != "bluetooth.service")
+        .map(|unit| format!("+ _SYSTEMD_UNIT={unit} "))
+        .collect::<String>();
+    let (_, lines) = shell.capture(&format!(
+        "w() {{ journalctl -b -p warning -o cat --no-hostname \"$@\"; }}; \
+         {{ w _SYSTEMD_USER_UNIT=pipewire.service + _SYSTEMD_USER_UNIT=pipewire-pulse.service \
+         {units}; \
+         b() {{ w _SYSTEMD_UNIT=bluetooth.service + _SYSTEMD_USER_UNIT=wireplumber.service \
+         \"$@\"; }}; \
+         if [ -s {LOST_KEY_TIMES} ]; then \
+         b | head -n -$(b --after-cursor=\"$(sed -n 1p {LOST_KEY_TIMES})\" | wc -l); \
+         b --after-cursor=\"$(tail -n 1 {LOST_KEY_TIMES})\"; else b; fi; }} \
+         | sed 's/^/BEIZE-WARNING /'"
+    ))?;
+    let warnings: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.starts_with("BEIZE-WARNING "))
+        .filter(|l| !TWO_PCS.iter().any(|said| l.ends_with(said)))
+        .filter(|l| {
+            ![TWO_PCS_RESET, TWO_PCS_CLOSED]
+                .iter()
+                .any(|(start, end)| l.contains(start) && l.ends_with(end))
+        })
+        .collect();
+    ensure!(
+        warnings.is_empty(),
+        "PipeWire, pipewire-pulse, WirePlumber, bluetoothd or iwd warned: {warnings:?}"
+    );
+    say!("  ok: PipeWire, pipewire-pulse, WirePlumber, bluetoothd and iwd ran without a warning");
     Ok(())
 }
 
@@ -1112,7 +1174,7 @@ pub(super) const JOURNAL_HERE: &str =
 
 /// Bluetooth in the shell: hci1 found, paired with the same code on both
 /// sides, trusted and connected; switched off and on with the tile's button.
-fn bluetooth(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // The other side: pairable, visible, its agent the default one.
     let (_, lines) = shell.capture(&format!(
         "systemd-run --user --quiet --unit={PEER_UNIT} {PEER} {THEIRS}; \

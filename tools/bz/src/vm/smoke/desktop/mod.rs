@@ -435,15 +435,16 @@ pub(super) use self::animations::animations;
 pub(super) use self::gallery::{control_center_pictures, gallery};
 pub(super) use self::glass::{BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE};
 pub(super) use self::menus::bar_buttons;
-pub(super) use self::start::greeter_start;
+pub(super) use self::start::{greeter_broken, greeter_start, greeter_waits};
 pub(super) use self::wait::{
     compositor_count, shell_count, wait_for_compositor_count, wait_for_compositor_line,
     wait_for_shell_count, wait_for_shell_line,
 };
 
-pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
-    let mut phases = Phases(Instant::now());
-    let mut machine = installed.machine.copy_as(paths, "smoke-desktop")?;
+/// A desktop's machine: the test medium, and a pointer that lands on the
+/// pixel.
+fn desktop_machine(paths: &Paths, installed: &Installed, name: &str) -> Result<Machine> {
+    let mut machine = installed.machine.copy_as(paths, name)?;
     machine.test_medium = test_medium(paths)?;
     // Drags land on the pixel (`console::drag`).
     machine.tablet = true;
@@ -452,11 +453,17 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
         machine.test_medium.is_some(),
         "no test medium: the test client is missing"
     );
+    Ok(machine)
+}
+
+/// Starts it, the owner at the serial console.
+fn desktop_boot(machine: &Machine) -> Result<Shell> {
+    // For every desktop the same, as many as the one that needs most.
     // run0 asks for the owner's password: in `greeter_refuses`, to unplug
     // the screen before the login and plug it in after, to mount the test
     // medium, four times in `screen_comes_back`, twice in `layout_follows`
-    // and twice in `still_and_signed_out` (three times when a minute began
-    // meanwhile), twice in `restart_while_a_session_stops`, in
+    // and in `still` (twice when a minute began meanwhile) and
+    // `signed_out`, twice in `restart_while_a_session_stops`, in
     // `restart_while_a_desktop_starts`, `two_accounts`,
     // `reload_keeps_desktop`, `greeter_holds` and `console_takes_over`.
     // `beize-account add` asks the owner's password and the new account's
@@ -466,14 +473,78 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
         .answering(GUEST_NAME_PROMPT, &["Guest"])
         .answering(GUEST_PASSWORD_PROMPT, &[GUEST_PASSWORD])
         .answering(GUEST_PASSWORD_AGAIN_PROMPT, &[GUEST_PASSWORD]);
-    let shell = Shell::boot(&machine, &answers, &OWNER_CONSOLE_CREDENTIALS, false)?;
+    Shell::boot(machine, &answers, &OWNER_CONSOLE_CREDENTIALS, false)
+}
+
+/// The greeter's login and what ends a session: wrong passwords, signing in
+/// and out, two accounts, the screen that goes off.
+pub(super) fn desktop_session(paths: &Paths, installed: &Installed) -> Result<()> {
+    let mut phases = Phases(Instant::now());
+    let machine = desktop_machine(paths, installed, "smoke-desktop-session")?;
+    let shell = desktop_boot(&machine)?;
+    let mut journal = JournalOnFailure {
+        shell: &shell,
+        passed: false,
+    };
+    let qmp = machine.qmp();
+    greeter_refuses(&shell, &qmp)?;
+    phases.done("boot and greeter");
+    sign_in(&shell, &machine, &qmp)?;
+    screenshot_and_terminals(paths, &shell, &machine, &qmp)?;
+    phases.done("sign-in");
+    let screen = screen_size(&machine)?;
+    no_warnings(&shell)?;
+    signed_out(&shell, &qmp, screen)?;
+    phases.done("sign-out");
+    again_and_again(&shell, &qmp, screen)?;
+    phases.done("again and again");
+    screen_goes_off(&shell, &machine, &qmp)?;
+    phases.done("screen off");
+    journal.passed = true;
+    drop(journal);
+    shell.stop()?;
+    remove_screens(&machine.logs)?;
+    machine.remove()
+}
+
+/// What crashes or hangs: the desktop, the greeter, at last the greeter for
+/// good.
+pub(super) fn desktop_crash(paths: &Paths, installed: &Installed) -> Result<()> {
+    let mut phases = Phases(Instant::now());
+    let machine = desktop_machine(paths, installed, "smoke-desktop-crash")?;
+    let shell = desktop_boot(&machine)?;
+    let mut journal = JournalOnFailure {
+        shell: &shell,
+        passed: false,
+    };
+    let qmp = machine.qmp();
+    sign_in(&shell, &machine, &qmp)?;
+    phases.done("boot and sign-in");
+    reload_keeps_desktop(&shell)?;
+    no_warnings(&shell)?;
+    crash_shows_greeter(&shell)?;
+    hang_shows_greeter(&shell, &qmp)?;
+    greeter_holds(&shell)?;
+    console_takes_over(&shell)?;
+    phases.done("crash, hang and the console's login");
+    journal.passed = true;
+    drop(journal);
+    shell.stop()?;
+    remove_screens(&machine.logs)?;
+    machine.remove()
+}
+
+/// The desktop's windows, and the desktop at rest after all of it.
+pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
+    let mut phases = Phases(Instant::now());
+    let machine = desktop_machine(paths, installed, "smoke-desktop")?;
+    let shell = desktop_boot(&machine)?;
     let mut journal = JournalOnFailure {
         shell: &shell,
         passed: false,
     };
     let qmp = machine.qmp();
 
-    greeter_refuses(&shell, &qmp)?;
     sign_in(&shell, &machine, &qmp)?;
     screenshot_and_terminals(paths, &shell, &machine, &qmp)?;
     phases.done("boot and sign-in");
@@ -795,17 +866,9 @@ pub(super) fn desktop(paths: &Paths, installed: &Installed) -> Result<()> {
 
     layout_follows(&shell)?;
     phases.done("layout");
-    still_and_signed_out(&shell, &qmp, screen)?;
-    again_and_again(&shell, &qmp, screen)?;
-    phases.done("still and sign-out");
-    screen_goes_off(&shell, &machine, &qmp)?;
-    phases.done("screen off");
-    reload_keeps_desktop(&shell)?;
-    crash_shows_greeter(&shell)?;
-    hang_shows_greeter(&shell, &qmp)?;
-    greeter_holds(&shell)?;
-    console_takes_over(&shell)?;
-    phases.done("crash, hang and the console's login");
+    no_warnings(&shell)?;
+    still(&shell)?;
+    phases.done("still");
     journal.passed = true;
     drop(journal);
     shell.stop()?;

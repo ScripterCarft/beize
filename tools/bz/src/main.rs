@@ -130,7 +130,7 @@ enum Command {
         #[arg(long)]
         only: Vec<String>,
         /// Run the parts that race with chance so often in their machine
-        /// (`sound`: pairing anew), to prove them without a run for each
+        /// (`bluetooth`: pairing anew), to prove them without a run for each
         #[arg(long, default_value_t = 1, requires = "only")]
         repeat: usize,
         /// Record QEMU's events with these names, e.g. `--trace 'tco_*'` for
