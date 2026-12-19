@@ -3,10 +3,48 @@
 
 use super::*;
 
+/// `text` as one word for the guest's shell.
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// How often the service `unit` of the user said a line that `grep` (its
+/// options and pattern) takes, this boot. Counted in the guest: its whole
+/// journal over the serial console, a VM exit a byte, was 1.6 MB a run.
+fn said(shell: &Shell, unit: &str, grep: &str) -> Result<usize> {
+    let (_, lines) = shell.capture(&format!(
+        "echo BEIZE-COUNT-$(journalctl --user -b -u {unit} -o cat | grep -c {grep})"
+    ))?;
+    lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-COUNT-")?.trim().parse().ok())
+        .with_context(|| format!("could not count {grep} of {unit}: {lines:?}"))
+}
+
+/// Waits until `unit` said such a line `count` times (`said`): the guest
+/// follows the journal once and answers at the line, where it was asked anew
+/// every 200 ms – work for its CPUs in the middle of what is tested.
+fn wait_until_said(shell: &Shell, unit: &str, grep: &str, count: usize) -> Result<bool> {
+    if count == 0 {
+        return Ok(true);
+    }
+    // Not a pipe: the shell would wait for journalctl, which ends only with
+    // the next line it writes.
+    let (_, lines) = shell.capture(&format!(
+        "timeout {} grep -q -m {count} {grep} \
+         < <(exec journalctl --user -b -u {unit} -o cat --lines=all --follow); \
+         echo BEIZE-HEARD-$?",
+        SCREEN_TIMEOUT.as_secs()
+    ))?;
+    Ok(lines.iter().any(|l| l == "BEIZE-HEARD-0"))
+}
+
+const SHELL: &str = "beize-shell.service";
+const COMPOSITOR: &str = "beize-compositor.service";
+
 /// How often the shell said `line`.
 pub(in crate::vm::smoke) fn shell_count(shell: &Shell, line: &str) -> Result<usize> {
-    let (_, lines) = shell.capture(SHELL_SAID)?;
-    Ok(lines.iter().filter(|l| *l == line).count())
+    said(shell, SHELL, &format!("-Fx -- {}", quoted(line)))
 }
 
 /// Waits until the shell said `line` at least `count` times in this boot.
@@ -15,19 +53,13 @@ pub(in crate::vm::smoke) fn wait_for_shell_count(
     line: &str,
     count: usize,
 ) -> Result<()> {
-    let deadline = Instant::now() + SCREEN_TIMEOUT;
-    loop {
-        let (_, lines) = shell.capture(SHELL_SAID)?;
-        let said = lines.iter().filter(|l| *l == line).count();
-        if said >= count {
-            return Ok(());
-        }
-        ensure!(
-            Instant::now() < deadline,
-            "the shell said {line:?} {said} times, not {count}"
-        );
-        thread::sleep(Duration::from_millis(200));
-    }
+    let heard = wait_until_said(shell, SHELL, &format!("-Fx -- {}", quoted(line)), count)?;
+    ensure!(
+        heard,
+        "the shell said {line:?} {} times, not {count}",
+        shell_count(shell, line)?
+    );
+    Ok(())
 }
 
 /// Drags a window by its title bar from `from` to `to` and lets go once it
@@ -51,14 +83,7 @@ pub(super) fn drag_window(
 
 /// How often the compositor said `line` (a pattern, as grep's) this boot.
 pub(in crate::vm::smoke) fn compositor_count(shell: &Shell, line: &str) -> Result<usize> {
-    let (_, lines) = shell.capture(&format!(
-        "echo BEIZE-COUNT-$(journalctl --user -b -u beize-compositor.service -o cat \
-         | grep -cx '{line}')"
-    ))?;
-    lines
-        .iter()
-        .find_map(|l| l.strip_prefix("BEIZE-COUNT-")?.trim().parse().ok())
-        .with_context(|| format!("could not count \"{line}\": {lines:?}"))
+    said(shell, COMPOSITOR, &format!("-x -- {}", quoted(line)))
 }
 
 /// Waits until the compositor said `line` `count` times this boot.
@@ -67,13 +92,9 @@ pub(in crate::vm::smoke) fn wait_for_compositor_count(
     line: &str,
     count: usize,
 ) -> Result<()> {
-    for _ in 0..300 {
-        if compositor_count(shell, line)? >= count {
-            return Ok(());
-        }
-        thread::sleep(Duration::from_millis(200));
-    }
-    bail!("the compositor did not say \"{line}\" {count} times")
+    let heard = wait_until_said(shell, COMPOSITOR, &format!("-x -- {}", quoted(line)), count)?;
+    ensure!(heard, "the compositor did not say \"{line}\" {count} times");
+    Ok(())
 }
 
 /// The bytes the guest took from its PS/2 keyboard so far: the interrupts
@@ -256,12 +277,19 @@ pub(in crate::vm::smoke) fn wait_for_shell_line(
     shell: &Shell,
     wanted: impl Fn(&str) -> bool,
 ) -> Result<String> {
+    // Each look prints only what came since the last (`--cursor-file`).
+    const SEEN: &str = "/tmp/beize-shell-seen";
+    shell.capture(&format!("rm -f {SEEN}"))?;
+    let mut lines = Vec::new();
     let deadline = Instant::now() + SCREEN_TIMEOUT;
     loop {
-        let (_, lines) = shell.capture(SHELL_SAID)?;
-        if let Some(line) = lines.iter().find(|l| wanted(l)) {
+        let new = shell
+            .capture(&format!("{SHELL_SAID} -q --cursor-file={SEEN}"))?
+            .1;
+        if let Some(line) = new.iter().find(|l| wanted(l)) {
             return Ok(line.clone());
         }
+        lines.extend(new);
         ensure!(
             Instant::now() < deadline,
             "the shell did not say what was waited for; it said: {lines:?}"
@@ -272,7 +300,7 @@ pub(in crate::vm::smoke) fn wait_for_shell_line(
 
 /// The apps of the shell's last `dock:` line.
 pub(super) fn last_dock(shell: &Shell) -> Result<Vec<String>> {
-    let (_, lines) = shell.capture(SHELL_SAID)?;
+    let (_, lines) = shell.capture(&format!("{SHELL_SAID} | grep '^dock: ' | tail -n 1"))?;
     let line = lines
         .iter()
         .rev()
@@ -319,10 +347,9 @@ pub(super) fn wait_for_control_center_grown(shell: &Shell, nth: usize) -> Result
 }
 
 pub(in crate::vm::smoke) fn wait_for_compositor_line(shell: &Shell, line: &str) -> Result<String> {
+    wait_until_said(shell, COMPOSITOR, &format!("-x -- {}", quoted(line)), 1)?;
     let (_, lines) = shell.capture(&format!(
-        "for i in $(seq 300); do journalctl --user -b -u beize-compositor.service -o cat \
-         | grep -qx '{line}' && break; sleep 0.2; done; \
-         journalctl --user -b -u beize-compositor.service -o cat | grep -x '{line}' \
+        "journalctl --user -b -u beize-compositor.service -o cat | grep -x '{line}' \
          | sed 's/^/BEIZE-SAID /' | tail -n 1"
     ))?;
     if let Some(said) = lines.iter().find_map(|l| l.strip_prefix("BEIZE-SAID ")) {
