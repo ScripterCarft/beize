@@ -50,7 +50,8 @@ Diese Datei gilt für alle, die an Beize arbeiten, mit oder ohne Claude. Immer z
 ## Ablauf jeder Änderung
 
 1. Ändern, dann `./bz check` (Format, Lints, Tests).
-2. Jede neue Prüfung mit **Gegenprobe**: ohne den Fix muss sie aus dem richtigen Grund rot werden.
+2. Jede neue Prüfung mit **Gegenprobe**: ohne den Fix muss sie aus dem richtigen Grund rot werden
+   (`ci/counter-check.sh`, lässt den Arbeitsbaum in Ruhe).
 3. Commit (englisch, mit Begründung; `Fixes #N`, wenn er ein Issue erledigt).
 4. **`./bz gate`** vor jedem Push auf `main`; der Push-Hook verlangt es (außer bei Doku).
 5. Push erst, wenn kein Push-Lauf der CI auf `main` läuft (er würde abgebrochen; reine Doku darf). Danach CI prüfen, zu
