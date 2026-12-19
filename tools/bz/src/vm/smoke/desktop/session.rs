@@ -714,19 +714,42 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
 
     // Without input it fades; darker a while in; a key takes it back.
     const FADES: &str = "no input for [0-9]* s: the screen fades to black";
-    said(FADES, 1, DEADLINE)?;
-    wait_until_screen(machine, "fading", |shown| {
-        let darker = centre_mean(&desktop) - centre_mean(shown);
+    // The key has to come while it fades: a frame that hangs in lavapipe
+    // (3.3 s, 19.12.) can outlast the fade, then the screen went off and the
+    // key turned it on. Which of both, the compositor says; tried again then.
+    let mut fades = 0;
+    let darker = loop {
+        fades += 1;
+        said(FADES, fades, DEADLINE)?;
+        wait_until_screen(machine, "fading", |shown| {
+            let darker = centre_mean(&desktop) - centre_mean(shown);
+            ensure!(
+                darker >= FADE_DARKER,
+                "the screen is not darker than the desktop by {FADE_DARKER} but by {darker:.1}"
+            );
+            Ok(())
+        })?;
+        let faded = screen(machine, "faded")?;
+        keys(qmp, &["shift"])?;
+        said(
+            "input: the \\(fade to black is taken back\\|screen is on again\\)",
+            fades,
+            DEADLINE,
+        )?;
+        let back = "input: the fade to black is taken back";
+        if said(back, 0, Duration::ZERO)? == 1 {
+            break centre_mean(&desktop) - centre_mean(&faded);
+        }
         ensure!(
-            darker >= FADE_DARKER,
-            "the screen is not darker than the desktop by {FADE_DARKER} but by {darker:.1}"
+            fades < FADE_TRIES,
+            "a key never came in time to take the fade back, in {fades} tries: each time the \
+             screen was off already"
         );
-        Ok(())
-    })?;
-    let faded = screen(machine, "faded")?;
-    let darker = centre_mean(&desktop) - centre_mean(&faded);
-    keys(qmp, &["shift"])?;
-    said("input: the fade to black is taken back", 1, DEADLINE)?;
+        say!("  the fade was over before the key came: the VM hung; once more");
+        wait_for_panels(machine)?;
+    };
+    // The screen went off in each try but the last.
+    let offs = fades - 1;
     wait_for_panels(machine)?;
     // The desktop as the fade left it: what the screen shows again later.
     let desktop = screen(machine, "fade-taken-back")?;
@@ -748,14 +771,14 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         "the test client with an idle inhibitor got no window: {lines:?}"
     );
     thread::sleep(2 * SCREEN_OFF_AFTER + SCREEN_OFF_SLACK / 5);
-    let fades = said_since(shell, &since, FADES, 0, Duration::ZERO)?;
+    let faded = said(FADES, 0, Duration::ZERO)?;
     ensure!(
-        fades == 1,
-        "the screen faded with a window that inhibits idling on it ({fades} fades)"
+        faded == fades,
+        "the screen faded with a window that inhibits idling on it ({faded} fades, not {fades})"
     );
     shell.capture("systemctl --user stop beize-testclient-inhibit")?;
-    said(FADES, 2, DEADLINE)?;
-    said("the screen is off", 1, DEADLINE)?;
+    said(FADES, fades + 1, DEADLINE)?;
+    said("the screen is off", offs + 1, DEADLINE)?;
     let state = dpms(shell)?;
     ensure!(
         state == "Off",
@@ -796,7 +819,7 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
 
     // A key turns it on, with the desktop as it was.
     keys(qmp, &["shift"])?;
-    said("input: the screen is on again", 1, DEADLINE)?;
+    said("input: the screen is on again", offs + 1, DEADLINE)?;
     wait_for_panels(machine)?;
     let state = dpms(shell)?;
     ensure!(

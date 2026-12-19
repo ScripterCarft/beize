@@ -335,6 +335,8 @@ const FRAMED_MOVE_BY: (i32, i32) = (-120, 60);
 /// beyond that, in a VM beside others.
 const SCREEN_OFF_AFTER: Duration = Duration::from_secs(3);
 const SCREEN_FADE: Duration = Duration::from_secs(3);
+/// How often the fade is tried to be caught with a key.
+const FADE_TRIES: usize = 3;
 const SCREEN_OFF_SLACK: Duration = Duration::from_secs(5);
 /// How long anything awaited may take, at most: long, as a wait that comes
 /// costs nothing, and a VM beside others can be slow. No check
