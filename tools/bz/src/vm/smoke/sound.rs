@@ -939,6 +939,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     const ANEW: &str = "Bluetooth: pairing beize anew, it lost Beize's key";
     // btvirt's controllers always give 000000 (`btdev.c`).
     const ASKED: &str = "Bluetooth dialog: confirm 000000";
+    const BY_ITSELF: &str = "Bluetooth: the device paired by itself";
     shell.capture(&format!("{JOURNAL_HERE} > {LOST_KEY_TIMES}"))?;
     let readies = shell
         .capture(&format!(
@@ -1012,13 +1013,32 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         said.contains("nearby 0"),
         "the device paired anew should stay among the user's, not show as nearby: {said}"
     );
+    // It comes by itself in the same moment, with the key Beize has just
+    // forgotten, as headphones do once they hear their computer.
     shell.capture(&format!(
-        "busctl set-property org.bluez {THEIRS} org.bluez.Adapter1 Discoverable b true"
+        "d=$(busctl tree org.bluez --list | grep '^{THEIRS}/dev_' | head -n 1); \
+         systemd-run --user --quiet --collect busctl call org.bluez $d org.bluez.Device1 Connect; \
+         busctl set-property org.bluez {THEIRS} org.bluez.Adapter1 Discoverable b true"
     ))?;
-    wait_for_shell_count(shell, ASKED, asked + 1)?;
-    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
-    keys(qmp, &["ret"])?;
-    wait_for_shell_count(shell, "Bluetooth answered: yes", answered + 1)?;
+    // Which of the two is faster is a matter of milliseconds. The device's
+    // own pairing asks the other side's agent, the default one.
+    let begun = wait_for_shell_line(shell, {
+        let before = std::cell::Cell::new(asked);
+        move |l| {
+            l == BY_ITSELF || (l == ASKED && before.replace(before.get().saturating_sub(1)) == 0)
+        }
+    })?;
+    if begun == ASKED {
+        wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
+        keys(qmp, &["ret"])?;
+        wait_for_shell_count(shell, "Bluetooth answered: yes", answered + 1)?;
+    } else {
+        // No question of Beize's, which would have closed the control center.
+        let closed = shell_count(shell, "ControlCenter closed")?;
+        let (_, button) = bar_buttons(shell)?;
+        click(qmp, SCREEN, button, 1)?;
+        wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+    }
     let said = bluetooth_said(shell, "on", "(Connected)")?;
     ensure!(
         !said.contains("Couldn't"),
@@ -1027,9 +1047,18 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // The failures it was made for warn in bluetoothd's journal: the
     // check for warnings at the end leaves this out.
     shell.capture(&format!("{JOURNAL_HERE} >> {LOST_KEY_TIMES}"))?;
+    let met = shell_count(
+        shell,
+        "Bluetooth: the device came with its old key, once more",
+    )?;
+    let faster = if begun == ASKED {
+        "Beize"
+    } else {
+        "the device"
+    };
     say!(
         "  ok: with another key than the other side's, one press paired it anew and connected \
-         it: {said}"
+         it; {faster} was faster, they met {met} times: {said}"
     );
     Ok(())
 }

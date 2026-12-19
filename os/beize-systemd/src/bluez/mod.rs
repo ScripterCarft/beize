@@ -71,6 +71,7 @@ const AGENT_PATH: &str = "/io/beize/Shell/BluetoothAgent";
 const CAPABILITY: &str = "KeyboardDisplay";
 const REJECTED: &str = "org.bluez.Error.Rejected";
 const CANCELED: &str = "org.bluez.Error.Canceled";
+const AUTHENTICATION_FAILED: &str = "org.bluez.Error.AuthenticationFailed";
 
 /// What happened, for the caller.
 #[derive(Debug)]
@@ -97,6 +98,8 @@ enum Call {
     /// A property set, or another call whose answer only the journal
     /// needs: what it was.
     Other(&'static str),
+    /// The old pairing of the device to pair anew, forgotten.
+    Forget,
     Device(String, Doing),
 }
 
@@ -115,7 +118,19 @@ pub struct Bluez {
     /// as a search finds it – not only the one that was on when it was
     /// forgotten (0.5.139: the owner went back from the list and opened it
     /// again; the AirPods came as a stranger).
-    pair_when_found: Option<String>,
+    pair_when_found: Option<Anew>,
+    /// The device whose pairing anew is on its way for the first time.
+    pairing_found: Option<String>,
+}
+
+/// A device to pair anew.
+struct Anew {
+    path: String,
+    /// BlueZ has forgotten the old pairing: if it is paired now, the device
+    /// paired by itself.
+    forgotten: bool,
+    /// Its first pairing failed (`Bluez::replied`).
+    again: bool,
 }
 
 impl Bluez {
@@ -133,6 +148,7 @@ impl Bluez {
             next_ask: 1,
             browsing: None,
             pair_when_found: None,
+            pairing_found: None,
         })
     }
 
@@ -213,7 +229,7 @@ impl Bluez {
                 BusEvent::Call(call) => self.asked(call, &mut events),
             }
         }
-        self.pair_found();
+        self.pair_found(&mut events);
         if changed {
             events.insert(0, Event::Changed);
         }
@@ -277,15 +293,19 @@ impl Bluez {
             "RemoveDevice",
             &[Value::path(device)],
             Wait::Default,
-            Call::Other("RemoveDevice"),
+            Call::Forget,
         ) {
-            self.pair_when_found = Some(device.to_owned());
+            self.pair_when_found = Some(Anew {
+                path: device.to_owned(),
+                forgotten: false,
+                again: false,
+            });
         }
     }
 
     /// The device forgotten to be paired anew, until its pairing begins.
     pub fn pairing_anew(&self) -> Option<&str> {
-        self.pair_when_found.as_deref()
+        self.pair_when_found.as_ref().map(|a| a.path.as_str())
     }
 
     /// No longer pairs anew the device `pairing_anew` names.
@@ -294,21 +314,44 @@ impl Bluez {
     }
 
     /// The device to pair anew, once a search finds it there unpaired.
-    fn pair_found(&mut self) {
-        let Some(path) = &self.pair_when_found else {
+    fn pair_found(&mut self, events: &mut Vec<Event>) {
+        let Some(Anew {
+            path,
+            forgotten,
+            again,
+        }) = &self.pair_when_found
+        else {
             return;
         };
-        if self.browsing.is_none() {
+        let Some(device) = self.objects().device(path) else {
+            return;
+        };
+        if device.doing.is_some() {
             return;
         }
-        if self
-            .objects()
-            .device(path)
-            .is_some_and(|d| !d.paired && d.doing.is_none())
-        {
-            let path = path.clone();
+        let (path, again) = (path.clone(), *again);
+        let (paired, connected) = (device.paired, device.connected);
+        if !forgotten {
+            return;
+        }
+        if paired {
+            // The device's own pairing was the faster one, and it connects
+            // by itself: a second connection beside its own ends both.
+            self.pair_when_found = None;
+            tracing::info!("Bluetooth: the device paired by itself");
+            self.set(&path, DEVICE, "Trusted", Value::Bool(true));
+            if !connected {
+                self.connect(&path);
+            }
+            events.push(Event::Ended {
+                device: path,
+                doing: Doing::Pairing,
+                result: Ok(()),
+            });
+        } else if self.browsing.is_some() {
             self.pair_when_found = None;
             tracing::info!("Bluetooth: found again, pairing");
+            self.pairing_found = (!again).then(|| path.clone());
             self.pair(&path);
         }
     }
@@ -441,6 +484,23 @@ impl Bluez {
                 if let Some(d) = self.followed.model_mut().device_mut(&path) {
                     d.doing = None;
                 }
+                let found =
+                    doing == Doing::Pairing && self.pairing_found.take_if(|p| *p == path).is_some();
+                // The device came by itself meanwhile, with the key Beize
+                // has forgotten: the two authentications on one link ended
+                // each other. It is not the device refusing: once more.
+                if found
+                    && let Err(e) = &result
+                    && e.name == AUTHENTICATION_FAILED
+                {
+                    tracing::info!("Bluetooth: the device came with its old key, once more");
+                    self.pair_when_found = Some(Anew {
+                        path,
+                        forgotten: true,
+                        again: true,
+                    });
+                    return true;
+                }
                 if doing == Doing::Pairing && ok {
                     // As gnome-bluetooth: trusted, then connected.
                     self.set(&path, DEVICE, "Trusted", Value::Bool(true));
@@ -454,6 +514,16 @@ impl Bluez {
                 return true;
             }
             (Call::Other(_), Ok(_)) => {}
+            (Call::Forget, Ok(_)) => {
+                if let Some(anew) = &mut self.pair_when_found {
+                    anew.forgotten = true;
+                }
+            }
+            (Call::Forget, Err(e)) => {
+                tracing::warn!("BlueZ: RemoveDevice: {e}");
+                self.pair_when_found = None;
+                return true;
+            }
             (Call::Register | Call::Default, Err(e)) => {
                 tracing::warn!("no Bluetooth agent: {e}");
             }
@@ -468,6 +538,7 @@ impl Bluez {
     fn owner_is(&mut self, there: bool, events: &mut Vec<Event>) -> bool {
         self.calls.clear();
         self.browsing = None;
+        self.pairing_found = None;
         for asked in self.asks.drain(..) {
             events.push(Event::Withdrawn(asked.id));
         }
