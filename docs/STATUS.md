@@ -76,13 +76,18 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
 und systemd-oomd (#34), nftables (#35). Für M4/M5: #16, #18, #19, #36, #38. WPA2/WPA3-Enterprise vor
 dem Release für Firmen (heute tut ein Klick nichts, `wifi.rs` `press`).
 
+**Eigener Eintrag im BIOS (Besitzer 20.12., nach der Abnahme des Testsystems):** Beize startet nur über
+den allgemeinen Pfad `EFI/BOOT/BOOTX64.EFI` („UEFI OS“); der bleibt als Rückfall. Dazu ein Eintrag
+„Beize“: aus dem laufenden System, nur wenn er fehlt, Windows nicht ungefragt verdrängt, ein Fehler hält
+den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
+
 ## Nächster Messbau (Besitzer misst, mit 1.2 oder später)
 
 - **Hänger beim Neustart** (15.12. und 19.12., 2 von 16 Neustarts auf 7.3.8; Ursache nicht bewiesen,
   Verdacht: `nouveau_drm_shutdown` macht ein volles Suspend; Bericht `~/scratch/haenger/bericht.md`).
   Drei Netze sind gebaut (ADR 0020). Messen: echte Wächterfrist (iTCO startet evtl. erst beim zweiten
   Ablauf neu), ob der Timer nach einem guten Neustart weiterläuft (er träfe Windows), mindestens 25
-  Neustarts, mit und ohne ST100; beim Hänger die Q-LED ansehen und 10 min warten. Danach
+  Neustarts, mit und ohne ST100 (seit 20.12. abgesteckt); beim Hänger die Q-LED ansehen und 10 min warten. Danach
   `/var/lib/systemd/pstore` und das Journal vom 19.12. holen. nouveau erst mit Protokoll ändern.
 - **USB-Hub 1-10.4 steht 4,27 s** (alle USB-Audio-Proben nacheinander unter `register_mutex`): welches
   Gerät (Verdacht ALC4080) und welche Anfrage. Der xHCI-Trace von 0.5.143 ist noch auszuwerten.
