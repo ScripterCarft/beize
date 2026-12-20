@@ -163,16 +163,10 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.).
 - **Rettungsplan, noch zu tun** (Auftrag `docs/tempo-auftrag.md`, wird nach der Abnahme gelöscht): nur die
   Abnahme: zehn Gates nacheinander, ein frischer Agent baut Fehler ein und sucht Fallen. Stand 20.12. abends:
-  - Gates je neun von zehn auf `0194fde` und `ec70f5e`. Die Commits nach `0194fde` sind **nicht gepusht**
-    (den Besitzer fragen, 1Password), danach der volle Lauf der CI.
-  - Zweites Rot (`bluetooth`, zwei PCs, einmal in zwanzig): bluetoothd verwirft selten den Musikkanal und
-    schließt ihn dann zweimal („GLib: Invalid file descriptor.“, WirePlumber: „Could not find valid
-    non-headset profile“). Das doppelte Schließen ist in einem Patch behoben; seine Gegenprobe ist erst halb
-    belegt (ohne ihn rot; mit ihm wurde der Fall nicht erzwungen). Warum er verworfen wird, ist offen: Ein
-    zweiter Stream war vermutet, in 31 Kanälen mit 100 ms Verzögerung nicht eingetreten.
-  - **Ein Befehl, wenn der PC frei ist:** `~/scratch/bt-warnings/fertig.sh` (nicht löschen). Gegenprobe, bei
-    Erfolg Commit samt Doku, dann die zehn Gates, etwa 45 min; nichts läuft daneben. Es verlangt einen
-    sauberen Arbeitsbaum. Danach diesen Absatz kürzen.
+  - Vierte Reihe auf `a688ee1`: acht von zehn (der Besitzer spielte nebenher), beide Rot lagen am Test und
+    sind mit Gegenprobe behoben. BlueZ 0006 ist mit erzwungenem Fall belegt.
+  - Offen: zehn Gates in Folge (`./bz gate --times 10`, etwa 45 min, wenn der Besitzer den PC nicht braucht
+    und kein Chat im Repo arbeitet), der volle Lauf der CI (`gh workflow run ci.yml`), der frische Agent.
 - **Später am Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf). Bis dahin wird am
   Testsystem nur geändert, was einen Fehler verdeckt oder falsch Alarm schlägt. Zehnerreihen nur, wenn der
   Besitzer den PC nicht braucht:

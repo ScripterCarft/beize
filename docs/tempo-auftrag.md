@@ -30,6 +30,9 @@ Abnahme; alles andere steht in `docs/STATUS.md` („Später am Testsystem“) un
    der Marke im Journal gestellt. Behoben.
    Dritte Reihe auf `ec70f5e`: neun von zehn, sieben in Folge; rot war `bluetooth`, ein Fehler in BlueZ
    (STATUS, „bluetoothd verwirft selten den Musikkanal“).
+   Vierte Reihe auf `a688ee1`: acht von zehn. `desktop-session`: ein Hilfsprozess hielt die alte Sitzung 10 s
+   fest auf, unter Last zu kurz; jetzt bis der Test ihn freigibt. `sound`: „[1]+ Done“ der Shell fiel ins Echo
+   des nächsten Befehls; Hintergrundprogramme sind keine Jobs der Konsole mehr, `attempt` lehnt sie ab.
 2. **Voller Lauf der CI** (`gh workflow run ci.yml`). Auf `0194fde` waren `self` (Zeitbudget des Starts,
    obwohl die Gegenprobe zwei VMs zugleich startet) und `base` (mirrors.kernel.org nicht erreichbar) rot,
    beides behoben, aber auf den Runnern noch nicht belegt. `pictures` ist grün.
