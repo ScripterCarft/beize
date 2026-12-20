@@ -71,25 +71,35 @@ cat > "$PKG/usr/lib/beize/test/wifi-access-point" <<'EOF'
 # drives, the first becomes a WPA2 access point. bz's smoke test only.
 # iwd answers "Busy" while it still brings an interface up
 # (`netdev_set_iftype`), and the AccessPoint interface comes after the mode:
-# asked again until it took both, each refusal in the journal.
+# asked again until it took both.
+# Sometimes that interface never comes (20.12., iwd 3.12): iwd hears of the
+# new mode from nl80211 and that the device is up again from rtnetlink. If
+# "up" is first, ap.c still sees a station and does not look again. Down
+# and up once more, with the mode known by then, brings it.
 set -u
 devices() {
     busctl tree net.connman.iwd --list 2>/dev/null |
         grep -E '^/net/connman/iwd/[0-9]+/[0-9]+$' || true
 }
-ssid=$1 passphrase=$2
-for _ in $(seq 250); do
+ssid=$1 passphrase=$2 why=
+for try in $(seq 100); do
     set -- $(devices)
     if [ $# = 2 ] &&
-        busctl set-property net.connman.iwd "$1" net.connman.iwd.Device Mode s ap &&
-        busctl call net.connman.iwd "$1" net.connman.iwd.AccessPoint Start ss "$ssid" "$passphrase"
+        why=$(busctl set-property net.connman.iwd "$1" net.connman.iwd.Device Mode s ap 2>&1) &&
+        why=$(busctl call net.connman.iwd "$1" net.connman.iwd.AccessPoint Start ss "$ssid" "$passphrase" 2>&1)
     then
-        echo "BEIZE-AP started on $1"
+        echo "BEIZE-AP started on $1, try $try"
         exit 0
+    fi
+    if [ $# = 2 ] && [ $((try % 10)) = 0 ]; then
+        echo "down and up again, iwd said: $why"
+        for on in false true; do
+            busctl set-property net.connman.iwd "$1" net.connman.iwd.Device Powered b $on
+        done
     fi
     sleep 0.2
 done
-echo "no access point; iwd's devices: $*"
+echo "no access point; iwd's devices: $*; it said: $why"
 exit 1
 EOF
 chmod 755 "$PKG/usr/lib/beize/test/wifi-access-point"
