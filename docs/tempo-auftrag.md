@@ -24,9 +24,9 @@ jetzt um 240 bis 255 s.
 
 1. **Dauerlauf statt Zufall.** Am 20.12. war das Gate viermal rot, jedes Mal wegen des Zeitpunkts: ein
    echter Fehler in iwd, ein zu schnell tippender Test, zwei zu strenge Prüfungen (alle behoben). So etwas findet man
-   bisher nur nebenbei. Ein Befehl fährt N volle Gates ohne Aufsicht, hört bei Rot nicht auf und legt am
-   Ende jede Ursache einmal mit Log und Häufigkeit hin. Über Nacht laufen lassen, alles Gefundene auf
-   einmal beheben. Zehn grüne in Folge sind zugleich der erste Teil der Abnahme.
+   bisher nur nebenbei. Gebaut: `./bz gate --times N` (Werkbank); das Ergebnis steht in
+   `build/work/logs/series.txt`. Laufen lassen, alles Gefundene auf einmal beheben. Zehn grüne in Folge
+   sind zugleich der erste Teil der Abnahme.
 2. **Den ersten Nachtlauf der CI** nach dem Push lesen: Ob `self` und `pictures` auf den Runnern laufen,
    ist nur lokal belegt (dort root, 4 CPUs, Overlay im Container).
 3. **Rest von 7b:** Leistenmenüs (`menu bar menus:` hat keine Namen) und Fensterknöpfe nach Namen; Rot sagt

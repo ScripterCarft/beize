@@ -6,14 +6,14 @@
 //! to push another one to `main`.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 
 use crate::paths::Paths;
-use crate::{build_all, say, util, vm};
+use crate::{build_all, endurance, say, util, vm};
 
 /// What the CI's `check` job runs (`.github/workflows/ci.yml`).
 const CHECKS: [(&str, &[&str]); 5] = [
@@ -72,13 +72,7 @@ pub fn check() -> Result<()> {
 /// was at the start, for what changed since was not tested.
 pub fn gate(paths: &Paths) -> Result<()> {
     let began = Instant::now();
-    let record = paths.work.join("gate-passed");
-    match fs::remove_file(&record) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            return Err(e).with_context(|| format!("removing {}", record.display()));
-        }
-        _ => {}
-    }
+    forget_passed(paths)?;
     let tree = working_tree(paths)?;
     vm::tested();
     check()?;
@@ -87,10 +81,43 @@ pub fn gate(paths: &Paths) -> Result<()> {
     let smoke = Instant::now();
     vm::smoke(paths, false, &[], 1, None)?;
     let took = smoke.elapsed().as_secs();
-    fs::write(&record, tree)?;
+    fs::write(passed(paths), tree)?;
     say!("\n  ok: the gate passed in {} s", began.elapsed().as_secs());
     remember_time(paths, took)?;
     Ok(())
+}
+
+/// The gate so many times (`bz gate --times`). With a red one among them the
+/// tree may not be pushed, even if the last was green.
+pub fn gates(paths: &Paths, times: usize) -> Result<()> {
+    let report = paths.work.join("logs/series.txt");
+    let ended = endurance::run(
+        times,
+        vm::tested(),
+        &report,
+        || working_tree(paths),
+        || gate(paths),
+    );
+    if ended.is_err() {
+        forget_passed(paths)?;
+    }
+    ended
+}
+
+/// No tree has passed.
+fn forget_passed(paths: &Paths) -> Result<()> {
+    let record = passed(paths);
+    match fs::remove_file(&record) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(e).with_context(|| format!("removing {}", record.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Where the tree is written that passed, for `.githooks/pre-push`.
+fn passed(paths: &Paths) -> PathBuf {
+    paths.work.join("gate-passed")
 }
 
 /// Remembers how long the smoke test took, and says when it became slower: a

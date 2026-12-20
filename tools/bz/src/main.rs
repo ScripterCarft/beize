@@ -11,6 +11,7 @@ mod check;
 mod cve;
 mod debuginfo;
 mod elf;
+mod endurance;
 mod files;
 mod firmware;
 mod hwcheck;
@@ -118,7 +119,13 @@ enum Command {
     Check,
     /// What a push to `main` needs: `check`, the build as the CI runs it and
     /// the whole smoke test (`.githooks/pre-push` asks for it)
-    Gate,
+    Gate {
+        /// So many whole gates one after the other, to find what depends on
+        /// chance: a red one does not end it, and at the end every cause
+        /// stands there once, with its logs
+        #[arg(long)]
+        times: Option<usize>,
+    },
     /// Build, install the image on a fresh test disk, boot it twice and verify everything
     Smoke {
         /// Only install and boot twice (all checks of a normal start), skip
@@ -274,7 +281,8 @@ fn main() -> Result<()> {
             )
         }
         Command::Check => check::check(),
-        Command::Gate => check::gate(&paths),
+        Command::Gate { times: None } => check::gate(&paths),
+        Command::Gate { times: Some(times) } => check::gates(&paths, times),
         // Never the image of an earlier state or another branch; nothing
         // changed costs 0.1 s.
         Command::Smoke {

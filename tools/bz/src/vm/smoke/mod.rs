@@ -381,13 +381,33 @@ pub fn smoke(
             scope.spawn(|| smoke.work());
         }
     });
-    let failed = smoke.summary(started.elapsed());
-    ensure!(
-        failed.is_empty(),
-        "the smoke test failed: {}",
-        failed.join("; ")
-    );
+    let red = smoke.summary(started.elapsed());
+    if !red.is_empty() {
+        return Err(RedScenarios(red).into());
+    }
     tree::remove(&next_release_dir(paths))
+}
+
+/// The error of a smoke test whose scenarios ran and were red.
+#[derive(Debug)]
+pub struct RedScenarios(pub Vec<Red>);
+
+/// A red scenario: its name for `--only`, why, and its console, kept.
+#[derive(Debug)]
+pub struct Red {
+    pub scenario: String,
+    pub title: &'static str,
+    pub why: String,
+    pub log: Option<PathBuf>,
+}
+
+impl std::error::Error for RedScenarios {}
+
+impl std::fmt::Display for RedScenarios {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let titles: Vec<&str> = self.0.iter().map(|red| red.title).collect();
+        write!(f, "the smoke test failed: {}", titles.join("; "))
+    }
 }
 
 /// A scenario's name for `--only`: its own, in lowercase with dashes.
@@ -685,7 +705,7 @@ impl Smoke<'_> {
     }
 
     /// Lists every scenario with its duration; returns the failed ones.
-    fn summary(&self, took: Duration) -> Vec<&'static str> {
+    fn summary(&self, took: Duration) -> Vec<Red> {
         let mut state = self.lock();
         state.done.sort_by_key(|d| d.scenario);
         util::step("Summary");
@@ -701,8 +721,13 @@ impl Smoke<'_> {
                 },
                 done.took.as_secs_f64(),
             );
-            if done.failed.is_some() {
-                failed.push(title);
+            if let Some(red) = &done.failed {
+                failed.push(Red {
+                    scenario: name(done.scenario),
+                    title,
+                    why: red.why.clone(),
+                    log: red.log.clone(),
+                });
             }
         }
         if !self.quick && self.installed.get().is_none() {
@@ -726,9 +751,8 @@ impl Smoke<'_> {
         // in which state, and where its log is.
         if !failed.is_empty() {
             util::step(&format!("Red, tested at {}", tested()));
-            for done in &state.done {
-                let Some(red) = &done.failed else { continue };
-                say!("  {}: {}", name(done.scenario), short(&red.why));
+            for red in &failed {
+                say!("  {}: {}", red.scenario, short(&red.why));
                 if let Some(log) = &red.log {
                     say!("    log: {}", log.display());
                     if fs::read(log)
@@ -781,7 +805,7 @@ fn lost_input<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
 }
 
 /// The begin and the end of a long reason: some carry the whole journal.
-fn short(why: &str) -> String {
+pub fn short(why: &str) -> String {
     const BEGIN: usize = 240;
     const END: usize = 120;
     let chars: Vec<char> = why.replace('\n', " ").chars().collect();

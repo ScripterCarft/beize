@@ -40,6 +40,9 @@
 
 ```sh
 ./bz check · ./bz gate · ./bz smoke [--quick] [--only desktop] · ./bz build
+./bz gate --times 10                       # Dauerlauf: zehn volle Gates ohne Aufsicht (~45 min), Rot beendet ihn nicht
+#   Am Ende jede Ursache einmal, mit Häufigkeit und Logs: build/work/logs/series.txt (nach jedem Gate neu).
+#   Solange nichts im Repo ändern, auch keine Doku: verschiedene Stände sind keine Reihe, er hält dann an
 ./bz smoke --only desktop --part frames    # nur, wann Bilder erscheinen: ~107 s statt ~180 s nach einer Änderung
 ./bz smoke --only bluetooth --repeat 10    # was vom Zufall abhängt, N-mal in derselben VM
 ./bz smoke --only hanging-restart --trace 'tco_*'   # QEMUs Ereignisse ins .qemu.log

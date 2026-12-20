@@ -13,4 +13,6 @@ mod smoke;
 pub use console::trace;
 pub use debug::debug;
 pub use run::run;
-pub use smoke::{DesktopPart, Share, smoke, tested};
+#[cfg(test)]
+pub use smoke::Red;
+pub use smoke::{DesktopPart, RedScenarios, Share, short, smoke, tested};
