@@ -20,30 +20,18 @@ Kontrollzentrum, Menüs und Dock nach Namen, Tippen ohne Verlust, Gegenprobe mer
 wird, nächtliche Selbstprüfung und Galerie, Anleitung in der Werkbank. Gate: vorher 410 s und rot,
 jetzt um 240 bis 255 s.
 
-## Als Nächstes, in dieser Reihenfolge
+## Als Nächstes
 
-1. **Dauerlauf:** `./bz gate --times N` (Werkbank). Erste Reihe am 20.12.: neun von zehn grün, der rote
-   Fehler (Timer im Compositor) ist behoben. Zehn grüne in Folge fehlen noch; erst fahren, wenn 3 fertig
-   ist, sonst zählt die Reihe nicht für den Stand der Abnahme.
-2. **Voller Lauf der CI nach dem nächsten Push** (`gh workflow run ci.yml`): Am 20.12. waren `self`,
-   `pictures` und `base` rot, alle drei Ursachen sind behoben, aber auf den Runnern noch nicht belegt.
-3. **Rest von 7b:** Leistenmenüs (`menu bar menus:` hat keine Namen) und Fensterknöpfe nach Namen; Rot sagt
-   immer „Beize“ oder „Testsystem“; Fristen an einer Stelle; `sleep` in Gastbefehlen und Schritte vor
-   `&&` oder einer Pipe erfasst noch keine Regel; ein Versuch mit fester Zeitgrenze, ob die VM die echte
-   Grafikkarte nutzen kann (`/dev/dri/renderD128` in WSL), sonst bleibt der Prozessor, begründet.
-   Das Gate soll unter 250 s bleiben.
-4. **Offener Fehler:** Die Lautstärke-Anzeige bleibt selten aus (STATUS, „Offen“). Beim nächsten Rot
-   zuerst die Zeilen `sound routes:` lesen.
-5. **Upstream-Patches** (`docs/upstream.md`). Befunde eines Review-Agenten, jeder erst am Quelltext prüfen:
-   - BlueZ 0005 (sdpd): fertig, nur Wortlaut.
-   - Kernel 0006: die andere Reihenfolge (Abbruch fertig, dann Connection Complete, `conn` schon weg) lässt
-     die Verbindung weiter stehen; nur trennen bei `conn->abort_reason` und gültigem Handle; dieselbe Regel
-     für LE und SCO bauen oder begründen; `Fixes: 16e3b6429159`; neu aus bluetooth-next; Tests in mgmt-tester.
-   - BlueZ 0004 (Emulator): `match_acl_remote()` trifft auch LE-Verbindungen; `bool bredr` in
-     `struct btdev_conn`; Beschreibung und Spec-Stelle (Vol 1 Part F 2.11) berichtigen; Tests.
-   - iwd 0004: braucht noch den Review-Agenten. In allen Patches der volle Name des Besitzers.
-6. **21 Issues** einzeln: beheben, begründet schließen oder einer Stufe zuordnen. Anfangen mit #10, #39, #41
-   (Eigenheiten der VM), #4, #5, #22; #12, #13, #20, #21 gehören zu Upstream; die übrigen stehen in STATUS.
+**Gekürzt mit dem Besitzer am 20.12.:** Das Testsystem reicht, um damit weiterzubauen. Übrig ist nur die
+Abnahme; alles andere steht in `docs/STATUS.md` („Später am Testsystem“) und hält Beize nicht auf.
+
+1. **Zehn Gates in Folge** (`./bz gate --times 10`). Zweite Reihe am 20.12. auf `0194fde`: neun von zehn
+   grün, acht in Folge; rot war `desktop` („the still desktop woke“): Die Uhr wurde zwischen dem Zählen und
+   der Marke im Journal gestellt. Behoben.
+2. **Voller Lauf der CI** (`gh workflow run ci.yml`). Auf `0194fde` waren `self` (Zeitbudget des Starts,
+   obwohl die Gegenprobe zwei VMs zugleich startet) und `base` (mirrors.kernel.org nicht erreichbar) rot,
+   beides behoben, aber auf den Runnern noch nicht belegt. `pictures` ist grün.
+3. Die Abnahme unten.
 
 ## Abnahme
 

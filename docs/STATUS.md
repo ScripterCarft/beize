@@ -57,7 +57,9 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
    5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd, Greeter-Manager vorab,
       GPU früher (nutzbar erst nach 8,7 s); der Greeter wartet auch auf eine zweite, langsame GPU.
       Danach Messbau und die Checkliste aus ADR 0036 gegen den Code.
-2. **Updates übers Internet** (C4, #15): Anforderungen in ADR 0020, „Noch zu bauen“. Danach eine
+2. **Updates übers Internet** (C4, #15): vor den Apps (Besitzer 20.12.: „die nerven immer sonst“).
+   Anforderungen in ADR 0020, „Noch zu bauen“; dazu: Sie nerven nicht. Laden und Vorbereiten im
+   Hintergrund, kein erzwungener Neustart, kein Fenster, das unterbricht, kein Wartebildschirm. Danach eine
    unabhängige Prüfung (Code und Oberfläche getrennt) und ein schlankeres Image (Größe je Paket).
 3. **Große Schlussprüfung** (Besitzer 19.12.), erst wenn 1 und 2 stehen: Bericht an ihn (was ist messbar
    besser, welche Nachteile), dann Agenten über ganz Beize: Dokumente und ADRs gegen den Code,
@@ -151,9 +153,26 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   im Log: nach zehn Läufen nach Modell ordnen, dann das Budget begründen.
 - **Seltenes, nur verfolgen, wenn es wiederkommt** (das Log bleibt in `build/work/logs/failed`): der
   Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.).
-- **Rettungsplan, noch zu tun** (Auftrag `docs/tempo-auftrag.md`, wird nach der Abnahme gelöscht):
-  - Review der Patches Kernel 0006, BlueZ 0004 und 0005 (`docs/upstream.md`).
-  - Danach Abnahme: zehn Gates nacheinander, ein frischer Agent baut Fehler ein und sucht Fallen.
+- **Rettungsplan, noch zu tun** (Auftrag `docs/tempo-auftrag.md`, wird nach der Abnahme gelöscht): nur die
+  Abnahme: zehn Gates nacheinander, ein frischer Agent baut Fehler ein und sucht Fallen.
+- **Später am Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf). Bis dahin wird am
+  Testsystem nur geändert, was einen Fehler verdeckt oder falsch Alarm schlägt:
+  - Leistenmenüs (`menu bar menus:` hat keine Namen) und Fensterknöpfe nach Namen; Rot sagt immer „Beize“
+    oder „Testsystem“; Fristen an einer Stelle; eine Regel für `sleep` in Gastbefehlen und für Schritte
+    vor `&&` oder einer Pipe. Am besten, wenn die Stellen ohnehin angefasst werden.
+  - Echte Grafikkarte in der VM: In WSL ist `renderD128` nur ein Ersatzgerät (`faux_driver`), und dem QEMU
+    des Buildroots fehlen die GL-Module. Es bleibt beim Prozessor.
+  - Upstream-Patches, Befunde eines Review-Agenten, jeder erst am Quelltext zu prüfen (`docs/upstream.md`):
+    - BlueZ 0005 (sdpd): fertig, nur Wortlaut.
+    - Kernel 0006: die andere Reihenfolge (Abbruch fertig, dann Connection Complete, `conn` schon weg)
+      lässt die Verbindung weiter stehen; nur trennen bei `conn->abort_reason` und gültigem Handle;
+      dieselbe Regel für LE und SCO bauen oder begründen; `Fixes: 16e3b6429159`; neu aus bluetooth-next;
+      Tests in mgmt-tester.
+    - BlueZ 0004 (Emulator): `match_acl_remote()` trifft auch LE-Verbindungen; `bool bredr` in
+      `struct btdev_conn`; Beschreibung und Spec-Stelle (Vol 1 Part F 2.11) berichtigen; Tests.
+    - iwd 0004: braucht noch den Review-Agenten. In allen Patches der volle Name des Besitzers.
+  - 21 Issues einzeln: beheben, begründet schließen oder einer Stufe zuordnen. Anfangen mit #10, #39, #41
+    (Eigenheiten der VM), #4, #5, #22; #12, #13, #20, #21 gehören zu Upstream.
 - **Anmeldung, mit 1.3:** `beize-login` ruft systemd und logind synchron auf (bis 25 s je Aufruf); der
   Greeter braucht eine Grenze, falls ein PAM-Modul hängt (`pam.rs` `next`; ein Dienst je Gespräch,
   mehr hängt nicht daran).
@@ -164,7 +183,7 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - **Upstream senden:** Stand je Patch und Bericht in `docs/upstream.md`.
 - **Messbau** am PC, wenn er ansteht (oben). **Windows:** `nvlddmkm` 153 nach Messbauten zählen
   (`docs/hardware.md`); 0 seit 30.10. 22:23.
-- **Entscheiden:** Architektur 5 (Schlüsselbund, 1.1), Zeitpunkt für Apps installieren (C3).
+- **Entscheiden:** Architektur 5 (Schlüsselbund, 1.1).
 - Bilder, die ihm gefallen, in `D:\beize-ref\` sammeln.
 
 ## Entscheidungen, die nur hier stehen
@@ -173,7 +192,9 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   die der Nutzer selbst beherrscht und deren Bedienung man sieht. Stille, kleine, örtliche Helfer wie
   Code-Vervollständigung sind gut, KI-Agenten im Terminal auch. Nichts, was gegen den Nutzer arbeitet:
   keine Werbung, keine Popups (Vorbild Brave, nicht Chrome).
-- Maßstab für alles (19.12.): sauber, modern, schnell, effizient, wenige Fehlerquellen, ausgewogen.
+- Maßstab für alles (19.12.): sauber, modern, schnell, effizient, wenige Fehlerquellen, ausgewogen. Für den
+  Endnutzer muss es sich immens schnell und fortschrittlich anfühlen (20.12.). Erst Beize einsatzbereit
+  machen, dann gesammelt die Fehler; sofort nur, was Daten, Sicherheit oder die Arbeit trifft.
 - Menüleiste über Vollbild darf dunkel satter/hell blasser wirken; fremde App-Symbole behalten ihre
   Form; Apples Icons und „macOS-Look“-Sets tabu (VISION); Kontrollzentrum-Pille grau 34 %, Menüleiste
   weiß 12 %, Menü-Glas 80 %; Animationswerte von 0.5.131, Alt+Tab-Ring 0,1 s, Schließen 0,2 s.
