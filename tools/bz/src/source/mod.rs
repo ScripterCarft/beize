@@ -527,7 +527,30 @@ fn resolve_submodule_url(base: &str, url: &str) -> String {
     format!("{base}/{rest}")
 }
 
+/// Where a file is fetched from, in order: GNU's own server too, should the
+/// mirror not answer (the CI, 20.12.). Whoever sends it, its checksum and
+/// signature are the recipe's.
+fn servers(url: &str) -> Vec<String> {
+    let mut servers = vec![url.to_owned()];
+    if let Some(path) = url.strip_prefix("https://mirrors.kernel.org/gnu/") {
+        servers.push(format!("https://ftp.gnu.org/gnu/{path}"));
+    }
+    servers
+}
+
 fn download(url: &str, dest: &Path) -> Result<()> {
+    let servers = servers(url);
+    let (last, before) = servers.split_last().context("no server")?;
+    for server in before {
+        match download_from(server, dest) {
+            Ok(()) => return Ok(()),
+            Err(e) => eprintln!("  {e:#}; trying the next server"),
+        }
+    }
+    download_from(last, dest)
+}
+
+fn download_from(url: &str, dest: &Path) -> Result<()> {
     util::step(&format!("Fetching {url}"));
     let partial = with_suffix(dest, "partial");
     util::run(
@@ -616,6 +639,18 @@ mod tests {
 
     fn raw(text: &str) -> RawSource {
         toml::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn gnu_has_a_second_server() {
+        assert_eq!(
+            servers("https://mirrors.kernel.org/gnu/sed/sed-4.9.tar.xz"),
+            [
+                "https://mirrors.kernel.org/gnu/sed/sed-4.9.tar.xz",
+                "https://ftp.gnu.org/gnu/sed/sed-4.9.tar.xz"
+            ]
+        );
+        assert_eq!(servers("https://x/y.tar.xz"), ["https://x/y.tar.xz"]);
     }
 
     #[test]
