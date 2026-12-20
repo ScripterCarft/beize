@@ -114,32 +114,6 @@ mod tests {
         );
     }
 
-    /// A scenario that knows by heart how often something happened before it
-    /// breaks with every step added in front of it.
-    #[test]
-    fn no_wait_knows_a_number_by_heart() {
-        let found = smoke_lines_that(|line| {
-            [
-                "wait_for_shell_count(",
-                "wait_for_compositor_count(",
-                "wait_for_said(",
-            ]
-            .iter()
-            .any(|wait| line.contains(wait))
-                && line
-                    .trim_end()
-                    .trim_end_matches([';', '?', ')'])
-                    .rsplit(", ")
-                    .next()
-                    .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
-        });
-        assert!(
-            found.is_empty(),
-            "`until_shell_says` and its like count by themselves; for a line said at all there \
-             is `wait_for_shell_line`: {found:#?}"
-        );
-    }
-
     #[test]
     fn every_pause_has_its_reason() {
         let found = smoke_lines_that(|line| {

@@ -10,8 +10,8 @@ use anyhow::{Context, Result, bail, ensure};
 use std::path::Path;
 
 use super::desktop::{
-    BAR_MARGIN, DOCK_ZONE, MENU_BAR, bar_buttons, until_compositor_says, until_shell_says,
-    wait_for_menu,
+    BAR_MARGIN, DOCK_ZONE, MENU_BAR, bar_buttons, session_mark, until_compositor_says,
+    until_shell_says,
 };
 use super::pause;
 use crate::vm::console::{click, keys};
@@ -197,30 +197,15 @@ const COMPOSITOR_SAID: &str = "journalctl --user -b -u beize-compositor.service 
 /// Does `act`, which opens a menu or moves one, and waits until the
 /// compositor shows it and its app said its rows.
 pub(super) fn menu(shell: &Shell, act: impl FnOnce() -> Result<()>) -> Result<OpenMenu> {
-    let lines = shell.capture(&format!(
-        "echo BEIZE-MENUS-$({COMPOSITOR_SAID} | grep -c '^menu shown at '); \
-         echo BEIZE-ROWS-$({SESSION_SAID} | grep -c '^menu rows: ')"
-    ))?;
-    let count = |start: &str| -> Result<usize> {
-        lines
-            .iter()
-            .find_map(|l| l.strip_prefix(start)?.parse().ok())
-            .with_context(|| format!("could not count the menus: {lines:?}"))
-    };
-    let (shown, said) = (count("BEIZE-MENUS-")?, count("BEIZE-ROWS-")?);
-    act()?;
-    wait_for_menu(shell, shown + 1)?;
+    let rows = session_mark(shell, "menu rows: .*")?;
+    until_compositor_says(shell, "menu shown at .*", act)?;
     // Two programs say the two lines: the rows may come after the place.
+    rows.again()
+        .context("a menu showed, but its app did not say its rows")?;
     let lines = shell.capture(&format!(
-        "for i in $(seq 300); do [ $({SESSION_SAID} | grep -c '^menu rows: ') -gt {said} ] \
-         && break; sleep 0.2; [ $i -lt 300 ] || echo BEIZE-NOT-SAID; done; \
-         {SESSION_SAID} | grep '^menu rows: ' | tail -n 1; \
+        "{SESSION_SAID} | grep '^menu rows: ' | tail -n 1; \
          {COMPOSITOR_SAID} | grep '^menu shown at ' | tail -n 1"
     ))?;
-    ensure!(
-        !lines.iter().any(|l| l == "BEIZE-NOT-SAID"),
-        "a menu showed, but its app did not say its rows; the last it said: {lines:?}"
-    );
     let line = |start: &str| lines.iter().find_map(|l| l.strip_prefix(start));
     let at = line("menu shown at ")
         .and_then(point)

@@ -221,8 +221,8 @@ pub(super) fn app_menus(
         .capture("journalctl --user -b -u beize-shell.service -o cat | grep '^menu bar menus: '")?;
     let before = said(before);
     let drawn = "ready: menu bar and dock drawn";
-    let ready = shell_count(shell, drawn)?;
-    let bars = compositor_count(shell, "panel shown menu-bar .*")?;
+    let ready = shell_mark(shell, drawn)?;
+    let bar = compositor_mark(shell, "panel shown menu-bar .*")?;
     shell.capture("systemctl --user kill -s KILL beize-shell.service")?;
     let mut now = before;
     let deadline = Instant::now() + DEADLINE;
@@ -243,8 +243,8 @@ pub(super) fn app_menus(
     say!("  ok: a shell started anew showed the terminal's menus again");
     // Until the new bar's first picture the compositor shows the old
     // panels, which hear no click.
-    wait_for_shell_count(shell, drawn, ready + 1)?;
-    wait_for_compositor_count(shell, "panel shown menu-bar .*", bars + 1)?;
+    ready.again()?;
+    bar.again()?;
     system_menus(shell, machine, qmp, screen, places(5)?)
 }
 

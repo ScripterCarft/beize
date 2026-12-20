@@ -179,7 +179,7 @@ fn closing(shell: &Shell) -> Result<()> {
 /// Starts the test client in the unit `unit`, in the compositor's frame,
 /// and waits until its window opened: where its content lies.
 fn opened_window(shell: &Shell, unit: &str) -> Result<Window> {
-    let before = compositor_count(shell, "animation: beize-testclient opened")?;
+    let opened = compositor_mark(shell, "animation: beize-testclient opened")?;
     let (status, lines) = shell.attempt(&format!(
         "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient --server-side"
     ))?;
@@ -187,7 +187,7 @@ fn opened_window(shell: &Shell, unit: &str) -> Result<Window> {
         status == 0,
         "could not start the test client (exit status {status}): {lines:?}"
     );
-    wait_for_compositor_count(shell, "animation: beize-testclient opened", before + 1)?;
+    opened.again()?;
     last_placed(shell, "beize-testclient")
 }
 
@@ -379,9 +379,9 @@ fn ring_while_switching(shell: &Shell, qmp: &Path) -> Result<()> {
     })?;
     let rests = shell_count(shell, "switcher: ring rests")?;
     until_shell_says(shell, "switcher: ring moves", tab)?;
-    let chose = compositor_count(shell, "switcher chose beize-testclient")?;
-    hold(qmp, "alt", false)?;
-    wait_for_compositor_count(shell, "switcher chose beize-testclient", chose + 1)?;
+    until_compositor_says(shell, "switcher chose beize-testclient", || {
+        hold(qmp, "alt", false)
+    })?;
     ensure!(
         shell_count(shell, "switcher: ring rests")? == rests,
         "the ring rested before Alt let go chose: the check did not run while it moved"

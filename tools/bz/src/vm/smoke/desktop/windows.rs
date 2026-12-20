@@ -14,31 +14,23 @@ pub(super) fn switcher(
     qmp: &Path,
     screen: (usize, usize),
 ) -> Result<()> {
-    let compositor_count = |line: &str| -> Result<usize> {
-        let lines = shell.capture(&format!(
-            "journalctl --user -b -u beize-compositor.service -o cat | grep -c -x '{line}' \
-             | sed 's/^/BEIZE-COUNT /'"
-        ))?;
-        Ok(lines
-            .iter()
-            .find_map(|l| l.strip_prefix("BEIZE-COUNT ")?.trim().parse().ok())
-            .unwrap_or(0))
-    };
     let chose = |app: &str| format!("switcher chose {app}");
     let tap = |app: &str| -> Result<()> {
-        let before = compositor_count(&chose(app))?;
-        keys(qmp, &["alt+tab"])?;
-        wait_for_said(shell, &chose(app), before + 1)
+        until_compositor_says(shell, &chose(app), || keys(qmp, &["alt+tab"]))
     };
+    let show = || {
+        until_compositor_says(shell, "switcher shown", || {
+            hold(qmp, "alt", true)?;
+            keys(qmp, &["tab"])
+        })
+    };
+    let let_go = || hold(qmp, "alt", false);
     tap("beize-terminal")?;
     tap("beize-testclient")?;
     say!("  ok: Alt+Tab went to the window used before, and again back");
 
     // Held: shown, the client's picture in the first tile.
-    let shown = compositor_count("switcher shown")?;
-    hold(qmp, "alt", true)?;
-    keys(qmp, &["tab"])?;
-    wait_for_said(shell, "switcher shown", shown + 1)?;
+    show()?;
     let line = wait_for_shell_line(shell, |l| l.starts_with("switcher: "))?;
     // "switcher: WxH with N windows, the first picture at Some((x, y, w, h))"
     let numbers: Vec<f64> = line
@@ -80,61 +72,49 @@ pub(super) fn switcher(
     })?;
     self::screen(machine, "switcher-open")?.write_png(&machine.screens.join("switcher.png"))?;
     // Escape: nothing chosen, nothing raised.
-    let chosen = compositor_count(&chose("beize-terminal"))?;
-    keys(qmp, &["esc"])?;
-    wait_for_said(shell, "switcher hidden", shown + 1)?;
-    hold(qmp, "alt", false)?;
+    let chosen = compositor_count(shell, &chose("beize-terminal"))?;
+    until_compositor_says(shell, "switcher hidden", || keys(qmp, &["esc"]))?;
+    let_go()?;
     pause::nothing_happens(Duration::from_millis(300));
     ensure!(
-        compositor_count(&chose("beize-terminal"))? == chosen,
+        compositor_count(shell, &chose("beize-terminal"))? == chosen,
         "Escape chose a window"
     );
     // A window that opens while it shows joins it; the selection stays: Alt let
     // go chooses the terminal it was on, not the new client.
-    let shown = compositor_count("switcher shown")?;
-    let gained = "switcher gained beize-testclient";
-    let joined = compositor_count(gained)?;
-    let chosen = compositor_count(&chose("beize-terminal"))?;
-    hold(qmp, "alt", true)?;
-    keys(qmp, &["tab"])?;
-    wait_for_said(shell, "switcher shown", shown + 1)?;
-    shell.capture(
-        "systemd-run --user --unit=beize-switcher-late -p SyslogIdentifier=beize-switcher-late /run/t/beize-testclient",
-    )?;
-    wait_for_said(shell, gained, joined + 1)?;
+    show()?;
+    until_compositor_says(shell, "switcher gained beize-testclient", || {
+        shell.capture(
+            "systemd-run --user --unit=beize-switcher-late -p SyslogIdentifier=beize-switcher-late /run/t/beize-testclient",
+        )
+    })?;
     wait_for_shell_line(shell, |l| {
         l.starts_with("switcher: ") && l.contains(" with 4 windows")
     })?;
     self::screen(machine, "switcher-joined")?
         .write_png(&machine.screens.join("switcher-joined.png"))?;
-    hold(qmp, "alt", false)?;
-    wait_for_said(shell, &chose("beize-terminal"), chosen + 1)?;
-    let gone = compositor_count("destroyed beize-testclient")?;
-    shell.capture("systemctl --user stop beize-switcher-late || true")?;
-    wait_for_said(shell, "destroyed beize-testclient", gone + 1)?;
+    until_compositor_says(shell, &chose("beize-terminal"), let_go)?;
+    until_compositor_says(shell, "destroyed beize-testclient", || {
+        shell.capture("systemctl --user stop beize-switcher-late || true")
+    })?;
     tap("beize-testclient")?;
     // Tab, Tab, Shift+Tab: on the second window; Alt let go chooses it.
-    let chosen = compositor_count(&chose("beize-terminal"))?;
-    hold(qmp, "alt", true)?;
-    keys(qmp, &["tab", "tab", "shift+tab"])?;
-    hold(qmp, "alt", false)?;
-    wait_for_said(shell, &chose("beize-terminal"), chosen + 1)?;
+    until_compositor_says(shell, &chose("beize-terminal"), || {
+        hold(qmp, "alt", true)?;
+        keys(qmp, &["tab", "tab", "shift+tab"])?;
+        let_go()
+    })?;
     tap("beize-testclient")?;
     // A click on the last tile chooses its terminal: once the shell's
     // switcher is on the screen (its first picture), not when the compositor
     // asked for it.
-    let shown = compositor_count("switcher shown")?;
-    let pictures = compositor_count("panel shown switcher .*")?;
-    hold(qmp, "alt", true)?;
-    keys(qmp, &["tab"])?;
-    wait_for_said(shell, "switcher shown", shown + 1)?;
-    wait_for_said(shell, "panel shown switcher .*", pictures + 1)?;
+    until_compositor_says(shell, "panel shown switcher .*", show)?;
     let step = picture.2 + 16 + 10;
     let tile = (i32::try_from(cx + 2 * step)?, i32::try_from(cy)?);
-    let chosen = compositor_count(&chose("beize-terminal"))?;
-    click(qmp, screen, tile, 1)?;
-    wait_for_said(shell, &chose("beize-terminal"), chosen + 1)?;
-    hold(qmp, "alt", false)?;
+    until_compositor_says(shell, &chose("beize-terminal"), || {
+        click(qmp, screen, tile, 1)
+    })?;
+    let_go()?;
     park(qmp, screen)?;
     tap("beize-testclient")?;
     say!(
@@ -473,11 +453,7 @@ pub(super) fn fullscreen(
     wait_for_shell_line(shell, |l| l == "menu bar on a Light background")?;
     // Super+R over it: the menu, then the pointer far from the bar: both stay
     // until the menu closes.
-    let opened = shell_count(shell, "BeizeMenu open")?;
-    let menus = menus_shown(shell)?;
-    keys(qmp, &["meta_l+r"])?;
-    wait_for_shell_count(shell, "BeizeMenu open", opened + 1)?;
-    wait_for_menu(shell, menus + 1)?;
+    shell_menu(shell, "BeizeMenu open", || keys(qmp, &["meta_l+r"]))?;
     drag(qmp, screen, to((middle.0, 0))?, to(middle)?, false)?;
     pause::nothing_happens(Duration::from_millis(300));
     let stays = self::screen(machine, "fullscreen-menu-stays")?;
@@ -485,9 +461,7 @@ pub(super) fn fullscreen(
         !same(stays.pixel(bar_at.0, bar_at.1), QUADRANTS[1]),
         "the menu bar went with the pointer while its menu was open over the fullscreen window"
     );
-    let closed = shell_count(shell, "BeizeMenu closed")?;
-    keys(qmp, &["meta_l+r"])?;
-    wait_for_shell_count(shell, "BeizeMenu closed", closed + 1)?;
+    until_shell_says(shell, "BeizeMenu closed", || keys(qmp, &["meta_l+r"]))?;
     wait_until_screen(machine, "fullscreen-menu-gone", |shown| {
         ensure!(
             same(shown.pixel(bar_at.0, bar_at.1), QUADRANTS[1]),
@@ -749,9 +723,9 @@ pub(super) fn hidden_window(shell: &Shell, qmp: &Path) -> Result<()> {
          && break; sleep 0.2; [ $i -lt 300 ]; done"
     ))?;
     // Super+Up goes to the window Alt+Tab chose, once it chose.
-    let chose = super::compositor_count(shell, "switcher chose beize-terminal")?;
-    keys(qmp, &["alt+tab"])?;
-    super::wait_for_compositor_count(shell, "switcher chose beize-terminal", chose + 1)?;
+    until_compositor_says(shell, "switcher chose beize-terminal", || {
+        keys(qmp, &["alt+tab"])
+    })?;
     keys(qmp, &["meta_l+up"])?;
     // It ends by itself once it waits as a hidden window does.
     let (_, lines) = shell.attempt(&format!(

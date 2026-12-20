@@ -442,9 +442,8 @@ pub(super) use self::glass::{BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE
 pub(super) use self::menus::bar_buttons;
 pub(super) use self::start::{greeter_broken, greeter_start, greeter_waits};
 pub(super) use self::wait::{
-    compositor_count, shell_count, until_compositor_says, until_shell_says,
-    wait_for_compositor_count, wait_for_compositor_line, wait_for_control_center_grown,
-    wait_for_menu, wait_for_shell_count, wait_for_shell_line,
+    compositor_count, compositor_mark, session_mark, shell_count, shell_mark,
+    until_compositor_says, until_shell_says, wait_for_compositor_line, wait_for_shell_line,
 };
 
 /// A desktop's machine: the test medium, and a pointer that lands on the
@@ -695,7 +694,7 @@ pub(super) fn desktop(
 
     // M maximizes it: it fills the screen below the menu bar; again, and it
     // is back in its place and size.
-    let moves = compositor_count(&shell, MOVED)?;
+    let at_rest = compositor_mark(&shell, MOVED)?;
     keys(&qmp, &["m"])?;
     wait_for_pattern(
         &shell,
@@ -707,7 +706,7 @@ pub(super) fn desktop(
     // Maximized and at rest, its corners are the screen's: square. Its
     // content is in place a little before its frame rests (it is not
     // stretched), the frame still round.
-    wait_for_compositor_count(&shell, MOVED, moves + 1)?;
+    at_rest.again()?;
     let maximized = image::screen(&machine, "maximized-rest")?;
     ensure!(
         maximized.pixel(0, MENU_BAR) == QUADRANTS[0],
@@ -923,13 +922,13 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
     wait_for_compositor_line(&shell, "cursor text: 1 frame at 24 px")?;
     // With no terminal left, the dock's first tile starts one.
     const GONE: &str = "destroyed beize-terminal";
-    let gone = compositor_count(&shell, GONE)? + terminals(&shell)?.len();
+    let (gone, open) = (compositor_mark(&shell, GONE)?, terminals(&shell)?.len());
     let lines = shell.capture("systemctl --user stop 'app-beize\\x2dterminal@*'")?;
     ensure!(
         terminals(&shell)?.is_empty(),
         "the terminals did not stop: {lines:?}"
     );
-    wait_for_compositor_count(&shell, GONE, gone)?;
+    gone.times(open)?;
     let body = arrow_body(&machine, &qmp, screen, over, "closed-pointer")?;
     ensure!(
         body >= ARROW_SHOWS,

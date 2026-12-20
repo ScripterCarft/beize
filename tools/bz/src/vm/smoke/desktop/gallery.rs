@@ -178,10 +178,10 @@ fn pictures(
         // shell's `hud`): caught while it stays, not after `SETTLE`.
         for look in ["light", "dark"] {
             set_dark(&shell, &qmp, screen, look == "dark")?;
-            let shown = shell_count(&shell, "level display: Volume shown")?;
-            let gone = shell_count(&shell, "level display gone")?;
-            keys(&qmp, &["volumedown"])?;
-            wait_for_shell_count(&shell, "level display: Volume shown", shown + 1)?;
+            let gone = shell_mark(&shell, "level display gone")?;
+            until_shell_says(&shell, "level display: Volume shown", || {
+                keys(&qmp, &["volumedown"])
+            })?;
             pause::on_purpose(LEVEL_SHOWS, "a picture, taken before the level goes");
             self::screen(&machine, "gallery")?
                 .write_png(&dir.join(format!("control-center-level-{look}.png")))?;
@@ -195,7 +195,7 @@ fn pictures(
                 .write_png(&dir.join(format!("control-center-level-hover-{look}.png")))?;
             taken += 1;
             park(&qmp, screen)?;
-            wait_for_shell_count(&shell, "level display gone", gone + 1)?;
+            gone.again()?;
         }
         shell.stop()?;
         remove_screens(&machine.screens)?;
@@ -280,9 +280,9 @@ fn pictures(
             i32::try_from(x + CLOSE_X + CIRCLE_STEP)?,
             i32::try_from(y + TITLE_BAR / 2)?,
         );
-        let minimized = compositor_count(&shell, "minimized beize-terminal")?;
-        click(&qmp, screen, minimize, 1)?;
-        wait_for_compositor_count(&shell, "minimized beize-terminal", minimized + 1)?;
+        until_compositor_says(&shell, "minimized beize-terminal", || {
+            click(&qmp, screen, minimize, 1)
+        })?;
         park(&qmp, screen)?;
         shot(&format!("11-minimized-{look}"))?;
         shell_menu(&shell, "DockMenu open", || right_click(&qmp, screen, tile))?;
@@ -291,11 +291,11 @@ fn pictures(
         // Back by Alt+Tab: it starts on the minimized window, the only
         // one not active (a click on the tile would not, while the other
         // shows: the gap the plan's B4 closes).
-        let back = compositor_count(&shell, "brought back beize-terminal")?;
-        hold(&qmp, "alt", true)?;
-        keys(&qmp, &["tab"])?;
-        hold(&qmp, "alt", false)?;
-        wait_for_compositor_count(&shell, "brought back beize-terminal", back + 1)?;
+        until_compositor_says(&shell, "brought back beize-terminal", || {
+            hold(&qmp, "alt", true)?;
+            keys(&qmp, &["tab"])?;
+            hold(&qmp, "alt", false)
+        })?;
         park(&qmp, screen)?;
     }
     // Three apps in the dock, their windows over the terminals, below the
@@ -332,11 +332,10 @@ fn open(
     at: (i32, i32),
     opened: &str,
 ) -> Result<()> {
-    let before = shell_count(shell, opened)?;
-    click(qmp, screen, at, 1)?;
-    wait_for_shell_count(shell, opened, before + 1)?;
     if opened == "ControlCenter open" {
-        wait_for_control_center_grown(shell, before + 1)?;
+        open_control_center(shell, qmp, screen)?;
+    } else {
+        until_shell_says(shell, opened, || click(qmp, screen, at, 1))?;
     }
     park(qmp, screen)
 }
@@ -370,10 +369,8 @@ fn failing(
     const NETWORKD: &str = "systemd-networkd.socket systemd-networkd-varlink.socket \
          systemd-networkd-varlink-metrics.socket systemd-networkd-resolve-hook.socket";
     const BOTH: &str = "not responding: sound, network";
-    let (failing, answering) = (
-        shell_count(shell, BOTH)?,
-        shell_count(shell, "not responding: none")?,
-    );
+    let failing = shell_mark(shell, BOTH)?;
+    let answering = shell_mark(shell, "not responding: none")?;
     let (status, lines) = shell.attempt(&format!(
         "systemctl --user stop pipewire-pulse.socket pipewire-pulse.service && \
          run0 sh -c 'systemctl stop {NETWORKD} systemd-networkd.service \
@@ -384,7 +381,7 @@ fn failing(
         status == 0,
         "could not stop the sound server and networkd: {lines:?}"
     );
-    wait_for_shell_count(shell, BOTH, failing + 1)?;
+    failing.again()?;
     for look in ["light", "dark"] {
         set_dark(shell, qmp, screen, look == "dark")?;
         let (_, centre) = bar_buttons(shell)?;
@@ -393,10 +390,10 @@ fn failing(
         // Resting on the tile: after a second the line scrolls; caught on
         // its way, `SETTLE` later.
         let scrolls = "control center: the line of Network scrolls";
-        let before = shell_count(shell, scrolls)?;
         let network = control(shell, screen, "network")?;
-        drag(qmp, screen, network, network, false)?;
-        wait_for_shell_count(shell, scrolls, before + 1)?;
+        until_shell_says(shell, scrolls, || {
+            drag(qmp, screen, network, network, false)
+        })?;
         shot(&format!("control-center-failing-scrolled-{look}"))?;
         park(qmp, screen)?;
         close(shell, qmp, "ControlCenter closed")?;
@@ -411,7 +408,7 @@ fn failing(
     // Opening asks at once, not after the pause grown meanwhile.
     let (_, centre) = bar_buttons(shell)?;
     open(shell, qmp, screen, centre, "ControlCenter open")?;
-    wait_for_shell_count(shell, "not responding: none", answering + 1)?;
+    answering.again()?;
     close(shell, qmp, "ControlCenter closed")?;
     Ok(())
 }
@@ -488,9 +485,10 @@ fn bluetooth(
     let list = |shell: &Shell| -> Result<()> {
         let (_, centre) = bar_buttons(shell)?;
         open(shell, qmp, screen, centre, "ControlCenter open")?;
-        let opened = shell_count(shell, "control center: module Devices")?;
-        click(qmp, screen, control(shell, screen, "bluetooth")?, 1)?;
-        wait_for_shell_count(shell, "control center: module Devices", opened + 1)?;
+        let tile = control(shell, screen, "bluetooth")?;
+        until_shell_says(shell, "control center: module Devices", || {
+            click(qmp, screen, tile, 1)
+        })?;
         park(qmp, screen)
     };
     for look in ["light", "dark"] {
@@ -577,9 +575,7 @@ fn set_dark(shell: &Shell, qmp: &Path, screen: (usize, usize), dark: bool) -> Re
     open(shell, qmp, screen, centre, "ControlCenter open")?;
     // The light/dark tile (as `menus`).
     let tile = control(shell, screen, "appearance")?;
-    let before = shell_count(shell, wanted)?;
-    click(qmp, screen, tile, 1)?;
-    wait_for_shell_count(shell, wanted, before + 1)?;
+    until_shell_says(shell, wanted, || click(qmp, screen, tile, 1))?;
     close(shell, qmp, "ControlCenter closed")
 }
 

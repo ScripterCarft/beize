@@ -58,8 +58,8 @@ use anyhow::{Context, Result, ensure};
 use super::controls::{close_control_center, control, open_control_center, rows, slider};
 use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
-    shell_count, until_compositor_says, until_shell_says, wait_for_compositor_count,
-    wait_for_compositor_line, wait_for_shell_count, wait_for_shell_line,
+    compositor_mark, shell_count, shell_mark, until_compositor_says, until_shell_says,
+    wait_for_compositor_line, wait_for_shell_line,
 };
 use super::pause;
 use super::{Installed, radio};
@@ -549,7 +549,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         shown == 0,
         "the level display showed {shown} times before the volume changed"
     );
-    let gone = shell_count(shell, "level display gone")?;
+    let gone = shell_mark(shell, "level display gone")?;
     // An app's change is the user's (PipeWire's `save`, ADR 0035 §5).
     let said = until_compositor_says(shell, "animation: fades in", || {
         until_shell_says(shell, "level display: Volume shown", || {
@@ -586,7 +586,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         server(shell)? == (50, false),
         "the volume key up should unmute and leave 8/16 (50 %): {said}"
     );
-    wait_for_shell_count(shell, "level display gone", gone + 1)?;
+    gone.again()?;
     say!(
         "  ok: the volume keys step by a sixteenth and mute, up unmutes, the level shown a \
          moment: {said}"
@@ -1002,7 +1002,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let done = shell_count(shell, DONE)?;
     let by_itself = shell_count(shell, BY_ITSELF)?;
     let met = shell_count_starting(shell, MET)?;
-    let dialogs = compositor_count(shell, "animation: dialog appeared")?;
+    let dialogs = compositor_mark(shell, "animation: dialog appeared")?;
     open_control_center(shell, qmp, SCREEN)?;
     let tile = control(shell, SCREEN, "bluetooth")?;
     let open_module = || {
@@ -1055,7 +1055,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
                 "paired anew, the device was not paired after {yes} answers"
             );
             if shell_count(shell, ASKED)? > asked + yes {
-                wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + yes + 1)?;
+                dialogs.times(yes + 1)?;
                 keys(qmp, &["ret"])?;
                 yes += 1;
             }

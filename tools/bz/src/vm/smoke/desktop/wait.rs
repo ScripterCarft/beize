@@ -64,7 +64,72 @@ const SESSION: &str = "";
 
 // Act and wait, as one: a scenario that counts by hand what was said before
 // it acts forgets it once, counts another unit than it waits for, or knows by
-// heart how often something happened before it.
+// heart how often something happened before it. So nothing out here takes a
+// number of times since the boot: what waits is private, and a scenario that
+// wants to count by hand does not build.
+
+/// What was said so far, to wait for it once more: for what comes between
+/// acting and waiting. If nothing does, `until_shell_says` and its like.
+#[must_use = "a mark waits for nothing by itself: `again`"]
+pub(in crate::vm::smoke) struct Mark<'a> {
+    shell: &'a Shell,
+    unit: &'static str,
+    line: String,
+    grep: String,
+    before: usize,
+}
+
+impl<'a> Mark<'a> {
+    fn set(shell: &'a Shell, unit: &'static str, line: &str, options: &str) -> Result<Self> {
+        let grep = format!("{options} -- {}", quoted(line));
+        Ok(Self {
+            shell,
+            unit,
+            line: line.to_owned(),
+            before: said(shell, unit, &grep)?,
+            grep,
+        })
+    }
+
+    /// Waits until it was said once more than when the mark was set.
+    pub(in crate::vm::smoke) fn again(&self) -> Result<()> {
+        self.times(1)
+    }
+
+    /// Waits until it was said `more` times more than when the mark was set.
+    pub(in crate::vm::smoke) fn times(&self, more: usize) -> Result<()> {
+        if wait_until_said(self.shell, self.unit, &self.grep, self.before + more)? {
+            return Ok(());
+        }
+        let who = match self.unit {
+            SHELL => "the shell",
+            COMPOSITOR => "the compositor",
+            _ => "the session",
+        };
+        bail!(
+            "{who} should have said {:?} {more} times from here on and said it {}; last it said: {}",
+            self.line,
+            said(self.shell, self.unit, &self.grep)?.saturating_sub(self.before),
+            last_words(self.shell, self.unit)?
+        )
+    }
+}
+
+/// A mark for a line of the shell.
+pub(in crate::vm::smoke) fn shell_mark<'a>(shell: &'a Shell, line: &str) -> Result<Mark<'a>> {
+    Mark::set(shell, SHELL, line, "-Fx")
+}
+
+/// A mark for a line (a pattern) of the compositor.
+pub(in crate::vm::smoke) fn compositor_mark<'a>(shell: &'a Shell, line: &str) -> Result<Mark<'a>> {
+    Mark::set(shell, COMPOSITOR, line, "-x")
+}
+
+/// A mark for a line (a pattern) of any program of the session, such as an
+/// app.
+pub(in crate::vm::smoke) fn session_mark<'a>(shell: &'a Shell, line: &str) -> Result<Mark<'a>> {
+    Mark::set(shell, SESSION, line, "-x")
+}
 
 /// Does `act` and waits until the shell says `line` once more than before.
 pub(in crate::vm::smoke) fn until_shell_says<T>(
@@ -72,9 +137,9 @@ pub(in crate::vm::smoke) fn until_shell_says<T>(
     line: &str,
     act: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    let before = shell_count(shell, line)?;
+    let mark = shell_mark(shell, line)?;
     let done = act()?;
-    wait_for_shell_count(shell, line, before + 1)?;
+    mark.again()?;
     Ok(done)
 }
 
@@ -84,9 +149,9 @@ pub(in crate::vm::smoke) fn until_compositor_says<T>(
     line: &str,
     act: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    let before = compositor_count(shell, line)?;
+    let mark = compositor_mark(shell, line)?;
     let done = act()?;
-    wait_for_compositor_count(shell, line, before + 1)?;
+    mark.again()?;
     Ok(done)
 }
 
@@ -97,45 +162,15 @@ pub(in crate::vm::smoke) fn until_session_says<T>(
     line: &str,
     act: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    let before = said(shell, SESSION, &format!("-x -- {}", quoted(line)))?;
+    let mark = session_mark(shell, line)?;
     let done = act()?;
-    wait_for_said(shell, line, before + 1)?;
+    mark.again()?;
     Ok(done)
-}
-
-/// Waits until the programs of the session said `line` (a pattern) `count`
-/// times this boot.
-pub(super) fn wait_for_said(shell: &Shell, line: &str, count: usize) -> Result<()> {
-    let grep = format!("-x -- {}", quoted(line));
-    let heard = wait_until_said(shell, SESSION, &grep, count)?;
-    ensure!(
-        heard,
-        "the session said {line:?} {} times, not {count}; last it said: {}",
-        said(shell, SESSION, &grep)?,
-        last_words(shell, SESSION)?
-    );
-    Ok(())
 }
 
 /// How often the shell said `line`.
 pub(in crate::vm::smoke) fn shell_count(shell: &Shell, line: &str) -> Result<usize> {
     said(shell, SHELL, &format!("-Fx -- {}", quoted(line)))
-}
-
-/// Waits until the shell said `line` at least `count` times in this boot.
-pub(in crate::vm::smoke) fn wait_for_shell_count(
-    shell: &Shell,
-    line: &str,
-    count: usize,
-) -> Result<()> {
-    let heard = wait_until_said(shell, SHELL, &format!("-Fx -- {}", quoted(line)), count)?;
-    ensure!(
-        heard,
-        "the shell said {line:?} {} times, not {count}; last it said: {}",
-        shell_count(shell, line)?,
-        last_words(shell, SHELL)?
-    );
-    Ok(())
 }
 
 /// Drags a window by its title bar from `from` to `to` and lets go once it
@@ -150,32 +185,16 @@ pub(super) fn drag_window(
     to: (i32, i32),
 ) -> Result<()> {
     const DRAGS: &str = "drag: .*";
-    let drags = compositor_count(shell, DRAGS)?;
-    button(qmp, screen, from, true)?;
-    drag(qmp, screen, from, to, false)?;
-    wait_for_compositor_count(shell, DRAGS, drags + 1)?;
+    until_compositor_says(shell, DRAGS, || {
+        button(qmp, screen, from, true)?;
+        drag(qmp, screen, from, to, false)
+    })?;
     button(qmp, screen, to, false)
 }
 
 /// How often the compositor said `line` (a pattern, as grep's) this boot.
 pub(in crate::vm::smoke) fn compositor_count(shell: &Shell, line: &str) -> Result<usize> {
     said(shell, COMPOSITOR, &format!("-x -- {}", quoted(line)))
-}
-
-/// Waits until the compositor said `line` `count` times this boot.
-pub(in crate::vm::smoke) fn wait_for_compositor_count(
-    shell: &Shell,
-    line: &str,
-    count: usize,
-) -> Result<()> {
-    let heard = wait_until_said(shell, COMPOSITOR, &format!("-x -- {}", quoted(line)), count)?;
-    ensure!(
-        heard,
-        "the compositor said {line:?} {} times, not {count}; last it said: {}",
-        compositor_count(shell, line)?,
-        last_words(shell, COMPOSITOR)?
-    );
-    Ok(())
 }
 
 /// The bytes the guest took from its PS/2 keyboard so far: the interrupts
@@ -217,19 +236,6 @@ pub(super) fn point((x, y): (usize, usize), (dx, dy): (i32, i32)) -> Result<(i32
 /// The pointer's position `at` moved by `(dx, dy)`.
 pub(super) fn by((x, y): (i32, i32), (dx, dy): (i32, i32)) -> (i32, i32) {
     (x + dx, y + dy)
-}
-
-/// How many menus the compositor has shown so far: a menu's first picture,
-/// or its first at a new place – from then on it takes the pointer
-/// (os/beize-compositor, `shell::committed`). Waiting for the next one
-/// replaces a pause that guessed when a menu is there (A3).
-pub(super) fn menus_shown(shell: &Shell) -> Result<usize> {
-    compositor_count(shell, "menu shown at .*")
-}
-
-/// Waits until the compositor has shown `n` menus in all.
-pub(in crate::vm::smoke) fn wait_for_menu(shell: &Shell, n: usize) -> Result<()> {
-    wait_for_compositor_count(shell, "menu shown at .*", n)
 }
 
 /// Waits until `count` terminals run, each with its shell; their units.
@@ -399,25 +405,6 @@ pub(super) fn wait_for_dock(
         );
         pause::look_again(Duration::from_millis(200));
     }
-}
-
-/// Waits until the `nth` control center of this boot has grown out of its
-/// button (ADR 0032 §5): what is measured on it is the control center at
-/// rest, not a frame of its growing, and a click on it lands: before it is
-/// on the screen, the click is beside it and closes it. Counted, so an earlier one's
-/// "appeared" never stands in for it.
-pub(in crate::vm::smoke) fn wait_for_control_center_grown(shell: &Shell, nth: usize) -> Result<()> {
-    let lines = shell.capture(&format!(
-        "for i in $(seq 300); do journalctl --user -b -u beize-compositor.service -o cat \
-         | awk -v n={nth} '/^animation: control center appears$/ {{ c++ }} \
-         c == n && /^animation: control center appeared$/ {{ print \"BEIZE-GROWN\"; exit }}' \
-         | grep -q BEIZE-GROWN && echo BEIZE-GROWN && break; sleep 0.2; [ $i -lt 300 ]; done"
-    ))?;
-    ensure!(
-        lines.iter().any(|l| l == "BEIZE-GROWN"),
-        "the control center did not end growing out of its button"
-    );
-    Ok(())
 }
 
 pub(in crate::vm::smoke) fn wait_for_compositor_line(shell: &Shell, line: &str) -> Result<String> {

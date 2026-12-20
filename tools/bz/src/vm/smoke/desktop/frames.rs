@@ -87,23 +87,24 @@ fn paced_pointer(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()
 /// either, until one switched back (until 19.12.).
 fn paced_in_background(shell: &Shell) -> Result<()> {
     const UNIT: &str = "beize-paced-window";
-    let paused = compositor_count(shell, "session paused")?;
     let active = compositor_count(shell, "session active")?;
-    let lines = shell.capture(
-        "sed 's/^tty/BEIZE-VT /' /sys/class/tty/tty0/active; run0 chvt 12 || echo BEIZE-NO-CHVT",
-    )?;
+    let lines = until_compositor_says(shell, "session paused", || {
+        shell.capture(
+            "sed 's/^tty/BEIZE-VT /' /sys/class/tty/tty0/active; run0 chvt 12 || echo BEIZE-NO-CHVT",
+        )
+    })?;
     let vt = lines
         .iter()
         .find_map(|l| l.strip_prefix("BEIZE-VT "))
         .with_context(|| format!("no VT of the desktop: {lines:?}"))?;
-    wait_for_compositor_count(shell, "session paused", paused + 1)?;
     shell.capture(&format!(
         "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --paced window"
     ))?;
     let said = paced_said(shell, UNIT)?;
     let still_away = compositor_count(shell, "session active")? == active;
-    shell.capture(&format!("run0 chvt {vt}"))?;
-    wait_for_compositor_count(shell, "session active", active + 1)?;
+    until_compositor_says(shell, "session active", || {
+        shell.capture(&format!("run0 chvt {vt}"))
+    })?;
     ensure!(
         still_away,
         "the desktop came back by itself while its app was to draw in the background"
