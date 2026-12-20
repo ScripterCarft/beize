@@ -24,7 +24,10 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-0. **Überblick** (Besitzer 20.12., eigener Chat gleich nach der Abnahme des Testsystems): einmal das Ganze
+**Der nächste Chat beginnt mit 1.2, dem Entwurf der Anmeldung** (Besitzer 20.12.): `docs/anmeldung-auftrag.md`.
+Er wartet nicht auf die Abnahme des Testsystems; die läuft nebenher, wenn der Besitzer den PC nicht braucht.
+
+0. **Überblick** (Besitzer 20.12., eigener Chat; nach dem Entwurf der Anmeldung): einmal das Ganze
    ansehen statt einzelner Fehler. Nur lesen und messen, nichts umbauen. Ergebnis, zusammen höchstens
    drei Seiten: eine Karte (Teile, Techniken, Sprachen, was doppelt oder angehängt ist), ein fester Weg
    für neue Funktionen von der Idee bis zur Hardware, und höchstens drei Umbauten mit Zielzahl, Risiko
@@ -40,7 +43,7 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
      Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
    - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
-   1. Architektur 5 mit dem Besitzer klären: das Passwort erreicht kein PAM-Sitzungsmodul
+   1. Vor dem Bau der Sperre Architektur 5 mit dem Besitzer klären: das Passwort erreicht kein PAM-Sitzungsmodul
       (Schlüsselbund für Brave, 1Password).
    2. Design-Agent für Greeter und Sperre, der Besitzer gibt frei. **Wünsche (17. und 19.12.):** Es
       fehlt Gewicht; eine echte Komposition statt „alles steht überall“. Oben die Leiste des Desktops,
@@ -154,9 +157,20 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - **Seltenes, nur verfolgen, wenn es wiederkommt** (das Log bleibt in `build/work/logs/failed`): der
   Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.).
 - **Rettungsplan, noch zu tun** (Auftrag `docs/tempo-auftrag.md`, wird nach der Abnahme gelöscht): nur die
-  Abnahme: zehn Gates nacheinander, ein frischer Agent baut Fehler ein und sucht Fallen.
+  Abnahme: zehn Gates nacheinander, ein frischer Agent baut Fehler ein und sucht Fallen. Stand 20.12. abends:
+  - Gates je neun von zehn auf `0194fde` und `ec70f5e`. Die Commits nach `0194fde` sind **nicht gepusht**
+    (den Besitzer fragen, 1Password), danach der volle Lauf der CI.
+  - Zweites Rot (`bluetooth`, zwei PCs, einmal in zwanzig): bluetoothd verwirft selten den Musikkanal und
+    schließt ihn dann zweimal („GLib: Invalid file descriptor.“, WirePlumber: „Could not find valid
+    non-headset profile“). Das doppelte Schließen ist in einem Patch behoben; seine Gegenprobe ist erst halb
+    belegt (ohne ihn rot; mit ihm wurde der Fall nicht erzwungen). Warum er verworfen wird, ist offen: Ein
+    zweiter Stream war vermutet, in 31 Kanälen mit 100 ms Verzögerung nicht eingetreten.
+  - **Ein Befehl, wenn der PC frei ist:** `~/scratch/bt-warnings/fertig.sh` (nicht löschen). Gegenprobe, bei
+    Erfolg Commit samt Doku, dann die zehn Gates, etwa 45 min; nichts läuft daneben. Es verlangt einen
+    sauberen Arbeitsbaum. Danach diesen Absatz kürzen.
 - **Später am Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf). Bis dahin wird am
-  Testsystem nur geändert, was einen Fehler verdeckt oder falsch Alarm schlägt:
+  Testsystem nur geändert, was einen Fehler verdeckt oder falsch Alarm schlägt. Zehnerreihen nur, wenn der
+  Besitzer den PC nicht braucht:
   - Leistenmenüs (`menu bar menus:` hat keine Namen) und Fensterknöpfe nach Namen; Rot sagt immer „Beize“
     oder „Testsystem“; Fristen an einer Stelle; eine Regel für `sleep` in Gastbefehlen und für Schritte
     vor `&&` oder einer Pipe. Am besten, wenn die Stellen ohnehin angefasst werden.
