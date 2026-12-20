@@ -325,9 +325,17 @@ impl Sound {
     /// WirePlumber restoring it, not a first level.
     pub fn take_wanted(&mut self) -> bool {
         let wanted = self.routes.take_wanted();
-        self.default()
+        if wanted.is_empty() {
+            return false;
+        }
+        let plays = self
+            .default()
             .and_then(|sink| sink.place)
-            .is_some_and(|place| wanted.contains(&place))
+            .is_some_and(|place| wanted.contains(&place));
+        if !plays {
+            info!("sound routes: changed by the user, but not the output that plays");
+        }
+        plays
     }
 
     /// The sound now, once it changed since the last asked: `Some(None)`

@@ -32,11 +32,18 @@ fn wait_until_said(shell: &Shell, unit: &str, grep: &str, count: usize) -> Resul
     // the next line it writes.
     let lines = shell.capture(&format!(
         "timeout {} grep -q -m {count} {grep} \
-         < <(exec journalctl --user -b -u {unit} -o cat --lines=all --follow); \
-         echo BEIZE-HEARD-$?",
+         < <(exec journalctl --user -b -u {unit} -o cat --lines=all --follow) \
+         && echo BEIZE-HEARD || echo BEIZE-NOT-HEARD",
         SCREEN_TIMEOUT.as_secs()
     ))?;
-    Ok(lines.iter().any(|l| l == "BEIZE-HEARD-0"))
+    Ok(lines.iter().any(|l| l == "BEIZE-HEARD"))
+}
+
+/// What `unit` said last, for the message of a wait in vain: without it
+/// the reader has to find the moment in the journal.
+fn last_words(shell: &Shell, unit: &str) -> Result<String> {
+    let lines = shell.capture(&format!("journalctl --user -b -u {unit} -o cat -n 6"))?;
+    Ok(lines.join(" | "))
 }
 
 const SHELL: &str = "beize-shell.service";
@@ -56,8 +63,9 @@ pub(in crate::vm::smoke) fn wait_for_shell_count(
     let heard = wait_until_said(shell, SHELL, &format!("-Fx -- {}", quoted(line)), count)?;
     ensure!(
         heard,
-        "the shell said {line:?} {} times, not {count}",
-        shell_count(shell, line)?
+        "the shell said {line:?} {} times, not {count}; last it said: {}",
+        shell_count(shell, line)?,
+        last_words(shell, SHELL)?
     );
     Ok(())
 }
@@ -93,7 +101,12 @@ pub(in crate::vm::smoke) fn wait_for_compositor_count(
     count: usize,
 ) -> Result<()> {
     let heard = wait_until_said(shell, COMPOSITOR, &format!("-x -- {}", quoted(line)), count)?;
-    ensure!(heard, "the compositor did not say \"{line}\" {count} times");
+    ensure!(
+        heard,
+        "the compositor said {line:?} {} times, not {count}; last it said: {}",
+        compositor_count(shell, line)?,
+        last_words(shell, COMPOSITOR)?
+    );
     Ok(())
 }
 

@@ -385,12 +385,21 @@ impl Routes {
             volumes: route.volumes,
             muted: route.muted,
         };
-        if let Some(was) = self.levels.get(&place)
-            && was.index == level.index
-            && (was.volumes != level.volumes || was.muted != level.muted)
-            && route.save
-        {
-            self.wanted.insert(place);
+        // What is not shown says why: a change nobody saw the display for
+        // left no trace (20.12.).
+        match self.levels.get(&place) {
+            None => info!("sound routes: first level of device {global}"),
+            Some(was)
+                if was.index == level.index
+                    && (was.volumes != level.volumes || was.muted != level.muted) =>
+            {
+                if route.save {
+                    self.wanted.insert(place);
+                } else {
+                    info!("sound routes: a level changed, not by the user");
+                }
+            }
+            Some(_) => {}
         }
         self.levels.insert(place, level);
     }
