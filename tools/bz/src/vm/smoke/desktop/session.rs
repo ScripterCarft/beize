@@ -393,15 +393,12 @@ pub(super) fn no_warnings(shell: &Shell) -> Result<()> {
         "the compositor warned: {unexpected:?}"
     );
     say!("  ok: no warnings from the compositor (but Smithay's known ones)");
-    // Nothing typed or moved was lost: the kernel keeps 64 events of a
-    // device, and libinput says when it had to drop some.
+    // Nothing typed, pressed or moved was lost: the kernel keeps 64 events
+    // of a device, and libinput says when it had to drop some.
     let lines = shell.capture(
-        "journalctl --user -b -u beize-compositor.service -o cat | grep -F SYN_DROPPED || true",
+        "journalctl --user -b -o cat | grep -E 'SYN_DROPPED|-FAST-MOUSE (begins|ends)' || true",
     )?;
-    let dropped: Vec<&String> = lines
-        .iter()
-        .filter(|l| l.contains("SYN_DROPPED event"))
-        .collect();
+    let dropped = lost_input(lines.iter().map(String::as_str));
     ensure!(
         dropped.is_empty(),
         "the compositor read its input too late, the kernel dropped some: {dropped:?}"

@@ -446,9 +446,10 @@ pub(super) fn drag(
     Ok(())
 }
 
-/// Drags with the left button along `path`, a pixel each `every`, as a
-/// fast mouse reports (1 ms: 1000 Hz, a gaming mouse's rate) – far more
-/// often than the screen shows frames.
+/// Moves the pointer along `path`, a pixel each `every`, as a fast mouse
+/// reports (1 ms: 1000 Hz, a gaming mouse's rate) – far more often than the
+/// screen shows frames, and than the kernel keeps for a desktop that is busy
+/// for 30 ms: for `fast_drag`, which says so.
 pub(super) fn swipe(
     socket: &Path,
     screen: (usize, usize),
@@ -460,8 +461,6 @@ pub(super) fn swipe(
     };
     let mut tablet = Tablet::connect(socket, screen)?;
     tablet.to(start)?;
-    thread::sleep(Duration::from_millis(40));
-    tablet.button(true)?;
     for pair in path.windows(2) {
         let (from, to) = (pair[0], pair[1]);
         let steps = (to.0 - from.0).abs().max((to.1 - from.1).abs()).max(1);
@@ -471,8 +470,6 @@ pub(super) fn swipe(
             tablet.to((between(from.0, to.0), between(from.1, to.1)))?;
         }
     }
-    thread::sleep(Duration::from_millis(40));
-    tablet.button(false)?;
     Ok(())
 }
 

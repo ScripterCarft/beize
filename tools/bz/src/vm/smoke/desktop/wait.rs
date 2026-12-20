@@ -226,6 +226,49 @@ pub(super) fn type_text(shell: &Shell, qmp: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// Drags with the left button along `path` as fast as a 1000 Hz mouse
+/// reports. A desktop busy for 30 ms then misses moves, as under a real one,
+/// and loses nothing by it: each says where the pointer is. So the journal
+/// says from when to when (`lost_input` excuses moves in between, nothing
+/// else), and the button goes down and up only once all before it was read.
+pub(super) fn fast_drag(
+    shell: &Shell,
+    qmp: &Path,
+    screen: (usize, usize),
+    path: &[(i32, i32)],
+) -> Result<()> {
+    let (Some(&start), Some(&end)) = (path.first(), path.last()) else {
+        bail!("a drag without a path");
+    };
+    button(qmp, screen, start, true)?;
+    input_is_read(shell)?;
+    fast_mouse(shell, "begins")?;
+    swipe(qmp, screen, path, Duration::from_millis(1))?;
+    input_is_read(shell)?;
+    fast_mouse(shell, "ends")?;
+    button(qmp, screen, end, false)
+}
+
+/// Has the journal say that the fast mouse `begins` or `ends`, and waits until
+/// it does: what the compositor said before stands before it. The words are
+/// put together in the guest, so that the command itself, which the log has,
+/// is none of them.
+fn fast_mouse(shell: &Shell, what: &str) -> Result<()> {
+    shell.capture(&format!(
+        "m=$(printf '%s-FAST-MOUSE {what} %s' BEIZE $(date +%s%N)); \
+         echo \"$m\" | systemd-cat -t beize-smoke; \
+         for i in $(seq 300); do journalctl --user -b -t beize-smoke -o cat | grep -qxF \"$m\" \
+         && break; sleep 0.2; [ $i -lt 300 ]; done"
+    ))?;
+    Ok(())
+}
+
+/// Waits until the compositor read what came: its main thread, which reads
+/// all input, waits for something to happen.
+fn input_is_read(shell: &Shell) -> Result<()> {
+    typed_is_read(shell, 0)
+}
+
 /// Waits until the guest took `bytes` from its keyboard and the compositor
 /// read them: its main thread, which reads all input, waits for something to
 /// happen. With input unread it would not wait.

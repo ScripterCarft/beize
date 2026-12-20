@@ -153,12 +153,7 @@ pub(super) fn hung(
     // read waits for it (the compositor's buffer per client).
     signal_client(shell, "STOP")?;
     let (from, to) = (point(moved, (50, 200))?, point(moved, (650, 200))?);
-    swipe(
-        qmp,
-        screen,
-        &[from, to, from, to, from, to, from],
-        Duration::from_millis(1),
-    )?;
+    fast_drag(shell, qmp, screen, &[from, to, from, to, from, to, from])?;
     signal_client(shell, "CONT")?;
     pause::nothing_happens(Duration::from_secs(1));
     let lines = shell.capture("systemctl --user is-active beize-testclient.service")?;
@@ -870,7 +865,7 @@ pub(super) fn fast_resize(
             .context("the sizes Beize UI's test program took were not counted")
     };
     let before = sizes()?;
-    swipe(qmp, screen, &[edge, out, edge], Duration::from_millis(1))?;
+    fast_drag(shell, qmp, screen, &[edge, out, edge])?;
     park(qmp, screen)?;
     let wanted = format!("resized beize-ui-test to {w}x{h}, ");
     let lines = shell.capture(&format!(

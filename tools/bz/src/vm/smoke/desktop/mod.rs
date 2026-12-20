@@ -81,7 +81,7 @@ use super::controls::{
 };
 use super::pause;
 use super::sound::{JOURNAL_HERE, wait_for_login_status};
-use super::{DesktopPart, Installed};
+use super::{DesktopPart, Installed, lost_input};
 use crate::paths::Paths;
 use crate::say;
 use crate::vm::console::{

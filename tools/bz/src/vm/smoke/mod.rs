@@ -731,7 +731,9 @@ impl Smoke<'_> {
                 say!("  {}: {}", name(done.scenario), short(&red.why));
                 if let Some(log) = &red.log {
                     say!("    log: {}", log.display());
-                    if fs::read(log).is_ok_and(|l| lost_input(&String::from_utf8_lossy(&l))) {
+                    if fs::read(log)
+                        .is_ok_and(|l| !lost_input(String::from_utf8_lossy(&l).lines()).is_empty())
+                    {
                         say!(
                             "    first look here: keys or moves were lost, the desktop read its \
                              input too late (SYN_DROPPED in the log); what follows may come from that"
@@ -762,10 +764,20 @@ fn state_of_the_tree() -> String {
     .map_or_else(|e| format!("unknown state: {e:#}"), |s| s.trim().to_owned())
 }
 
-/// Whether a red run's log has libinput say that the kernel dropped input.
-/// The scenario may have failed of it before it came to ask.
-fn lost_input(log: &str) -> bool {
-    log.contains(": SYN_DROPPED event")
+/// The lines of a journal or a red run's log in which libinput says that the
+/// kernel dropped input – a red scenario may have failed of it before it came
+/// to ask. Not the pointer's moves while the fast mouse runs
+/// (`desktop::wait::fast_drag`): the next move says where it is.
+fn lost_input<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut fast = false;
+    lines
+        .filter(|line| {
+            if line.contains("BEIZE-FAST-MOUSE ") {
+                fast = line.contains("BEIZE-FAST-MOUSE begins");
+            }
+            line.contains(": SYN_DROPPED event") && !(fast && line.contains(" Tablet: "))
+        })
+        .collect()
 }
 
 /// The begin and the end of a long reason: some carry the whole journal.
@@ -936,10 +948,17 @@ mod tests {
     /// log has, too.
     #[test]
     fn a_log_says_that_input_was_lost() {
-        assert!(lost_input(
-            "libinput info: event1  - AT Translated Set 2 keyboard: SYN_DROPPED event - some"
-        ));
-        assert!(!lost_input("-o cat | grep -F SYN_DROPPED || true"));
+        let keys =
+            "libinput info: event1  - AT Translated Set 2 keyboard: SYN_DROPPED event - some";
+        let moves = "libinput info: event2  - QEMU Virtio Tablet: SYN_DROPPED event - some";
+        let (begins, ends) = ("BEIZE-FAST-MOUSE begins 1", "BEIZE-FAST-MOUSE ends 2");
+        let lost = |lines: &[&'static str]| lost_input(lines.iter().copied());
+        assert_eq!(lost(&[keys]), [keys]);
+        assert_eq!(lost(&[moves]), [moves]);
+        assert!(lost(&["-o cat | grep -F SYN_DROPPED || true"]).is_empty());
+        // The fast mouse excuses its own moves, no key and nothing after it.
+        assert!(lost(&[begins, moves, ends]).is_empty());
+        assert_eq!(lost(&[begins, keys, ends, moves]), [keys, moves]);
     }
 
     /// A scenario in no share would never run in the CI's full test.
