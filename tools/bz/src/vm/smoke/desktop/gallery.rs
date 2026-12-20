@@ -92,7 +92,7 @@ fn pictures(
     // (`failing`).
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 6]),
+        &Answers::owner(),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;

@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
 
-use super::console::{self, Answers, ConsoleEvent, REPORT_TIMEOUT, Session, strip_ansi};
+use super::console::{
+    self, Answers, ConsoleEvent, PASSWORD_PROMPT, REPORT_TIMEOUT, Session, strip_ansi,
+};
 use super::machine::{Machine, clear_boot_logs};
 use super::run::{self, DEBUG_CONSOLE_CREDENTIALS};
 use crate::paths::Paths;
@@ -264,6 +266,11 @@ impl Shell {
                     !lines.iter().any(|l| l == IN_VAIN),
                     "waited in vain in `{command}`, which printed {lines:?}"
                 );
+                ensure!(
+                    !asked_unsaid(command, &lines),
+                    "`{command}` asked for a password, and no `run0` in it says that it \
+                     may: {lines:?}"
+                );
                 return Ok((status.parse()?, lines));
             }
             lines.push(line);
@@ -414,6 +421,16 @@ fn waits_in_vain_unsaid(command: &str) -> bool {
     })
 }
 
+/// Whether `command` asked for the password though it has no `run0`: the
+/// console gives the owner's each time, so a right somebody lost would pass
+/// unseen.
+fn asked_unsaid(command: &str, lines: &[String]) -> bool {
+    !command.contains("run0")
+        && lines
+            .iter()
+            .any(|l| l.trim_start().starts_with(PASSWORD_PROMPT))
+}
+
 /// Whether `command` starts or reads a program of the test in a way that can
 /// lose what it says as it ends: journald looks up the unit when the first
 /// line comes, and a program that is gone by then has none (20.12.: one line
@@ -481,6 +498,15 @@ fn output_line(line: &str, echo: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_question_for_the_password_is_expected() {
+        let asked = ["Authentication is required.", "Password: "].map(str::to_owned);
+        assert!(asked_unsaid("systemctl start x.service", &asked));
+        assert!(!asked_unsaid("run0 systemctl start x.service", &asked));
+        let other = ["New password set for guest.".to_owned()];
+        assert!(!asked_unsaid("beize-account reset guest", &other));
+    }
 
     #[test]
     fn a_failed_step_is_named() {

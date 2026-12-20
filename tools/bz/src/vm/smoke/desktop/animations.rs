@@ -30,7 +30,7 @@ pub(in crate::vm::smoke) fn animations(paths: &Paths, installed: &Installed) -> 
     // login and plug it in after, and to mount the test medium.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 3]),
+        &Answers::owner(),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;

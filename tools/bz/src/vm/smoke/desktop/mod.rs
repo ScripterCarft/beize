@@ -459,17 +459,9 @@ fn desktop_machine(paths: &Paths, installed: &Installed, name: &str) -> Result<M
 
 /// Starts it, the owner at the serial console.
 fn desktop_boot(machine: &Machine) -> Result<Shell> {
-    // For every desktop the same, as many as the one that needs most.
-    // run0 asks for the owner's password: in `greeter_refuses`, to unplug
-    // the screen before the login and plug it in after, to mount the test
-    // medium, four times in `screen_comes_back`, twice in `layout_follows`
-    // and in `still` (twice when a minute began meanwhile) and
-    // `signed_out`, twice in `restart_while_a_session_stops`, in
-    // `restart_while_a_desktop_starts`, `two_accounts`,
-    // `reload_keeps_desktop`, `greeter_holds` and `console_takes_over`.
     // `beize-account add` asks the owner's password and the new account's
     // name and password (os/beize-accounts/src/bin/beize-account.rs).
-    let answers = Answers::passwords(&[SMOKE_PASSWORD; 21])
+    let answers = Answers::owner()
         .answering(OWN_PASSWORD_PROMPT, &[SMOKE_PASSWORD])
         .answering(GUEST_NAME_PROMPT, &["Guest"])
         .answering(GUEST_PASSWORD_PROMPT, &[GUEST_PASSWORD])
@@ -915,7 +907,7 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
     // login and plug it in after, and to mount the test medium.
     let shell = Shell::boot(
         &machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 4]),
+        &Answers::owner(),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )?;

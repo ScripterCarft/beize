@@ -72,7 +72,7 @@ pub(crate) fn greeter_broken(paths: &Paths, installed: &Installed) -> Result<()>
 fn boot(machine: &Machine) -> Result<Shell> {
     Shell::boot(
         machine,
-        &Answers::passwords(&[SMOKE_PASSWORD; 5]),
+        &Answers::owner(),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )

@@ -121,7 +121,7 @@ const THEIRS: &str = "/org/bluez/hci1";
 
 pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
     let machine = machine(paths, installed, "smoke-sound")?;
-    let shell = boot(&machine, 0)?;
+    let shell = boot(&machine)?;
     diagnosed(&shell, check(&shell, &machine.qmp()))?;
     shell.stop()?;
     machine.remove()
@@ -131,7 +131,7 @@ pub(super) fn sound(paths: &Paths, installed: &Installed) -> Result<()> {
 /// known ones again once their password changed.
 pub(super) fn wifi(paths: &Paths, installed: &Installed) -> Result<()> {
     let machine = machine(paths, installed, "smoke-wifi")?;
-    let shell = boot(&machine, 0)?;
+    let shell = boot(&machine)?;
     let qmp = machine.qmp();
     let check = || {
         radios_come(&shell, &qmp)?;
@@ -149,7 +149,7 @@ pub(super) fn wifi(paths: &Paths, installed: &Installed) -> Result<()> {
 /// (`repeat` times); and what is switched off stays off.
 pub(super) fn bluetooth(paths: &Paths, installed: &Installed, repeat: usize) -> Result<()> {
     let machine = machine(paths, installed, "smoke-bluetooth")?;
-    let shell = boot(&machine, repeat)?;
+    let shell = boot(&machine)?;
     let qmp = machine.qmp();
     let check = || {
         radios_come(&shell, &qmp)?;
@@ -173,7 +173,7 @@ pub(super) fn bluetooth(paths: &Paths, installed: &Installed, repeat: usize) -> 
         shell.attempt("run0 sh -c 'echo smoke | tee /sys/fs/ext4/dm-*/trigger_fs_error'")?;
     ensure!(status == 0, "could not damage the file system: {lines:?}");
     shell.power_off()?;
-    let shell = boot(&machine, 0)?;
+    let shell = boot(&machine)?;
     let after = repaired(&shell).and_then(|()| radio::restored(&shell, &qmp));
     diagnosed(&shell, after)?;
     shell.stop()?;
@@ -194,23 +194,11 @@ fn machine(paths: &Paths, installed: &Installed, name: &str) -> Result<Machine> 
     Ok(machine)
 }
 
-/// Starts it, with a password for each question: `repeat` more, for each
-/// `lost_key`.
-fn boot(machine: &Machine, repeat: usize) -> Result<Shell> {
-    // All three tests together: polkit asks for the owner's password thirteen times: run0 to mount the
-    // test medium and bring up Bluetooth and Wi-Fi test devices, to call
-    // the Wi-Fi service outside any session (`radio::wifi`), to slow udev
-    // down for systemd-rfkill (`radio::switch_off`), to start the WPA3 access point
-    // (`radio::wifi_changed`), to give Beize another Bluetooth key
-    // (`lost_key`), to stop the device service and start it again, the same
-    // for networkd (`networkd_goes`), to release
-    // the sound card's driver, and to bind it again; and powering off for
-    // the file system's error, the restart – the serial console's session is not the seat's active
-    // one (the desktop's session is), and logind's power-off asks such a
-    // session for an administrator.
+/// Starts it, the owner at the console.
+fn boot(machine: &Machine) -> Result<Shell> {
     Shell::boot(
         machine,
-        &Answers::passwords(&vec![SMOKE_PASSWORD; 14 + repeat]),
+        &Answers::owner(),
         &OWNER_CONSOLE_CREDENTIALS,
         false,
     )

@@ -130,7 +130,7 @@ pub(super) const OWNER_CONSOLE_CREDENTIALS: [&str; 2] = [
 ];
 
 /// The password question of PAM, here asked by polkit's agent (run0).
-const PASSWORD_PROMPT: &str = "Password:";
+pub(super) const PASSWORD_PROMPT: &str = "Password:";
 /// How long the owner takes to start typing a password.
 pub(super) const PASSWORD_PAUSE: Duration = Duration::from_millis(500);
 
@@ -193,6 +193,9 @@ pub(super) struct Answers {
     /// Typed, one after the other, when polkit asks for a password; set, the
     /// first-boot setup is over and its questions stay unanswered.
     passwords: Vec<&'static str>,
+    /// The owner's password each time polkit asks, however often (see
+    /// [`Answers::owner`]); the first-boot setup is over, as above.
+    owner: bool,
     /// The recovery start: the gate's menu gets "s" once; its own question
     /// for the key stays unanswered (it must take the initrd's).
     recovery: bool,
@@ -264,7 +267,19 @@ impl Answers {
         }
     }
 
-    /// The passwords for polkit's questions (run0), in order.
+    /// The owner at the console: their password whenever polkit asks. Nobody
+    /// counts the questions – a test that asked once more than the list was
+    /// long stood still. A question no `run0` is there for fails the command
+    /// (`debug.rs`, `asked_unsaid`).
+    pub(super) fn owner() -> Self {
+        Self {
+            owner: true,
+            ..Self::default()
+        }
+    }
+
+    /// Other passwords for polkit's questions (run0), in order: wrong ones,
+    /// a changed one. Where each is the owner's, [`Answers::owner`].
     pub(super) fn passwords(passwords: &[&'static str]) -> Self {
         Self {
             passwords: passwords.to_vec(),
@@ -293,7 +308,9 @@ impl Answers {
             (ADOPT_TPM_PROMPT, owned(&[self.adopt_tpm.unwrap_or("no")])),
             (RECOVERY_KEY_SAVED_PROMPT, owned(saved)),
         ];
-        if self.passwords.is_empty() {
+        if self.owner {
+            // Answered by `read_console`, each time.
+        } else if self.passwords.is_empty() {
             replies.extend(
                 SETUP_ANSWERS
                     .iter()
@@ -1008,6 +1025,13 @@ fn read_console(
                 seen.prompted = true;
                 let _ = events.send(ConsoleEvent::Prompted);
             }
+        }
+        if answers.owner && !line_answered && shown.contains(PASSWORD_PROMPT) {
+            line_answered = true;
+            // As below: hidden input begins after the question is shown.
+            thread::sleep(PASSWORD_PAUSE);
+            echo(&mut log, "(typing the owner's password)");
+            answer(SMOKE_PASSWORD);
         }
         for ((prompt, typed), replied) in replies.iter().zip(&mut replied) {
             if line_answered || !shown.contains(prompt) {
