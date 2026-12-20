@@ -6,6 +6,22 @@ docs/STATUS.md und docs/anmeldung-auftrag.md.“ Die Datei geht, wenn der neue G
 **Ziel (Besitzer):** Das Anmeldebild sieht man bei jedem Einschalten zuerst. Es soll sich immens schnell und
 fortschrittlich anfühlen. Der heutige Greeter funktioniert, aber er findet ihn hässlich.
 
+## Stand (20.12. abends): Entwurf liegt vor, wartet auf die Freigabe
+
+Bilder, Übersichten (`*-SHEET-*`) und Quelle in `~/scratch/anmeldung` (`design.html` hat alle Maße, `wall.mjs`
+rechnet den Hintergrund aus `backdrop.frag` nach). Drei Richtungen, je 17 Zustände, hell und dunkel;
+`beize-design-auditor` hat sie geprüft, seine Funde sind eingearbeitet. **Empfohlen: A.** Gebaut ist nichts.
+
+- **A, zwei ruhige Punkte:** Datum und Uhr oben (Uhr 12,8 % der Höhe), unten Bild 80, Name, leise Zeile; das Feld
+  (Kapsel 240 × 36, dichtes Glas, ohne Fokusring) kommt genau an die Stelle der leisen Zeile. Ein Ausschalter unten
+  rechts mit Menü; in der Sperre muss er nachfragen. B: alles an der linken Kante. C: Uhr mittig, Anmeldung als Karte.
+- **Tinte nach dem Hintergrund:** Weiß hält auf dem hellen Bild stellenweise nur 1,2 : 1. Die Leiste des Desktops
+  bleibt dort weiß: beim Anmelden aus- und neu einblenden, nie umfärben. Für fremde Bilder je Block messen.
+- **Angemeldet:** Leiste, Konto und Feld gehen sofort, die Uhr bleibt stehen, bis der Desktop da ist (Vorschlag).
+- **Gesperrt:** Feld gedimmt, eigener kurzer Satz statt dem von PAM, danach von selbst frei.
+- **Glas:** nach dem Code geht `beize_glass_v1` im Greeter (`trust.rs`, `glass.rs`); Kosten noch nicht gemessen.
+- **Vor dem Bau in ADR 0033:** Anzeigegrößen für Uhr und Datum, „frei auf dem Bild = Kapsel“.
+
 ## Ablauf
 
 1. **Entwurf als Bild, kein Code:** zwei oder drei Richtungen, dieselben Zustände (unten), auf hellem und
