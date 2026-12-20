@@ -26,7 +26,7 @@ pub(super) fn frames(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Resul
     // split comes in parts, the later one after any guessed pause.
     let (status, lines) = shell.attempt(&format!(
         "systemd-run --user --unit=beize-testclient-frames -p SyslogIdentifier=beize-testclient-frames /run/t/beize-testclient --frames 120 \
-         --seconds 20 && for i in $(seq 300); do [ \"$({PACING} | tail -n +{first} \
+         && for i in $(seq 300); do [ \"$({PACING} | tail -n +{first} \
          | awk '{{n += $2}} END {{print n + 0}}')\" -ge 100 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          {PACING} | tail -n +{first}",
         first = summed + 1
@@ -311,7 +311,7 @@ pub(super) fn client_summary(
     last: &str,
 ) -> Result<Vec<String>> {
     let lines = shell.capture(&format!(
-        "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient {args} --seconds 20; \
+        "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient {args}; \
          for i in $(seq 300); do journalctl --user -t {unit} -o cat | grep -q '^{last}' \
          && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {unit} -o cat \
          | grep -E '^(presentation|fifo|timed|(activation|syncobj) [a-z ]+): '; \

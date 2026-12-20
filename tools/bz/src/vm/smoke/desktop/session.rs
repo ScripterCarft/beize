@@ -762,8 +762,8 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
     // A window with an idle inhibitor keeps it from fading, for twice the
     // time; ended, the screen fades and goes off.
     let lines = shell.capture(
-        "systemd-run --user --unit=beize-testclient-inhibit -p SyslogIdentifier=beize-testclient-inhibit /run/t/beize-testclient --inhibit \
-         --seconds 60; for i in $(seq 300); do journalctl --user -t beize-testclient-inhibit \
+        "systemd-run --user --unit=beize-testclient-inhibit -p SyslogIdentifier=beize-testclient-inhibit /run/t/beize-testclient --inhibit; \
+         for i in $(seq 300); do journalctl --user -t beize-testclient-inhibit \
          -o cat | grep -q '^configure ' && break; sleep 0.2; [ $i -lt 300 ]; done; \
          journalctl --user -t beize-testclient-inhibit -o cat",
     )?;

@@ -18,7 +18,10 @@
 //! it redraws only what changed: a buffer gets the whole pattern once, then
 //! only the bar's strip (and damages only that), so the measure is the
 //! compositor's pace, not the client's drawing; its own drawing time is
-//! printed too. `--seconds S` ends it after S seconds (default 10).
+//! printed too. Its window stays until it is closed or the
+//! program stopped; `--seconds S` ends it after S seconds, for a test that
+//! is about that time, and `--until-hidden` once it waited for "frame done"
+//! as a hidden window does, `HIDDEN_WAITS` times in a row.
 //! It asks for each of those frames when it showed (wp_presentation) and,
 //! once all answered, prints how many showed, on which clock, with which
 //! flags, and whether times and sequence rose and each time lay before its
@@ -164,10 +167,15 @@ fn main() -> ExitCode {
     }
 }
 
+/// `--until-hidden`: how many waits in a row, and how long each at least.
+const HIDDEN_WAITS: usize = 3;
+const HIDDEN_WAIT_MS: u32 = 500;
+
 struct Options {
     frames: u32,
     pace: Pace,
-    seconds: u64,
+    seconds: Option<u64>,
+    until_hidden: bool,
     server_side: bool,
     viewport: bool,
     activation: bool,
@@ -193,7 +201,8 @@ fn options() -> Result<Options> {
     let mut options = Options {
         frames: 0,
         pace: Pace::Callbacks,
-        seconds: 10,
+        seconds: None,
+        until_hidden: false,
         server_side: false,
         viewport: false,
         activation: false,
@@ -219,7 +228,8 @@ fn options() -> Result<Options> {
                 };
                 options.frames = u32::try_from(value()?).map_err(|e| e.to_string())?;
             }
-            "--seconds" => options.seconds = value()?,
+            "--seconds" => options.seconds = Some(value()?),
+            "--until-hidden" => options.until_hidden = true,
             "--server-side" => options.server_side = true,
             "--viewport" => options.viewport = true,
             "--activation" => options.activation = true,
@@ -551,9 +561,15 @@ fn run() -> Result<()> {
         activation,
         running: true,
     };
-    let deadline = Instant::now() + Duration::from_secs(options.seconds);
-    while app.running {
-        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+    let deadline = options
+        .seconds
+        .map(|s| Instant::now() + Duration::from_secs(s));
+    while app.running && !(options.until_hidden && waits_hidden(&app.frame_times)) {
+        // Without an end it only looks again.
+        let left = deadline.map_or(Some(Duration::from_secs(60)), |end| {
+            end.checked_duration_since(Instant::now())
+        });
+        let Some(left) = left else {
             break;
         };
         dispatch(&mut queue, &mut app, left)?;
@@ -617,6 +633,16 @@ fn monotonic() -> Duration {
         u64::try_from(now.tv_sec).unwrap_or(0),
         u32::try_from(now.tv_nsec).unwrap_or(0),
     )
+}
+
+/// Whether the last `HIDDEN_WAITS` waits for "frame done" were each a hidden
+/// window's: about a second, where a shown one's are a few milliseconds. In
+/// a row, as a single long one may be a stall.
+fn waits_hidden(times: &[u32]) -> bool {
+    times.len() > HIDDEN_WAITS
+        && times[times.len() - HIDDEN_WAITS - 1..]
+            .windows(2)
+            .all(|w| w[1].wrapping_sub(w[0]) >= HIDDEN_WAIT_MS)
 }
 
 fn report_frames(times: &[u32], wanted: u32) {

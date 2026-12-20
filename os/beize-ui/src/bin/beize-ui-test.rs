@@ -6,14 +6,14 @@
 //!
 //! Without arguments it opens a window with the sample and redraws it on
 //! every configure, printing one line each: the GPU, the window's size,
-//! and every input (keys with what they type, the pointer); `--seconds S`
-//! ends it after S seconds (default 10). `--offscreen FILE
+//! and every input (keys with what they type, the pointer), until
+//! it is closed or the program stopped. `--offscreen FILE
 //! [WxH]` draws the sample without a compositor into FILE (PPM, 640x400 by
 //! default): at the screen's size, exactly what the window shows – the
 //! smoke test's reference (os/beize-ui/tests/sample.png).
 
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use beize_ui::{App, Color, Family, Offscreen, Rect, Scene, Style, Text};
 
@@ -56,24 +56,20 @@ fn run() -> Result<(), String> {
                 .ok_or("the size is WIDTHxHEIGHT")?;
             offscreen(file, size)
         }
-        [] => window(10),
-        [flag, n] if flag == "--seconds" => {
-            window(n.parse().map_err(|_| "--seconds needs a number")?)
-        }
-        _ => Err("usage: beize-ui-test [--seconds S | --offscreen FILE [WxH]]".into()),
+        [] => window(),
+        _ => Err("usage: beize-ui-test [--offscreen FILE [WxH]]".into()),
     }
 }
 
-fn window(seconds: u64) -> Result<(), String> {
+fn window() -> Result<(), String> {
     let mut app = App::connect().map_err(|e| e.to_string())?;
     let window = app
         .open("beize-ui-test", "beize-ui-test")
         .map_err(|e| e.to_string())?;
     println!("gpu {}", app.gpu_name());
-    let deadline = Instant::now() + Duration::from_secs(seconds);
-    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+    loop {
         let events = app
-            .dispatch(Some(left), &[])
+            .dispatch(None, &[])
             .map_err(|e| e.to_string())?
             .take(window);
         if events.closed {

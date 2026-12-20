@@ -143,6 +143,8 @@ pub(crate) struct Shell {
     slower: f64,
     hover: Option<usize>,
     rows_said: Vec<(i32, i32)>,
+    /// Its buttons, as last said.
+    controls_said: Vec<(&'static str, (i32, i32))>,
     /// The services that do not answer, as the control center shows them.
     failing: control_center::Failing,
     /// The tile with a line under the pointer, and since when: its line
@@ -295,6 +297,7 @@ impl Shell {
                 .unwrap_or(1.0),
             hover: None,
             rows_said: Vec::new(),
+            controls_said: Vec::new(),
             failing: control_center::Failing::default(),
             tile_hover: None,
             scroll_due: false,
@@ -1229,6 +1232,16 @@ impl Shell {
                             rows.iter().map(|(x, y)| format!("{x},{y}")).collect();
                         info!("control center rows: {}", at.join(" "));
                         self.rows_said = rows;
+                    }
+                    let controls = self.control_center.controls();
+                    if !controls.is_empty() && controls != self.controls_said {
+                        let at: Vec<String> = controls
+                            .iter()
+                            .map(|(name, (x, y))| format!("{name} {x},{y}"))
+                            .collect();
+                        let width = self.control_center.size().0;
+                        info!("control center controls in {width}: {}", at.join("; "));
+                        self.controls_said = controls;
                     }
                     let live = self.live();
                     // It grows: again once it is ready. Grown, the tests

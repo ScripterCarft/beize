@@ -27,13 +27,8 @@ const SCREENS: [(&str, (u32, u32), &str); 3] = [
 ];
 
 pub(in crate::vm::smoke) fn gallery(paths: &Paths, installed: &Installed) -> Result<()> {
-    let root = paths.root.join("build/gallery");
-    if root.exists() {
-        fs::remove_dir_all(&root)?;
-    }
     for (name, size, scale) in SCREENS {
-        let dir = root.join(name);
-        fs::create_dir_all(&dir)?;
+        let dir = emptied(paths, name)?;
         let taken = pictures(paths, installed, (name, size, scale), &dir, States::All)?;
         say!(
             "  ok: {taken} pictures at {}x{}, scale {scale}, in {}",
@@ -45,6 +40,18 @@ pub(in crate::vm::smoke) fn gallery(paths: &Paths, installed: &Installed) -> Res
     Ok(())
 }
 
+/// The directory `name` for pictures, empty. Each scenario has its own, and
+/// a machine of that name: run side by side, the gallery and the control
+/// center emptied each other's.
+fn emptied(paths: &Paths, name: &str) -> Result<PathBuf> {
+    let dir = paths.root.join("build/gallery").join(name);
+    if dir.exists() {
+        fs::remove_dir_all(&dir)?;
+    }
+    fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
 /// What the pictures show.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum States {
@@ -52,16 +59,16 @@ enum States {
     ControlCenter,
 }
 
-/// The control center alone, on the owner's screen, into `build/gallery/`
-/// beside what the gallery left there (`bz smoke --only control-center`):
-/// to look at a change to it without the whole gallery.
+/// The control center alone, on the owner's screen, into
+/// `build/gallery/control-center/` (`bz smoke --only control-center`): to
+/// look at a change to it without the whole gallery.
 pub(in crate::vm::smoke) fn control_center_pictures(
     paths: &Paths,
     installed: &Installed,
 ) -> Result<()> {
-    let screen = SCREENS[1];
-    let dir = paths.root.join("build/gallery").join(screen.0);
-    fs::create_dir_all(&dir)?;
+    let (_, size, scale) = SCREENS[1];
+    let screen = ("control-center", size, scale);
+    let dir = emptied(paths, screen.0)?;
     let taken = pictures(paths, installed, screen, &dir, States::ControlCenter)?;
     say!("  ok: {taken} pictures in {}", dir.display());
     Ok(())
@@ -301,10 +308,10 @@ fn pictures(
         park(&qmp, screen)?;
     }
     // Three apps in the dock, their windows over the terminals, below the
-    // control center: the test client and Beize UI's sample, for a minute.
+    // control center: the test client and Beize UI's sample, to the end.
     let said = shell.capture(
-        "systemd-run --user --unit=gallery-client -p SyslogIdentifier=gallery-client /run/t/beize-testclient --seconds 60; \
-         systemd-run --user --unit=gallery-ui -p SyslogIdentifier=gallery-ui /run/t/beize-ui-test --seconds 60; echo STARTED",
+        "systemd-run --user --unit=gallery-client -p SyslogIdentifier=gallery-client /run/t/beize-testclient; \
+         systemd-run --user --unit=gallery-ui -p SyslogIdentifier=gallery-ui /run/t/beize-ui-test; echo STARTED",
     )?;
     ensure!(
         said.iter().any(|l| l == "STARTED"),
@@ -389,11 +396,6 @@ fn failing(
         "could not stop the sound server and networkd: {lines:?}"
     );
     wait_for_shell_count(shell, BOTH, failing + 1)?;
-    let (left, top) = control_center_at(screen);
-    let network = (
-        i32::try_from(left + CONTROL_CENTER_TILE + CONTROL_CENTER_GAP / 2)?,
-        i32::try_from(top + CONTROL_CENTER_TILE / 2)?,
-    );
     for look in ["light", "dark"] {
         set_dark(shell, qmp, screen, look == "dark")?;
         let (_, centre) = bar_buttons(shell)?;
@@ -403,6 +405,7 @@ fn failing(
         // its way, `SETTLE` later.
         let scrolls = "control center: the line of Network scrolls";
         let before = shell_count(shell, scrolls)?;
+        let network = control(shell, screen, "network")?;
         drag(qmp, screen, network, network, false)?;
         wait_for_shell_count(shell, scrolls, before + 1)?;
         shot(&format!("control-center-failing-scrolled-{look}"))?;
@@ -433,41 +436,27 @@ fn modules(
     screen: (usize, usize),
     shot: &mut dyn FnMut(&str) -> Result<()>,
 ) -> Result<()> {
-    let (left, top) = control_center_at(screen);
-    let row = |n: usize| top + n * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP);
-    // The sound tile's button for its module (`bluetooth`); the Bluetooth
-    // and the network tile beside their buttons.
-    let sound = (left + CONTROL_CENTER_WIDTH - 32, row(3) + 48);
-    let tile = |n: usize| {
-        (
-            left + 2 * CONTROL_CENTER_TILE,
-            row(n) + CONTROL_CENTER_TILE / 2,
-        )
-    };
     let modules = [
-        ("18-sound-module", "Outputs", sound),
-        ("19-bluetooth-module", "Devices", tile(1)),
-        ("20-network-module", "Networks", tile(0)),
+        ("18-sound-module", "Outputs", "outputs"),
+        ("19-bluetooth-module", "Devices", "bluetooth"),
+        ("20-network-module", "Networks", "network"),
     ];
-    // The sound tile's slider, held down halfway along: its value above
-    // the knob (`control_center::value_bubble`).
-    let slider = (
-        i32::try_from(left + CONTROL_CENTER_WIDTH / 2)?,
-        i32::try_from(row(3) + 48)?,
-    );
     for look in ["light", "dark"] {
         set_dark(shell, qmp, screen, look == "dark")?;
         let (_, centre) = bar_buttons(shell)?;
         open(shell, qmp, screen, centre, "ControlCenter open")?;
-        button(qmp, screen, slider, true)?;
+        // The sound tile's slider, held down halfway along: its value above
+        // the knob (`control_center::value_bubble`).
+        let halfway = slider(shell, screen, "volume", 50)?;
+        button(qmp, screen, halfway, true)?;
         pause::on_purpose(SETTLE, "a picture; what plays or scrolls is never still");
         shot(&format!("17b-slider-held-{look}"))?;
-        button(qmp, screen, slider, false)?;
+        button(qmp, screen, halfway, false)?;
         close(shell, qmp, "ControlCenter closed")?;
-        for (name, module, (x, y)) in modules {
+        for (name, module, opens) in modules {
             let (_, centre) = bar_buttons(shell)?;
             open(shell, qmp, screen, centre, "ControlCenter open")?;
-            let at = (i32::try_from(x)?, i32::try_from(y)?);
+            let at = control(shell, screen, opens)?;
             open(
                 shell,
                 qmp,
@@ -507,17 +496,11 @@ fn bluetooth(
         lines.iter().any(|l| l == "STARTED"),
         "the other side of the pairing or the media player did not start: {lines:?}"
     );
-    let (left, top) = control_center_at(screen);
-    // The Bluetooth tile beside its button, the second row.
-    let tile = (
-        i32::try_from(left + 2 * CONTROL_CENTER_TILE)?,
-        i32::try_from(top + CONTROL_CENTER_TILE + CONTROL_CENTER_GAP + CONTROL_CENTER_TILE / 2)?,
-    );
     let list = |shell: &Shell| -> Result<()> {
         let (_, centre) = bar_buttons(shell)?;
         open(shell, qmp, screen, centre, "ControlCenter open")?;
         let opened = shell_count(shell, "control center: module Devices")?;
-        click(qmp, screen, tile, 1)?;
+        click(qmp, screen, control(shell, screen, "bluetooth")?, 1)?;
         wait_for_shell_count(shell, "control center: module Devices", opened + 1)?;
         park(qmp, screen)
     };
@@ -529,12 +512,7 @@ fn bluetooth(
         shot(&format!("14-bluetooth-nearby-{look}"))?;
 
         // The pairing's question: a press on the device, below its heading.
-        let rows = last_rows(shell)?;
-        let row = rows.get(1).context("the list has no device row")?;
-        let at = (
-            i32::try_from(left)? + row.0,
-            i32::try_from(MENU_BAR)? + row.1,
-        );
+        let at = rows(shell, screen, 2)?[1];
         let asked = said(shell, |l| l.starts_with("Bluetooth dialog: confirm "))?;
         click(qmp, screen, at, 1)?;
         wait_until(|| Ok(said(shell, |l| l.starts_with("Bluetooth dialog: confirm "))? > asked))?;
@@ -549,13 +527,7 @@ fn bluetooth(
         let (_, centre) = bar_buttons(shell)?;
         open(shell, qmp, screen, centre, "ControlCenter open")?;
         shot(&format!("16-bluetooth-paired-{look}"))?;
-        // The sound's outputs: the button at the end of the sound tile, the
-        // fourth row – 16 from its side, 32 across, 12 above its bottom
-        // (os/beize-shell/src/control_center.rs: `Slider`).
-        let outputs = (
-            i32::try_from(left + CONTROL_CENTER_WIDTH - 32)?,
-            i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?,
-        );
+        let outputs = control(shell, screen, "outputs")?;
         open(
             shell,
             qmp,
@@ -567,9 +539,10 @@ fn bluetooth(
         back_and_close(shell, qmp, "Outputs")?;
 
         // Undone on both sides, for the next look's pairing.
+        // The devices alone: what lies below one goes with it.
         let lines = shell.capture(
             "for a in hci0 hci1; do for d in $(busctl tree org.bluez --list \
-             | grep \"^/org/bluez/$a/dev_\"); do busctl call org.bluez /org/bluez/$a \
+             | grep -x \"/org/bluez/$a/dev_[0-9A-F_]*\"); do busctl call org.bluez /org/bluez/$a \
              org.bluez.Adapter1 RemoveDevice o $d; done; done; echo REMOVED",
         )?;
         ensure!(
@@ -596,24 +569,6 @@ fn wait_until(mut done: impl FnMut() -> Result<bool>) -> Result<()> {
     Ok(())
 }
 
-/// The centres of the control center's list's rows, in the popup, as the
-/// shell said them last.
-fn last_rows(shell: &Shell) -> Result<Vec<(i32, i32)>> {
-    let lines = shell.capture(&format!(
-        "{SHELL_SAID} | grep '^control center rows: ' | tail -n 1"
-    ))?;
-    let line = lines
-        .iter()
-        .find_map(|l| l.strip_prefix("control center rows: "))
-        .context("the shell said no rows")?;
-    line.split(' ')
-        .map(|p| {
-            let (x, y) = p.split_once(',').context("not a place")?;
-            Ok((x.parse()?, y.parse()?))
-        })
-        .collect()
-}
-
 /// The appearance: dark or light, by the control center's tile.
 fn set_dark(shell: &Shell, qmp: &Path, screen: (usize, usize), dark: bool) -> Result<()> {
     let wanted = if dark {
@@ -632,7 +587,7 @@ fn set_dark(shell: &Shell, qmp: &Path, screen: (usize, usize), dark: bool) -> Re
     let (_, centre) = bar_buttons(shell)?;
     open(shell, qmp, screen, centre, "ControlCenter open")?;
     // The light/dark tile (as `menus`).
-    let tile = appearance_tile(screen)?;
+    let tile = control(shell, screen, "appearance")?;
     let before = shell_count(shell, wanted)?;
     click(qmp, screen, tile, 1)?;
     wait_for_shell_count(shell, wanted, before + 1)?;

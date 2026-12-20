@@ -99,7 +99,7 @@ pub(super) fn switcher(
     keys(qmp, &["tab"])?;
     wait_for_said(shell, "switcher shown", shown + 1)?;
     shell.capture(
-        "systemd-run --user --unit=beize-switcher-late -p SyslogIdentifier=beize-switcher-late /run/t/beize-testclient --seconds 30",
+        "systemd-run --user --unit=beize-switcher-late -p SyslogIdentifier=beize-switcher-late /run/t/beize-testclient",
     )?;
     wait_for_said(shell, gained, joined + 1)?;
     wait_for_shell_line(shell, |l| {
@@ -554,7 +554,7 @@ pub(super) fn framed(
 ) -> Result<()> {
     const UNIT: &str = "beize-testclient-framed";
     let lines = shell.capture(&format!(
-        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --server-side --seconds 60; \
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --server-side; \
          for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^configure ' \
          && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {UNIT} -o cat"
     ))?;
@@ -650,7 +650,7 @@ pub(super) fn framed(
 pub(super) fn viewport(shell: &Shell, machine: &Machine) -> Result<()> {
     const UNIT: &str = "beize-testclient-viewport";
     let (status, lines) = shell.attempt(&format!(
-        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --viewport --seconds 60 \
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --viewport \
          && for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^configure ' \
          && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {UNIT} -o cat"
     ))?;
@@ -745,7 +745,7 @@ pub(super) fn hidden_window(shell: &Shell, qmp: &Path) -> Result<()> {
     // Its window opens, then Alt+Tab brings back the terminal before it, on the
     // left half as the window tests left it, and Super+Up gives it the screen.
     shell.capture(&format!(
-        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --frames 100000 --seconds 8; \
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --frames 100000 --until-hidden; \
          for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^configure ' \
          && break; sleep 0.2; [ $i -lt 300 ]; done"
     ))?;
@@ -754,7 +754,8 @@ pub(super) fn hidden_window(shell: &Shell, qmp: &Path) -> Result<()> {
     keys(qmp, &["alt+tab"])?;
     super::wait_for_compositor_count(shell, "switcher chose beize-terminal", chose + 1)?;
     keys(qmp, &["meta_l+up"])?;
-    let lines = shell.capture(&format!(
+    // It ends by itself once it waits as a hidden window does.
+    let (_, lines) = shell.attempt(&format!(
         "for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^frames: ' \
          && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {UNIT} -o cat | grep '^frames: '; \
          systemctl --user stop {UNIT} || true"
@@ -762,7 +763,12 @@ pub(super) fn hidden_window(shell: &Shell, qmp: &Path) -> Result<()> {
     let line = lines
         .iter()
         .find(|l| l.starts_with("frames: "))
-        .with_context(|| format!("the hidden client said nothing: {lines:?}"))?;
+        .with_context(|| {
+            format!(
+                "the window behind the terminal never waited for \"frame done\" as a hidden one \
+                 does: it was not hidden, or heard it no more: {lines:?}"
+            )
+        })?;
     let most: f64 = line
         .rsplit("at most ")
         .next()
@@ -810,7 +816,7 @@ pub(super) fn new_window(shell: &Shell, qmp: &Path) -> Result<()> {
     // says what the client heard.
     let run = |unit: &str, until: &str| -> Result<Vec<String>> {
         let lines = shell.capture(&format!(
-            "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient --seconds 30; \
+            "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient; \
              for i in $(seq 300); do {until} && break; sleep 0.2; [ $i -lt 300 ]; done; \
              journalctl --user -t {unit} -o cat | grep -E '^(configure|keyboard focus)'; \
              systemctl --user stop {unit} || true"

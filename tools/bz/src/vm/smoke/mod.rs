@@ -44,6 +44,7 @@ use crate::stamp::{self, Fingerprint, Stamp};
 use crate::{image, layout, secureboot, tree, util};
 
 mod access;
+mod controls;
 mod desktop;
 mod hangs;
 mod integrity;

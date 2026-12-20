@@ -186,7 +186,7 @@ pub(super) fn control_center_glass(
     self::screen(machine, "glass-open")?
         .write_png(&machine.screens.join("control-center-light.png"))?;
     let (light_tone, light_expected, light_contrast) = measured.get();
-    let tile = appearance_tile(screen)?;
+    let tile = control(shell, screen, "appearance")?;
     let (darks, lights) = (
         shell_count(shell, "appearance Dark")?,
         shell_count(shell, "appearance Light")?,
@@ -270,18 +270,6 @@ pub(super) fn control_center_at(screen: (usize, usize)) -> (usize, usize) {
         screen.0 - BAR_MARGIN - CONTROL_CENTER_WIDTH,
         MENU_BAR + CONTROL_CENTER_GAP,
     )
-}
-
-/// The light/dark tile's centre: the third row's first, below network and
-/// Bluetooth (os/beize-shell/src/control_center.rs).
-pub(super) fn appearance_tile(screen: (usize, usize)) -> Result<(i32, i32)> {
-    let (left, top) = control_center_at(screen);
-    Ok((
-        i32::try_from(left + CONTROL_CENTER_TILE / 2)?,
-        i32::try_from(
-            top + 2 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + CONTROL_CENTER_TILE / 2,
-        )?,
-    ))
 }
 
 /// The mean relative luminance (linear light) of `xs` × `ys`.

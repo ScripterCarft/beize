@@ -898,6 +898,57 @@ impl ControlCenter {
             .collect()
     }
 
+    /// The grid's buttons by name, with a point in the popup where a press
+    /// is theirs: where to click, for the tests. A slider has its two ends,
+    /// "volume 0" and "volume 100". None while a module lies over the grid.
+    pub fn controls(&self) -> Vec<(&'static str, (i32, i32))> {
+        let mut found = Vec::new();
+        let mut add = |name, [x, y]: [f32; 2]| {
+            found.push((name, (x.round() as i32, y.round() as i32)));
+        };
+        for &(tile, r, _) in &self.tiles {
+            let middle = [r.x + r.w / 2.0, r.y + r.h / 2.0];
+            let ends = |track: Rect| {
+                let y = track.y + track.h / 2.0;
+                ([track.x, y], [track.x + track.w, y])
+            };
+            match tile {
+                Tile::Network => {
+                    add("network", middle);
+                    add("network button", capsule_button(r));
+                }
+                Tile::Bluetooth => {
+                    add("bluetooth", middle);
+                    add("bluetooth button", capsule_button(r));
+                }
+                Tile::Media => {
+                    let [previous, play, next] = media_buttons(r);
+                    add("previous", previous);
+                    add("play", play);
+                    add("next", next);
+                }
+                Tile::Appearance => add("appearance", middle),
+                Tile::Brightness => {
+                    let (none, all) = ends(Slider::of(Level::Brightness, r).track);
+                    add("brightness 0", none);
+                    add("brightness 100", all);
+                }
+                Tile::Sound => {
+                    let slider = Slider::of(Level::Volume, r);
+                    let (none, all) = ends(slider.track);
+                    add("speaker", slider.little);
+                    add("volume 0", none);
+                    add("volume 100", all);
+                    if let Some(outputs) = slider.outputs {
+                        add("outputs", outputs);
+                    }
+                }
+                Tile::Module => {}
+            }
+        }
+        found
+    }
+
     /// The open module's row under `at` that a press acts on.
     pub fn hovered(&self, at: Option<(f64, f64)>) -> Option<usize> {
         let at = at.map(|(x, y)| (x as f32, y as f32))?;
@@ -1922,6 +1973,75 @@ mod tests {
         // Taller than the grid's free room or not, it fits in the popup.
         let module = open.tile(Tile::Module).unwrap();
         assert!(module.y + module.h <= open.size().1 as f32);
+    }
+
+    /// What the tests click by name is what a press there does: a button
+    /// that moves takes its name with it.
+    #[test]
+    fn a_press_at_a_name_is_that_button() {
+        let shown = Shown {
+            network: Status::default(),
+            chain: &Chain::default(),
+            // The device service cannot say: every tile can be used.
+            failing: Failing {
+                devices: true,
+                ..Failing::default()
+            },
+            sound: Some(&sound::Now {
+                volume: 0.5,
+                muted: false,
+                outputs: Vec::new(),
+                chosen: None,
+                inputs: Vec::new(),
+                input: None,
+            }),
+            bluetooth: &bluetooth::Now {
+                power: Power::On,
+                connected: Vec::new(),
+                rows: Vec::new(),
+            },
+            wifi: &wifi::Now {
+                present: true,
+                powered: true,
+                connected: None,
+                rows: Vec::new(),
+            },
+            media: Some(&media::Now::with_every_button()),
+            brightness: Some(0.5),
+        };
+        for brightness in [true, false] {
+            let grid = ControlCenter::new(None, brightness);
+            let controls = grid.controls();
+            assert_eq!(controls.len(), if brightness { 14 } else { 12 });
+            for (name, (x, y)) in controls {
+                let at = (f64::from(x), f64::from(y));
+                let does = grid.press(at, Appearance::Light, shown);
+                let slid = |level, to: f32| matches!(does, Some(Action::Slide(l, at)) if l == level && (at - to).abs() < 0.01);
+                let right = match name {
+                    "network" => does == Some(Action::Networks),
+                    "network button" => does == Some(Action::WifiPower),
+                    "bluetooth" => does == Some(Action::Devices),
+                    "bluetooth button" => does == Some(Action::BluetoothPower),
+                    "previous" => does == Some(Action::Media(Press::Previous)),
+                    "play" => does == Some(Action::Media(Press::PlayPause)),
+                    "next" => does == Some(Action::Media(Press::Next)),
+                    "appearance" => does == Some(Action::Appearance(Appearance::Dark)),
+                    "brightness 0" => slid(Level::Brightness, 0.0),
+                    "brightness 100" => slid(Level::Brightness, 1.0),
+                    "speaker" => does == Some(Action::Mute(true)),
+                    "volume 0" => slid(Level::Volume, 0.0),
+                    "volume 100" => slid(Level::Volume, 1.0),
+                    "outputs" => does == Some(Action::Outputs),
+                    _ => false,
+                };
+                assert!(right, "a press at {name} {at:?} does {does:?}");
+            }
+        }
+        assert!(
+            ControlCenter::new(Some(&bluetooth()), true)
+                .controls()
+                .is_empty()
+        );
     }
 
     /// It grows out of its tile: there at first, in its place at the end.

@@ -27,6 +27,23 @@ pub struct Now {
     pub can_previous: bool,
 }
 
+#[cfg(test)]
+impl Now {
+    /// A player that takes every button.
+    pub fn with_every_button() -> Now {
+        Now {
+            playing: true,
+            app: "Player".to_owned(),
+            icon: None,
+            title: "Song".to_owned(),
+            artist: String::new(),
+            can_play_pause: true,
+            can_next: true,
+            can_previous: true,
+        }
+    }
+}
+
 impl fmt::Display for Now {
     /// For the journal and the tests: `playing in Firefox`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

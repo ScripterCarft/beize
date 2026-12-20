@@ -164,7 +164,7 @@ pub(super) fn authentication(
     };
     let before = behind(shell)?;
     let lines = shell.capture(&format!(
-        "systemd-run --user --unit=auth-behind -p SyslogIdentifier=auth-behind /run/t/beize-testclient --seconds 30; \
+        "systemd-run --user --unit=auth-behind -p SyslogIdentifier=auth-behind /run/t/beize-testclient; \
          for i in $(seq 300); do [ $(journalctl --user -b -u beize-compositor.service -o cat \
          | grep -c '{BEHIND}') -gt {before} ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          journalctl --user -t auth-behind -o cat | grep -E '^(configure|keyboard focus)'; \

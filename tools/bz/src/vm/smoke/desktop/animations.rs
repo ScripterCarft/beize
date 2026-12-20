@@ -96,7 +96,7 @@ fn open_from_dock(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<(
 /// (ADR 0032 §2). Then the animation ends.
 fn key_while_opening(shell: &Shell, qmp: &Path) -> Result<()> {
     let lines = shell.capture(
-        "systemd-run --user --unit=animations-open -p SyslogIdentifier=animations-open /run/t/beize-testclient --seconds 120; \
+        "systemd-run --user --unit=animations-open -p SyslogIdentifier=animations-open /run/t/beize-testclient; \
          for i in $(seq 300); do journalctl --user -t animations-open -o cat \
          | grep -q '^keyboard focus' && break; sleep 0.2; [ $i -lt 300 ]; done; \
          journalctl --user -t animations-open -o cat | grep '^keyboard focus'",
@@ -134,12 +134,13 @@ fn key_while_opening(shell: &Shell, qmp: &Path) -> Result<()> {
 /// where the opening was and ends; its run of frames ends with it, summed
 /// up, not every 30 s.
 fn closing(shell: &Shell) -> Result<()> {
-    // It ends itself after 3 s, as an app closes its window (its toplevel,
+    // It ends itself after `CLOSES_AFTER`, as an app closes its window (its toplevel,
     // then its surface): while it still opens, so its picture fades from
     // where its opening was.
-    let (status, lines) = shell.attempt(
-        "systemd-run --user --unit=animations-close -p SyslogIdentifier=animations-close /run/t/beize-testclient --seconds 3",
-    )?;
+    const CLOSES_AFTER: u64 = 3;
+    let (status, lines) = shell.attempt(&format!(
+        "systemd-run --user --unit=animations-close -p SyslogIdentifier=animations-close /run/t/beize-testclient --seconds {CLOSES_AFTER}"
+    ))?;
     ensure!(
         status == 0,
         "could not start the test client (exit status {status}): {lines:?}"
@@ -180,7 +181,7 @@ fn closing(shell: &Shell) -> Result<()> {
 fn opened_window(shell: &Shell, unit: &str) -> Result<Window> {
     let before = compositor_count(shell, "animation: beize-testclient opened")?;
     let (status, lines) = shell.attempt(&format!(
-        "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient --server-side --seconds 300"
+        "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient --server-side"
     ))?;
     ensure!(
         status == 0,

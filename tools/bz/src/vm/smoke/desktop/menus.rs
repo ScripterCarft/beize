@@ -139,7 +139,7 @@ pub(super) fn confirmation(
     let shown = shell_count(shell, "menu bar: beize-testclient")?;
     shell.capture(
         "systemd-run --user --unit=beize-testclient-under -p SyslogIdentifier=beize-testclient-under /run/t/beize-testclient \
-         --frames 100000 --seconds 60",
+         --frames 100000",
     )?;
     wait_for_shell_count(shell, "menu bar: beize-testclient", shown + 1)?;
     ask(3)?;
@@ -715,7 +715,7 @@ pub(super) fn menus(
     wait_for_compositor_count(shell, "animation: control center appeared", 1)?;
     // The light/dark tile: the second row's first, below the bar and a gap
     // (os/beize-shell/src/control_center.rs).
-    let tile = appearance_tile(screen)?;
+    let tile = control(shell, screen, "appearance")?;
     self::screen(machine, "control-center")?
         .write_png(&machine.screens.join("control-center-light.png"))?;
     let light = left_mean(&self::screen(machine, "light")?);

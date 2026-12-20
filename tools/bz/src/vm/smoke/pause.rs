@@ -69,19 +69,20 @@ mod tests {
 
     use super::*;
 
-    /// The files below `dir` that pause by themselves, and how many were read.
-    fn pausing(dir: &Path) -> (Vec<String>, usize) {
+    /// The places below `dir` whose line is `wrong`, and how many files were
+    /// read.
+    fn lines_that(dir: &Path, wrong: fn(&str) -> bool) -> (Vec<String>, usize) {
         let (mut found, mut read) = (Vec::new(), 0);
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                let (more, count) = pausing(&path);
+                let (more, count) = lines_that(&path, wrong);
                 found.extend(more);
                 read += count;
             } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("pause.rs") {
                 read += 1;
                 for (n, line) in fs::read_to_string(&path).unwrap().lines().enumerate() {
-                    if line.contains("thread::sleep") || line.contains("thread::park_timeout") {
+                    if wrong(line) {
                         found.push(format!("{}:{}", path.display(), n + 1));
                     }
                 }
@@ -90,11 +91,34 @@ mod tests {
         (found, read)
     }
 
+    fn smoke_lines_that(wrong: fn(&str) -> bool) -> Vec<String> {
+        let smoke = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vm/smoke");
+        let (found, read) = lines_that(&smoke, wrong);
+        assert!(read > 10, "only {read} files read in {}", smoke.display());
+        found
+    }
+
+    /// A test's window stays until the test ends it. One that went by itself
+    /// after a minute closed the control center in the middle of a slow run.
+    #[test]
+    fn no_window_ends_by_a_guessed_time() {
+        let found = smoke_lines_that(|line| {
+            line.split("--seconds ")
+                .skip(1)
+                .any(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        });
+        assert!(
+            found.is_empty(),
+            "leave `--seconds` out: the window stays until the test ends it; if the test is \
+             about the time, name it in a constant: {found:#?}"
+        );
+    }
+
     #[test]
     fn every_pause_has_its_reason() {
-        let smoke = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vm/smoke");
-        let (found, read) = pausing(&smoke);
-        assert!(read > 10, "only {read} files read in {}", smoke.display());
+        let found = smoke_lines_that(|line| {
+            line.contains("thread::sleep") || line.contains("thread::park_timeout")
+        });
         assert!(
             found.is_empty(),
             "wait for what you wait for, or say why not: `pause.rs` instead of `thread::sleep` \

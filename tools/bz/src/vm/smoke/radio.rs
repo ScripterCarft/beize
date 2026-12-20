@@ -24,12 +24,13 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 
+use super::controls::{control, rows};
 use super::desktop::{
-    BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
-    shell_count, wait_for_compositor_count, wait_for_shell_count, wait_for_shell_line,
+    bar_buttons, compositor_count, shell_count, wait_for_compositor_count, wait_for_shell_count,
+    wait_for_shell_line,
 };
 use super::pause;
-use super::sound::{JOURNAL_HERE, SCREEN, bluetooth_said, rows_said, sign_in_at_greeter};
+use super::sound::{JOURNAL_HERE, SCREEN, bluetooth_said, sign_in_at_greeter};
 use crate::say;
 use crate::vm::console::{SMOKE_PASSWORD, click, german_presses, keys};
 use crate::vm::debug::Shell;
@@ -272,15 +273,7 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
     wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
-    // The network tile: the first row's two left cells, pressed beside its
-    // button.
-    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
-    let left = SCREEN.0 - BAR_MARGIN - width;
-    let tile = (
-        i32::try_from(left + 2 * CONTROL_CENTER_TILE)?,
-        i32::try_from(MENU_BAR + CONTROL_CENTER_GAP + CONTROL_CENTER_TILE / 2)?,
-    );
-    click(qmp, SCREEN, tile, 1)?;
+    click(qmp, SCREEN, control(shell, SCREEN, "network")?, 1)?;
     wait_for_shell_count(shell, "control center: module Networks", 1)?;
     let said = wifi_said(shell, "on; others 1")?;
     ensure!(
@@ -288,12 +281,7 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
         "the list should have {SSID} among the others, nothing joined: {said}"
     );
     // Its rows: the heading "Other Networks", then the network.
-    let rows = rows_said(shell, 2)?;
-    let at = (
-        i32::try_from(left)? + rows[1].0,
-        i32::try_from(MENU_BAR)? + rows[1].1,
-    );
-    click(qmp, SCREEN, at, 1)?;
+    click(qmp, SCREEN, rows(shell, SCREEN, 2)?[1], 1)?;
     wait_for_shell_count(shell, "Wi-Fi dialog: password", 1)?;
     wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
     keys(qmp, &german_presses("beize-wrong-password")?)?;
@@ -831,20 +819,8 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
     wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
-    // The buttons at the start of the network tile and of Bluetooth's,
-    // below it.
-    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
-    let x = i32::try_from(SCREEN.0 - BAR_MARGIN - width + CONTROL_CENTER_TILE / 2)?;
-    let wifi = (
-        x,
-        i32::try_from(MENU_BAR + CONTROL_CENTER_GAP + CONTROL_CENTER_TILE / 2)?,
-    );
-    let bluetooth = (
-        x,
-        i32::try_from(
-            MENU_BAR + 2 * CONTROL_CENTER_GAP + CONTROL_CENTER_TILE + CONTROL_CENTER_TILE / 2,
-        )?,
-    );
+    let wifi = control(shell, SCREEN, "network button")?;
+    let bluetooth = control(shell, SCREEN, "bluetooth button")?;
     for (want, on) in [("off", false), ("on;", true), ("off", false)] {
         click(qmp, SCREEN, wifi, 1)?;
         let said = wifi_said(shell, want)?;

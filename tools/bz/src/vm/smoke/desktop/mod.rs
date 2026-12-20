@@ -76,6 +76,7 @@ use super::access::{
     GUEST_NAME_PROMPT, GUEST_PASSWORD, GUEST_PASSWORD_AGAIN_PROMPT, GUEST_PASSWORD_PROMPT,
     OWN_PASSWORD_PROMPT,
 };
+use super::controls::{control, rows, slider};
 use super::pause;
 use super::sound::{JOURNAL_HERE, wait_for_login_status};
 use super::{DesktopPart, Installed};
@@ -569,8 +570,7 @@ pub(super) fn desktop(
         "could not write the test client's desktop file and icon: {lines:?}"
     );
     let (status, lines) = shell.attempt(
-        "systemd-run --user --unit=beize-testclient -p SyslogIdentifier=beize-testclient /run/t/beize-testclient --move-twice \
-         --seconds 90",
+        "systemd-run --user --unit=beize-testclient -p SyslogIdentifier=beize-testclient /run/t/beize-testclient --move-twice",
     )?;
     ensure!(
         status == 0,
@@ -739,7 +739,7 @@ pub(super) fn desktop(
     // reference has it – the same renderer, glyphs and blending offscreen.
     let lines = shell.capture(
         "systemctl --user stop beize-testclient || true; \
-         systemd-run --user --unit=beize-ui-test -p SyslogIdentifier=beize-ui-test /run/t/beize-ui-test --seconds 60; \
+         systemd-run --user --unit=beize-ui-test -p SyslogIdentifier=beize-ui-test /run/t/beize-ui-test; \
          for i in $(seq 300); do journalctl --user -t beize-ui-test -o cat \
          | grep -q '^configure ' && break; sleep 0.2; [ $i -lt 300 ]; done; \
          journalctl --user -t beize-ui-test -o cat",

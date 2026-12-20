@@ -55,6 +55,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 
+use super::controls::{control, rows, slider};
 use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
     shell_count, wait_for_compositor_count, wait_for_compositor_line,
@@ -612,11 +613,6 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "  ok: the level display shows first complete, in its place, faded in by the compositor: {want}"
     );
 
-    // The sound tile, the fourth row below the network's, the Bluetooth's
-    // and the light/dark tile's, four cells wide; its slider below its
-    // title, 48 from the tile's top (os/beize-shell/src/control_center.rs:
-    // `Slider`): the small speaker's centre 26 from its side, the track
-    // from 64 to 232 (the knob, a capsule, flush with the bar's ends) – a press three quarters along it.
     let (opened, closed) = (
         shell_count(shell, "ControlCenter open")?,
         shell_count(shell, "ControlCenter closed")?,
@@ -625,11 +621,8 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
     wait_for_control_center_grown(shell, opened + 1)?;
-    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
-    let left = SCREEN.0 - BAR_MARGIN - width;
-    let top = MENU_BAR + CONTROL_CENTER_GAP;
-    let y = i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?;
-    click(qmp, SCREEN, (i32::try_from(left + 64 + 168 * 3 / 4)?, y), 1)?;
+    let three_quarters = slider(shell, SCREEN, "volume", 75)?;
+    click(qmp, SCREEN, three_quarters, 1)?;
     let said = sound_said_after(shell, "% on ", "50 % on ")?;
     let shown: u32 = said
         .split(" %")
@@ -646,7 +639,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
     // The small speaker mutes and the level stays (Windows 11's quick
     // settings); a second press unmutes at that level.
-    let speaker = (i32::try_from(left + 26)?, y);
+    let speaker = control(shell, SCREEN, "speaker")?;
     for muted in [true, false] {
         click(qmp, SCREEN, speaker, 1)?;
         let want = if muted {
@@ -664,7 +657,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // Muted, a press on the slider is heard again.
     click(qmp, SCREEN, speaker, 1)?;
     sound_said(shell, &format!("{shown} % muted on "))?;
-    click(qmp, SCREEN, (i32::try_from(left + 64 + 168 * 3 / 4)?, y), 1)?;
+    click(qmp, SCREEN, three_quarters, 1)?;
     let said = sound_said(shell, &format!("{shown} % on "))?;
     ensure!(
         server(shell)? == (shown, false),
@@ -767,13 +760,7 @@ fn greyed_network(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
     wait_for_control_center_grown(shell, opened + 1)?;
-    // The network's tile: top left, two cells wide.
-    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
-    let left = SCREEN.0 - BAR_MARGIN - width;
-    let tile = (
-        i32::try_from(left + CONTROL_CENTER_TILE + CONTROL_CENTER_GAP / 2)?,
-        i32::try_from(MENU_BAR + CONTROL_CENTER_GAP + CONTROL_CENTER_TILE / 2)?,
-    );
+    let tile = control(shell, SCREEN, "network")?;
     move_to(qmp, SCREEN, tile)?;
     wait_for_shell_count(shell, SCROLLS, scrolls + 1)?;
     click(qmp, SCREEN, tile, 1)?;
@@ -817,22 +804,13 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
     wait_for_control_center_grown(shell, opened + 1)?;
-    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
-    let left = SCREEN.0 - BAR_MARGIN - width;
-    let top = MENU_BAR + CONTROL_CENTER_GAP;
-    let outputs = (
-        i32::try_from(left + width - 32)?,
-        i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?,
-    );
+    let outputs = control(shell, SCREEN, "outputs")?;
     let shown = shell_count(shell, "control center: module Outputs shown")?;
     click(qmp, SCREEN, outputs, 1)?;
     wait_for_shell_count(shell, "control center: module Outputs shown", shown + 1)?;
-    let rows = rows_said(shell, 5)?;
-    let row = rows.last().context("the sound's module has no rows")?;
-    let at = (
-        i32::try_from(left)? + row.0,
-        i32::try_from(MENU_BAR)? + row.1,
-    );
+    let at = *rows(shell, SCREEN, 5)?
+        .last()
+        .context("the sound's module has no rows")?;
     click(qmp, SCREEN, at, 1)?;
     let said = said_input(shell, "Microphone-D of ")?;
     let lines = shell.capture(&format!("{PACTL} get-default-source"))?;
@@ -849,7 +827,7 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let closed = shell_count(shell, "ControlCenter closed")?;
     let back = "control center: back from module Outputs";
     let backs = shell_count(shell, back)?;
-    let beside = (i32::try_from(left)? - 300, at.1);
+    let beside = (at.0 - 470, at.1);
     click(qmp, SCREEN, beside, 1)?;
     wait_for_shell_count(shell, back, backs + 1)?;
     ensure!(
@@ -949,12 +927,7 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     shell.capture(&format!("echo 75 > {MONITOR}"))?;
     open(1)?;
     wait_for_shell_count(shell, "brightness: DP-1 75 %", 1)?;
-    // Its tile is the fourth row; the track from 64 to 276 – a press a
-    // quarter along it (os/beize-shell/src/control_center.rs: `Slider`).
-    let left = SCREEN.0 - BAR_MARGIN - 4 * CONTROL_CENTER_TILE - 3 * CONTROL_CENTER_GAP;
-    let top = MENU_BAR + CONTROL_CENTER_GAP;
-    let y = i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?;
-    click(qmp, SCREEN, (i32::try_from(left + 64 + 212 / 4)?, y), 1)?;
+    click(qmp, SCREEN, slider(shell, SCREEN, "brightness", 25)?, 1)?;
     wait_for_shell_count(shell, "brightness: DP-1 25 %", 1)?;
     let lines = shell.capture(&format!(
         "for i in $(seq 300); do [ \"$(cat {MONITOR})\" = 25 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
@@ -966,7 +939,7 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
     // The monitor refuses the next level: the slider goes back to what it has.
     shell.capture(&format!("chmod 444 {MONITOR}"))?;
-    click(qmp, SCREEN, (i32::try_from(left + 64 + 212 * 3 / 4)?, y), 1)?;
+    click(qmp, SCREEN, slider(shell, SCREEN, "brightness", 75)?, 1)?;
     wait_for_shell_count(shell, "brightness: DP-1 25 %", 2)?;
     shell.capture(&format!("chmod 644 {MONITOR}"))?;
     keys(qmp, &["esc"])?;
@@ -1078,23 +1051,11 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
     wait_for_control_center_grown(shell, opened + 1)?;
-    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
-    let left = SCREEN.0 - BAR_MARGIN - width;
-    let tile = (
-        i32::try_from(left + 2 * CONTROL_CENTER_TILE)?,
-        i32::try_from(
-            MENU_BAR + 2 * CONTROL_CENTER_GAP + CONTROL_CENTER_TILE + CONTROL_CENTER_TILE / 2,
-        )?,
-    );
+    let tile = control(shell, SCREEN, "bluetooth")?;
     click(qmp, SCREEN, tile, 1)?;
     wait_for_shell_count(shell, "control center: module Devices", modules + 1)?;
     // Its rows: the heading "My Devices", then hci1.
-    let rows = rows_said(shell, 2)?;
-    let at = (
-        i32::try_from(left)? + rows[1].0,
-        i32::try_from(MENU_BAR)? + rows[1].1,
-    );
-    click(qmp, SCREEN, at, 1)?;
+    click(qmp, SCREEN, rows(shell, SCREEN, 2)?[1], 1)?;
     // One press: the shell forgets the old key and pairs anew.
     wait_for_shell_count(shell, ANEW, anew + 1)?;
     // Not findable yet: back from the list and into it again, as the owner
@@ -1211,14 +1172,7 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
     wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
-    let width = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
-    let left = SCREEN.0 - BAR_MARGIN - width;
-    let tile = (
-        i32::try_from(left + 2 * CONTROL_CENTER_TILE)?,
-        i32::try_from(
-            MENU_BAR + 2 * CONTROL_CENTER_GAP + CONTROL_CENTER_TILE + CONTROL_CENTER_TILE / 2,
-        )?,
-    );
+    let tile = control(shell, SCREEN, "bluetooth")?;
     click(qmp, SCREEN, tile, 1)?;
     wait_for_shell_count(shell, "control center: module Devices", 1)?;
     let said = bluetooth_said(shell, "on", "nearby 1")?;
@@ -1236,13 +1190,7 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     say!("  ok: the devices' module opened; the adapter searched and found the other: {said}");
 
     // Its rows: the heading "Nearby Devices", then hci1.
-    let rows = rows_said(shell, 2)?;
-    let row = rows[1];
-    let at = (
-        i32::try_from(left)? + row.0,
-        i32::try_from(MENU_BAR)? + row.1,
-    );
-    click(qmp, SCREEN, at, 1)?;
+    click(qmp, SCREEN, rows(shell, SCREEN, 2)?[1], 1)?;
     // The shell asks whether the codes match; the dialog closed the control
     // center and has the keyboard.
     wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
@@ -1292,10 +1240,7 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
             "animation: control center appeared",
             appeared + 2 + n,
         )?;
-        let power = (
-            i32::try_from(left)? + (CONTROL_CENTER_TILE / 2) as i32,
-            tile.1,
-        );
+        let power = control(shell, SCREEN, "bluetooth button")?;
         click(qmp, SCREEN, power, 1)?;
         let said = bluetooth_said(shell, want, "")?;
         let lines = shell.capture(&format!(
@@ -1331,14 +1276,9 @@ fn media(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     click(qmp, SCREEN, button, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
     wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
-    // The player's tile: the two right columns, two rows high; its buttons
-    // 28 above its bottom, 44 apart (os/beize-shell/src/control_center.rs:
-    // `media_buttons`). It has no song before: that press does nothing.
-    let size = 2 * CONTROL_CENTER_TILE + CONTROL_CENTER_GAP;
-    let middle = i32::try_from(SCREEN.0 - BAR_MARGIN - size / 2)?;
-    let y = i32::try_from(MENU_BAR + CONTROL_CENTER_GAP + size - 28)?;
-    click(qmp, SCREEN, (middle - 44, y), 1)?;
-    click(qmp, SCREEN, (middle, y), 1)?;
+    // It has no song before: that press does nothing.
+    click(qmp, SCREEN, control(shell, SCREEN, "previous")?, 1)?;
+    click(qmp, SCREEN, control(shell, SCREEN, "play")?, 1)?;
     wait_for_shell_count(shell, "media: paused in Smoke Player", 1)?;
     keys(qmp, &["esc"])?;
     wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
@@ -1413,33 +1353,6 @@ fn shell_line(shell: &Shell, start: &str) -> Result<String> {
         .find(|l| l.starts_with(start))
         .cloned()
         .with_context(|| format!("the shell did not say {start:?}: {lines:?}"))
-}
-
-/// The centres of the control center's list's rows, in the popup, once it
-/// has `count` (os/beize-shell, `control center rows:`).
-pub(super) fn rows_said(shell: &Shell, count: usize) -> Result<Vec<(i32, i32)>> {
-    let lines = shell.capture(&format!(
-        "said() {{ journalctl --user -b -u beize-shell.service -o cat \
-         | grep '^control center rows: ' | tail -n 1; }}; \
-         for i in $(seq 300); do [ \"$(said | wc -w)\" -ge {} ] && break; sleep 0.2; [ $i -lt 300 ]; done; said",
-        count + 3
-    ))?;
-    let line = lines
-        .iter()
-        .find_map(|l| l.strip_prefix("control center rows: "))
-        .with_context(|| format!("the shell said no rows: {lines:?}"))?;
-    let rows: Vec<(i32, i32)> = line
-        .split(' ')
-        .filter_map(|at| {
-            let (x, y) = at.split_once(',')?;
-            Some((x.parse().ok()?, y.parse().ok()?))
-        })
-        .collect();
-    ensure!(
-        rows.len() >= count,
-        "the list should have {count} rows: {line}"
-    );
-    Ok(rows)
 }
 
 /// The screen of the test's machine (QEMU's).
