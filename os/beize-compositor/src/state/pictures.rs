@@ -326,7 +326,7 @@ impl State {
     /// Where `popup`'s surface lies on the screen and how far its tree
     /// reaches, as the scene places it: from its window's place or its
     /// panel's, by its parents' offsets and its own.
-    pub(super) fn popup_place(
+    pub(crate) fn popup_place(
         &self,
         popup: &smithay::wayland::shell::xdg::PopupSurface,
     ) -> Option<Rectangle<i32, Logical>> {

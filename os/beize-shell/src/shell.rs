@@ -145,6 +145,8 @@ pub(crate) struct Shell {
     rows_said: Vec<(i32, i32)>,
     /// Its buttons, as last said.
     controls_said: Vec<(&'static str, (i32, i32))>,
+    /// The dock's tiles, as last said.
+    tiles_said: String,
     /// The services that do not answer, as the control center shows them.
     failing: control_center::Failing,
     /// The tile with a line under the pointer, and since when: its line
@@ -298,6 +300,7 @@ impl Shell {
             hover: None,
             rows_said: Vec::new(),
             controls_said: Vec::new(),
+            tiles_said: String::new(),
             failing: control_center::Failing::default(),
             tile_hover: None,
             scroll_due: false,
@@ -828,6 +831,7 @@ impl Shell {
                         match self.app.popup(id, &popup) {
                             Ok(sub_id) => {
                                 info!("submenu open");
+                                info!("menu rows: {}", sub.places_said(popup.size.0));
                                 menu.hold(Some(row));
                                 self.submenu = Some((sub_id, sub, commands));
                                 self.redraw_submenu = false;
@@ -1075,6 +1079,7 @@ impl Shell {
                 self.beize_menu = Menu::new(beize_menu_entries());
                 self.dock_menu = commands.map(|(entries, list)| (Menu::new(entries), list));
                 self.open = Some((to, id));
+                self.say_menu_rows(size.0);
                 self.on_menu = None;
                 self.redraw_bar = true;
                 return;
@@ -1091,10 +1096,23 @@ impl Shell {
                 }
                 self.dock_menu = commands.map(|(entries, list)| (Menu::new(entries), list));
                 self.open = Some((to, id));
+                self.say_menu_rows(size.0);
                 self.redraw_open = false;
                 self.redraw_bar = true;
             }
             Err(e) => warn!("opening {to:?}: {e}"),
+        }
+    }
+
+    /// Where to click in the open menu, `width` wide, for the tests.
+    fn say_menu_rows(&self, width: u32) {
+        let menu = match self.open {
+            Some((Open::BeizeMenu, _)) => Some(&self.beize_menu),
+            Some((Open::ControlCenter, _)) | None => None,
+            Some(_) => self.dock_menu.as_ref().map(|(menu, _)| menu),
+        };
+        if let Some(menu) = menu {
+            info!("menu rows: {}", menu.places_said(width));
         }
     }
 
@@ -1119,16 +1137,6 @@ impl Shell {
                     let Some(tile) = self.dock.menu() else {
                         continue;
                     };
-                    // For the test: the windows by their titles.
-                    let rows: Vec<&str> = tile
-                        .entries
-                        .iter()
-                        .filter_map(|e| match e {
-                            Entry::Item(item) => Some(item.title.as_str()),
-                            Entry::Separator => None,
-                        })
-                        .collect();
-                    info!("dock menu: {}", rows.join(" | "));
                     let menu = Menu::new(tile.entries);
                     // Above the dock, on its top edge – as the bar's menus
                     // hang from the bar –, centred on the tile.
@@ -1147,6 +1155,7 @@ impl Shell {
                             info!("{:?} open", Open::DockMenu);
                             self.dock_menu = Some((menu, tile.commands));
                             self.open = Some((Open::DockMenu, id));
+                            self.say_menu_rows(popup.size.0);
                             self.redraw_open = false;
                         }
                         Err(e) => warn!("opening a tile's menu: {e}"),
@@ -1344,6 +1353,18 @@ impl Shell {
                 .draw(self.dock_panel, &scene)
                 .map_err(|e| e.to_string())?;
             self.dock_drawn = true;
+            // Where to click, for the tests.
+            let tiles: Vec<String> = self
+                .dock
+                .places()
+                .iter()
+                .map(|(app, (x, y))| format!("{app} {x},{y}"))
+                .collect();
+            let tiles = format!("{}: {}", size.0, tiles.join(" | "));
+            if tiles != self.tiles_said {
+                info!("dock tiles in {tiles}");
+                self.tiles_said = tiles;
+            }
         }
         if self.bar_drawn && self.dock_drawn && !self.ready {
             self.app.desktop_ready();

@@ -359,14 +359,6 @@ pub(super) fn dock(screen: &Image, scale: f64) -> Result<usize> {
     Ok(tiles)
 }
 
-/// The middle of the `i`th of `apps` tiles of the dock.
-pub(super) fn dock_tile(screen: (usize, usize), apps: usize, i: usize) -> Result<(i32, i32)> {
-    let width = 2 * DOCK_PADDING + apps * DOCK_TILE + apps.saturating_sub(1) * DOCK_GAP;
-    let x = (screen.0 - width) / 2 + DOCK_PADDING + i * (DOCK_TILE + DOCK_GAP) + DOCK_TILE / 2;
-    let y = screen.1 - DOCK_ZONE + DOCK_PADDING + DOCK_TILE / 2;
-    Ok((i32::try_from(x)?, i32::try_from(y)?))
-}
-
 /// Waits until `window` on the screen no longer shows `shown` – the window
 /// left; if it does not, the last screen is in the logs.
 pub(super) fn wait_for_gone(

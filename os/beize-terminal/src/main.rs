@@ -434,6 +434,8 @@ impl App {
         let size = menu.size(self.ui.text());
         match self.ui.context_popup(self.window, self.mouse.at(), size) {
             Ok(id) => {
+                // Where to click, for the tests.
+                info!("menu rows: {}", menu.places_said(size.0));
                 self.context = Some((id, menu, commands));
                 self.context_dirty = false;
             }

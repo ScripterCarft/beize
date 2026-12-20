@@ -339,6 +339,30 @@ impl Menu {
         })
     }
 
+    /// Where to press each command of a menu `width` wide, by its title, for
+    /// the log and the tests that read it: no test knows how high a row is.
+    pub fn places(&self, width: u32) -> Vec<(&str, (i32, i32))> {
+        self.rows(width as f32)
+            .filter_map(|(_, entry, r)| match entry {
+                Entry::Item(item) => Some((
+                    item.title.as_str(),
+                    ((r.x + r.w / 4.0) as i32, (r.y + r.h / 2.0) as i32),
+                )),
+                Entry::Separator => None,
+            })
+            .collect()
+    }
+
+    /// `places` as one line: "Copy 56,21 | Paste 56,51".
+    pub fn places_said(&self, width: u32) -> String {
+        let said: Vec<String> = self
+            .places(width)
+            .iter()
+            .map(|(title, (x, y))| format!("{title} {x},{y}"))
+            .collect();
+        said.join(" | ")
+    }
+
     /// The command under the point `(x, y)` of a menu `w` wide.
     fn command_at(&self, w: f32, (x, y): (f64, f64)) -> Option<usize> {
         let (x, y) = (x as f32, y as f32);
@@ -539,5 +563,40 @@ impl Menu {
             }
         }
         scene
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every place it says is that command: pressed there, it is chosen.
+    #[test]
+    fn a_press_at_a_place_chooses_that_command() {
+        let mut menu = Menu::new(vec![
+            Entry::item("Copy"),
+            Entry::item("Paste"),
+            Entry::Separator,
+            Entry::item("Select All"),
+        ]);
+        let places: Vec<(String, (i32, i32))> = menu
+            .places(225)
+            .into_iter()
+            .map(|(title, at)| (title.to_owned(), at))
+            .collect();
+        assert_eq!(places.len(), 3);
+        for (title, (x, y)) in places {
+            menu.input(
+                &Input::Pointer(Pointer::Motion(f64::from(x), f64::from(y))),
+                225,
+            );
+            let Outcome::Chosen(i) = menu.choose() else {
+                panic!("a press at {title} ({x}, {y}) chooses nothing");
+            };
+            assert!(
+                matches!(&menu.entries[i], Entry::Item(item) if item.title == title),
+                "a press at {title} ({x}, {y}) chooses another command"
+            );
+        }
     }
 }

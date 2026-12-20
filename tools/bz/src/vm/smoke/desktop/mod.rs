@@ -76,7 +76,7 @@ use super::access::{
     GUEST_NAME_PROMPT, GUEST_PASSWORD, GUEST_PASSWORD_AGAIN_PROMPT, GUEST_PASSWORD_PROMPT,
     OWN_PASSWORD_PROMPT,
 };
-use super::controls::{control, rows, slider};
+use super::controls::{control, menu, rows, shell_menu, slider, tile};
 use super::pause;
 use super::sound::{JOURNAL_HERE, wait_for_login_status};
 use super::{DesktopPart, Installed};
@@ -152,7 +152,7 @@ const DOCK_MARGIN: usize = 6;
 const DOCK_TILE: usize = 70;
 const DOCK_GAP: usize = 0;
 const DOCK_PADDING: usize = 10;
-const DOCK_ZONE: usize = DOCK_HEIGHT + DOCK_MARGIN;
+pub(in crate::vm::smoke) const DOCK_ZONE: usize = DOCK_HEIGHT + DOCK_MARGIN;
 /// How far the dock's shadow reaches above it: three sigmas less its offset,
 /// rounded up (ADR 0033 §7, resting: 3 / 1.5).
 const DOCK_SHADOW_ABOVE: usize = 2;
@@ -440,8 +440,9 @@ pub(super) use self::glass::{BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE
 pub(super) use self::menus::bar_buttons;
 pub(super) use self::start::{greeter_broken, greeter_start, greeter_waits};
 pub(super) use self::wait::{
-    compositor_count, shell_count, wait_for_compositor_count, wait_for_compositor_line,
-    wait_for_control_center_grown, wait_for_shell_count, wait_for_shell_line,
+    compositor_count, shell_count, until_compositor_says, until_shell_says,
+    wait_for_compositor_count, wait_for_compositor_line, wait_for_control_center_grown,
+    wait_for_menu, wait_for_shell_count, wait_for_shell_line,
 };
 
 /// A desktop's machine: the test medium, and a pointer that lands on the
@@ -652,14 +653,10 @@ pub(super) fn desktop(
          body differs in {body} of 30 pixels); the screen is in the logs as client-pointer"
     );
     // The dock shows its icon from the hicolor theme (ADR 0028 §8).
-    let apps = wait_for_dock(&shell, |apps| {
+    wait_for_dock(&shell, |apps| {
         apps.iter().any(|a| a == "beize-testclient running")
     })?;
-    let tile = apps
-        .iter()
-        .position(|a| a == "beize-testclient running")
-        .context("the test client left the dock")?;
-    wait_for_dock_icon(&machine, dock_tile(screen, apps.len(), tile)?)?;
+    wait_for_dock_icon(&machine, tile(&shell, screen, "beize-testclient")?)?;
     say!(
         "  ok: the client's window opened in its own size, {}x{}, centred below the menu bar, \
          exactly its pattern; it is offered no panels; its edge shows the resize arrow, the \
@@ -829,12 +826,7 @@ pub(super) fn desktop(
         &ui_shown,
         "beize-ui-minimized",
     )?;
-    let apps = last_dock(&shell)?;
-    let tile = apps
-        .iter()
-        .position(|a| a == "beize-ui-test running")
-        .with_context(|| format!("beize-ui-test is not in the dock: {apps:?}"))?;
-    click(&qmp, screen, dock_tile(screen, apps.len(), tile)?, 1)?;
+    click(&qmp, screen, tile(&shell, screen, "beize-ui-test")?, 1)?;
     park(&qmp, screen)?;
     wait_for_compositor_line(&shell, "brought back beize-ui-test")?;
     wait_for_screen(
@@ -946,10 +938,8 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
         "  ok: over a client that names no image the pointer is the arrow, and the arrow \
          again where a window closed under it, without it moving"
     );
-    let apps = wait_for_dock(&shell, |apps| {
-        apps.first().is_some_and(|a| a == "beize-terminal")
-    })?;
-    click(&qmp, screen, dock_tile(screen, apps.len(), 0)?, 1)?;
+    wait_for_dock(&shell, |apps| apps.iter().any(|a| a == "beize-terminal"))?;
+    click(&qmp, screen, tile(&shell, screen, "beize-terminal")?, 1)?;
     park(&qmp, screen)?;
     wait_for_terminals(&shell, 1)?;
     wait_for_shell_line(&shell, |l| l.starts_with("dock: beize-terminal running"))?;

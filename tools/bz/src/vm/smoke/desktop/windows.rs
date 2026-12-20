@@ -496,8 +496,7 @@ pub(super) fn fullscreen(
         Ok(())
     })?;
     drag(qmp, screen, to(middle)?, to((middle.0, 0))?, false)?;
-    let apps = last_dock(shell)?.len();
-    let tile = dock_tile(screen, apps, 0)?;
+    let tile = tile(shell, screen, "beize-terminal")?;
     let tile = (usize::try_from(tile.0)?, usize::try_from(tile.1)?);
     drag(
         qmp,

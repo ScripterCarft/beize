@@ -65,11 +65,11 @@ pub(in crate::vm::smoke) fn animations(paths: &Paths, installed: &Installed) -> 
 /// symbol (ADR 0032 §4) and has the keyboard.
 fn open_from_dock(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
     let apps = last_dock(shell)?;
-    let tile = apps
-        .iter()
-        .position(|a| a == "beize-terminal")
-        .with_context(|| format!("the terminal is not in the dock, or runs: {apps:?}"))?;
-    click(qmp, screen, dock_tile(screen, apps.len(), tile)?, 1)?;
+    ensure!(
+        apps.iter().any(|a| a == "beize-terminal"),
+        "the terminal is not in the dock, or runs: {apps:?}"
+    );
+    click(qmp, screen, tile(shell, screen, "beize-terminal")?, 1)?;
     park(qmp, screen)?;
     wait_for_compositor_line(shell, "activated beize-terminal")?;
     wait_for_compositor_line(shell, "animation: beize-terminal opens from its symbol")?;
@@ -255,12 +255,7 @@ fn click_while_minimizing(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> 
         status != 0 && !lines.iter().any(|l| l == "active"),
         "the window below did not end: {lines:?}"
     );
-    let apps = last_dock(shell)?;
-    let tile = apps
-        .iter()
-        .position(|a| a == "beize-testclient running")
-        .with_context(|| format!("the test client is not in the dock: {apps:?}"))?;
-    click(qmp, screen, dock_tile(screen, apps.len(), tile)?, 1)?;
+    click(qmp, screen, tile(shell, screen, "beize-testclient")?, 1)?;
     park(qmp, screen)?;
     wait_for_compositor_line(shell, "animation: beize-testclient comes back")?;
     wait_for_compositor_line(shell, "animation: beize-testclient came back")?;

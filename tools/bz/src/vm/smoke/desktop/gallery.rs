@@ -254,26 +254,19 @@ fn pictures(
         keys(&qmp, &["esc"])?;
 
         // The dock and its tile's menu.
-        let apps = last_dock(&shell)?;
-        let tile = dock_tile(screen, apps.len(), 0)?;
-        let opened = shell_count(&shell, "DockMenu open")?;
-        right_click(&qmp, screen, tile)?;
-        wait_for_shell_count(&shell, "DockMenu open", opened + 1)?;
+        let tile = tile(&shell, screen, "beize-terminal")?;
+        shell_menu(&shell, "DockMenu open", || right_click(&qmp, screen, tile))?;
         shot(&format!("08-dock-menu-{look}"))?;
         close(&shell, &qmp, "DockMenu closed")?;
 
         // The confirmation: Restart… in the Beize menu.
-        open(&shell, &qmp, screen, beize, "BeizeMenu open")?;
-        let asked = shell_count(&shell, "asking: Power(Restart)")?;
-        // As `confirmation`: the menu takes a click once it is drawn.
-        pause::until_still(&machine)?;
-        click(&qmp, screen, beize_menu_row(beize, 1, false), 1)?;
-        wait_for_shell_count(&shell, "asking: Power(Restart)", asked + 1)?;
+        let menu = shell_menu(&shell, "BeizeMenu open", || click(&qmp, screen, beize, 1))?;
+        until_shell_says(&shell, "asking: Power(Restart)", || {
+            click(&qmp, screen, menu.row("Restart…")?, 1)
+        })?;
         park(&qmp, screen)?;
         shot(&format!("09-confirmation-{look}"))?;
-        let answered = shell_count(&shell, "asked: Power(Restart), no")?;
-        keys(&qmp, &["esc"])?;
-        wait_for_shell_count(&shell, "asked: Power(Restart), no", answered + 1)?;
+        close(&shell, &qmp, "asked: Power(Restart), no")?;
 
         // Alt+Tab, held.
         hold(&qmp, "alt", true)?;
@@ -292,9 +285,7 @@ fn pictures(
         wait_for_compositor_count(&shell, "minimized beize-terminal", minimized + 1)?;
         park(&qmp, screen)?;
         shot(&format!("11-minimized-{look}"))?;
-        let opened = shell_count(&shell, "DockMenu open")?;
-        right_click(&qmp, screen, tile)?;
-        wait_for_shell_count(&shell, "DockMenu open", opened + 1)?;
+        shell_menu(&shell, "DockMenu open", || right_click(&qmp, screen, tile))?;
         shot(&format!("12-dock-menu-minimized-{look}"))?;
         close(&shell, &qmp, "DockMenu closed")?;
         // Back by Alt+Tab: it starts on the minimized window, the only
@@ -362,9 +353,7 @@ fn back_and_close(shell: &Shell, qmp: &Path, module: &str) -> Result<()> {
 
 /// Escape, and waits until the shell says `closed` once more.
 fn close(shell: &Shell, qmp: &Path, closed: &str) -> Result<()> {
-    let before = shell_count(shell, closed)?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, closed, before + 1)
+    until_shell_says(shell, closed, || keys(qmp, &["esc"]))
 }
 
 /// Services that do not answer (os/beize-shell/src/control_center.rs): the

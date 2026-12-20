@@ -620,14 +620,12 @@ pub(super) fn signed_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> R
 /// the environment after.
 fn sign_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<Vec<String>> {
     let (beize, _) = bar_buttons(shell)?;
-    let menus = menus_shown(shell)?;
-    let dialogs = dialogs_appeared(shell)?;
-    click(qmp, screen, beize, 1)?;
-    wait_for_menu(shell, menus + 1)?;
-    click(qmp, screen, beize_menu_row(beize, 3, true), 1)?;
-    wait_for_shell_count(shell, "asking: LogOut", 1)?;
-    // The confirmation has the keyboard.
-    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
+    // Until the confirmation has the keyboard.
+    until_compositor_says(shell, "animation: dialog appeared", || {
+        let menu = shell_menu(shell, "BeizeMenu open", || click(qmp, screen, beize, 1))?;
+        let log_out = menu.row("Log Out")?;
+        until_shell_says(shell, "asking: LogOut", || click(qmp, screen, log_out, 1))
+    })?;
     // Asked twice, as by a second click while the greeter prepares (Logik
     // A9): it ends once the greeter shows, not at once. The second comes
     // from the shell's own cgroup, the only one besides the compositor's

@@ -247,6 +247,20 @@ impl Dock {
         }
     }
 
+    /// Where to press each app's tile, by its id, for the log and the tests
+    /// that read it.
+    pub fn places(&self) -> Vec<(&str, (i32, i32))> {
+        self.items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                let t = Dock::tile(i);
+                let at = ((t.x + t.w / 2.0) as i32, (t.y + t.h / 2.0) as i32);
+                (item.app_id.as_str(), at)
+            })
+            .collect()
+    }
+
     /// Each app's icon, by its id: its windows go into it when minimized
     /// and come back out of it (ADR 0032).
     pub fn icons(&self) -> Vec<(String, Rect)> {
@@ -455,6 +469,23 @@ mod tests {
         DesktopWindow {
             hidden: true,
             ..window(id, app, false, false)
+        }
+    }
+
+    /// Every place it says is that app's tile.
+    #[test]
+    fn a_press_at_a_place_is_that_app() {
+        let mut dock = Dock::new(&mut names);
+        let windows = [
+            window(0, "one", false, false),
+            window(1, "two", true, false),
+        ];
+        dock.update(&windows, &mut names);
+        let places = dock.places();
+        assert!(places.len() >= 2, "{places:?}");
+        for (app, (x, y)) in places {
+            let i = dock.item_at((f64::from(x), f64::from(y)));
+            assert_eq!(i.map(|i| dock.items[i].app_id.as_str()), Some(app));
         }
     }
 

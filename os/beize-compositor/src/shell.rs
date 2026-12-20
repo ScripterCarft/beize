@@ -345,7 +345,12 @@ pub fn committed(state: &mut State, surface: &WlSurface) {
             .is_some_and(|m| has_picture && m.0.replace(false))
     });
     if due {
-        info!("menu shown");
+        // And where: the tests add a row's place in it (`menu rows`, said
+        // by the menu's app).
+        match state.popup_place(&popup) {
+            Some(place) => info!("menu shown at {},{}", place.loc.x, place.loc.y),
+            None => warn!("menu shown, but nowhere on the screen"),
+        }
     }
 }
 

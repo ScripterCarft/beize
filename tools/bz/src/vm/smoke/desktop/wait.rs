@@ -8,12 +8,22 @@ fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+/// journalctl's option for `unit`; none for the whole session.
+fn of(unit: &str) -> String {
+    if unit == SESSION {
+        String::new()
+    } else {
+        format!("-u {unit}")
+    }
+}
+
 /// How often the service `unit` of the user said a line that `grep` (its
 /// options and pattern) takes, this boot. Counted in the guest: its whole
 /// journal over the serial console, a VM exit a byte, was 1.6 MB a run.
 fn said(shell: &Shell, unit: &str, grep: &str) -> Result<usize> {
+    let of = of(unit);
     let lines = shell.capture(&format!(
-        "echo BEIZE-COUNT-$(journalctl --user -b -u {unit} -o cat | grep -c {grep})"
+        "echo BEIZE-COUNT-$(journalctl --user -b {of} -o cat | grep -c {grep})"
     ))?;
     lines
         .iter()
@@ -32,9 +42,10 @@ fn wait_until_said(shell: &Shell, unit: &str, grep: &str, count: usize) -> Resul
     // the next line it writes.
     let lines = shell.capture(&format!(
         "timeout {} grep -q -m {count} {grep} \
-         < <(exec journalctl --user -b -u {unit} -o cat --lines=all --follow) \
+         < <(exec journalctl --user -b {of} -o cat --lines=all --follow) \
          && echo BEIZE-HEARD || echo BEIZE-NOT-HEARD",
-        SCREEN_TIMEOUT.as_secs()
+        SCREEN_TIMEOUT.as_secs(),
+        of = of(unit)
     ))?;
     Ok(lines.iter().any(|l| l == "BEIZE-HEARD"))
 }
@@ -42,12 +53,69 @@ fn wait_until_said(shell: &Shell, unit: &str, grep: &str, count: usize) -> Resul
 /// What `unit` said last, for the message of a wait in vain: without it
 /// the reader has to find the moment in the journal.
 fn last_words(shell: &Shell, unit: &str) -> Result<String> {
-    let lines = shell.capture(&format!("journalctl --user -b -u {unit} -o cat -n 6"))?;
+    let lines = shell.capture(&format!("journalctl --user -b {} -o cat -n 6", of(unit)))?;
     Ok(lines.join(" | "))
 }
 
 const SHELL: &str = "beize-shell.service";
 const COMPOSITOR: &str = "beize-compositor.service";
+/// Every program of the user's session.
+const SESSION: &str = "";
+
+// Act and wait, as one: a scenario that counts by hand what was said before
+// it acts forgets it once, counts another unit than it waits for, or knows by
+// heart how often something happened before it.
+
+/// Does `act` and waits until the shell says `line` once more than before.
+pub(in crate::vm::smoke) fn until_shell_says<T>(
+    shell: &Shell,
+    line: &str,
+    act: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let before = shell_count(shell, line)?;
+    let done = act()?;
+    wait_for_shell_count(shell, line, before + 1)?;
+    Ok(done)
+}
+
+/// As `until_shell_says`, for a line (a pattern) of the compositor.
+pub(in crate::vm::smoke) fn until_compositor_says<T>(
+    shell: &Shell,
+    line: &str,
+    act: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let before = compositor_count(shell, line)?;
+    let done = act()?;
+    wait_for_compositor_count(shell, line, before + 1)?;
+    Ok(done)
+}
+
+/// As `until_shell_says`, for a line (a pattern) of any program of the
+/// session, such as an app.
+pub(in crate::vm::smoke) fn until_session_says<T>(
+    shell: &Shell,
+    line: &str,
+    act: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let before = said(shell, SESSION, &format!("-x -- {}", quoted(line)))?;
+    let done = act()?;
+    wait_for_said(shell, line, before + 1)?;
+    Ok(done)
+}
+
+/// Waits until the programs of the session said `line` (a pattern) `count`
+/// times this boot.
+pub(super) fn wait_for_said(shell: &Shell, line: &str, count: usize) -> Result<()> {
+    let grep = format!("-x -- {}", quoted(line));
+    let heard = wait_until_said(shell, SESSION, &grep, count)?;
+    ensure!(
+        heard,
+        "the session said {line:?} {} times, not {count}; last it said: {}",
+        said(shell, SESSION, &grep)?,
+        last_words(shell, SESSION)?
+    );
+    Ok(())
+}
 
 /// How often the shell said `line`.
 pub(in crate::vm::smoke) fn shell_count(shell: &Shell, line: &str) -> Result<usize> {
@@ -156,18 +224,12 @@ pub(super) fn by((x, y): (i32, i32), (dx, dy): (i32, i32)) -> (i32, i32) {
 /// (os/beize-compositor, `shell::committed`). Waiting for the next one
 /// replaces a pause that guessed when a menu is there (A3).
 pub(super) fn menus_shown(shell: &Shell) -> Result<usize> {
-    compositor_count(shell, "menu shown")
+    compositor_count(shell, "menu shown at .*")
 }
 
 /// Waits until the compositor has shown `n` menus in all.
-pub(super) fn wait_for_menu(shell: &Shell, n: usize) -> Result<()> {
-    wait_for_compositor_count(shell, "menu shown", n)
-}
-
-/// How many dialogs have finished appearing: from then on one has the
-/// keyboard and its final look.
-pub(super) fn dialogs_appeared(shell: &Shell) -> Result<usize> {
-    compositor_count(shell, "animation: dialog appeared")
+pub(in crate::vm::smoke) fn wait_for_menu(shell: &Shell, n: usize) -> Result<()> {
+    wait_for_compositor_count(shell, "menu shown at .*", n)
 }
 
 /// Waits until `count` terminals run, each with its shell; their units.
