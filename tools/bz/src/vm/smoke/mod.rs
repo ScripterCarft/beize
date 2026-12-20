@@ -52,6 +52,8 @@ mod integrity;
 mod pause;
 mod radio;
 mod sound;
+#[cfg(test)]
+mod sources;
 mod trust;
 mod updates;
 

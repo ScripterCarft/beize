@@ -257,19 +257,19 @@ const TERMINAL_SAMPLE_COMMAND: &str = "/run/t/beize-terminal-sample";
 /// How often the compositor has told the shell's connection apart
 /// (os/beize-compositor, `insert_client`), in this boot.
 const SHELL_CONNECTED: &str = "journalctl --user -b -u beize-compositor.service -o cat \
-                               | grep -c '^the shell connected$'";
+                               | found -c '^the shell connected$'";
 
 /// What the shell said in this boot (os/beize-shell): `dock: …` for the
 /// apps in the dock, `menu bar: <name>` for the active app.
 const SHELL_SAID: &str = "journalctl --user -b -u beize-shell.service -o cat";
 /// The compositor's summaries of runs of frames, in this boot.
-const PACING: &str = "journalctl --user -b -u beize-compositor.service -o cat | grep '^pacing: '";
+const PACING: &str = "journalctl --user -b -u beize-compositor.service -o cat | found '^pacing: '";
 
 /// The compositor's line for each window it places (os/beize-compositor,
 /// `windows`): `window <app id> <w>x<h> at <x>,<y>`. None yet is an answer,
 /// too: who asks may wait for the first.
 const PLACED: &str = "journalctl --user -b -u beize-compositor.service -o cat \
-                      | { grep '^window ' || [ $? = 1 ]; }";
+                      | found '^window '";
 
 /// The test client's top rows, which move its window like a title bar
 /// (os/beize-testclient, `TITLE`).

@@ -146,7 +146,7 @@ pub(super) fn presentation(shell: &Shell) -> Result<()> {
         "for i in $(seq 25); do journalctl --user -t beize-testclient-frames -o cat \
          | grep -q '^presentation: ' && break; sleep 0.2; [ $i -lt 25 ]; done; \
          journalctl --user -t beize-testclient-frames -o cat \
-         | grep -e '^presentation: ' -e '^frame done: '",
+         | found -e '^presentation: ' -e '^frame done: '",
     )?;
     let line = lines
         .iter()
@@ -315,7 +315,7 @@ pub(super) fn client_summary(
         "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient {args}; \
          for i in $(seq 300); do journalctl --user -t {unit} -o cat | grep -q '^{last}' \
          && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {unit} -o cat \
-         | grep -E '^(presentation|fifo|timed|(activation|syncobj) [a-z ]+): '; \
+         | found -E '^(presentation|fifo|timed|(activation|syncobj) [a-z ]+): '; \
          systemctl --user stop {unit} || true"
     ))?;
     Ok(lines)
@@ -457,7 +457,7 @@ pub(super) fn load(
 pub(super) fn protocol_errors(shell: &Shell) -> Result<()> {
     let lines = shell.capture(
         "systemd-run --user --wait --unit=protocol-errors -p SyslogIdentifier=protocol-errors /run/t/beize-testclient \
-         --protocol-errors; journalctl --user -t protocol-errors -o cat | grep '^protocol '",
+         --protocol-errors; journalctl --user -t protocol-errors -o cat | found '^protocol '",
     )?;
     for case in [
         "second menu: error 0",
@@ -498,7 +498,7 @@ pub(super) fn grabs(shell: &Shell, qmp: &Path) -> Result<()> {
     let lines = shell.capture(&format!(
         "for i in $(seq 150); do journalctl --user -t {UNIT} -o cat \
          | grep -q '^grabs flood: ' && break; sleep 0.2; [ $i -lt 150 ]; done; \
-         journalctl --user -t {UNIT} -o cat | grep '^grabs '; {restarts}; \
+         journalctl --user -t {UNIT} -o cat | found '^grabs '; {restarts}; \
          systemctl --user is-active beize-shell.service; systemctl --user stop {UNIT} || true"
     ))?;
     for wanted in [

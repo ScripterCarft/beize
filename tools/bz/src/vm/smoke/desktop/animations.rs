@@ -99,7 +99,7 @@ fn key_while_opening(shell: &Shell, qmp: &Path) -> Result<()> {
         "systemd-run --user --unit=animations-open -p SyslogIdentifier=animations-open /run/t/beize-testclient; \
          for i in $(seq 300); do journalctl --user -t animations-open -o cat \
          | grep -q '^keyboard focus' && break; sleep 0.2; [ $i -lt 300 ]; done; \
-         journalctl --user -t animations-open -o cat | grep '^keyboard focus'",
+         journalctl --user -t animations-open -o cat | found '^keyboard focus'",
     )?;
     ensure!(
         lines.iter().any(|l| l == "keyboard focus"),
@@ -113,7 +113,7 @@ fn key_while_opening(shell: &Shell, qmp: &Path) -> Result<()> {
     let lines = shell.capture(
         "for i in $(seq 300); do journalctl --user -t animations-open -o cat \
          | grep -q '^key 30 pressed' && break; sleep 0.2; [ $i -lt 300 ]; done; \
-         journalctl --user -t animations-open -o cat | grep '^key '",
+         journalctl --user -t animations-open -o cat | found '^key '",
     )?;
     let opened = compositor_count(shell, "animation: beize-testclient opened")?;
     ensure!(
@@ -222,7 +222,7 @@ fn click_while_minimizing(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> 
     let lines = shell.capture(
         "for i in $(seq 300); do journalctl --user -t animations-below -o cat \
          | grep -q '^button 0x110 pressed' && break; sleep 0.2; [ $i -lt 300 ]; done; \
-         journalctl --user -t animations-below -o cat | grep '^button '",
+         journalctl --user -t animations-below -o cat | found '^button '",
     )?;
     let minimized = compositor_count(shell, "animation: beize-testclient minimized")?;
     ensure!(
@@ -289,7 +289,7 @@ fn click_while_snapping(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Re
     let lines = shell.capture(
         "for i in $(seq 300); do journalctl --user -t animations-snap -o cat \
          | grep -q '^button 0x110 pressed' && break; sleep 0.2; [ $i -lt 300 ]; done; \
-         journalctl --user -t animations-snap -o cat | grep '^button '",
+         journalctl --user -t animations-snap -o cat | found '^button '",
     )?;
     let moved = compositor_count(shell, "animation: beize-testclient moved")?;
     ensure!(
@@ -320,7 +320,7 @@ fn key_while_menu_fades(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Re
     let lines = shell.capture(
         "for i in $(seq 300); do journalctl --user -t animations-menu -o cat \
          | grep -q '^key 30 pressed' && break; sleep 0.2; [ $i -lt 300 ]; done; \
-         journalctl --user -t animations-menu -o cat | grep '^key '",
+         journalctl --user -t animations-menu -o cat | found '^key '",
     )?;
     let closed = compositor_count(shell, "animation: menu closed")?;
     ensure!(

@@ -64,6 +64,9 @@ fault 'a wait that counts by hand' 'cannot find function `wait_until_said`' \
 fault 'a window that ends by a guessed time' 'the window stays until the test ends it' \
     's|/run/t/beize-testclient --paced window|/run/t/beize-testclient --seconds 9 --paced window|' $smoke/desktop/frames.rs \
     -- ./bz exec cargo test -q -p bz no_window_ends
+fault 'a query that fails before the first answer' '`| found` instead of `| grep`' \
+    "s/| found '^window '/| grep '^window '/" $smoke/desktop/mod.rs \
+    -- ./bz exec cargo test -q -p bz a_query_that
 # The product says a place, and it is the wrong one.
 fault 'a menu that says the wrong place' 'a press at Copy' \
     's|(r.y + r.h / 2.0) as i32|(r.y + r.h * 1.5) as i32|' os/beize-ui/src/menu.rs \

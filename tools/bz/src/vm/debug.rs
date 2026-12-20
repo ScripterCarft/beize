@@ -201,7 +201,12 @@ impl Shell {
             .context("the system did not finish booting: graphical.target is not reached")?;
         // The console is a terminal, so journalctl, systemctl and others
         // would wait in less for a key; bz reads their output instead.
-        shell.capture("export SYSTEMD_PAGER=cat PAGER=cat")?;
+        // `found`: what grep finds, nothing as well (its status 1), while a
+        // grep that cannot look fails. So a test asks before the first line
+        // is there and says itself what it misses (`smoke/sources.rs`).
+        shell.capture(
+            "export SYSTEMD_PAGER=cat PAGER=cat; found() { grep \"$@\" || [ $? = 1 ]; }",
+        )?;
         Ok(shell)
     }
 

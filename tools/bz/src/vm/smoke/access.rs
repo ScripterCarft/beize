@@ -242,7 +242,7 @@ pub(super) fn without_additions(paths: &Paths, installed: &Installed) -> Result<
 /// command's answer must be the expected one, not only its exit status.
 fn base_tools(shell: &Shell) -> Result<()> {
     let checks = [
-        ("grep -P", r"printf 'x\nyy\n' | grep -cP '^y+$'", "1"),
+        ("grep -P", r"grep -cP '^y+$' < <(printf 'x\nyy\n')", "1"),
         ("sed", "echo abc | sed s/b/X/", "aXc"),
         ("awk", "echo '3 4' | awk '{print $1*$2}'", "12"),
         (

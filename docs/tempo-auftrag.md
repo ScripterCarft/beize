@@ -22,13 +22,11 @@ jetzt um 240 bis 255 s.
 
 ## Als Nächstes, in dieser Reihenfolge
 
-1. **Dauerlauf statt Zufall.** Am 20.12. war das Gate viermal rot, jedes Mal wegen des Zeitpunkts: ein
-   echter Fehler in iwd, ein zu schnell tippender Test, zwei zu strenge Prüfungen (alle behoben). So etwas findet man
-   bisher nur nebenbei. Gebaut: `./bz gate --times N` (Werkbank); das Ergebnis steht in
-   `build/work/logs/series.txt`. Laufen lassen, alles Gefundene auf einmal beheben. Zehn grüne in Folge
-   sind zugleich der erste Teil der Abnahme.
-2. **Den ersten Nachtlauf der CI** nach dem Push lesen: Ob `self` und `pictures` auf den Runnern laufen,
-   ist nur lokal belegt (dort root, 4 CPUs, Overlay im Container).
+1. **Dauerlauf:** `./bz gate --times N` (Werkbank). Erste Reihe am 20.12.: neun von zehn grün, der rote
+   Fehler (Timer im Compositor) ist behoben. Zehn grüne in Folge fehlen noch; erst fahren, wenn 3 fertig
+   ist, sonst zählt die Reihe nicht für den Stand der Abnahme.
+2. **Voller Lauf der CI nach dem nächsten Push** (`gh workflow run ci.yml`): Am 20.12. waren `self`,
+   `pictures` und `base` rot, alle drei Ursachen sind behoben, aber auf den Runnern noch nicht belegt.
 3. **Rest von 7b:** Leistenmenüs (`menu bar menus:` hat keine Namen) und Fensterknöpfe nach Namen; Rot sagt
    immer „Beize“ oder „Testsystem“; Fristen an einer Stelle; `sleep` in Gastbefehlen und Schritte vor
    `&&` oder einer Pipe erfasst noch keine Regel; ein Versuch mit fester Zeitgrenze, ob die VM die echte

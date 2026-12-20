@@ -201,7 +201,7 @@ pub(super) fn wifi(shell: &Shell) -> Result<()> {
     let lines = shell.capture(
         "for i in $(seq 300); do journalctl -b -u beize-smoke-ap -o cat | grep -q '^BEIZE-AP ' \
          && break; sleep 0.2; [ $i -lt 300 ]; done; systemctl is-active iwd.service; \
-         journalctl -b -u beize-smoke-ap -o cat | grep '^BEIZE-AP '; \
+         journalctl -b -u beize-smoke-ap -o cat | found '^BEIZE-AP '; \
          busctl call net.connman.iwd / org.freedesktop.DBus.ObjectManager GetManagedObjects \
          >/dev/null 2>&1 && echo BEIZE-DIRECT 0 || echo BEIZE-DIRECT 1",
     )?;
@@ -839,10 +839,10 @@ pub(super) const DIAGNOSIS: &str = "journalctl -b --no-hostname -o short-monoton
      + _SYSTEMD_UNIT=polkit.service; \
      journalctl --user -b --no-hostname -o short-monotonic -t beize-wifi-show.service; \
      journalctl --user -b --no-hostname -o short-monotonic -u beize-shell.service \
-     | grep -E 'polkit|authentication|dialog'; \
+     | found -E 'polkit|authentication|dialog'; \
      systemctl --user show -p ActiveState,SubState,Result,ExecMainPID beize-wifi-show; \
      ps -eo pid,user,stat,wchan:32,etimes,cmd | grep -E 'beize-wireless|varlinkctl|polkit' \
-     | grep -v grep; ss -xp 2>/dev/null | grep -i wireless; \
+     | found -v grep; ss -xp 2>/dev/null | found -i wireless; \
      systemctl show -p ActiveState,SubState,Result,NRestarts systemd-rfkill.service \
      systemd-rfkill.socket; journalctl -b --no-hostname -o short-monotonic \
      -u systemd-rfkill.service -u systemd-rfkill.socket; grep -H . /var/lib/systemd/rfkill/*; \

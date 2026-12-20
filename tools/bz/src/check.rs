@@ -76,14 +76,24 @@ pub fn gate(paths: &Paths) -> Result<()> {
     let tree = working_tree(paths)?;
     vm::tested();
     check()?;
+    let checked = began.elapsed().as_secs();
     util::set_locked(true);
     build_all(paths)?;
     let smoke = Instant::now();
     vm::smoke(paths, false, &[], 1, None)?;
     let took = smoke.elapsed().as_secs();
     fs::write(passed(paths), tree)?;
-    say!("\n  ok: the gate passed in {} s", began.elapsed().as_secs());
-    remember_time(paths, took)?;
+    let all = began.elapsed().as_secs();
+    say!(
+        "\n  ok: the gate passed in {all} s: checks {checked}, build {}, smoke test {took}",
+        all.saturating_sub(checked + took)
+    );
+    if slower(took) {
+        say!(
+            "  SLOWER: the smoke test took {took} s, usually {USUAL} s; the longest scenarios \
+             above decide"
+        );
+    }
     Ok(())
 }
 
@@ -120,39 +130,16 @@ fn passed(paths: &Paths) -> PathBuf {
     paths.work.join("gate-passed")
 }
 
-/// Remembers how long the smoke test took, and says when it became slower: a
-/// minute more per test goes unnoticed otherwise, until the gate takes six.
-/// Without the builds, which differ with what changed.
-fn remember_time(paths: &Paths, took: u64) -> Result<()> {
-    const KEPT: usize = 10;
-    let file = paths.work.join("smoke-times");
-    let mut times: Vec<u64> = fs::read_to_string(&file)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| l.parse().ok())
-        .collect();
-    if let Some(usual) = slower(&times, took) {
-        say!(
-            "  SLOWER: the smoke test took {took} s, usually {usual} s; the longest scenarios \
-             above decide"
-        );
-    }
-    times.push(took);
-    let text: String = times
-        .iter()
-        .skip(times.len().saturating_sub(KEPT))
-        .map(|t| format!("{t}\n"))
-        .collect();
-    fs::write(&file, text).with_context(|| format!("writing {}", file.display()))
-}
+/// How long the smoke test takes here, in seconds (20.12.2026: 214 to 221
+/// in eight gates). Fixed, as the sizes in `sizes.toml`: measured against
+/// the last runs, it grew with every bit that was added and nobody heard of
+/// it. Higher only in a commit that says what the time is for.
+const USUAL: u64 = 218;
 
-/// The usual time – the median of the last ones – if `took` is over a tenth
-/// more. Of fewer than three nothing is usual.
-fn slower(times: &[u64], took: u64) -> Option<u64> {
-    let mut sorted = times.to_vec();
-    sorted.sort_unstable();
-    let usual = *sorted.get(sorted.len() / 2)?;
-    (sorted.len() >= 3 && took * 10 > usual * 11).then_some(usual)
+/// Whether the smoke test took over a tenth more than [`USUAL`]: more than
+/// it varies. Without the checks and builds, which differ with what changed.
+fn slower(took: u64) -> bool {
+    took * 10 > USUAL * 11
 }
 
 /// The tree a commit of everything here would have, without touching the
@@ -176,9 +163,7 @@ mod tests {
 
     #[test]
     fn a_slower_smoke_test_is_said() {
-        assert_eq!(slower(&[210, 215, 220], 260), Some(215));
-        assert_eq!(slower(&[210, 215, 220], 230), None, "as it varies");
-        assert_eq!(slower(&[210, 215], 400), None, "too few to tell");
-        assert_eq!(slower(&[], 400), None);
+        assert!(slower(USUAL * 12 / 10));
+        assert!(!slower(USUAL * 105 / 100), "as it varies");
     }
 }

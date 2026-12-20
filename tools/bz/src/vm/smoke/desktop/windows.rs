@@ -725,7 +725,7 @@ pub(super) fn hidden_window(shell: &Shell, qmp: &Path) -> Result<()> {
     // It ends by itself once it waits as a hidden window does.
     let (_, lines) = shell.attempt(&format!(
         "for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^frames: ' \
-         && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {UNIT} -o cat | grep '^frames: '; \
+         && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {UNIT} -o cat | found '^frames: '; \
          systemctl --user stop {UNIT} || true"
     ))?;
     let line = lines
@@ -786,7 +786,7 @@ pub(super) fn new_window(shell: &Shell, qmp: &Path) -> Result<()> {
         let lines = shell.capture(&format!(
             "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient; \
              for i in $(seq 300); do {until} && break; sleep 0.2; [ $i -lt 300 ]; done; \
-             journalctl --user -t {unit} -o cat | grep -E '^(configure|keyboard focus)'; \
+             journalctl --user -t {unit} -o cat | found -E '^(configure|keyboard focus)'; \
              systemctl --user stop {unit} || true"
         ))?;
         Ok(lines)

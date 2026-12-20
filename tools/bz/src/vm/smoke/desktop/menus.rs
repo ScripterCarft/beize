@@ -217,8 +217,9 @@ pub(super) fn app_menus(
             .filter(|l| l.starts_with("menu bar menus: "))
             .count()
     };
-    let before = shell
-        .capture("journalctl --user -b -u beize-shell.service -o cat | grep '^menu bar menus: '")?;
+    let before = shell.capture(
+        "journalctl --user -b -u beize-shell.service -o cat | found '^menu bar menus: '",
+    )?;
     let before = said(before);
     let drawn = "ready: menu bar and dock drawn";
     let ready = shell_mark(shell, drawn)?;
@@ -228,7 +229,7 @@ pub(super) fn app_menus(
     let deadline = Instant::now() + DEADLINE;
     while Instant::now() < deadline {
         let lines = shell.capture(
-            "journalctl --user -b -u beize-shell.service -o cat | grep '^menu bar menus: '",
+            "journalctl --user -b -u beize-shell.service -o cat | found '^menu bar menus: '",
         )?;
         now = said(lines);
         if now > before && places(5).is_ok() {
@@ -736,7 +737,7 @@ pub(super) const MENU_LIGHT: u32 = 200;
 /// and the control center's (the clock's width moves it).
 pub(in crate::vm::smoke) fn bar_buttons(shell: &Shell) -> Result<((i32, i32), (i32, i32))> {
     let line = wait_for_shell_line(shell, |l| l.starts_with("menu bar buttons: "))?;
-    let lines = shell.capture(&format!("{SHELL_SAID} | grep '^menu bar buttons: '"))?;
+    let lines = shell.capture(&format!("{SHELL_SAID} | found '^menu bar buttons: '"))?;
     let line = lines
         .iter()
         .rfind(|l| l.starts_with("menu bar buttons: "))

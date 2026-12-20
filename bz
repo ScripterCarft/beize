@@ -24,6 +24,8 @@ run_bz() {
 
 # In the buildroot already: the CI's jobs, or entered below.
 if [ -e /etc/beize-buildroot ]; then
+    # One place for both: what looks there finds it in the CI, too.
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo/target/buildroot}"
     run_bz "$@"
 fi
 

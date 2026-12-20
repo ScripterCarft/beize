@@ -50,7 +50,7 @@ ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
 #   Gegenprobe: baut den Fehler in einem Overlay ein und verlangt Rot mit TEXT; mehrere zugleich gehen
 #   Quellen werden beim Start kopiert, Bearbeiten daneben stört nicht. Baut `./bz` daneben neu, sagt sie
 #   "PROVES NOTHING" und gilt nicht. Ihr eigener Test: ci/counter-check-test.sh (15 s)
-ci/self-check.sh                          # das Testsystem prüft sich selbst: acht eingebaute Fehler, alle müssen gefunden werden (~4 min)
+ci/self-check.sh                          # das Testsystem prüft sich selbst: neun eingebaute Fehler, alle müssen gefunden werden (~4 min)
 #   --only TEXT nur einer · --fits nur, ob sie noch zum Code passen (in `bz check`)
 ./bz smoke --only gallery                 # jeder Zustand hell/dunkel als PNG, je Bildschirm: build/gallery/{hd,1440p,4k}/ (~5 min)
 #   (Beleg für den Design-Gutachter; nicht im Gate)
@@ -89,8 +89,9 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: a
 - **Szenarien teilen nichts, was eines ändert:** Jede VM hat eigene Platte, TPM und einen eigenen Ordner für
   Bilder (`logs/boot/<maschine>/`). Bis 19.12. lagen alle Bilder in einem Ordner: ein Test konnte das
   Bild einer anderen VM prüfen.
-- **Langsamer wird gesagt:** `bz` merkt sich die letzten zehn Smoke-Dauern und meldet „SLOWER“ ab 10 % über
-  dem Median. Mehr Funktionen heißen mehr Szenarien; sie laufen nebeneinander, die Dauer bestimmt das
+- **Langsamer wird gesagt:** Das Gate nennt Prüfen, Bauen und Smoke getrennt; gebaut wird, was sich
+  geändert hat. Es meldet „SLOWER“, wenn der Smoke über 10 % länger braucht als der feste Wert in `check.rs`
+  (`USUAL`); höher nur mit Grund im Commit. Bis 20.12. wanderte der Maßstab mit den letzten Läufen mit. Mehr Funktionen heißen mehr Szenarien; sie laufen nebeneinander, die Dauer bestimmt das
   längste. Wird eines zu lang, teilen.
 - **Messbau für den Test-PC:** `ci/measure.sh start 0.5.N` (Zweig von `main` mit
   `hw-test.sh` und `kernel/measure` des letzten) → `hw-test.sh` auf das kürzen, was dieser Bau
@@ -123,7 +124,8 @@ Muster zum Abschreiben: `key_while_menu_fades` (`desktop/animations.rs`) und `gr
 4. **Tippen:** `keys` nimmt nur, was der Kernel puffert (zehn Tasten), sonst Fehler; Längeres mit `type_text`.
 5. **Befehle im Gast:** `capture` wird rot, wenn ein Schritt scheitert. Darf er das, steht es da
    (`|| true`), oder `attempt` gibt den Status zurück. Nicht gesehen wird ein Schritt vor `&&` oder einer
-   Pipe. Eigene Programme mit `-p SyslogIdentifier=NAME` starten. Warteschleifen enden mit
+   Pipe. Was es vielleicht noch nicht gibt, sucht `| found`, nicht `| grep` **(Test)**: nichts gefunden
+   ist eine Antwort, kein Fehler. Eigene Programme mit `-p SyslogIdentifier=NAME` starten. Warteschleifen enden mit
    `sleep 0.2; [ $i -lt N ]; done` (wird geprüft).
 6. **Die Voraussetzung beweisen:** Prüft ein Test etwas „während“ oder „trotz“, zeigt er, dass es so war.
 7. **Gegenprobe**, sonst zählt die Prüfung nicht. Das Szenario dazu: den Text der Prüfung unter

@@ -84,11 +84,7 @@ if [ "${1:-}" != --inside ]; then
     # What came into the working tree since, and the run could see: what a
     # build makes, and files that are new.
     changed() {
-        # The buildroot's own (./bz sets it); in the CI, whose jobs run in the
-        # buildroot from the start, Cargo's usual one.
-        local target=target/buildroot
-        [ ! -e /etc/beize-buildroot ] || target=${CARGO_TARGET_DIR:-target}
-        local made=("$target" build/out build/sysroot build/tools build/manifests
+        local made=(target/buildroot build/out build/sysroot build/tools build/manifests
             build/work/stamps build/work/cargo-target build/work/variant-*/usr-tree
             build/work/variant-*/test-medium.erofs)
         find "${made[@]}" -type f -cnewer "$base/started" 2>/dev/null || true

@@ -5,10 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 file=$(mktemp ci/counter-check-test.XXXXXX)
 new=$file.new
-# Where `./bz` builds, as in ci/counter-check.sh.
-target=target/buildroot
-[ ! -e /etc/beize-buildroot ] || target=${CARGO_TARGET_DIR:-target}
-made=$target/counter-check-test.$$
+made=target/buildroot/counter-check-test.$$
 out=$(mktemp)
 marks=
 trap 'rm -rf "$file" "$new" "$made" "$out" "$marks"' EXIT

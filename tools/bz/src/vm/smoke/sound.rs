@@ -615,7 +615,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         SCREEN.0 - BAR_MARGIN - w
     );
     let firsts = shell.capture(
-        "journalctl --user -b -u beize-compositor.service -o cat | grep '^panel shown level '",
+        "journalctl --user -b -u beize-compositor.service -o cat | found '^panel shown level '",
     )?;
     ensure!(
         !firsts.is_empty() && firsts.iter().all(|l| *l == want),
@@ -980,7 +980,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     ))?;
     let readies = shell
         .capture(&format!(
-            "journalctl --user -b -t {PEER_UNIT} -o cat | grep -c '^BEIZE-PEER ready'"
+            "journalctl --user -b -t {PEER_UNIT} -o cat | found -c '^BEIZE-PEER ready'"
         ))?
         .first()
         .and_then(|n| n.parse::<usize>().ok())
@@ -1162,7 +1162,7 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     until_shell_says(shell, "Bluetooth answered: yes", || keys(qmp, &["ret"]))?;
     let said = bluetooth_said(shell, "on", "(Connected)")?;
     let lines = shell.capture(&format!(
-        "journalctl --user -b -t {PEER_UNIT} -o cat | grep '^BEIZE-PEER confirm'; \
+        "journalctl --user -b -t {PEER_UNIT} -o cat | found '^BEIZE-PEER confirm'; \
          d=$(busctl tree org.bluez --list | grep '^{OURS}/dev_' | head -n 1); \
          echo BEIZE-DEVICE $d; for p in Paired Trusted Connected; do \
          echo \"BEIZE-$p $(busctl get-property org.bluez $d org.bluez.Device1 $p)\"; done"

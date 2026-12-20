@@ -585,7 +585,7 @@ pub(super) fn signed_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> R
     // was prepared: ended at the second, it would have gone first.
     prepared_first(shell, false)?;
     let twice = shell
-        .capture("journalctl -b -q -o cat -u beize-login.service | grep -c 'logs out already'")?;
+        .capture("journalctl -b -q -o cat -u beize-login.service | found -c 'logs out already'")?;
     ensure!(
         twice.iter().any(|l| l.parse::<u32>().is_ok_and(|n| n > 0)),
         "asked to log out twice, beize-login should have said it logs out already: {twice:?}"
@@ -773,7 +773,7 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
     let lines = shell.capture(&format!(
         "systemd-run --user --wait --unit=beize-testclient-off -p SyslogIdentifier=beize-testclient-off /run/t/beize-testclient \
          --fifo 1000 --seconds {}; journalctl --user -t beize-testclient-off -o cat \
-         | grep '^drawing: '",
+         | found '^drawing: '",
         OFF_DRAWING.as_secs()
     ))?;
     let drawn: usize = lines
