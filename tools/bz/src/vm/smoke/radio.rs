@@ -24,11 +24,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 
-use super::controls::{control, rows};
-use super::desktop::{
-    bar_buttons, compositor_count, shell_count, wait_for_compositor_count, wait_for_shell_count,
-    wait_for_shell_line,
-};
+use super::controls::{close_control_center, control, open_control_center, rows};
+use super::desktop::{shell_count, until_compositor_says, until_shell_says, wait_for_shell_line};
 use super::pause;
 use super::sound::{JOURNAL_HERE, SCREEN, bluetooth_said, sign_in_at_greeter};
 use crate::say;
@@ -266,27 +263,28 @@ pub(super) fn wifi(shell: &Shell) -> Result<()> {
 /// Bluetooth test: the control center's and dialogs' counts go on from
 /// where they are.
 pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
-    let opened = shell_count(shell, "ControlCenter open")?;
-    let appeared = compositor_count(shell, "animation: control center appeared")?;
-    let dialogs = compositor_count(shell, "animation: dialog appeared")?;
-    let (_, button) = bar_buttons(shell)?;
-    click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
-    click(qmp, SCREEN, control(shell, SCREEN, "network")?, 1)?;
-    wait_for_shell_count(shell, "control center: module Networks", 1)?;
+    open_control_center(shell, qmp, SCREEN)?;
+    let tile = control(shell, SCREEN, "network")?;
+    until_shell_says(shell, "control center: module Networks", || {
+        click(qmp, SCREEN, tile, 1)
+    })?;
     let said = wifi_said(shell, "on; others 1")?;
     ensure!(
         !said.contains("connected") && !said.contains("known"),
         "the list should have {SSID} among the others, nothing joined: {said}"
     );
     // Its rows: the heading "Other Networks", then the network.
-    click(qmp, SCREEN, rows(shell, SCREEN, 2)?[1], 1)?;
-    wait_for_shell_count(shell, "Wi-Fi dialog: password", 1)?;
-    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 1)?;
-    keys(qmp, &german_presses("beize-wrong-password")?)?;
-    wait_for_shell_count(shell, "Wi-Fi dialog: password, again", 1)?;
-    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 2)?;
+    let network = rows(shell, SCREEN, 2)?[1];
+    until_compositor_says(shell, "animation: dialog appeared", || {
+        until_shell_says(shell, "Wi-Fi dialog: password", || {
+            click(qmp, SCREEN, network, 1)
+        })
+    })?;
+    until_compositor_says(shell, "animation: dialog appeared", || {
+        until_shell_says(shell, "Wi-Fi dialog: password, again", || {
+            keys(qmp, &german_presses("beize-wrong-password")?)
+        })
+    })?;
     say!(
         "  ok: the network tile opened Wi-Fi's list; {SSID} asked for its password, a wrong one again"
     );
@@ -364,35 +362,42 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     // caller asked (its NameOwnerChanged handler) – it sets no deadline of
     // its own. Counter-proof: a service that waits on regardless keeps the
     // dialog open.
-    let (status, _) = shell.attempt(&format!(
+    let asks = "polkit asks: io.beize.wireless.show-password";
+    until_compositor_says(shell, "animation: dialog appeared", || {
+        until_shell_says(shell, asks, || {
+            let (status, _) = shell.attempt(&format!(
         "systemd-run --user --quiet --unit=beize-wifi-gone -p SyslogIdentifier=beize-wifi-gone varlinkctl --no-pager call {SOCKET} \
          io.beize.Wireless.ShowPassword '{show}'"
     ))?;
-    ensure!(status == 0, "could not ask for the passphrase");
-    wait_for_shell_count(shell, "polkit asks: io.beize.wireless.show-password", 1)?;
-    // After the two password dialogs, the third.
-    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 3)?;
-    shell.capture("systemctl --user stop beize-wifi-gone.service || true")?;
-    wait_for_shell_count(shell, "authentication cancelled by polkit", 1)?;
+            ensure!(status == 0, "could not ask for the passphrase");
+            Ok(())
+        })
+    })?;
+    until_shell_says(shell, "authentication cancelled by polkit", || {
+        shell.capture("systemctl --user stop beize-wifi-gone.service || true")
+    })?;
     say!("  ok: a caller that went withdrew its question: polkit closed the dialog");
     // The answer goes to a file the service manager writes, and the unit
     // stays to say how varlinkctl ended: read there, not from the unit's
     // journal, whose lines came too late under load (2.12.: none at all
     // within 60 s, not even varlinkctl's own 45 s timeout, `sd-varlink.c`
     // VARLINK_DEFAULT_TIMEOUT_USEC).
-    let (status, _) = shell.attempt(&format!(
+    // Until the dialog is up and has the keyboard: keys before it are lost,
+    // and polkit hears a wrong password (the gate on 2.12., under load).
+    until_compositor_says(shell, "animation: dialog appeared", || {
+        until_shell_says(shell, asks, || {
+            let (status, _) = shell.attempt(&format!(
         "systemd-run --user --quiet --unit=beize-wifi-show -p SyslogIdentifier=beize-wifi-show -p RemainAfterExit=yes \
          -p StandardOutput=truncate:$XDG_RUNTIME_DIR/beize-wifi-show -p StandardError=inherit \
          varlinkctl --no-pager call {SOCKET} io.beize.Wireless.ShowPassword '{show}'"
     ))?;
-    ensure!(status == 0, "could not ask for the passphrase");
-    wait_for_shell_count(shell, "polkit asks: io.beize.wireless.show-password", 2)?;
-    // Typed once the dialog is up and has the keyboard – the fourth –: keys
-    // before it are lost, and polkit hears a wrong password (the gate on
-    // 2.12., under load).
-    wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 4)?;
-    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
-    wait_for_shell_count(shell, "authentication: allowed", 1)?;
+            ensure!(status == 0, "could not ask for the passphrase");
+            Ok(())
+        })
+    })?;
+    until_shell_says(shell, "authentication: allowed", || {
+        keys(qmp, &german_presses(SMOKE_PASSWORD)?)
+    })?;
     let lines = shell.capture(
         "u=beize-wifi-show; for i in $(seq 300); do case \"$(systemctl --user show -P SubState \
          $u)\" in exited|failed|dead) break;; esac; sleep 0.2; [ $i -lt 300 ]; done; \
@@ -860,13 +865,7 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
         status == 0,
         "could not slow udev down for systemd-rfkill (exit status {status}): {lines:?}"
     );
-    let opened = shell_count(shell, "ControlCenter open")?;
-    let closed = shell_count(shell, "ControlCenter closed")?;
-    let appeared = compositor_count(shell, "animation: control center appeared")?;
-    let (_, button) = bar_buttons(shell)?;
-    click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
+    open_control_center(shell, qmp, SCREEN)?;
     let wifi = control(shell, SCREEN, "network button")?;
     let bluetooth = control(shell, SCREEN, "bluetooth button")?;
     for (want, on) in [("off", false), ("on;", true), ("off", false)] {
@@ -894,8 +893,7 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
     say!("  ok: the network tile's button switched Wi-Fi off (rfkill), on and off again");
     click(qmp, SCREEN, bluetooth, 1)?;
     bluetooth_said(shell, "blocked", "")?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+    close_control_center(shell, qmp)?;
 
     // systemd-rfkill saves when nothing more came for a while
     // (`systemd-rfkill.c`, EXIT_USEC): each radio's state by its path, or

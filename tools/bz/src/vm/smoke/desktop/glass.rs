@@ -87,7 +87,6 @@ pub(super) fn control_center_glass(
     machine: &Machine,
     qmp: &Path,
     screen: (usize, usize),
-    centre: (i32, i32),
 ) -> Result<()> {
     let lines = shell.capture(PLACED)?;
     let ((x, y), (w, _)) = lines
@@ -149,10 +148,7 @@ pub(super) fn control_center_glass(
          prove nothing"
     );
     let behind = mean_luminance(&closed, capsule.0.clone(), capsule.1.clone());
-    let opened = shell_count(shell, "ControlCenter open")?;
-    click(qmp, screen, centre, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_control_center_grown(shell, opened + 1)?;
+    open_control_center(shell, qmp, screen)?;
     let measured = std::cell::Cell::new((0.0, 0.0, 0.0));
     let check = |shown: &Image, tint: f64, density: f64, light: bool| -> Result<()> {
         let tone = mean_luminance(shown, glass.0.clone(), glass.1.clone());
@@ -187,27 +183,19 @@ pub(super) fn control_center_glass(
         .write_png(&machine.screens.join("control-center-light.png"))?;
     let (light_tone, light_expected, light_contrast) = measured.get();
     let tile = control(shell, screen, "appearance")?;
-    let (darks, lights) = (
-        shell_count(shell, "appearance Dark")?,
-        shell_count(shell, "appearance Light")?,
-    );
-    let dark_measured = compositor_count(shell, DARK_MEASURED)?;
-    click(qmp, screen, tile, 1)?;
-    wait_for_shell_count(shell, "appearance Dark", darks + 1)?;
     // The dark background's strip behind the menu bar comes back from the
     // GPU without a frame waiting for it (`Backdrop::measure`), and arrives.
-    wait_for_compositor_count(shell, DARK_MEASURED, dark_measured + 1)?;
+    until_compositor_says(shell, DARK_MEASURED, || {
+        until_shell_says(shell, "appearance Dark", || click(qmp, screen, tile, 1))
+    })?;
     wait_until_screen(machine, "glass-dark", |shown| {
         check(shown, GLASS_TINT_DARK, GLASS_DENSE_DARK, false)
     })?;
     self::screen(machine, "glass-dark-open")?
         .write_png(&machine.screens.join("control-center-dark.png"))?;
     let (dark_tone, dark_expected, dark_contrast) = measured.get();
-    click(qmp, screen, tile, 1)?;
-    wait_for_shell_count(shell, "appearance Light", lights + 1)?;
-    let closed_before = shell_count(shell, "ControlCenter closed")?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", closed_before + 1)?;
+    until_shell_says(shell, "appearance Light", || click(qmp, screen, tile, 1))?;
+    close_control_center(shell, qmp)?;
     say!(
         "  ok: over a terminal full of text the control center's dense glass hid the text and \
          came out at {light_tone:.3} light ({light_expected:.3} by its recipe), {dark_tone:.3} \

@@ -708,7 +708,7 @@ pub(super) fn menus(
         "  ok: the control center, opened while the Escape that closed the Beize menu was held, \
          stayed when it was let go"
     );
-    control_center_glass(shell, machine, qmp, screen, centre)
+    control_center_glass(shell, machine, qmp, screen)
 }
 
 /// How far the drag with the Beize menu open moves the terminal: clear of

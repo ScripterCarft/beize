@@ -313,8 +313,7 @@ fn click_while_snapping(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Re
 fn key_while_menu_fades(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
     opened_window(shell, "animations-menu")?;
     let (beize, _) = super::menus::bar_buttons(shell)?;
-    click(qmp, screen, beize, 1)?;
-    wait_for_shell_count(shell, "BeizeMenu open", 1)?;
+    until_shell_says(shell, "BeizeMenu open", || click(qmp, screen, beize, 1))?;
     keys(qmp, &["esc"])?;
     wait_for_compositor_line(shell, "animation: menu closes")?;
     keys(qmp, &["a"])?;
@@ -344,11 +343,11 @@ fn key_while_menu_fades(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Re
 /// into its button from where it had grown, and that ends.
 fn key_while_control_center_grows(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
     let (_, centre) = super::menus::bar_buttons(shell)?;
-    click(qmp, screen, centre, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", 1)?;
+    until_shell_says(shell, "ControlCenter open", || {
+        click(qmp, screen, centre, 1)
+    })?;
     wait_for_compositor_line(shell, "animation: control center appears")?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", 1)?;
+    close_control_center(shell, qmp)?;
     ensure!(
         compositor_count(shell, "animation: control center appeared")? == 0,
         "the control center had grown before Escape reached it: the check did not run while it \
@@ -370,20 +369,21 @@ fn key_while_control_center_grows(shell: &Shell, qmp: &Path, screen: (usize, usi
 fn ring_while_switching(shell: &Shell, qmp: &Path) -> Result<()> {
     opened_window(shell, "animations-ring-a")?;
     opened_window(shell, "animations-ring-b")?;
-    let shown = compositor_count(shell, "switcher shown")?;
-    hold(qmp, "alt", true)?;
-    keys(qmp, &["tab"])?;
-    wait_for_compositor_count(shell, "switcher shown", shown + 1)?;
-    keys(qmp, &["tab"])?;
-    wait_for_shell_count(shell, "switcher: ring moves", 1)?;
-    wait_for_shell_count(shell, "switcher: ring rests", 1)?;
-    keys(qmp, &["tab"])?;
-    wait_for_shell_count(shell, "switcher: ring moves", 2)?;
+    let tab = || keys(qmp, &["tab"]);
+    until_compositor_says(shell, "switcher shown", || {
+        hold(qmp, "alt", true)?;
+        tab()
+    })?;
+    until_shell_says(shell, "switcher: ring rests", || {
+        until_shell_says(shell, "switcher: ring moves", tab)
+    })?;
+    let rests = shell_count(shell, "switcher: ring rests")?;
+    until_shell_says(shell, "switcher: ring moves", tab)?;
     let chose = compositor_count(shell, "switcher chose beize-testclient")?;
     hold(qmp, "alt", false)?;
     wait_for_compositor_count(shell, "switcher chose beize-testclient", chose + 1)?;
     ensure!(
-        shell_count(shell, "switcher: ring rests")? == 1,
+        shell_count(shell, "switcher: ring rests")? == rests,
         "the ring rested before Alt let go chose: the check did not run while it moved"
     );
     say!(

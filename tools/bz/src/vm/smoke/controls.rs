@@ -7,8 +7,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::desktop::{BAR_MARGIN, DOCK_ZONE, MENU_BAR, until_shell_says, wait_for_menu};
+use std::path::Path;
+
+use super::desktop::{
+    BAR_MARGIN, DOCK_ZONE, MENU_BAR, bar_buttons, until_compositor_says, until_shell_says,
+    wait_for_menu,
+};
 use super::pause;
+use crate::vm::console::{click, keys};
 use crate::vm::debug::Shell;
 
 type Point = (i32, i32);
@@ -58,6 +64,22 @@ fn parse(line: &str) -> Option<(usize, Vec<(&str, Point)>)> {
         })
         .collect::<Option<_>>()?;
     Some((width.parse().ok()?, controls))
+}
+
+/// Opens the control center by its button, and waits until it has grown:
+/// only then its buttons lie where the shell says.
+pub(super) fn open_control_center(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    let (_, button) = bar_buttons(shell)?;
+    until_compositor_says(shell, "animation: control center appeared", || {
+        until_shell_says(shell, "ControlCenter open", || {
+            click(qmp, screen, button, 1)
+        })
+    })
+}
+
+/// Closes the control center, no module open, by Escape.
+pub(super) fn close_control_center(shell: &Shell, qmp: &Path) -> Result<()> {
+    until_shell_says(shell, "ControlCenter closed", || keys(qmp, &["esc"]))
 }
 
 /// Where to press the button `name` of the control center, which shows or

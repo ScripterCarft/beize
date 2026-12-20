@@ -101,7 +101,7 @@ pub(super) fn authentication(
     run(1)?;
     let asking = Instant::now();
     // The lock carries the terminal's own icon, as the dock draws it.
-    wait_for_shell_count(shell, "authentication badge: terminal-bold", 1)?;
+    wait_for_shell_line(shell, |l| l == "authentication badge: terminal-bold")?;
     pause::until_still(machine)?;
     self::screen(machine, "auth")?.write_png(&machine.screens.join("auth.png"))?;
     pause::on_purpose(
@@ -110,8 +110,9 @@ pub(super) fn authentication(
     );
     // A wrong password: the dialog stays and says so, the field empty – the
     // right one alone then has to pass.
-    keys(qmp, &german_presses(WRONG)?)?;
-    wait_for_shell_count(shell, "authentication: failed", 1)?;
+    until_shell_says(shell, "authentication: failed", || {
+        keys(qmp, &german_presses(WRONG)?)
+    })?;
     // With the verdict it shook, and the shake ended (ADR 0032).
     wait_for_compositor_line(shell, "animation: dialog shakes")?;
     wait_for_compositor_line(shell, "animation: dialog shook")?;
@@ -126,8 +127,9 @@ pub(super) fn authentication(
         "the dialog asked only {:?}, not beyond the bus timeout {BUS_TIMEOUT:?}",
         asking.elapsed()
     );
-    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
-    wait_for_shell_count(shell, "authentication: allowed", 1)?;
+    until_shell_says(shell, "authentication: allowed", || {
+        keys(qmp, &german_presses(SMOKE_PASSWORD)?)
+    })?;
     let open = asking.elapsed();
     let ran = wait_for(|| Ok(outcomes()?.len() == 1))
         .and_then(|()| outcomes())
@@ -181,8 +183,7 @@ pub(super) fn authentication(
         shell_count(shell, "authentication: cancelled")? == 0,
         "the dialog closed when a window opened"
     );
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "authentication: cancelled", 1)?;
+    until_shell_says(shell, "authentication: cancelled", || keys(qmp, &["esc"]))?;
     let ran = wait_for(|| Ok(outcomes()?.len() == 2))
         .and_then(|()| outcomes())
         .context("run0 did not end after Escape")?;

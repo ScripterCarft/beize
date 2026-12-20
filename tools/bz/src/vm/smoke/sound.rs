@@ -55,11 +55,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 
-use super::controls::{control, rows, slider};
+use super::controls::{close_control_center, control, open_control_center, rows, slider};
 use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
-    shell_count, wait_for_compositor_count, wait_for_compositor_line,
-    wait_for_control_center_grown, wait_for_shell_count, wait_for_shell_line,
+    shell_count, until_compositor_says, until_shell_says, wait_for_compositor_count,
+    wait_for_compositor_line, wait_for_shell_count, wait_for_shell_line,
 };
 use super::pause;
 use super::{Installed, radio};
@@ -345,24 +345,23 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // asks again with growing pauses until it answers (beize_varlink::
     // follow), not only once the control center opens.
     let chain = format!("devices: {}", said.join(", "));
-    let before = shell_count(shell, &chain)?;
-    let (failing, answering) = (
-        shell_count(shell, "not responding: devices")?,
-        shell_count(shell, "not responding: none")?,
-    );
-    let (status, lines) = shell.attempt(
-        "run0 sh -c 'systemctl stop beize-devices.socket \
-         && systemctl stop \"beize-devices@*.service\"'",
-    )?;
-    ensure!(status == 0, "could not stop the device service: {lines:?}");
-    let failed = wait_for_shell_line(shell, |l| {
-        l.contains("the device service: ") && l.ends_with("asked again in 2 s")
+    let failed = until_shell_says(shell, "not responding: devices", || {
+        let (status, lines) = shell.attempt(
+            "run0 sh -c 'systemctl stop beize-devices.socket \
+             && systemctl stop \"beize-devices@*.service\"'",
+        )?;
+        ensure!(status == 0, "could not stop the device service: {lines:?}");
+        wait_for_shell_line(shell, |l| {
+            l.contains("the device service: ") && l.ends_with("asked again in 2 s")
+        })
     })?;
-    wait_for_shell_count(shell, "not responding: devices", failing + 1)?;
-    let (status, lines) = shell.attempt("run0 systemctl start beize-devices.socket")?;
-    ensure!(status == 0, "could not start the device service: {lines:?}");
-    wait_for_shell_count(shell, &chain, before + 1)?;
-    wait_for_shell_count(shell, "not responding: none", answering + 1)?;
+    until_shell_says(shell, "not responding: none", || {
+        until_shell_says(shell, &chain, || {
+            let (status, lines) = shell.attempt("run0 systemctl start beize-devices.socket")?;
+            ensure!(status == 0, "could not start the device service: {lines:?}");
+            Ok(())
+        })
+    })?;
     say!(
         "  ok: the device service went and came again; the shell asked until it answered: {failed}"
     );
@@ -551,15 +550,18 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "the level display showed {shown} times before the volume changed"
     );
     let gone = shell_count(shell, "level display gone")?;
-    let faded = compositor_count(shell, "animation: fades in")?;
-    pactl(shell, "set-sink-volume @DEFAULT_SINK@ 50%")?;
-    let said = sound_said(shell, "50 % on ")?;
-    ensure!(
-        server(shell)? == (50, false),
-        "the server does not have the volume set (50 %): {said}"
-    );
     // An app's change is the user's (PipeWire's `save`, ADR 0035 §5).
-    wait_for_shell_count(shell, "level display: Volume shown", shown + 1)?;
+    let said = until_compositor_says(shell, "animation: fades in", || {
+        until_shell_says(shell, "level display: Volume shown", || {
+            pactl(shell, "set-sink-volume @DEFAULT_SINK@ 50%")?;
+            let said = sound_said(shell, "50 % on ")?;
+            ensure!(
+                server(shell)? == (50, false),
+                "the server does not have the volume set (50 %): {said}"
+            );
+            Ok(said)
+        })
+    })?;
     say!("  ok: the shell heard a volume set by an app, and showed it: {said}");
 
     // A sixteenth down from 8/16: 7/16, 44 %. With the control center
@@ -595,7 +597,6 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // fades it in, not the shell: the compositor says where each panel's
     // first picture lay (`layers.rs` `panel_shown`). The tile as wide as
     // the control center, the gap above it; at the top right below the bar.
-    wait_for_compositor_count(shell, "animation: fades in", faded + 1)?;
     let w = 4 * CONTROL_CENTER_TILE + 3 * CONTROL_CENTER_GAP;
     let h = CONTROL_CENTER_GAP + CONTROL_CENTER_TILE;
     let want = format!(
@@ -613,14 +614,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "  ok: the level display shows first complete, in its place, faded in by the compositor: {want}"
     );
 
-    let (opened, closed) = (
-        shell_count(shell, "ControlCenter open")?,
-        shell_count(shell, "ControlCenter closed")?,
-    );
-    let (_, button) = bar_buttons(shell)?;
-    click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_control_center_grown(shell, opened + 1)?;
+    open_control_center(shell, qmp, SCREEN)?;
     let three_quarters = slider(shell, SCREEN, "volume", 75)?;
     click(qmp, SCREEN, three_quarters, 1)?;
     let said = sound_said_after(shell, "% on ", "50 % on ")?;
@@ -663,8 +657,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         server(shell)? == (shown, false),
         "a press on the slider should unmute: {said}"
     );
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+    close_control_center(shell, qmp)?;
     say!("  ok: a press on the speaker muted at {shown} %, a second one or the slider unmuted");
     Ok(())
 }
@@ -681,23 +674,22 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 /// socket starts the server – it does not wait for a server to announce
 /// itself, which one started by its socket never does.
 fn server_goes(shell: &Shell) -> Result<()> {
-    let none = shell_count(shell, "sound: none")?;
-    let (failing, answering) = (
-        shell_count(shell, "not responding: sound")?,
-        shell_count(shell, "not responding: none")?,
-    );
-    let (status, lines) =
-        shell.attempt("systemctl --user stop pipewire-pulse.socket pipewire-pulse.service")?;
-    ensure!(status == 0, "could not stop pipewire-pulse: {lines:?}");
-    wait_for_shell_count(shell, "sound: none", none + 1)?;
-    wait_for_shell_count(shell, "not responding: sound", failing + 1)?;
-    let (status, lines) = shell.attempt("systemctl --user start pipewire-pulse.socket")?;
-    ensure!(
-        status == 0,
-        "could not start pipewire-pulse.socket: {lines:?}"
-    );
-    let back = sound_said(shell, " on ")?;
-    wait_for_shell_count(shell, "not responding: none", answering + 1)?;
+    until_shell_says(shell, "not responding: sound", || {
+        until_shell_says(shell, "sound: none", || {
+            let (status, lines) = shell
+                .attempt("systemctl --user stop pipewire-pulse.socket pipewire-pulse.service")?;
+            ensure!(status == 0, "could not stop pipewire-pulse: {lines:?}");
+            Ok(())
+        })
+    })?;
+    let back = until_shell_says(shell, "not responding: none", || {
+        let (status, lines) = shell.attempt("systemctl --user start pipewire-pulse.socket")?;
+        ensure!(
+            status == 0,
+            "could not start pipewire-pulse.socket: {lines:?}"
+        );
+        sound_said(shell, " on ")
+    })?;
     say!("  ok: the sound server went and its socket came again; the shell asked again: {back}");
     Ok(())
 }
@@ -720,24 +712,23 @@ fn networkd_goes(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // the state file's change asked: only once in this boot.
     const FAILED: &str = "asking networkd: /run/systemd/netif/io.systemd.Network: \
          Connection refused (os error 111); asked again in ";
-    let online = shell_count(shell, ONLINE)?;
-    let (failing, answering) = (
-        shell_count(shell, "not responding: network")?,
-        shell_count(shell, "not responding: none")?,
-    );
-    let (status, lines) = shell.attempt(&format!(
-        "run0 sh -c 'systemctl stop {SOCKETS} systemd-networkd.service \
-         && cp /run/systemd/netif/state /run/systemd/netif/.beize-state \
-         && mv /run/systemd/netif/.beize-state /run/systemd/netif/state'"
-    ))?;
-    ensure!(status == 0, "could not stop networkd: {lines:?}");
-    let failed = wait_for_shell_line(shell, |l| l.starts_with(FAILED))?;
-    wait_for_shell_count(shell, "not responding: network", failing + 1)?;
+    let failed = until_shell_says(shell, "not responding: network", || {
+        let (status, lines) = shell.attempt(&format!(
+            "run0 sh -c 'systemctl stop {SOCKETS} systemd-networkd.service \
+             && cp /run/systemd/netif/state /run/systemd/netif/.beize-state \
+             && mv /run/systemd/netif/.beize-state /run/systemd/netif/state'"
+        ))?;
+        ensure!(status == 0, "could not stop networkd: {lines:?}");
+        wait_for_shell_line(shell, |l| l.starts_with(FAILED))
+    })?;
     greyed_network(shell, qmp)?;
-    let (status, lines) = shell.attempt(&format!("run0 systemctl start {SOCKETS}"))?;
-    ensure!(status == 0, "could not start networkd's sockets: {lines:?}");
-    wait_for_shell_count(shell, ONLINE, online + 1)?;
-    wait_for_shell_count(shell, "not responding: none", answering + 1)?;
+    until_shell_says(shell, "not responding: none", || {
+        until_shell_says(shell, ONLINE, || {
+            let (status, lines) = shell.attempt(&format!("run0 systemctl start {SOCKETS}"))?;
+            ensure!(status == 0, "could not start networkd's sockets: {lines:?}");
+            Ok(())
+        })
+    })?;
     say!(
         "  ok: networkd went and its sockets came again; the shell asked until it answered: {failed}"
     );
@@ -750,23 +741,11 @@ fn networkd_goes(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 fn greyed_network(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     const SCROLLS: &str = "control center: the line of Network scrolls";
     const ASKED: &str = "control center: asked the services again";
-    let (opened, closed, scrolls, asked) = (
-        shell_count(shell, "ControlCenter open")?,
-        shell_count(shell, "ControlCenter closed")?,
-        shell_count(shell, SCROLLS)?,
-        shell_count(shell, ASKED)?,
-    );
-    let (_, button) = bar_buttons(shell)?;
-    click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_control_center_grown(shell, opened + 1)?;
+    open_control_center(shell, qmp, SCREEN)?;
     let tile = control(shell, SCREEN, "network")?;
-    move_to(qmp, SCREEN, tile)?;
-    wait_for_shell_count(shell, SCROLLS, scrolls + 1)?;
-    click(qmp, SCREEN, tile, 1)?;
-    wait_for_shell_count(shell, ASKED, asked + 1)?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+    until_shell_says(shell, SCROLLS, || move_to(qmp, SCREEN, tile))?;
+    until_shell_says(shell, ASKED, || click(qmp, SCREEN, tile, 1))?;
+    close_control_center(shell, qmp)?;
     // Away from where the level display shows: under the pointer it stays.
     move_to(qmp, SCREEN, (640, 600))?;
     say!(
@@ -799,15 +778,14 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // The sound's module: the button at the end of the sound tile, the
     // fourth row (`volume`). Its rows: "Output", the outputs, "Input", the
     // inputs – the last microphone to come, the last.
-    let (_, button) = bar_buttons(shell)?;
-    let opened = shell_count(shell, "ControlCenter open")?;
-    click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_control_center_grown(shell, opened + 1)?;
-    let outputs = control(shell, SCREEN, "outputs")?;
-    let shown = shell_count(shell, "control center: module Outputs shown")?;
-    click(qmp, SCREEN, outputs, 1)?;
-    wait_for_shell_count(shell, "control center: module Outputs shown", shown + 1)?;
+    let open_module = || -> Result<()> {
+        open_control_center(shell, qmp, SCREEN)?;
+        let outputs = control(shell, SCREEN, "outputs")?;
+        until_shell_says(shell, "control center: module Outputs shown", || {
+            click(qmp, SCREEN, outputs, 1)
+        })
+    };
+    open_module()?;
     let at = *rows(shell, SCREEN, 5)?
         .last()
         .context("the sound's module has no rows")?;
@@ -826,31 +804,23 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // as macOS'; only the next one closes it. Escape does the same.
     let closed = shell_count(shell, "ControlCenter closed")?;
     let back = "control center: back from module Outputs";
-    let backs = shell_count(shell, back)?;
     let beside = (at.0 - 470, at.1);
-    click(qmp, SCREEN, beside, 1)?;
-    wait_for_shell_count(shell, back, backs + 1)?;
+    until_shell_says(shell, back, || click(qmp, SCREEN, beside, 1))?;
     ensure!(
         shell_count(shell, "ControlCenter closed")? == closed,
         "a press beside the control center should take its module back, not close it"
     );
-    click(qmp, SCREEN, beside, 1)?;
-    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
-    let opened = shell_count(shell, "ControlCenter open")?;
-    click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_control_center_grown(shell, opened + 1)?;
-    let shown = shell_count(shell, "control center: module Outputs shown")?;
-    click(qmp, SCREEN, outputs, 1)?;
-    wait_for_shell_count(shell, "control center: module Outputs shown", shown + 1)?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, back, backs + 2)?;
+    until_shell_says(shell, "ControlCenter closed", || {
+        click(qmp, SCREEN, beside, 1)
+    })?;
+    open_module()?;
+    let closed = shell_count(shell, "ControlCenter closed")?;
+    until_shell_says(shell, back, || keys(qmp, &["esc"]))?;
     ensure!(
-        shell_count(shell, "ControlCenter closed")? == closed + 1,
+        shell_count(shell, "ControlCenter closed")? == closed,
         "Escape should take the module back first, not close the control center"
     );
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", closed + 2)?;
+    close_control_center(shell, qmp)?;
     say!(
         "  ok: a press beside the control center or Escape took the module back to the grid, \
          a second one closed it"
@@ -887,7 +857,7 @@ fn said_input(shell: &Shell, part: &str) -> Result<String> {
 /// The real service: the machine's screen has no DDC/CI, so it has no
 /// screen to set, and says so to the person at the computer.
 fn no_brightness(shell: &Shell) -> Result<()> {
-    wait_for_shell_count(shell, "brightness: none", 1)?;
+    wait_for_shell_line(shell, |l| l == "brightness: none")?;
     let (status, lines) = shell.attempt(
         "systemd-run --user --wait --pipe --quiet varlinkctl --no-pager --json=short call \
          /run/beize-brightness/io.beize.Brightness io.beize.Brightness.Watch '{}' 2>&1",
@@ -910,25 +880,16 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
             .any(|l| l.contains("io.beize.Brightness.NotAuthorized")),
         "a caller outside any session should not reach the screens: {lines:?}"
     );
-    let opened = shell_count(shell, "ControlCenter open")?;
-    let closed = shell_count(shell, "ControlCenter closed")?;
-    let appeared = compositor_count(shell, "animation: control center appeared")?;
-    let none = shell_count(shell, "brightness: none")?;
-    let (_, button) = bar_buttons(shell)?;
-    let open = |times: usize| -> Result<()> {
-        click(qmp, SCREEN, button, 1)?;
-        wait_for_shell_count(shell, "ControlCenter open", opened + times)?;
-        wait_for_compositor_count(
-            shell,
-            "animation: control center appeared",
-            appeared + times,
-        )
+    let quarter = "brightness: DP-1 25 %";
+    until_shell_says(shell, "brightness: DP-1 75 %", || {
+        shell.capture(&format!("echo 75 > {MONITOR}"))?;
+        open_control_center(shell, qmp, SCREEN)
+    })?;
+    let press = |percent| -> Result<()> {
+        let at = slider(shell, SCREEN, "brightness", percent)?;
+        click(qmp, SCREEN, at, 1)
     };
-    shell.capture(&format!("echo 75 > {MONITOR}"))?;
-    open(1)?;
-    wait_for_shell_count(shell, "brightness: DP-1 75 %", 1)?;
-    click(qmp, SCREEN, slider(shell, SCREEN, "brightness", 25)?, 1)?;
-    wait_for_shell_count(shell, "brightness: DP-1 25 %", 1)?;
+    until_shell_says(shell, quarter, || press(25))?;
     let lines = shell.capture(&format!(
         "for i in $(seq 300); do [ \"$(cat {MONITOR})\" = 25 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          cat {MONITOR}"
@@ -939,17 +900,15 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
     // The monitor refuses the next level: the slider goes back to what it has.
     shell.capture(&format!("chmod 444 {MONITOR}"))?;
-    click(qmp, SCREEN, slider(shell, SCREEN, "brightness", 75)?, 1)?;
-    wait_for_shell_count(shell, "brightness: DP-1 25 %", 2)?;
+    until_shell_says(shell, quarter, || press(75))?;
     shell.capture(&format!("chmod 644 {MONITOR}"))?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+    close_control_center(shell, qmp)?;
 
-    shell.capture(&format!("rm {MONITOR}"))?;
-    open(2)?;
-    wait_for_shell_count(shell, "brightness: none", none + 1)?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", closed + 2)?;
+    until_shell_says(shell, "brightness: none", || {
+        shell.capture(&format!("rm {MONITOR}"))?;
+        open_control_center(shell, qmp, SCREEN)
+    })?;
+    close_control_center(shell, qmp)?;
     say!(
         "  ok: with a monitor that can be set the control center has its slider, which set it \
          to 25 %, and back to 25 % when the monitor refused 75 %; without one it has none; a caller outside any session may not set it"
@@ -1038,34 +997,31 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         lines.iter().any(|l| l == "FORGOTTEN"),
         "could not give Beize another key than the other side's: {lines:?}"
     );
-    let anew = shell_count(shell, ANEW)?;
 
-    let opened = shell_count(shell, "ControlCenter open")?;
-    let modules = shell_count(shell, "control center: module Devices")?;
     let asked = shell_count(shell, ASKED)?;
     let done = shell_count(shell, DONE)?;
     let by_itself = shell_count(shell, BY_ITSELF)?;
     let met = shell_count_starting(shell, MET)?;
     let dialogs = compositor_count(shell, "animation: dialog appeared")?;
-    let (_, button) = bar_buttons(shell)?;
-    click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_control_center_grown(shell, opened + 1)?;
+    open_control_center(shell, qmp, SCREEN)?;
     let tile = control(shell, SCREEN, "bluetooth")?;
-    click(qmp, SCREEN, tile, 1)?;
-    wait_for_shell_count(shell, "control center: module Devices", modules + 1)?;
+    let open_module = || {
+        until_shell_says(shell, "control center: module Devices", || {
+            click(qmp, SCREEN, tile, 1)
+        })
+    };
+    open_module()?;
     // Its rows: the heading "My Devices", then hci1.
-    click(qmp, SCREEN, rows(shell, SCREEN, 2)?[1], 1)?;
     // One press: the shell forgets the old key and pairs anew.
-    wait_for_shell_count(shell, ANEW, anew + 1)?;
+    let device = rows(shell, SCREEN, 2)?[1];
+    until_shell_says(shell, ANEW, || click(qmp, SCREEN, device, 1))?;
     // Not findable yet: back from the list and into it again, as the owner
     // in 0.5.139 – its row stays the user's, pairing, and it pairs once
     // found (there the AirPods came back as a stranger).
-    let back = shell_count(shell, "control center: back from module Devices")?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "control center: back from module Devices", back + 1)?;
-    click(qmp, SCREEN, tile, 1)?;
-    wait_for_shell_count(shell, "control center: module Devices", modules + 2)?;
+    until_shell_says(shell, "control center: back from module Devices", || {
+        keys(qmp, &["esc"])
+    })?;
+    open_module()?;
     let said = bluetooth_said(shell, "on", "beize (Pairing…)")?;
     ensure!(
         said.contains("nearby 0"),
@@ -1107,10 +1063,10 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         }
     } else {
         // No question of Beize's, which would have closed the control center.
-        let closed = shell_count(shell, "ControlCenter closed")?;
         let (_, button) = bar_buttons(shell)?;
-        click(qmp, SCREEN, button, 1)?;
-        wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+        until_shell_says(shell, "ControlCenter closed", || {
+            click(qmp, SCREEN, button, 1)
+        })?;
     }
     let said = bluetooth_said(shell, "on", "(Connected)")?;
     ensure!(
@@ -1163,18 +1119,11 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
     // The control center, its Bluetooth tile pressed beside the button: the
     // devices' list opens, and the adapter searches until it hears hci1.
-    let (opened, closed, appeared) = (
-        shell_count(shell, "ControlCenter open")?,
-        shell_count(shell, "ControlCenter closed")?,
-        compositor_count(shell, "animation: control center appeared")?,
-    );
-    let (_, button) = bar_buttons(shell)?;
-    click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
+    open_control_center(shell, qmp, SCREEN)?;
     let tile = control(shell, SCREEN, "bluetooth")?;
-    click(qmp, SCREEN, tile, 1)?;
-    wait_for_shell_count(shell, "control center: module Devices", 1)?;
+    until_shell_says(shell, "control center: module Devices", || {
+        click(qmp, SCREEN, tile, 1)
+    })?;
     let said = bluetooth_said(shell, "on", "nearby 1")?;
     ensure!(
         !said.contains("paired"),
@@ -1190,14 +1139,16 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     say!("  ok: the devices' module opened; the adapter searched and found the other: {said}");
 
     // Its rows: the heading "Nearby Devices", then hci1.
-    click(qmp, SCREEN, rows(shell, SCREEN, 2)?[1], 1)?;
     // The shell asks whether the codes match; the dialog closed the control
     // center and has the keyboard.
-    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
+    let device = rows(shell, SCREEN, 2)?[1];
+    until_compositor_says(shell, "animation: dialog appeared", || {
+        until_shell_says(shell, "ControlCenter closed", || {
+            click(qmp, SCREEN, device, 1)
+        })
+    })?;
     let asked = shell_line(shell, "Bluetooth dialog: confirm ")?;
-    wait_for_compositor_count(shell, "animation: dialog appeared", 1)?;
-    keys(qmp, &["ret"])?;
-    wait_for_shell_count(shell, "Bluetooth answered: yes", 1)?;
+    until_shell_says(shell, "Bluetooth answered: yes", || keys(qmp, &["ret"]))?;
     let said = bluetooth_said(shell, "on", "(Connected)")?;
     let lines = shell.capture(&format!(
         "journalctl --user -b -t {PEER_UNIT} -o cat | grep '^BEIZE-PEER confirm'; \
@@ -1229,17 +1180,8 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // The button: off – the radio blocked in rfkill, which BlueZ follows
     // (ADR 0035 §2) –, and on again: unblocked, BlueZ powers the adapter by
     // itself.
-    for (n, (want, flag, soft)) in [("blocked", "false", "1"), ("on", "true", "0")]
-        .into_iter()
-        .enumerate()
-    {
-        click(qmp, SCREEN, button, 1)?;
-        wait_for_shell_count(shell, "ControlCenter open", opened + 2 + n)?;
-        wait_for_compositor_count(
-            shell,
-            "animation: control center appeared",
-            appeared + 2 + n,
-        )?;
+    for (want, flag, soft) in [("blocked", "false", "1"), ("on", "true", "0")] {
+        open_control_center(shell, qmp, SCREEN)?;
         let power = control(shell, SCREEN, "bluetooth button")?;
         click(qmp, SCREEN, power, 1)?;
         let said = bluetooth_said(shell, want, "")?;
@@ -1252,8 +1194,7 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
             "the tile's button should switch Bluetooth {want} (Powered {flag}, rfkill's soft \
              block {soft}): {said}, {lines:?}"
         );
-        keys(qmp, &["esc"])?;
-        wait_for_shell_count(shell, "ControlCenter closed", closed + 2 + n)?;
+        close_control_center(shell, qmp)?;
     }
     say!("  ok: the tile's button switched Bluetooth off (rfkill) and on again");
     Ok(())
@@ -1263,27 +1204,24 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 /// by its key, and gone with its app.
 fn media(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     const UNIT: &str = "beize-media-player.service";
-    let opened = shell_count(shell, "ControlCenter open")?;
-    let closed = shell_count(shell, "ControlCenter closed")?;
-    let appeared = compositor_count(shell, "animation: control center appeared")?;
-    let (status, lines) = shell.attempt(&format!(
-        "systemd-run --user --quiet --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-media-player"
-    ))?;
-    ensure!(status == 0, "the media player did not start: {lines:?}");
-    wait_for_shell_count(shell, "media: playing in Smoke Player", 1)?;
+    const PLAYING: &str = "media: playing in Smoke Player";
+    until_shell_says(shell, PLAYING, || {
+        let (status, lines) = shell.attempt(&format!(
+            "systemd-run --user --quiet --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-media-player"
+        ))?;
+        ensure!(status == 0, "the media player did not start: {lines:?}");
+        Ok(())
+    })?;
 
-    let (_, button) = bar_buttons(shell)?;
-    click(qmp, SCREEN, button, 1)?;
-    wait_for_shell_count(shell, "ControlCenter open", opened + 1)?;
-    wait_for_compositor_count(shell, "animation: control center appeared", appeared + 1)?;
+    open_control_center(shell, qmp, SCREEN)?;
     // It has no song before: that press does nothing.
     click(qmp, SCREEN, control(shell, SCREEN, "previous")?, 1)?;
-    click(qmp, SCREEN, control(shell, SCREEN, "play")?, 1)?;
-    wait_for_shell_count(shell, "media: paused in Smoke Player", 1)?;
-    keys(qmp, &["esc"])?;
-    wait_for_shell_count(shell, "ControlCenter closed", closed + 1)?;
-    keys(qmp, &["audioplay"])?;
-    wait_for_shell_count(shell, "media: playing in Smoke Player", 2)?;
+    let play = control(shell, SCREEN, "play")?;
+    until_shell_says(shell, "media: paused in Smoke Player", || {
+        click(qmp, SCREEN, play, 1)
+    })?;
+    close_control_center(shell, qmp)?;
+    until_shell_says(shell, PLAYING, || keys(qmp, &["audioplay"]))?;
     keys(qmp, &["audionext"])?;
     let lines = shell.capture(&format!(
         "said() {{ journalctl --user -b -t {UNIT} -o cat | grep '^BEIZE-MEDIA '; }}; \
@@ -1300,9 +1238,11 @@ fn media(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "the player should have been paused by the tile, played and sent on by the keys, and \
          nothing else: {lines:?}"
     );
-    let (status, lines) = shell.attempt(&format!("systemctl --user stop {UNIT}"))?;
-    ensure!(status == 0, "could not stop the media player: {lines:?}");
-    wait_for_shell_count(shell, "media: none", 1)?;
+    until_shell_says(shell, "media: none", || {
+        let (status, lines) = shell.attempt(&format!("systemctl --user stop {UNIT}"))?;
+        ensure!(status == 0, "could not stop the media player: {lines:?}");
+        Ok(())
+    })?;
     say!(
         "  ok: the shell saw a media player come; its tile's button paused it, the media keys \
          played it and sent it on; it went with its app"
@@ -1430,9 +1370,10 @@ fn restored(shell: &Shell) -> Result<()> {
         now == shown,
         "a volume restored ({said}) showed the level display ({now} times, not {shown})"
     );
-    pactl(shell, "set-sink-volume @DEFAULT_SINK@ 50%")?;
-    sound_said(shell, "50 % on ")?;
-    wait_for_shell_count(shell, USER, users + 1)?;
+    until_shell_says(shell, USER, || {
+        pactl(shell, "set-sink-volume @DEFAULT_SINK@ 50%")?;
+        sound_said(shell, "50 % on ")
+    })?;
     let (now, by_user) = (
         shell_count(shell, "level display: Volume shown")?,
         shell_count(shell, USER)?,

@@ -76,7 +76,9 @@ use super::access::{
     GUEST_NAME_PROMPT, GUEST_PASSWORD, GUEST_PASSWORD_AGAIN_PROMPT, GUEST_PASSWORD_PROMPT,
     OWN_PASSWORD_PROMPT,
 };
-use super::controls::{control, menu, rows, shell_menu, slider, tile};
+use super::controls::{
+    close_control_center, control, menu, open_control_center, rows, shell_menu, slider, tile,
+};
 use super::pause;
 use super::sound::{JOURNAL_HERE, wait_for_login_status};
 use super::{DesktopPart, Installed};
