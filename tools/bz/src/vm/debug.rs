@@ -405,9 +405,10 @@ impl Shell {
     }
 }
 
-/// Whether a loop of `command` waits without failing once its time is up.
+/// Whether a loop of `command` waits without failing once its time is up: one
+/// that counts its looks with `i`. Another, over tries or files, judges itself.
 fn waits_in_vain_unsaid(command: &str) -> bool {
-    command.split("for ").skip(1).any(|rest| {
+    command.split("for i in ").skip(1).any(|rest| {
         let body = rest.split("done").next().unwrap_or_default();
         body.contains("sleep ") && !body.contains("[ $i -lt ")
     })
@@ -522,6 +523,9 @@ mod tests {
             "{good}; for i in $(seq 9); do y && break; sleep 0.2; done"
         )));
         assert!(!waits_in_vain_unsaid("for i in $(seq 40); do echo; done"));
+        assert!(!waits_in_vain_unsaid(
+            "for try in 1 2; do while x; do sleep 0.5; done; y && break; done"
+        ));
         assert!(!waits_in_vain_unsaid(REST_OF_THE_START));
     }
 
