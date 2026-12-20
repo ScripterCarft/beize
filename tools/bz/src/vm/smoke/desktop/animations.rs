@@ -39,7 +39,7 @@ pub(in crate::vm::smoke) fn animations(paths: &Paths, installed: &Installed) -> 
         passed: false,
     };
     let qmp = machine.qmp();
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "systemctl --user set-environment BEIZE_ANIMATIONS_SLOWER={SLOWER}"
     ))?;
     ensure!(status == 0, "could not slow the animations down: {lines:?}");
@@ -78,7 +78,7 @@ fn open_from_dock(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<(
         compositor_count(shell, "animation: beize-terminal opens")? == 0,
         "the terminal grew in where it is as well"
     );
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "systemctl --user list-units 'app-beize\\x2dterminal@*' --state=active --plain \
          --no-legend | wc -l",
     )?;
@@ -95,11 +95,11 @@ fn open_from_dock(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<(
 /// keyboard from its first frame on, the animation is only what is drawn
 /// (ADR 0032 §2). Then the animation ends.
 fn key_while_opening(shell: &Shell, qmp: &Path) -> Result<()> {
-    let (_, lines) = shell.capture(
-        "systemd-run --user --unit=animations-open /run/t/beize-testclient --seconds 120 && \
-         for i in $(seq 300); do journalctl --user -u animations-open -o cat \
-         | grep -q '^keyboard focus' && break; sleep 0.2; done; \
-         journalctl --user -u animations-open -o cat | grep '^keyboard focus'",
+    let lines = shell.capture(
+        "systemd-run --user --unit=animations-open -p SyslogIdentifier=animations-open /run/t/beize-testclient --seconds 120; \
+         for i in $(seq 300); do journalctl --user -t animations-open -o cat \
+         | grep -q '^keyboard focus' && break; sleep 0.2; [ $i -lt 300 ]; done; \
+         journalctl --user -t animations-open -o cat | grep '^keyboard focus'",
     )?;
     ensure!(
         lines.iter().any(|l| l == "keyboard focus"),
@@ -110,10 +110,10 @@ fn key_while_opening(shell: &Shell, qmp: &Path) -> Result<()> {
         "the compositor did not say the window opens"
     );
     keys(qmp, &["a"])?;
-    let (_, lines) = shell.capture(
-        "for i in $(seq 300); do journalctl --user -u animations-open -o cat \
-         | grep -q '^key 30 pressed' && break; sleep 0.2; done; \
-         journalctl --user -u animations-open -o cat | grep '^key '",
+    let lines = shell.capture(
+        "for i in $(seq 300); do journalctl --user -t animations-open -o cat \
+         | grep -q '^key 30 pressed' && break; sleep 0.2; [ $i -lt 300 ]; done; \
+         journalctl --user -t animations-open -o cat | grep '^key '",
     )?;
     let opened = compositor_count(shell, "animation: beize-testclient opened")?;
     ensure!(
@@ -126,7 +126,7 @@ fn key_while_opening(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     wait_for_compositor_line(shell, "animation: beize-testclient opened")?;
     say!("  ok: a key pressed while a window opened reached it, then the opening ended");
-    shell.capture("systemctl --user stop animations-open")?;
+    shell.capture("systemctl --user stop animations-open || true")?;
     Ok(())
 }
 
@@ -137,8 +137,8 @@ fn closing(shell: &Shell) -> Result<()> {
     // It ends itself after 3 s, as an app closes its window (its toplevel,
     // then its surface): while it still opens, so its picture fades from
     // where its opening was.
-    let (status, lines) = shell.capture(
-        "systemd-run --user --unit=animations-close /run/t/beize-testclient --seconds 3",
+    let (status, lines) = shell.attempt(
+        "systemd-run --user --unit=animations-close -p SyslogIdentifier=animations-close /run/t/beize-testclient --seconds 3",
     )?;
     ensure!(
         status == 0,
@@ -148,10 +148,10 @@ fn closing(shell: &Shell) -> Result<()> {
     wait_for_compositor_line(shell, "animation: beize-testclient closes")?;
     wait_for_compositor_line(shell, "animation: beize-testclient closed")?;
     // Then still: the run of frames ends, summed up, not every 30 s.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "for i in $(seq 300); do journalctl --user -b -u beize-compositor.service -o cat \
          | sed -n '/^animation: beize-testclient closed$/,$p' | grep -q '^pacing: ' && break; \
-         sleep 0.2; done; journalctl --user -b -u beize-compositor.service -o cat \
+         sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -b -u beize-compositor.service -o cat \
          | sed -n '/^animation: beize-testclient closed$/,$p' | grep '^pacing: ' | head -n 1",
     )?;
     let pacing = lines
@@ -179,8 +179,8 @@ fn closing(shell: &Shell) -> Result<()> {
 /// and waits until its window opened: where its content lies.
 fn opened_window(shell: &Shell, unit: &str) -> Result<Window> {
     let before = compositor_count(shell, "animation: beize-testclient opened")?;
-    let (status, lines) = shell.capture(&format!(
-        "systemd-run --user --unit={unit} /run/t/beize-testclient --server-side --seconds 300"
+    let (status, lines) = shell.attempt(&format!(
+        "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient --server-side --seconds 300"
     ))?;
     ensure!(
         status == 0,
@@ -218,10 +218,10 @@ fn click_while_minimizing(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> 
     click(qmp, screen, minimize, 1)?;
     wait_for_compositor_line(shell, "animation: beize-testclient minimizes")?;
     click(qmp, screen, over_both, 1)?;
-    let (_, lines) = shell.capture(
-        "for i in $(seq 300); do journalctl --user -u animations-below -o cat \
-         | grep -q '^button 0x110 pressed' && break; sleep 0.2; done; \
-         journalctl --user -u animations-below -o cat | grep '^button '",
+    let lines = shell.capture(
+        "for i in $(seq 300); do journalctl --user -t animations-below -o cat \
+         | grep -q '^button 0x110 pressed' && break; sleep 0.2; [ $i -lt 300 ]; done; \
+         journalctl --user -t animations-below -o cat | grep '^button '",
     )?;
     let minimized = compositor_count(shell, "animation: beize-testclient minimized")?;
     ensure!(
@@ -233,8 +233,8 @@ fn click_while_minimizing(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> 
         "the window was in the dock before the click reached the one below: the check did not \
          run while it went"
     );
-    let (_, lines) =
-        shell.capture("journalctl --user -u animations-front -o cat | grep '^button '")?;
+    let lines =
+        shell.capture("journalctl --user -t animations-front -o cat | grep '^button ' || true")?;
     ensure!(
         !lines.iter().any(|l| l == "button 0x110 pressed"),
         "the click while the window went into the dock reached it: {lines:?}"
@@ -247,7 +247,7 @@ fn click_while_minimizing(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> 
     // With the other window gone, the dock brings the minimized one back.
     // Stopped, its client is gone at once: its window goes without an
     // animation (ADR 0032 §2); `stop` returns once its process ended.
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "systemctl --user stop animations-below; systemctl --user is-active animations-below",
     )?;
     ensure!(
@@ -264,7 +264,7 @@ fn click_while_minimizing(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> 
     wait_for_compositor_line(shell, "animation: beize-testclient comes back")?;
     wait_for_compositor_line(shell, "animation: beize-testclient came back")?;
     say!("  ok: the dock brought the window back out of its symbol");
-    shell.capture("systemctl --user stop animations-front")?;
+    shell.capture("systemctl --user stop animations-front || true")?;
     Ok(())
 }
 
@@ -290,10 +290,10 @@ fn click_while_snapping(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Re
         (i32::try_from(only_new.0)?, i32::try_from(only_new.1)?),
         1,
     )?;
-    let (_, lines) = shell.capture(
-        "for i in $(seq 300); do journalctl --user -u animations-snap -o cat \
-         | grep -q '^button 0x110 pressed' && break; sleep 0.2; done; \
-         journalctl --user -u animations-snap -o cat | grep '^button '",
+    let lines = shell.capture(
+        "for i in $(seq 300); do journalctl --user -t animations-snap -o cat \
+         | grep -q '^button 0x110 pressed' && break; sleep 0.2; [ $i -lt 300 ]; done; \
+         journalctl --user -t animations-snap -o cat | grep '^button '",
     )?;
     let moved = compositor_count(shell, "animation: beize-testclient moved")?;
     ensure!(
@@ -307,7 +307,7 @@ fn click_while_snapping(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Re
     );
     wait_for_compositor_line(shell, "animation: beize-testclient moved")?;
     say!("  ok: a click on its new place while a window snapped reached it, then its frame rested");
-    shell.capture("systemctl --user stop animations-snap")?;
+    shell.capture("systemctl --user stop animations-snap || true")?;
     Ok(())
 }
 
@@ -322,10 +322,10 @@ fn key_while_menu_fades(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Re
     keys(qmp, &["esc"])?;
     wait_for_compositor_line(shell, "animation: menu closes")?;
     keys(qmp, &["a"])?;
-    let (_, lines) = shell.capture(
-        "for i in $(seq 300); do journalctl --user -u animations-menu -o cat \
-         | grep -q '^key 30 pressed' && break; sleep 0.2; done; \
-         journalctl --user -u animations-menu -o cat | grep '^key '",
+    let lines = shell.capture(
+        "for i in $(seq 300); do journalctl --user -t animations-menu -o cat \
+         | grep -q '^key 30 pressed' && break; sleep 0.2; [ $i -lt 300 ]; done; \
+         journalctl --user -t animations-menu -o cat | grep '^key '",
     )?;
     let closed = compositor_count(shell, "animation: menu closed")?;
     ensure!(
@@ -339,7 +339,7 @@ fn key_while_menu_fades(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Re
     );
     wait_for_compositor_line(shell, "animation: menu closed")?;
     say!("  ok: a key pressed while the Beize menu faded out reached the window, then it ended");
-    shell.capture("systemctl --user stop animations-menu")?;
+    shell.capture("systemctl --user stop animations-menu || true")?;
     Ok(())
 }
 
@@ -394,6 +394,6 @@ fn ring_while_switching(shell: &Shell, qmp: &Path) -> Result<()> {
         "  ok: Alt+Tab's ring sprang to the next tile and rested there; Alt let go while it \
          moved chose at once"
     );
-    shell.capture("systemctl --user stop animations-ring-a animations-ring-b")?;
+    shell.capture("systemctl --user stop animations-ring-a animations-ring-b || true")?;
     Ok(())
 }

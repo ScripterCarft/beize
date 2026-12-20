@@ -95,7 +95,7 @@ fn on_the_gpu(shell: &Shell) -> Result<()> {
     wait_for_login_status(shell, "the greeter shows")?;
     // The rule goes through a file of the owner's: in `sh -c '…'` its
     // quotes would end the command's.
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "printf '%s\\n' '{SLOW_GPU}' > /tmp/slow-gpu.rules && \
          run0 sh -c '{GREETER_COMPOSITOR} | grep -c \"only the firmware\" | sed \"s/^/BEIZE-FIRMWARE /\"; \
          journalctl -b -q -o cat -u beize-login.service | grep \"no GPU starts\" | sed \"s/^/BEIZE-SAID /\"; \
@@ -116,7 +116,7 @@ fn on_the_gpu(shell: &Shell) -> Result<()> {
 /// neither a driver nor the device service.
 fn waits_for_the_gpu(shell: &Shell) -> Result<()> {
     wait_for_login_status(shell, "the greeter shows")?;
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "run0 sh -c '{GREETER_COMPOSITOR} | grep -c \"only the firmware\" | sed \"s/^/BEIZE-FIRMWARE /\"; \
          journalctl -b -q -o cat -u beize-login.service | grep -E \"waits while a GPU starts|no GPU starts\" \
          | sed \"s/^/BEIZE-SAID /\"; systemctl mask --quiet beize-devices.socket; rm {SLOW_GPU_RULE}; \
@@ -150,14 +150,15 @@ fn waits_for_the_gpu(shell: &Shell) -> Result<()> {
 /// cards there are (held, a removed GPU would live on in the kernel).
 fn on_the_firmwares_picture(shell: &Shell) -> Result<()> {
     wait_for_login_status(shell, "the greeter shows")?;
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "run0 sh -c 'modprobe virtio_gpu; for i in $(seq 300); do \
          n=$(journalctl -b -q -o cat -u beize-login.service | grep -cx \"beize-login: the greeter shows\"); \
-         [ \"$n\" -ge 2 ] && break; sleep 0.2; done; echo BEIZE-SHOWN $n; \
+         [ \"$n\" -ge 2 ] && break; sleep 0.2; [ $i -lt 300 ] || echo BEIZE-IN-VAIN; done; \
+         echo BEIZE-SHOWN $n; \
          {GREETER_COMPOSITOR} | grep -E \"only the firmware|the GPU is gone\" | sed \"s/^/BEIZE-COMPOSITOR /\"; \
          journalctl -b -q -o cat -u beize-login.service | grep \"does not wait\" | sed \"s/^/BEIZE-SAID /\"; \
          for i in $(seq 50); do journalctl -b -q -o cat -u beize-login.service \
-         | grep -q \"is gone: let go\" && break; sleep 0.1; done; \
+         | grep -q \"is gone: let go\" && break; sleep 0.1; [ $i -lt 50 ] || echo BEIZE-IN-VAIN; done; \
          journalctl -b -q -o cat -u beize-login.service | grep -c \"is gone: let go\" \
          | sed \"s/^/BEIZE-LET-GO /\"; \
          ls -l /proc/$(systemctl show -P MainPID beize-login.service)/fd \
@@ -211,23 +212,25 @@ fn on_the_firmwares_picture(shell: &Shell) -> Result<()> {
 ///
 /// SIGKILL: Rust's runtime handles a SIGSEGV from outside and runs on.
 fn supervisor_cannot_start(shell: &Shell) -> Result<()> {
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "run0 sh -c 'held() { journalctl -b -q -o cat -u beize-login.service \
          | grep -c \"from before its restart\"; }; before=$(held); \
          pid=$(systemctl show -P MainPID beize-login.service); kill -KILL $pid; \
          for i in $(seq 100); do n=$(systemctl show -P MainPID beize-login.service); \
          [ \"$n\" != 0 ] && [ \"$n\" != \"$pid\" ] && systemctl -q is-active beize-login.service \
-         && echo BEIZE-BACK && break; sleep 0.1; done; \
+         && echo BEIZE-BACK && break; sleep 0.1; \
+         [ $i -lt 100 ] || echo BEIZE-IN-VAIN; done; \
          systemctl is-active beize-greeter.service getty@tty1.service | sed \"s/^/BEIZE-ONCE /\"; \
          systemctl show -P NFileDescriptorStore beize-login.service | sed \"s/^/BEIZE-STORE /\"; \
-         for i in $(seq 50); do [ $(held) -gt $before ] && break; sleep 0.1; done; \
+         for i in $(seq 50); do [ $(held) -gt $before ] && break; sleep 0.1; \
+         [ $i -lt 50 ] || echo BEIZE-IN-VAIN; done; \
          echo BEIZE-HELD-$(( $(held) - before )); \
          mkdir -p /run/systemd/system/beize-login.service.d \
          && printf \"[Service]\\nExecStart=\\nExecStart=/usr/bin/false\\n\" \
          > /run/systemd/system/beize-login.service.d/broken.conf \
          && systemctl daemon-reload && systemctl kill -s KILL beize-login.service; \
          for i in $(seq 100); do systemctl -q is-active getty@tty1.service && break; sleep 0.1; \
-         done; systemctl show -P Result beize-login.service | sed \"s/^/BEIZE-RESULT /\"; \
+         [ $i -lt 100 ] || echo BEIZE-IN-VAIN; done; systemctl show -P Result beize-login.service | sed \"s/^/BEIZE-RESULT /\"; \
          systemctl is-active getty@tty1.service beize-greeter.service beize-login-session.socket \
          beize-login-control.socket | sed \"s/^/BEIZE-GAVE-UP /\"; \
          sed \"s/^/BEIZE-VT /\" /sys/class/tty/tty0/active'",
@@ -277,7 +280,8 @@ fn supervisor_cannot_start(shell: &Shell) -> Result<()> {
 /// What the two checks without a screen share, for `sh -c '…'`: until
 /// beize-login says `$1`, its state then; the greeter's compositor.
 const WITHOUT_A_SCREEN: &str = "s() { systemctl show -P $1 beize-login.service; }; \
-    until_is() { for i in $(seq 150); do [ \"$(s StatusText)\" = \"$1\" ] && break; sleep 0.1; done; \
+    until_is() { for i in $(seq 150); do [ \"$(s StatusText)\" = \"$1\" ] && break; sleep 0.1; \
+    [ $i -lt 150 ] || echo BEIZE-IN-VAIN; done; \
     echo \"BEIZE-SCREEN $(s StatusText), $(s ActiveState)\"; }; \
     compositor() { pgrep -u beize-greeter -xf /usr/lib/beize/beize-compositor; }; \
     c=$(ls -d /sys/class/drm/card*-*/ | head -1);";
@@ -287,7 +291,7 @@ const WITHOUT_A_SCREEN: &str = "s() { systemctl show -P $1 beize-login.service; 
 /// a computer without a monitor starts well. It waits beyond its start
 /// timeout (5 s here): its loop extends that for as long as it runs.
 fn without_a_screen(shell: &Shell) -> Result<()> {
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "run0 sh -c '{WITHOUT_A_SCREEN} echo off > $c/status; \
          systemctl stop beize-login.service beize-greeter.service \
          user@$(id -u beize-greeter).service; \
@@ -313,10 +317,11 @@ fn without_a_screen(shell: &Shell) -> Result<()> {
 /// screen): its start timeout ends it, 60 s after its loop's last beat, and
 /// the next one shows the greeter once a screen comes.
 fn stuck_before_its_first_frame(shell: &Shell) -> Result<()> {
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "run0 sh -c '{WITHOUT_A_SCREEN} p=$(compositor); kill -STOP $p; \
          for i in $(seq 400); do n=$(compositor); [ -n \"$n\" ] && [ \"$n\" != \"$p\" ] \
-         && echo BEIZE-ENDED && break; sleep 0.2; done; \
+         && echo BEIZE-ENDED && break; sleep 0.2; \
+         [ $i -lt 400 ] || echo BEIZE-IN-VAIN; done; \
          echo detect > $c/status; udevadm trigger -c change $(dirname $(realpath $c)); \
          until_is \"the greeter shows\"'"
     ))?;
@@ -335,7 +340,7 @@ fn stuck_before_its_first_frame(shell: &Shell) -> Result<()> {
 /// Breaks the greeter's screen for the next boot: it runs, but never draws.
 fn breaks_the_greeters_screen(shell: &Shell) -> Result<()> {
     wait_for_login_status(shell, "the greeter shows")?;
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "run0 sh -c 'mkdir -p /etc/systemd/user/beize-login-ui.service.d \
          && printf \"[Service]\\nTimeoutStartSec=3\\nExecStart=\\nExecStart=/usr/bin/sleep infinity\\n\" \
          > /etc/systemd/user/beize-login-ui.service.d/broken.conf'",
@@ -354,12 +359,12 @@ fn breaks_the_greeters_screen(shell: &Shell) -> Result<()> {
 /// own – the last one's compositor went with it. Then the console's login
 /// takes VT 1, and the boot is none to keep a version for.
 fn screen_never_ready(shell: &Shell) -> Result<()> {
-    let (status, lines) = shell.capture(
-        "for i in $(seq 500); do systemctl -q is-active getty@tty1.service && break; sleep 0.2; \
-         done; systemctl is-active getty@tty1.service beize-login.service beize-greeter.service \
+    let (status, lines) = shell.attempt(
+        "for i in $(seq 500); do systemctl -q is-active getty@tty1.service && break; sleep 0.2; [ $i -lt 500 ]; done; \
+         systemctl is-active getty@tty1.service beize-login.service beize-greeter.service \
          | sed 's/^/BEIZE-STATE /'; \
          for i in $(seq 100); do s=$(systemctl show -P ActiveState beize-boot-health.service); \
-         [ \"$s\" = failed ] || [ \"$s\" = active ] && break; sleep 0.2; done; \
+         [ \"$s\" = failed ] || [ \"$s\" = active ] && break; sleep 0.2; [ $i -lt 100 ]; done; \
          echo \"BEIZE-HEALTH $s\"; journalctl -b -q -o cat -u beize-boot-health.service \
          | grep 'This boot' | sed 's/^/BEIZE-JUDGED /'; \
          journalctl -b -q -o cat -u beize-login.service | grep -cx 'beize-login: the greeter shows' \

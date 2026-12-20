@@ -53,9 +53,14 @@ pub fn run(cmd: &mut Command) -> Result<()> {
         .output()
         .with_context(|| format!("starting {}", describe(cmd)))?;
     if !out.status.success() {
-        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-        text.push_str(&String::from_utf8_lossy(&out.stderr));
-        print_text_tail(&text, &describe(cmd));
+        // Each on its own: one long one would push out what the other says
+        // (`cargo test` names its programs on stderr, the failed test on stdout).
+        for (text, name) in [(&out.stderr, "errors"), (&out.stdout, "output")] {
+            if !text.is_empty() {
+                let source = format!("{} ({name})", describe(cmd));
+                print_text_tail(&String::from_utf8_lossy(text), &source);
+            }
+        }
         bail!("{} failed with {}", describe(cmd), out.status);
     }
     Ok(())

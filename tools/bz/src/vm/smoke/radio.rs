@@ -111,7 +111,7 @@ pub(super) const UNITS: [&str; 2] = ["bluetooth.service", "iwd.service"];
 
 /// Before the hardware exists, nothing of Bluetooth or Wi-Fi runs.
 pub(super) fn nothing_without_hardware(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.capture("systemctl is-active bluetooth.service iwd.service")?;
+    let lines = shell.capture("systemctl is-active bluetooth.service iwd.service || true")?;
     ensure!(
         lines == ["inactive", "inactive"],
         "without Bluetooth or Wi-Fi hardware, bluetoothd and iwd should not run: {lines:?}"
@@ -123,9 +123,9 @@ pub(super) fn nothing_without_hardware(shell: &Shell) -> Result<()> {
 /// Bluetooth plugin registers its audio profiles with it and has its three
 /// codecs.
 pub(super) fn bluetooth(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "adapters() { busctl tree org.bluez --list 2>/dev/null | grep -E '^/org/bluez/hci[0-9]+$'; }; \
-         for i in $(seq 300); do [ \"$(adapters | wc -l)\" = 2 ] && break; sleep 0.2; done; \
+         for i in $(seq 300); do [ \"$(adapters | wc -l)\" = 2 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          systemctl is-active bluetooth.service; \
          for a in $(adapters); do echo \"BEIZE-ADAPTER $a $(busctl get-property org.bluez $a \
          org.bluez.Adapter1 Powered)\"; done",
@@ -151,9 +151,9 @@ pub(super) fn bluetooth(shell: &Shell) -> Result<()> {
         ("0000111e", "HFP hands-free"),
         ("0000111f", "HFP audio gateway"),
     ];
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "uuids() {{ busctl get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 UUIDs; }}; \
-         for i in $(seq 300); do u=$(uuids); {} break; sleep 0.2; done; \
+         for i in $(seq 300); do u=$(uuids); {} break; sleep 0.2; [ $i -lt 300 ]; done; \
          echo \"BEIZE-UUIDS $u\"; p=$(systemctl --user show -P MainPID wireplumber.service); \
          grep -o 'libspa-codec-bluez5-[a-z0-9]*' /proc/$p/maps | sort -u | sed 's/^/BEIZE-CODEC /'",
         wanted
@@ -200,12 +200,12 @@ pub(super) fn bluetooth(shell: &Shell) -> Result<()> {
 /// a dialog to ask in (the serial console) it is refused; an administrator
 /// forgets the network without being asked.
 pub(super) fn wifi(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "for i in $(seq 300); do journalctl -b -u beize-smoke-ap -o cat | grep -q '^BEIZE-AP ' \
-         && break; sleep 0.2; done; systemctl is-active iwd.service; \
+         && break; sleep 0.2; [ $i -lt 300 ]; done; systemctl is-active iwd.service; \
          journalctl -b -u beize-smoke-ap -o cat | grep '^BEIZE-AP '; \
          busctl call net.connman.iwd / org.freedesktop.DBus.ObjectManager GetManagedObjects \
-         >/dev/null 2>&1; echo BEIZE-DIRECT $?",
+         >/dev/null 2>&1 && echo BEIZE-DIRECT 0 || echo BEIZE-DIRECT 1",
     )?;
     ensure!(
         lines.iter().any(|l| l == "active") && lines.iter().any(|l| l.starts_with("BEIZE-AP ")),
@@ -222,7 +222,7 @@ pub(super) fn wifi(shell: &Shell) -> Result<()> {
     // refused. Root (run0, the owner's password) runs the call as nobody in
     // a service of its own, outside any session; the answer comes through a
     // file (run0 may lose the last output, docs/werkbank.md).
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "run0 sh -c 'systemd-run --quiet --wait --pipe --uid=nobody varlinkctl --no-pager \
          call {SOCKET} io.beize.Wireless.Watch {{}} > /run/beize-watch 2>&1; \
          chmod 644 /run/beize-watch'; sed 's/^/BEIZE-WATCH /' /run/beize-watch"
@@ -317,7 +317,7 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     say!("  ok: with the right password the shell joined {SSID} through beize-wireless: {said}");
     let network = wait_for_shell_line(shell, |l| l.starts_with("network: "))?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "journalctl --user -b -u beize-shell.service -o cat | grep '^network: ' | tail -n 1",
     )?;
     ensure!(
@@ -327,10 +327,10 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
         "with cable and Wi-Fi both online the shell should say the cable: {network}, {lines:?}"
     );
 
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "for i in $(seq 300); do w=$(ip -4 route show default | awk '/ dev wlan/ \
          {for (i = 1; i < NF; i++) if ($i == \"dev\") print $(i + 1)}' | head -n 1); \
-         [ -n \"$w\" ] && break; sleep 0.2; done; ip -4 route show default | sed 's/^/BEIZE-ROUTE /'; \
+         [ -n \"$w\" ] && break; sleep 0.2; [ $i -lt 300 ]; done; ip -4 route show default | sed 's/^/BEIZE-ROUTE /'; \
          echo \"BEIZE-WLAN $w\"; networkctl status $w | grep 'Network File' | sed 's/^ */BEIZE-/'",
     )?;
     let wlan = lines
@@ -376,15 +376,15 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     // caller asked (its NameOwnerChanged handler) – it sets no deadline of
     // its own. Counter-proof: a service that waits on regardless keeps the
     // dialog open.
-    let (status, _) = shell.capture(&format!(
-        "systemd-run --user --quiet --unit=beize-wifi-gone varlinkctl --no-pager call {SOCKET} \
+    let (status, _) = shell.attempt(&format!(
+        "systemd-run --user --quiet --unit=beize-wifi-gone -p SyslogIdentifier=beize-wifi-gone varlinkctl --no-pager call {SOCKET} \
          io.beize.Wireless.ShowPassword '{show}'"
     ))?;
     ensure!(status == 0, "could not ask for the passphrase");
     wait_for_shell_count(shell, "polkit asks: io.beize.wireless.show-password", 1)?;
     // After the two password dialogs, the third.
     wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 3)?;
-    shell.capture("systemctl --user stop beize-wifi-gone.service")?;
+    shell.capture("systemctl --user stop beize-wifi-gone.service || true")?;
     wait_for_shell_count(shell, "authentication cancelled by polkit", 1)?;
     say!("  ok: a caller that went withdrew its question: polkit closed the dialog");
     // The answer goes to a file the service manager writes, and the unit
@@ -392,8 +392,8 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     // journal, whose lines came too late under load (2.12.: none at all
     // within 60 s, not even varlinkctl's own 45 s timeout, `sd-varlink.c`
     // VARLINK_DEFAULT_TIMEOUT_USEC).
-    let (status, _) = shell.capture(&format!(
-        "systemd-run --user --quiet --unit=beize-wifi-show -p RemainAfterExit=yes \
+    let (status, _) = shell.attempt(&format!(
+        "systemd-run --user --quiet --unit=beize-wifi-show -p SyslogIdentifier=beize-wifi-show -p RemainAfterExit=yes \
          -p StandardOutput=truncate:$XDG_RUNTIME_DIR/beize-wifi-show -p StandardError=inherit \
          varlinkctl --no-pager call {SOCKET} io.beize.Wireless.ShowPassword '{show}'"
     ))?;
@@ -405,9 +405,9 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     wait_for_compositor_count(shell, "animation: dialog appeared", dialogs + 4)?;
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_shell_count(shell, "authentication: allowed", 1)?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "u=beize-wifi-show; for i in $(seq 300); do case \"$(systemctl --user show -P SubState \
-         $u)\" in exited|failed|dead) break;; esac; sleep 0.2; done; \
+         $u)\" in exited|failed|dead) break;; esac; sleep 0.2; [ $i -lt 300 ]; done; \
          cat $XDG_RUNTIME_DIR/$u; systemctl --user show -p SubState,Result,ExecMainStatus $u; \
          systemctl --user stop $u",
     )?;
@@ -422,7 +422,7 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     // Without a dialog to ask in – the serial console has no agent –
     // polkit cannot ask, and the passphrase stays.
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "varlinkctl --no-pager call {SOCKET} io.beize.Wireless.ShowPassword '{show}' 2>&1"
     ))?;
     ensure!(
@@ -492,10 +492,10 @@ const CHANGED_AGAIN: &str = "beize-smoke-changed-again";
 /// started with a new passphrase, still let the old one in (iwd 3.12,
 /// 12.12.). After `wifi_join`, which forgot the WPA2 network.
 pub(super) fn wifi_changed(shell: &Shell) -> Result<()> {
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "run0 systemd-run --quiet --unit=beize-smoke-sae /run/t/wifi-sae-access-point \
          {SAE_SSID} {SAE_PASSPHRASE} $(id -un); for i in $(seq 300); do \
-         [ \"$(cat /run/beize-sae/started 2>/dev/null)\" = 0 ] && break; sleep 0.2; done; \
+         [ \"$(cat /run/beize-sae/started 2>/dev/null)\" = 0 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          /run/t/hostapd_cli -p /run/hostapd ping"
     ))?;
     ensure!(
@@ -566,10 +566,10 @@ pub(super) fn wifi_changed(shell: &Shell) -> Result<()> {
 /// back on its own.
 fn restart(shell: &Shell, settings: &[&str], left: bool) -> Result<()> {
     let lines: String = settings.iter().map(|s| format!(" '{s}'")).collect();
-    let (_, said) = shell.capture(&format!(
+    let said = shell.capture(&format!(
         "cd /run/beize-sae && printf '%s\\n'{lines} >> settings \
-         && n=$(($(cat started) + 1)) && echo $n > restart && for i in $(seq 300); do \
-         [ \"$(cat started)\" = $n ] && break; sleep 0.2; done; \
+         && n=$(($(cat started) + 1)) && echo $n > restart; for i in $(seq 300); do \
+         [ \"$(cat started)\" = $n ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          echo BEIZE-STARTED $(cat started) $n; cd"
     ))?;
     ensure!(
@@ -642,7 +642,7 @@ fn forget_all(shell: &Shell) -> Result<()> {
 fn hostapd(shell: &Shell, commands: &[&str]) -> Result<()> {
     for command in commands {
         let (status, lines) =
-            shell.capture(&format!("/run/t/hostapd_cli -p /run/hostapd {command}"))?;
+            shell.attempt(&format!("/run/t/hostapd_cli -p /run/hostapd {command}"))?;
         ensure!(
             status == 0 && lines.iter().any(|l| l == "OK"),
             "hostapd {command}: {lines:?}"
@@ -694,7 +694,7 @@ fn join(
         if let Some(passphrase) = passphrase {
             parameters["passphrase"] = passphrase.into();
         }
-        let (status, lines) = shell.capture(&format!(
+        let (status, lines) = shell.attempt(&format!(
             "here=$({JOURNAL_HERE}); \
              systemd-run --user --wait --pipe --quiet varlinkctl --no-pager call {SOCKET} \
              io.beize.Wireless.Connect '{parameters}' 2>&1; s=$?; \
@@ -733,7 +733,7 @@ const PASSPHRASE: &str = "beize-smoke-wlan";
 /// service manager as the shell does – polkit takes the display session
 /// for it –; its reply's parameters.
 fn wireless(shell: &Shell, method: &str, parameters: &str) -> Result<Value> {
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "systemd-run --user --wait --pipe --quiet varlinkctl --no-pager call {SOCKET} \
          io.beize.Wireless.{method} '{parameters}' 2>&1"
     ))?;
@@ -759,11 +759,11 @@ fn wireless(shell: &Shell, method: &str, parameters: &str) -> Result<Value> {
 /// The shell's last `wifi:` line once it holds `part` (os/beize-shell,
 /// `wifi`).
 fn wifi_said(shell: &Shell, part: &str) -> Result<String> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "said() {{ journalctl --user -b -u beize-shell.service -o cat \
          | grep '^wifi: ' | tail -n 1; }}; \
          for i in $(seq 300); do case \"$(said)\" in *'{part}'*) break;; esac; \
-         sleep 0.2; done; said"
+         sleep 0.2; [ $i -lt 300 ]; done; said"
     ))?;
     let line = lines
         .iter()
@@ -796,7 +796,7 @@ pub(super) const DIAGNOSIS: &str = "journalctl -b --no-hostname -o short-monoton
      ip route; networkctl list --no-legend; \
      journalctl -b --no-hostname -o short-monotonic SYSLOG_IDENTIFIER=beize-wirelessd \
      + _SYSTEMD_UNIT=polkit.service; \
-     journalctl --user -b --no-hostname -o short-monotonic -u beize-wifi-show.service; \
+     journalctl --user -b --no-hostname -o short-monotonic -t beize-wifi-show.service; \
      journalctl --user -b --no-hostname -o short-monotonic -u beize-shell.service \
      | grep -E 'polkit|authentication|dialog'; \
      systemctl --user show -p ActiveState,SubState,Result,ExecMainPID beize-wifi-show; \
@@ -815,7 +815,7 @@ pub(super) const DIAGNOSIS: &str = "journalctl -b --no-hostname -o short-monoton
 /// them (`restored` checks them after a restart). After `wifi_join`: the
 /// control center's counts go on from where they are.
 pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
-    let (status, lines) = shell.capture(concat!(
+    let (status, lines) = shell.attempt(concat!(
         "run0 sh -c '",
         slow_udev!(),
         " && systemctl stop systemd-rfkill.service'"
@@ -848,7 +848,7 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
     for (want, on) in [("off", false), ("on;", true), ("off", false)] {
         click(qmp, SCREEN, wifi, 1)?;
         let said = wifi_said(shell, want)?;
-        let (_, lines) = shell.capture(&format!("{RFKILL}; rf"))?;
+        let lines = shell.capture(&format!("{RFKILL}; rf"))?;
         let radios: Vec<&String> = lines
             .iter()
             .filter(|l| l.starts_with("BEIZE-RFKILL wlan "))
@@ -876,10 +876,10 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
     // systemd-rfkill saves when nothing more came for a while
     // (`systemd-rfkill.c`, EXIT_USEC): each radio's state by its path, or
     // by its type alone for one without (the test devices).
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "s=/var/lib/systemd/rfkill; saved() { grep -s . $s/*wlan $s/*bluetooth; }; \
          for i in $(seq 300); do saved | grep -q ':0$' || { saved | grep -q 'wlan:1$' \
-         && saved | grep -q 'bluetooth:1$' && break; }; sleep 0.2; done; \
+         && saved | grep -q 'bluetooth:1$' && break; }; sleep 0.2; [ $i -lt 300 ]; done; \
          saved | sed 's/^/BEIZE-SAVED /'",
     )?;
     let saved: Vec<&String> = lines
@@ -892,8 +892,8 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
             && saved.iter().all(|l| l.ends_with(":1")),
         "systemd-rfkill should have saved Wi-Fi and Bluetooth off: {lines:?}"
     );
-    let (_, lines) = shell.capture(
-        "echo BEIZE-HELD-$(journalctl -b -u systemd-rfkill.service -o cat \\
+    let lines = shell.capture(
+        "echo BEIZE-HELD-$(journalctl -b -u systemd-rfkill.service -o cat \
          | grep -c '^beize-slow-monitor: ')",
     )?;
     ensure!(
@@ -916,7 +916,7 @@ pub(super) fn switch_off(shell: &Shell, qmp: &Path) -> Result<()> {
 /// there and off, the shell shows Wi-Fi off and Bluetooth blocked. Nothing
 /// warns.
 pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
          && d=/run/systemd/system/systemd-rfkill.service.d && mkdir -p $d \
          && {{ echo [Service]; echo ExecStartPre=sleep 2; }} > $d/late.conf \
@@ -927,9 +927,9 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
         "could not mount the test medium or bring up the Bluetooth and Wi-Fi test devices \
          (exit status {status}): {lines:?}"
     );
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "{RFKILL}; for i in $(seq 300); do [ \"$(rf | grep -c ' 1$')\" = 5 ] && break; \
-         sleep 0.2; done; rf"
+         sleep 0.2; [ $i -lt 300 ]; done; rf"
     ))?;
     let radios: Vec<&String> = lines
         .iter()
@@ -948,11 +948,11 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     // Held back here, systemd-rfkill is still done before either daemon
     // starts: one that came first would switch on what was switched off.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "t() { systemctl show -P $1 $2; }; for i in $(seq 300); do \
          r=$(t ActiveEnterTimestampMonotonic systemd-rfkill); [ \"$r\" -gt 0 ] && break; \
-         sleep 0.2; done; for u in bluetooth iwd; do for i in $(seq 300); do \
-         s=$(t ExecMainStartTimestampMonotonic $u); [ \"$s\" -gt 0 ] && break; sleep 0.2; done; \
+         sleep 0.2; [ $i -lt 300 ]; done; for u in bluetooth iwd; do for i in $(seq 300); do \
+         s=$(t ExecMainStartTimestampMonotonic $u); [ \"$s\" -gt 0 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          [ \"$r\" -gt 0 ] && [ \"$s\" -ge \"$r\" ] && echo \"$u after\" \
          || echo \"$u at $s, systemd-rfkill done at $r\"; done",
     )?;
@@ -960,10 +960,10 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
         lines == ["bluetooth after", "iwd after"],
         "bluetoothd and iwd should start once systemd-rfkill has blocked the radios: {lines:?}"
     );
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "p() { busctl get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 $1 \
          2>/dev/null; }; for i in $(seq 300); do [ \"$(p PowerState)\" = 's \"off-blocked\"' ] \
-         && break; sleep 0.2; done; p PowerState; p Powered",
+         && break; sleep 0.2; [ $i -lt 300 ]; done; p PowerState; p Powered",
     )?;
     ensure!(
         lines == ["s \"off-blocked\"", "b false"],
@@ -984,7 +984,7 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
     };
     wifi_said(shell, "off")?;
     bluetooth_said(shell, "blocked", "")?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "journalctl -b -p warning -o cat --no-hostname {} | sed 's/^/BEIZE-WARNING /'",
         UNITS
             .iter()

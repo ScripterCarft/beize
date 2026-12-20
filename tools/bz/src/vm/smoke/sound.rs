@@ -170,7 +170,7 @@ pub(super) fn bluetooth(paths: &Paths, installed: &Installed, repeat: usize) -> 
     // The file system noted an error, as after a crash or a bad block: the
     // next start repairs it before it mounts.
     let (status, lines) =
-        shell.capture("run0 sh -c 'echo smoke | tee /sys/fs/ext4/dm-*/trigger_fs_error'")?;
+        shell.attempt("run0 sh -c 'echo smoke | tee /sys/fs/ext4/dm-*/trigger_fs_error'")?;
     ensure!(status == 0, "could not damage the file system: {lines:?}");
     shell.power_off()?;
     let shell = boot(&machine, 0)?;
@@ -219,7 +219,7 @@ fn boot(machine: &Machine, repeat: usize) -> Result<Shell> {
 /// `result`; failed, with what the services say and their journals.
 fn diagnosed(shell: &Shell, result: Result<()>) -> Result<()> {
     if result.is_err() {
-        let (_, lines) = shell.capture(
+        let lines = shell.capture(
             "journalctl -b --no-hostname -o short-monotonic -n 60 \
              _SYSTEMD_USER_UNIT=pipewire.service + _SYSTEMD_USER_UNIT=wireplumber.service \
              + _SYSTEMD_USER_UNIT=pipewire-pulse.service + _SYSTEMD_UNIT=rtkit-daemon.service \
@@ -229,13 +229,13 @@ fn diagnosed(shell: &Shell, result: Result<()>) -> Result<()> {
              for t in /proc/$p/task/*; do echo \"$(cat $t/comm) $(cut -d' ' -f41 $t/stat)\"; done; \
              pkcheck --action-id org.freedesktop.RealtimeKit1.acquire-real-time --process $p; \
              echo pkcheck=$?;              journalctl --user -b -o cat -n 40 -u beize-shell.service; \
-             journalctl --user -b -o cat -u beize-bluetooth-peer.service",
+             journalctl --user -b -o cat -t beize-bluetooth-peer.service",
         )?;
         for line in lines {
             say!("  | {line}");
         }
         for command in [radio::DIAGNOSIS, radio::TRACE] {
-            for line in shell.capture(command)?.1 {
+            for line in shell.attempt(command)?.1 {
                 say!("  | {line}");
             }
         }
@@ -247,7 +247,7 @@ fn diagnosed(shell: &Shell, result: Result<()>) -> Result<()> {
 /// shell sees them up, and the control center has their rows.
 fn radios_come(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     sign_in_at_greeter(shell, qmp)?;
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
          && {}'",
         radio::ROOT_SETUP
@@ -263,7 +263,7 @@ fn radios_come(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 /// systemd checked the root file system in the initrd; ext4 mounts what it
 /// has not repaired with a warning.
 fn repaired(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "journalctl -b -o cat -u systemd-fsck-root.service -t systemd-fsck -t kernel \
          | grep -E 'systemd-fsck|e2fsck is recommended|clean,|recovering|contains a file system \
          with errors|files.*blocks' | sed 's/^/BEIZE-FSCK /'",
@@ -294,7 +294,7 @@ fn draw_until_lost(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
 fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // The card: the HDA controller's driver and its codec's.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "cat /proc/asound/cards; for c in /sys/bus/hdaudio/devices/*/driver; do \
          echo BEIZE-CODEC-$(basename $(readlink $c)); done",
     )?;
@@ -308,9 +308,10 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
     // Nothing of sound before an app asks: the sockets listen, the services
     // and rtkit wait.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "systemctl --user is-active pipewire.socket pipewire-pulse.socket pipewire.service \
-         pipewire-pulse.service wireplumber.service; systemctl is-active rtkit-daemon.service",
+         pipewire-pulse.service wireplumber.service || true; \
+         systemctl is-active rtkit-daemon.service || true",
     )?;
     ensure!(
         lines
@@ -330,7 +331,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     sign_in_at_greeter(shell, qmp)?;
     draw_until_lost(shell, qmp)?;
     wait_for_compositor_line(shell, "drawing goes on, on a new Vulkan device")?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "sleep 3; journalctl --user -b -u beize-compositor.service -o cat \
          | grep -E 'a frame failed|of another device' | sed 's/^/BEIZE-FAILED /'",
     )?;
@@ -360,7 +361,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         shell_count(shell, "not responding: devices")?,
         shell_count(shell, "not responding: none")?,
     );
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "run0 sh -c 'systemctl stop beize-devices.socket \
          && systemctl stop \"beize-devices@*.service\"'",
     )?;
@@ -369,7 +370,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         l.contains("the device service: ") && l.ends_with("asked again in 2 s")
     })?;
     wait_for_shell_count(shell, "not responding: devices", failing + 1)?;
-    let (status, lines) = shell.capture("run0 systemctl start beize-devices.socket")?;
+    let (status, lines) = shell.attempt("run0 systemctl start beize-devices.socket")?;
     ensure!(status == 0, "could not start the device service: {lines:?}");
     wait_for_shell_count(shell, &chain, before + 1)?;
     wait_for_shell_count(shell, "not responding: none", answering + 1)?;
@@ -380,7 +381,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
     no_brightness(shell)?;
 
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t \
          && {BRIGHTNESS_SETUP} && {}'",
         radio::ROOT_SETUP
@@ -395,9 +396,9 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // makes the card an output, the default one.
     // Without one, which session holds the seat says why: the sound card
     // is the active session's (uaccess).
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "for i in $(seq 300); do {PACTL} list short sinks 2>/dev/null | grep -q alsa_output. \
-         && break; sleep 0.2; done; {PACTL} info; {PACTL} list short sinks; \
+         && break; sleep 0.2; [ $i -lt 300 ]; done; {PACTL} info; {PACTL} list short sinks; \
          {PACTL} list short sinks | grep -q alsa_output. \
          || {{ loginctl list-sessions --no-legend; \
          journalctl -b -u beize-login.service -o short-monotonic --no-pager | tail -n 30; }}"
@@ -418,10 +419,10 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
     // It plays: silence from libpulse, in the format of a browser, until the
     // card's DMA runs; meanwhile PipeWire's audio thread is real time.
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "{PACAT} --raw --format=s16le --rate=48000 --channels=2 < /dev/zero & a=$!; \
          for i in $(seq 300); do grep -qs RUNNING /proc/asound/card*/pcm*p/sub0/status && break; \
-         sleep 0.2; done; grep -hs ^state /proc/asound/card*/pcm*p/sub0/status; \
+         sleep 0.2; [ $i -lt 300 ]; done; grep -hs ^state /proc/asound/card*/pcm*p/sub0/status; \
          p=$(systemctl --user show -P MainPID pipewire.service); \
          ps -L -o cls=,comm= -p $p | sed 's/^ */BEIZE-THREAD-/'; \
          awk '/^Max realtime priority/ {{print \"BEIZE-RTPRIO-\" $4 \"-\" $5}}' /proc/$p/limits; \
@@ -460,7 +461,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // the device is not up. Last, as PipeWire loses its card.
     let driver = "/sys/bus/pci/drivers/snd_hda_intel";
     let (status, lines) =
-        shell.capture(&format!("run0 sh -c 'echo 0000:00:14.0 > {driver}/unbind'"))?;
+        shell.attempt(&format!("run0 sh -c 'echo 0000:00:14.0 > {driver}/unbind'"))?;
     ensure!(
         status == 0,
         "could not release the sound card's driver: {lines:?}"
@@ -471,7 +472,7 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "released by its driver, the HDA controller should not start: {said:?}"
     );
     let (status, lines) =
-        shell.capture(&format!("run0 sh -c 'echo 0000:00:14.0 > {driver}/bind'"))?;
+        shell.attempt(&format!("run0 sh -c 'echo 0000:00:14.0 > {driver}/bind'"))?;
     ensure!(
         status == 0,
         "could not bind the sound card's driver: {lines:?}"
@@ -519,7 +520,7 @@ fn no_warnings(shell: &Shell) -> Result<()> {
         .filter(|unit| **unit != "bluetooth.service")
         .map(|unit| format!("+ _SYSTEMD_UNIT={unit} "))
         .collect::<String>();
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "w() {{ journalctl -b -p warning -o cat --no-hostname \"$@\"; }}; \
          {{ w _SYSTEMD_USER_UNIT=pipewire.service + _SYSTEMD_USER_UNIT=pipewire-pulse.service \
          {units}; \
@@ -612,7 +613,7 @@ fn volume(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "panel shown level {w}x{h} at {},{MENU_BAR} in {w}x{h}",
         SCREEN.0 - BAR_MARGIN - w
     );
-    let (_, firsts) = shell.capture(
+    let firsts = shell.capture(
         "journalctl --user -b -u beize-compositor.service -o cat | grep '^panel shown level '",
     )?;
     ensure!(
@@ -705,11 +706,11 @@ fn server_goes(shell: &Shell) -> Result<()> {
         shell_count(shell, "not responding: none")?,
     );
     let (status, lines) =
-        shell.capture("systemctl --user stop pipewire-pulse.socket pipewire-pulse.service")?;
+        shell.attempt("systemctl --user stop pipewire-pulse.socket pipewire-pulse.service")?;
     ensure!(status == 0, "could not stop pipewire-pulse: {lines:?}");
     wait_for_shell_count(shell, "sound: none", none + 1)?;
     wait_for_shell_count(shell, "not responding: sound", failing + 1)?;
-    let (status, lines) = shell.capture("systemctl --user start pipewire-pulse.socket")?;
+    let (status, lines) = shell.attempt("systemctl --user start pipewire-pulse.socket")?;
     ensure!(
         status == 0,
         "could not start pipewire-pulse.socket: {lines:?}"
@@ -743,7 +744,7 @@ fn networkd_goes(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         shell_count(shell, "not responding: network")?,
         shell_count(shell, "not responding: none")?,
     );
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "run0 sh -c 'systemctl stop {SOCKETS} systemd-networkd.service \
          && cp /run/systemd/netif/state /run/systemd/netif/.beize-state \
          && mv /run/systemd/netif/.beize-state /run/systemd/netif/state'"
@@ -752,7 +753,7 @@ fn networkd_goes(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let failed = wait_for_shell_line(shell, |l| l.starts_with(FAILED))?;
     wait_for_shell_count(shell, "not responding: network", failing + 1)?;
     greyed_network(shell, qmp)?;
-    let (status, lines) = shell.capture(&format!("run0 systemctl start {SOCKETS}"))?;
+    let (status, lines) = shell.attempt(&format!("run0 systemctl start {SOCKETS}"))?;
     ensure!(status == 0, "could not start networkd's sockets: {lines:?}");
     wait_for_shell_count(shell, ONLINE, online + 1)?;
     wait_for_shell_count(shell, "not responding: none", answering + 1)?;
@@ -846,7 +847,7 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     );
     click(qmp, SCREEN, at, 1)?;
     let said = said_input(shell, "Microphone-D of ")?;
-    let (_, lines) = shell.capture(&format!("{PACTL} get-default-source"))?;
+    let lines = shell.capture(&format!("{PACTL} get-default-source"))?;
     ensure!(
         lines.iter().any(|l| l == "beize-microphone-D"),
         "a press on the last microphone should make it the server's input: {lines:?} \
@@ -888,7 +889,7 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "  ok: a press beside the control center or Escape took the module back to the grid, \
          a second one closed it"
     );
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "{PACTL} list short modules | grep module-null-sink | cut -f1 \
          | while read m; do {PACTL} unload-module $m; done; echo GONE"
     ))?;
@@ -901,10 +902,10 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 
 /// The shell's last `sound input:` line once it holds `part`.
 fn said_input(shell: &Shell, part: &str) -> Result<String> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "said() {{ journalctl --user -b -u beize-shell.service -o cat \
          | grep '^sound input: ' | tail -n 1; }}; \
-         for i in $(seq 300); do said | grep -qF -- '{part}' && break; sleep 0.2; done; said"
+         for i in $(seq 300); do said | grep -qF -- '{part}' && break; sleep 0.2; [ $i -lt 300 ]; done; said"
     ))?;
     let line = lines
         .iter()
@@ -921,7 +922,7 @@ fn said_input(shell: &Shell, part: &str) -> Result<String> {
 /// screen to set, and says so to the person at the computer.
 fn no_brightness(shell: &Shell) -> Result<()> {
     wait_for_shell_count(shell, "brightness: none", 1)?;
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "systemd-run --user --wait --pipe --quiet varlinkctl --no-pager --json=short call \
          /run/beize-brightness/io.beize.Brightness io.beize.Brightness.Watch '{}' 2>&1",
     )?;
@@ -936,7 +937,7 @@ fn no_brightness(shell: &Shell) -> Result<()> {
 /// The brightness' slider: there with a monitor that can be set, its press
 /// sets the monitor, and gone with it.
 fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
-    let (_, lines) = shell.capture("cat /run/beize-brightness-nobody")?;
+    let lines = shell.capture("cat /run/beize-brightness-nobody")?;
     ensure!(
         lines
             .iter()
@@ -967,8 +968,8 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let y = i32::try_from(top + 3 * (CONTROL_CENTER_TILE + CONTROL_CENTER_GAP) + 48)?;
     click(qmp, SCREEN, (i32::try_from(left + 64 + 212 / 4)?, y), 1)?;
     wait_for_shell_count(shell, "brightness: DP-1 25 %", 1)?;
-    let (_, lines) = shell.capture(&format!(
-        "for i in $(seq 300); do [ \"$(cat {MONITOR})\" = 25 ] && break; sleep 0.2; done; \
+    let lines = shell.capture(&format!(
+        "for i in $(seq 300); do [ \"$(cat {MONITOR})\" = 25 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          cat {MONITOR}"
     ))?;
     ensure!(
@@ -1003,9 +1004,9 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 /// (`radio::ROOT_SETUP`). Without it AirPods carried out of range stayed connected (0.5.137).
 fn supervision_timeout(shell: &Shell) -> Result<()> {
     let file = radio::BTMON_FILE;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "for i in $(seq 50); do /run/t/btmon -r {file} 2>/dev/null \
-         | grep -qF '(0x03|0x0037)' && break; sleep 0.2; done; \
+         | grep -qF '(0x03|0x0037)' && break; sleep 0.2; [ $i -lt 50 ]; done; \
          /run/t/btmon -r {file} 2>/dev/null | grep -F -A3 '(0x03|0x0037)' \
          | sed 's/^ */BEIZE-LSTO /'"
     ))?;
@@ -1048,29 +1049,28 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     ))?;
     let readies = shell
         .capture(&format!(
-            "journalctl --user -b -u {PEER_UNIT} -o cat | grep -c '^BEIZE-PEER ready'"
+            "journalctl --user -b -t {PEER_UNIT} -o cat | grep -c '^BEIZE-PEER ready'"
         ))?
-        .1
         .first()
         .and_then(|n| n.parse::<usize>().ok())
         .unwrap_or(0);
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "d=$(busctl tree org.bluez --list | grep '^{OURS}/dev_' | head -n 1); \
          busctl call org.bluez $d org.bluez.Device1 Disconnect; \
          for i in $(seq 100); do busctl get-property org.bluez $d org.bluez.Device1 Connected \
-         | grep -q false && break; sleep 0.2; done; \
+         | grep -q false && break; sleep 0.2; [ $i -lt 100 ]; done; \
          ours=$(busctl get-property org.bluez {OURS} org.bluez.Adapter1 Address | cut -d '\"' -f 2); \
          theirs=$(busctl get-property org.bluez $d org.bluez.Device1 Address | cut -d '\"' -f 2); \
-         systemctl --user stop {PEER_UNIT}; systemctl --user reset-failed {PEER_UNIT} 2>/dev/null; \
+         systemctl --user stop {PEER_UNIT} || true; systemctl --user reset-failed {PEER_UNIT} 2>/dev/null || true; \
          run0 sh -c \"systemctl mask --runtime --quiet bluetooth && systemctl stop bluetooth && sed -i '/^\\[LinkKey\\]/,/^\\[/ \
          s/^Key=.*/Key=00112233445566778899AABBCCDDEEFF/' /var/lib/bluetooth/$ours/$theirs/info \
          && grep -q '^Key=00112233445566778899AABBCCDDEEFF' /var/lib/bluetooth/$ours/$theirs/info \
          && systemctl unmask --runtime --quiet bluetooth && systemctl start bluetooth\" && {{ \
          for i in $(seq 100); do busctl get-property org.bluez {THEIRS} org.bluez.Adapter1 Powered \
-         2>/dev/null | grep -q true && break; sleep 0.2; done; \
-         systemd-run --user --quiet --unit={PEER_UNIT} {PEER} {THEIRS}; \
-         for i in $(seq 300); do [ $(journalctl --user -b -u {PEER_UNIT} -o cat \
-         | grep -c '^BEIZE-PEER ready') -gt {readies} ] && break; sleep 0.2; done; \
+         2>/dev/null | grep -q true && break; sleep 0.2; [ $i -lt 100 ]; done; \
+         systemd-run --user --quiet --unit={PEER_UNIT} -p SyslogIdentifier={PEER_UNIT} {PEER} {THEIRS}; \
+         for i in $(seq 300); do [ $(journalctl --user -b -t {PEER_UNIT} -o cat \
+         | grep -c '^BEIZE-PEER ready') -gt {readies} ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          echo FORGOTTEN; }}"
     ))?;
     ensure!(
@@ -1197,10 +1197,10 @@ pub(super) const JOURNAL_HERE: &str =
 /// sides, trusted and connected; switched off and on with the tile's button.
 fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // The other side: pairable, visible, its agent the default one.
-    let (_, lines) = shell.capture(&format!(
-        "systemd-run --user --quiet --unit={PEER_UNIT} {PEER} {THEIRS}; \
-         said() {{ journalctl --user -b -u {PEER_UNIT} -o cat; }}; \
-         for i in $(seq 300); do said | grep -q '^BEIZE-PEER ready' && break; sleep 0.2; done; said"
+    let lines = shell.capture(&format!(
+        "systemd-run --user --quiet --unit={PEER_UNIT} -p SyslogIdentifier={PEER_UNIT} {PEER} {THEIRS}; \
+         said() {{ journalctl --user -b -t {PEER_UNIT} -o cat; }}; \
+         for i in $(seq 300); do said | grep -q '^BEIZE-PEER ready' && break; sleep 0.2; [ $i -lt 300 ]; done; said"
     ))?;
     ensure!(
         lines.iter().any(|l| l.starts_with("BEIZE-PEER ready")),
@@ -1238,7 +1238,7 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         !said.contains("paired"),
         "the list should have hci1 nearby, nothing paired: {said}"
     );
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "busctl get-property org.bluez {OURS} org.bluez.Adapter1 Discovering Discoverable"
     ))?;
     ensure!(
@@ -1263,8 +1263,8 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     keys(qmp, &["ret"])?;
     wait_for_shell_count(shell, "Bluetooth answered: yes", 1)?;
     let said = bluetooth_said(shell, "on", "(Connected)")?;
-    let (_, lines) = shell.capture(&format!(
-        "journalctl --user -b -u {PEER_UNIT} -o cat | grep '^BEIZE-PEER confirm'; \
+    let lines = shell.capture(&format!(
+        "journalctl --user -b -t {PEER_UNIT} -o cat | grep '^BEIZE-PEER confirm'; \
          d=$(busctl tree org.bluez --list | grep '^{OURS}/dev_' | head -n 1); \
          echo BEIZE-DEVICE $d; for p in Paired Trusted Connected; do \
          echo \"BEIZE-$p $(busctl get-property org.bluez $d org.bluez.Device1 $p)\"; done"
@@ -1310,7 +1310,7 @@ fn pairing(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         );
         click(qmp, SCREEN, power, 1)?;
         let said = bluetooth_said(shell, want, "")?;
-        let (_, lines) = shell.capture(&format!(
+        let lines = shell.capture(&format!(
             "busctl get-property org.bluez {OURS} org.bluez.Adapter1 Powered; \
              cat /sys/class/bluetooth/hci0/rfkill*/soft"
         ))?;
@@ -1333,8 +1333,8 @@ fn media(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     let opened = shell_count(shell, "ControlCenter open")?;
     let closed = shell_count(shell, "ControlCenter closed")?;
     let appeared = compositor_count(shell, "animation: control center appeared")?;
-    let (status, lines) = shell.capture(&format!(
-        "systemd-run --user --quiet --unit={UNIT} /run/t/beize-media-player"
+    let (status, lines) = shell.attempt(&format!(
+        "systemd-run --user --quiet --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-media-player"
     ))?;
     ensure!(status == 0, "the media player did not start: {lines:?}");
     wait_for_shell_count(shell, "media: playing in Smoke Player", 1)?;
@@ -1357,9 +1357,9 @@ fn media(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     keys(qmp, &["audioplay"])?;
     wait_for_shell_count(shell, "media: playing in Smoke Player", 2)?;
     keys(qmp, &["audionext"])?;
-    let (_, lines) = shell.capture(&format!(
-        "said() {{ journalctl --user -b -u {UNIT} -o cat | grep '^BEIZE-MEDIA '; }}; \
-         for i in $(seq 300); do said | grep -q Next && break; sleep 0.2; done; said"
+    let lines = shell.capture(&format!(
+        "said() {{ journalctl --user -b -t {UNIT} -o cat | grep '^BEIZE-MEDIA '; }}; \
+         for i in $(seq 300); do said | grep -q Next && break; sleep 0.2; [ $i -lt 300 ]; done; said"
     ))?;
     ensure!(
         lines
@@ -1372,7 +1372,7 @@ fn media(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "the player should have been paused by the tile, played and sent on by the keys, and \
          nothing else: {lines:?}"
     );
-    let (status, lines) = shell.capture(&format!("systemctl --user stop {UNIT}"))?;
+    let (status, lines) = shell.attempt(&format!("systemctl --user stop {UNIT}"))?;
     ensure!(status == 0, "could not stop the media player: {lines:?}");
     wait_for_shell_count(shell, "media: none", 1)?;
     say!(
@@ -1385,11 +1385,11 @@ fn media(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
 /// The shell's last `bluetooth:` line once it begins with `start` and
 /// holds `part` (os/beize-shell, `bluetooth`).
 pub(super) fn bluetooth_said(shell: &Shell, start: &str, part: &str) -> Result<String> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "said() {{ journalctl --user -b -u beize-shell.service -o cat \
          | grep '^bluetooth: ' | tail -n 1; }}; \
          for i in $(seq 300); do case \"$(said)\" in 'bluetooth: {start}'*'{part}'*) break;; esac; \
-         sleep 0.2; done; said"
+         sleep 0.2; [ $i -lt 300 ]; done; said"
     ))?;
     let line = lines
         .iter()
@@ -1404,8 +1404,8 @@ pub(super) fn bluetooth_said(shell: &Shell, start: &str, part: &str) -> Result<S
 
 /// How many of the shell's lines of this boot begin with `start`.
 fn shell_count_starting(shell: &Shell, start: &str) -> Result<usize> {
-    let (_, lines) = shell.capture(&format!(
-        "journalctl --user -b -u beize-shell.service -o cat | grep -c '^{start}'"
+    let lines = shell.capture(&format!(
+        "journalctl --user -b -u beize-shell.service -o cat | grep -c '^{start}' || true"
     ))?;
     lines
         .first()
@@ -1415,10 +1415,10 @@ fn shell_count_starting(shell: &Shell, start: &str) -> Result<usize> {
 
 /// The shell's first line that begins with `start`, once it said one.
 fn shell_line(shell: &Shell, start: &str) -> Result<String> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "said() {{ journalctl --user -b -u beize-shell.service -o cat \
          | grep -m 1 '^{start}'; }}; \
-         for i in $(seq 300); do [ -n \"$(said)\" ] && break; sleep 0.2; done; said"
+         for i in $(seq 300); do [ -n \"$(said)\" ] && break; sleep 0.2; [ $i -lt 300 ]; done; said"
     ))?;
     lines
         .iter()
@@ -1430,10 +1430,10 @@ fn shell_line(shell: &Shell, start: &str) -> Result<String> {
 /// The centres of the control center's list's rows, in the popup, once it
 /// has `count` (os/beize-shell, `control center rows:`).
 pub(super) fn rows_said(shell: &Shell, count: usize) -> Result<Vec<(i32, i32)>> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "said() {{ journalctl --user -b -u beize-shell.service -o cat \
          | grep '^control center rows: ' | tail -n 1; }}; \
-         for i in $(seq 300); do [ \"$(said | wc -w)\" -ge {} ] && break; sleep 0.2; done; said",
+         for i in $(seq 300); do [ \"$(said | wc -w)\" -ge {} ] && break; sleep 0.2; [ $i -lt 300 ]; done; said",
         count + 3
     ))?;
     let line = lines
@@ -1466,12 +1466,12 @@ fn sound_said(shell: &Shell, part: &str) -> Result<String> {
 /// As `sound_said`, once the line is no longer the one that began with
 /// `before` (the shell said something new).
 fn sound_said_after(shell: &Shell, part: &str, before: &str) -> Result<String> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "said() {{ journalctl --user -b -u beize-shell.service -o cat \
          | grep '^sound: ' | tail -n 1; }}; \
          for i in $(seq 300); do l=$(said); case \"$l\" in *'{part}'*) \
          case \"$l\" in 'sound: {before}'*) [ -z '{before}' ] && break;; *) break;; esac;; \
-         esac; sleep 0.2; done; said"
+         esac; sleep 0.2; [ $i -lt 300 ]; done; said"
     ))?;
     let line = lines
         .iter()
@@ -1485,7 +1485,7 @@ fn sound_said_after(shell: &Shell, part: &str, before: &str) -> Result<String> {
 }
 
 fn pactl(shell: &Shell, args: &str) -> Result<()> {
-    let (status, lines) = shell.capture(&format!("{PACTL} {args}"))?;
+    let (status, lines) = shell.attempt(&format!("{PACTL} {args}"))?;
     ensure!(status == 0, "pactl {args}: {lines:?}");
     Ok(())
 }
@@ -1502,7 +1502,7 @@ fn restored(shell: &Shell) -> Result<()> {
     );
     // The default sink's device, its route's device and port, from the
     // properties pipewire-pulse gives it.
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "s=$({PACTL} get-default-sink); {PACTL} list sinks | awk -v s=\"$s\" \
          '$1 == \"Name:\" {{ on = ($2 == s) }} \
           on && $1 == \"device.id\" {{ gsub(/\"/, \"\", $3); d = $3 }} \
@@ -1517,7 +1517,7 @@ fn restored(shell: &Shell) -> Result<()> {
         .filter(|r| r.len() == 3)
         .with_context(|| format!("the default sink's route is unknown ({status}): {lines:?}"))?;
     let (device, profile, port) = (route[0], route[1], route[2]);
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "{PW_CLI} set-param {device} Route '{{ name: \"{port}\", device: {profile}, \
          props: {{ channelVolumes: [ 0.008, 0.008 ] }}, save: false }}'"
     ))?;
@@ -1550,7 +1550,7 @@ fn restored(shell: &Shell) -> Result<()> {
 /// The default output's volume (its first channel, in %) and mute, as the
 /// server has them.
 fn server(shell: &Shell) -> Result<(u32, bool)> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "{PACTL} get-sink-volume @DEFAULT_SINK@; {PACTL} get-sink-mute @DEFAULT_SINK@"
     ))?;
     let volume = lines
@@ -1568,12 +1568,12 @@ fn server(shell: &Shell) -> Result<(u32, bool)> {
 /// [(<driver>)] <stage>`.
 fn devices_said(shell: &Shell, parts: &[&str]) -> Result<Vec<String>> {
     let parts: String = parts.iter().map(|p| format!(" '{p}'")).collect();
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "said() {{ journalctl --user -b -u beize-shell.service -o cat \
          | grep '^devices: ' | tail -n 1; }}; \
          holds() {{ l=$(said); [ -n \"$l\" ] || return 1; for p in{parts}; do \
          case \"$l\" in *\"$p\"*) ;; *) return 1;; esac; done; }}; \
-         for i in $(seq 300); do holds && break; sleep 0.2; done; said"
+         for i in $(seq 300); do holds && break; sleep 0.2; [ $i -lt 300 ]; done; said"
     ))?;
     let line = lines
         .iter()
@@ -1593,7 +1593,7 @@ pub(super) fn sign_in_at_greeter(shell: &Shell, qmp: &std::path::Path) -> Result
     wait_for_login_status(shell, "the greeter shows")?;
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "s=$(loginctl show-user $(id -u) -P Display); \
          loginctl show-session \"$s\" -p Active -p Name -p Seat -p Type -p VTNr",
     )?;
@@ -1617,9 +1617,9 @@ pub(super) fn sign_in_at_greeter(shell: &Shell, qmp: &std::path::Path) -> Result
 /// Waits until beize-login says `wanted` (its unit's status, which anyone
 /// may read), for up to a minute.
 pub(super) fn wait_for_login_status(shell: &Shell, wanted: &str) -> Result<()> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "for i in $(seq 300); do s=$(systemctl show -P StatusText beize-login.service); \
-         [ \"$s\" = \"{wanted}\" ] && break; sleep 0.2; done; echo \"BEIZE-STATUS $s\""
+         [ \"$s\" = \"{wanted}\" ] && break; sleep 0.2; [ $i -lt 300 ]; done; echo \"BEIZE-STATUS $s\""
     ))?;
     ensure!(
         lines.iter().any(|l| l == &format!("BEIZE-STATUS {wanted}")),

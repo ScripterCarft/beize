@@ -9,7 +9,7 @@ pub(super) fn wait_for_said(shell: &Shell, line: &str, count: usize) -> Result<(
     let mut seen = 0;
     let deadline = Instant::now() + DEADLINE;
     while Instant::now() < deadline {
-        let (_, lines) = shell.capture(&format!(
+        let lines = shell.capture(&format!(
             "journalctl --user -b -o cat | grep -c -x '{line}' | sed 's/^/BEIZE-COUNT /'"
         ))?;
         seen = lines
@@ -140,13 +140,13 @@ pub(super) fn confirmation(
     // not go past it to what lies behind (it did).
     let shown = shell_count(shell, "menu bar: beize-testclient")?;
     shell.capture(
-        "systemd-run --user --unit=beize-testclient-under /run/t/beize-testclient \
+        "systemd-run --user --unit=beize-testclient-under -p SyslogIdentifier=beize-testclient-under /run/t/beize-testclient \
          --frames 100000 --seconds 60",
     )?;
     wait_for_shell_count(shell, "menu bar: beize-testclient", shown + 1)?;
     ask(3)?;
     let gone = compositor_count(shell, "destroyed beize-testclient")?;
-    shell.capture("systemctl --user stop beize-testclient-under")?;
+    shell.capture("systemctl --user stop beize-testclient-under || true")?;
     // The window under the dialog is gone in the compositor before the key.
     wait_for_compositor_count(shell, "destroyed beize-testclient", gone + 1)?;
     keys(qmp, &["esc"])?;
@@ -180,7 +180,7 @@ pub(super) fn app_menus(
             .collect()
     };
     let places = |least: usize| -> Result<Vec<(i32, i32)>> {
-        let (_, lines) = shell.capture(
+        let lines = shell.capture(
             "journalctl --user -b -u beize-shell.service -o cat | grep '^menu bar menus: ' \
              | tail -n 1",
         )?;
@@ -270,7 +270,7 @@ pub(super) fn app_menus(
             .filter(|l| l.starts_with("menu bar menus: "))
             .count()
     };
-    let (_, before) = shell
+    let before = shell
         .capture("journalctl --user -b -u beize-shell.service -o cat | grep '^menu bar menus: '")?;
     let before = said(before);
     let drawn = "ready: menu bar and dock drawn";
@@ -280,7 +280,7 @@ pub(super) fn app_menus(
     let mut now = before;
     let deadline = Instant::now() + DEADLINE;
     while Instant::now() < deadline {
-        let (_, lines) = shell.capture(
+        let lines = shell.capture(
             "journalctl --user -b -u beize-shell.service -o cat | grep '^menu bar menus: '",
         )?;
         now = said(lines);
@@ -581,7 +581,7 @@ pub(super) fn context_menus(
         asked += 1;
         right_click(qmp, screen, tile)?;
         wait_for_shell_count(shell, "DockMenu open", asked)?;
-        let (_, lines) = shell.capture(
+        let lines = shell.capture(
             "journalctl --user -b -u beize-shell.service -o cat | grep '^dock menu: ' \
              | tail -n 1",
         )?;
@@ -666,7 +666,7 @@ pub(super) fn menus(
     // in first; the desktop's session is a Wayland session from the start
     // (ADR 0036), on a VT of its own, so logind elects it and polkit sees
     // the active local session and lets it act.
-    let (_, said) = shell.capture(
+    let said = shell.capture(
         "d=$(loginctl show-user $(id -u) -p Display --value); loginctl show-session $d \
          -p TTY -p Seat | paste -sd ' ' | sed 's/^/BEIZE-SAID /'",
     )?;
@@ -752,7 +752,7 @@ pub(super) fn menus(
     // With the menu open, a press on a window's title bar closes the menu
     // and drags the window at once (owner, 28.10.): the press is not the
     // menu's grab's but the window's, which asks to move with it.
-    let (_, lines) = shell.capture(PLACED)?;
+    let lines = shell.capture(PLACED)?;
     let ((x, y), (w, _)) = lines
         .iter()
         .rev()
@@ -844,7 +844,7 @@ pub(super) const MENU_LIGHT: u32 = 200;
 /// and the control center's (the clock's width moves it).
 pub(in crate::vm::smoke) fn bar_buttons(shell: &Shell) -> Result<((i32, i32), (i32, i32))> {
     let line = wait_for_shell_line(shell, |l| l.starts_with("menu bar buttons: "))?;
-    let (_, lines) = shell.capture(&format!("{SHELL_SAID} | grep '^menu bar buttons: '"))?;
+    let lines = shell.capture(&format!("{SHELL_SAID} | grep '^menu bar buttons: '"))?;
     let line = lines
         .iter()
         .rfind(|l| l.starts_with("menu bar buttons: "))

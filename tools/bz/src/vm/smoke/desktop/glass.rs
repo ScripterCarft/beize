@@ -89,7 +89,7 @@ pub(super) fn control_center_glass(
     screen: (usize, usize),
     centre: (i32, i32),
 ) -> Result<()> {
-    let (_, lines) = shell.capture(PLACED)?;
+    let lines = shell.capture(PLACED)?;
     let ((x, y), (w, _)) = lines
         .iter()
         .rev()
@@ -129,7 +129,7 @@ pub(super) fn control_center_glass(
         .next()
         .ok_or_else(|| anyhow::anyhow!("no terminal runs"))?;
     // Lines of text across the screen, written to the shell's terminal.
-    let (_, said) = shell.capture(&format!(
+    let said = shell.capture(&format!(
         "d=/sys/fs/cgroup$(systemctl --user show -P ControlGroup '{unit}'); t=; \
          for p in $(cat \"$d/cgroup.procs\"); do [ \"$(cat /proc/$p/comm)\" = bash ] && \
          t=/proc/$p/fd/1; done; l=$(printf 'Wm#8%.0s' $(seq 60)); \

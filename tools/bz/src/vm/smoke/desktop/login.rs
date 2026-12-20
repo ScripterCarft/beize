@@ -22,7 +22,7 @@ const BROKEN: &str = "~/.config/systemd/user/beize-compositor.service.d/broken.c
 /// one – not a VT left behind.
 pub(super) fn greeter_in_front(shell: &Shell) -> Result<()> {
     wait_for_login_status(shell, "the greeter shows")?;
-    let (_, lines) = shell.capture("cat /sys/class/tty/tty0/active")?;
+    let lines = shell.capture("cat /sys/class/tty/tty0/active")?;
     ensure!(
         lines.iter().any(|l| l == "tty1"),
         "the greeter shows, but VT 1 is not in front: {lines:?}"
@@ -32,10 +32,10 @@ pub(super) fn greeter_in_front(shell: &Shell) -> Result<()> {
 
 /// How often beize-login-auth refused the owner so far.
 fn refusals(shell: &Shell, at_least: usize) -> Result<usize> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "for i in $(seq 150); do n=$(journalctl -b -q -o cat SYSLOG_IDENTIFIER=beize-login-auth \
-         | grep -c '^beize-login-auth: {SMOKE_USER} not allowed: Wrong$'); \
-         [ \"$n\" -ge {at_least} ] && break; sleep 0.2; done; echo BEIZE-REFUSED $n"
+         | grep -c '^beize-login-auth: {SMOKE_USER} not allowed: Wrong$' || true); \
+         [ \"$n\" -ge {at_least} ] && break; sleep 0.2; [ $i -lt 150 ]; done; echo BEIZE-REFUSED $n"
     ))?;
     lines
         .iter()
@@ -46,10 +46,9 @@ fn refusals(shell: &Shell, at_least: usize) -> Result<usize> {
 
 /// How often beize-login said `line`, waiting until at least `at_least`.
 fn login_said(shell: &Shell, line: &str, at_least: usize) -> Result<usize> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "for i in $(seq 300); do n=$(journalctl -b -q -o cat -u beize-login.service \
-         | grep -cxF \"beize-login: {line}\"); [ \"$n\" -ge {at_least} ] && break; sleep 0.2; \
-         done; echo BEIZE-SAID $n"
+         | grep -cxF \"beize-login: {line}\" || true); [ \"$n\" -ge {at_least} ] && break; sleep 0.2; [ $i -lt 300 ]; done; echo BEIZE-SAID $n"
     ))?;
     lines
         .iter()
@@ -67,7 +66,7 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
     // Only the greeter's user talks to PAM (the socket's group); the
     // greeter's own sign-in below is the counter-check.
     let (status, lines) =
-        shell.capture("varlinkctl introspect unix:/run/beize-login/greeter 2>&1")?;
+        shell.attempt("varlinkctl introspect unix:/run/beize-login/greeter 2>&1")?;
     ensure!(
         status != 0 && lines.iter().any(|l| l.contains("Permission denied")),
         "the owner could talk to PAM on the greeter's socket: {lines:?}"
@@ -77,7 +76,7 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
     // desktop's own Ready and Logout below are the counter-checks.
     let ignored = "Ready from uid 1000, not its compositor: ignored";
     let before = login_said(shell, ignored, 0)?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "varlinkctl call unix:/run/beize-login/session io.beize.Session.Ready '{}' 2>&1; \
          varlinkctl call unix:/run/beize-login/session io.beize.Session.Logout '{}' 2>&1 \
          | sed 's/^/BEIZE-LOGOUT /'",
@@ -109,7 +108,7 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
         refused == TRIES + 1,
         "after {TRIES} wrong passwords the right one was not refused ({refused} refusals)"
     );
-    let (_, status) = shell.capture("systemctl show -P StatusText beize-login.service")?;
+    let status = shell.capture("systemctl show -P StatusText beize-login.service")?;
     ensure!(
         status.iter().any(|l| l == "the greeter shows"),
         "after wrong passwords the greeter should still show: {status:?}"
@@ -118,7 +117,7 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
     // refusals in the same journal shows that grep reads it. The passwords
     // are looked for from a file: run0 logs its command line, which would
     // hold them.
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "printf '%s\\n' {SMOKE_PASSWORD} {WRONG} > {SECRETS}; \
          run0 sh -c 'journalctl -b -q -o cat _UID=$(id -u beize-greeter) \
          | grep \"^greeter: wrong password\" | sed \"s/^/BEIZE-GREETER /\"; \
@@ -156,7 +155,7 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
     );
 
     // A desktop that does not start: back at the greeter, which says so.
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "mkdir -p $(dirname {BROKEN}) && printf '[Service]\\nExecStartPre=/usr/bin/false\\n' \
          > {BROKEN} && systemctl --user daemon-reload"
     ))?;
@@ -181,7 +180,7 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     greeter_in_front(shell)?;
     let (status, lines) =
-        shell.capture(&format!("rm {BROKEN} && systemctl --user daemon-reload"))?;
+        shell.attempt(&format!("rm {BROKEN} && systemctl --user daemon-reload"))?;
     ensure!(
         status == 0,
         "could not undo the broken compositor: {lines:?}"
@@ -203,11 +202,11 @@ pub(super) fn reload_keeps_desktop(shell: &Shell) -> Result<()> {
     // beize-login says when it kept a session systemd forgot: waited for,
     // not a fixed time. run0 itself loses systemd when it re-executes, so
     // stopping and starting beize-login is a run0 of its own.
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "kept() { journalctl -b -q -o cat -u beize-login.service | grep -c 'for a moment; it runs on'; }; \
          before=$(kept); \
          run0 sh -c 'systemctl daemon-reload && systemctl daemon-reexec'; \
-         for i in $(seq 100); do [ $(kept) -gt $before ] && break; sleep 0.2; done; \
+         for i in $(seq 100); do [ $(kept) -gt $before ] && break; sleep 0.2; [ $i -lt 100 ]; done; \
          [ $(kept) -gt $before ] && echo BEIZE-KEPT; \
          sockets() { systemctl show -P InvocationID beize-login-session.socket \
          beize-login-control.socket beize-login-auth.socket | tr '\\n' ' '; }; \
@@ -255,21 +254,21 @@ pub(super) fn reload_keeps_desktop(shell: &Shell) -> Result<()> {
 /// The desktop crashes (`kill -9` of the compositor): the greeter comes,
 /// as the one thing to show. Before, the desktop showed: news.
 pub(super) fn crash_shows_greeter(shell: &Shell) -> Result<()> {
-    let (_, before) = shell.capture("systemctl show -P StatusText beize-login.service")?;
+    let before = shell.capture("systemctl show -P StatusText beize-login.service")?;
     ensure!(
         before
             .iter()
             .any(|l| l == &format!("{SMOKE_USER}'s desktop shows")),
         "before the crash the desktop should show: {before:?}"
     );
-    let (status, lines) = shell.capture("pkill -KILL -u $(id -u) -x beize-composito")?;
+    let (status, lines) = shell.attempt("pkill -KILL -u $(id -u) -x beize-composito")?;
     ensure!(status == 0, "no compositor to kill: {lines:?}");
     greeter_in_front(shell)?;
     // The session ended with it: the environment goes last, and with it
     // `screen_goes_off`'s short times.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "for i in $(seq 300); do systemctl --user show-environment | grep -q '^XDG_SESSION_ID=' \
-         || break; sleep 0.2; done; \
+         || break; sleep 0.2; [ $i -lt 300 ]; done; \
          systemctl --user unset-environment BEIZE_SCREEN_OFF_AFTER BEIZE_SCREEN_FADE; \
          systemctl --user show-environment | grep -c '^XDG_SESSION_ID=' | sed 's/^/BEIZE-LEFT /'",
     )?;
@@ -288,7 +287,7 @@ pub(super) fn crash_shows_greeter(shell: &Shell) -> Result<()> {
 pub(super) fn hang_shows_greeter(shell: &Shell, qmp: &Path) -> Result<()> {
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "systemctl --user show -P WatchdogUSec beize-compositor.service; \
          pkill -STOP -u $(id -u) -x beize-composito",
     )?;
@@ -297,7 +296,7 @@ pub(super) fn hang_shows_greeter(shell: &Shell, qmp: &Path) -> Result<()> {
         "no compositor to stop, or none watched (WatchdogUSec): {lines:?}"
     );
     greeter_in_front(shell)?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "journalctl --user -b -q -o cat -u beize-compositor.service \
          | grep -E 'Watchdog timeout|State .stop-watchdog. timed out' | sed 's/^/BEIZE-DOG /'",
     )?;
@@ -315,14 +314,16 @@ pub(super) fn hang_shows_greeter(shell: &Shell, qmp: &Path) -> Result<()> {
 /// limit is reset once it shows). Without either, the console's login
 /// would have VT 1.
 pub(super) fn greeter_holds(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "run0 sh -c 'p() { pgrep -u beize-greeter -xf /usr/lib/beize/$1; }; \
          shown() { journalctl -b -q -o cat -u beize-login.service | grep -cx \"beize-login: the greeter shows\"; }; \
          c=$(p beize-compositor); u=$(p beize-login-ui); kill -SEGV $u; \
-         for i in $(seq 100); do n=$(p beize-login-ui); [ -n \"$n\" ] && [ \"$n\" != \"$u\" ] && break; sleep 0.2; done; \
+         for i in $(seq 100); do n=$(p beize-login-ui); [ -n \"$n\" ] && [ \"$n\" != \"$u\" ] && break; sleep 0.2; \
+         [ $i -lt 100 ] || echo BEIZE-IN-VAIN; done; \
          echo BEIZE-UI $u ${n:-none}; echo BEIZE-COMPOSITOR $c $(p beize-compositor); \
          for try in 1 2 3 4 5 6; do b=$(shown); systemctl restart beize-greeter.service; \
-         for i in $(seq 150); do [ $(shown) -gt $b ] && break; sleep 0.2; done; \
+         for i in $(seq 150); do [ $(shown) -gt $b ] && break; sleep 0.2; \
+         [ $i -lt 150 ] || echo BEIZE-IN-VAIN; done; \
          [ $(shown) -gt $b ] && echo BEIZE-SHOWN; done; \
          systemctl is-active getty@tty1.service beize-login.service | sed \"s/^/BEIZE-STATE /\"'",
     )?;
@@ -366,13 +367,12 @@ pub(super) fn greeter_holds(shell: &Shell) -> Result<()> {
 /// no one starts it again over the console's login. Last: the scenario
 /// ends with it.
 pub(super) fn console_takes_over(shell: &Shell) -> Result<()> {
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "run0 sh -c 'mkdir -p /run/systemd/system/beize-greeter.service.d \
          && printf \"[Service]\\nExecStart=\\nExecStart=/usr/bin/false\\n\" \
          > /run/systemd/system/beize-greeter.service.d/broken.conf \
          && systemctl daemon-reload && systemctl restart beize-greeter.service'; \
-         for i in $(seq 300); do systemctl -q is-active getty@tty1.service && break; sleep 0.2; \
-         done; systemctl is-active getty@tty1.service beize-login.service \
+         for i in $(seq 300); do systemctl -q is-active getty@tty1.service && break; sleep 0.2; [ $i -lt 300 ]; done; systemctl is-active getty@tty1.service beize-login.service \
          beize-login-session.socket beize-login-control.socket | sed 's/^/BEIZE-STATE /'; \
          varlinkctl call unix:/run/beize-login/session io.beize.Session.Ready '{}' > /dev/null \
          2>&1 && echo BEIZE-ANSWERED; \

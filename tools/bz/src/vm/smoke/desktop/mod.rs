@@ -399,7 +399,7 @@ struct JournalOnFailure<'a> {
 impl Drop for JournalOnFailure<'_> {
     fn drop(&mut self) {
         if !self.passed {
-            let _ = self.shell.capture(
+            let _ = self.shell.attempt(
                 "journalctl --user -b -o short-monotonic --no-pager | grep -v ': pointer at ' \
                  | tail -n 600 | sed 's/^/BEIZE-USER-JOURNAL /'; \
                  journalctl -b -p warning -o short-monotonic --no-pager | tail -n 100 \
@@ -571,22 +571,22 @@ pub(super) fn desktop(
     }
     // A client started by the service manager, which knows the socket only
     // from beize-session; its desktop file names its icon.
-    let (status, lines) = shell.capture(CLIENT_ICON)?;
+    let (status, lines) = shell.attempt(CLIENT_ICON)?;
     ensure!(
         status == 0,
         "could not write the test client's desktop file and icon: {lines:?}"
     );
-    let (status, lines) = shell.capture(
-        "systemd-run --user --unit=beize-testclient /run/t/beize-testclient --move-twice \
+    let (status, lines) = shell.attempt(
+        "systemd-run --user --unit=beize-testclient -p SyslogIdentifier=beize-testclient /run/t/beize-testclient --move-twice \
          --seconds 90",
     )?;
     ensure!(
         status == 0,
         "could not start the test client (exit status {status}): {lines:?}"
     );
-    let (_, lines) = shell.capture(
-        "for i in $(seq 300); do journalctl --user -u beize-testclient -o cat | grep -q '^configure ' \
-         && break; sleep 0.2; done; journalctl --user -u beize-testclient -o cat",
+    let lines = shell.capture(
+        "for i in $(seq 300); do journalctl --user -t beize-testclient -o cat | grep -q '^configure ' \
+         && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t beize-testclient -o cat",
     )?;
     let configured = |lines: &[String]| {
         lines
@@ -745,12 +745,12 @@ pub(super) fn desktop(
     phases.done("frames");
     // Beize UI: its window through Vulkan's WSI shows the sample as the
     // reference has it – the same renderer, glyphs and blending offscreen.
-    let (_, lines) = shell.capture(
-        "systemctl --user stop beize-testclient \
-         && systemd-run --user --unit=beize-ui-test /run/t/beize-ui-test --seconds 60 \
-         && for i in $(seq 300); do journalctl --user -u beize-ui-test -o cat \
-         | grep -q '^configure ' && break; sleep 0.2; done; \
-         journalctl --user -u beize-ui-test -o cat",
+    let lines = shell.capture(
+        "systemctl --user stop beize-testclient || true; \
+         systemd-run --user --unit=beize-ui-test -p SyslogIdentifier=beize-ui-test /run/t/beize-ui-test --seconds 60; \
+         for i in $(seq 300); do journalctl --user -t beize-ui-test -o cat \
+         | grep -q '^configure ' && break; sleep 0.2; [ $i -lt 300 ]; done; \
+         journalctl --user -t beize-ui-test -o cat",
     )?;
     ensure!(
         lines.iter().any(|l| l.starts_with("configure ")),
@@ -859,10 +859,10 @@ pub(super) fn desktop(
     );
     click(&qmp, screen, close, 1)?;
     park(&qmp, screen)?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "for i in $(seq 300); do systemctl --user -q is-active beize-ui-test || break; \
-         sleep 0.2; done; systemctl --user is-active beize-ui-test; \
-         journalctl --user -u beize-ui-test -o cat | grep -x done | tail -n 1",
+         sleep 0.2; [ $i -lt 300 ]; done; systemctl --user is-active beize-ui-test || true; \
+         journalctl --user -t beize-ui-test -o cat | grep -x done | tail -n 1",
     )?;
     ensure!(
         lines.iter().any(|l| l == "inactive") && lines.iter().any(|l| l == "done"),
@@ -938,7 +938,7 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
     // With no terminal left, the dock's first tile starts one.
     const GONE: &str = "destroyed beize-terminal";
     let gone = compositor_count(&shell, GONE)? + terminals(&shell)?.len();
-    let (_, lines) = shell.capture("systemctl --user stop 'app-beize\\x2dterminal@*'")?;
+    let lines = shell.capture("systemctl --user stop 'app-beize\\x2dterminal@*'")?;
     ensure!(
         terminals(&shell)?.is_empty(),
         "the terminals did not stop: {lines:?}"
@@ -975,7 +975,7 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
     phases.done("app menus");
     // Out to the greeter, whose Shut Down ends the run.
     shell.capture(
-        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-out \
+        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-out -p SyslogIdentifier=beize-test-out \
          sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
          beize-shell.service)/cgroup.procs || exit 1; \
          exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {}'",

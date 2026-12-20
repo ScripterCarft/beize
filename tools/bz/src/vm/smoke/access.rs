@@ -311,7 +311,7 @@ fn base_tools(shell: &Shell) -> Result<()> {
     ];
     let mut found = Findings::default();
     for (tools, command, answer) in checks {
-        let (_, lines) = shell.capture(&format!("echo BEIZE-TOOL-$({command})"))?;
+        let lines = shell.capture(&format!("echo BEIZE-TOOL-$({command})"))?;
         note!(
             found,
             lines.iter().any(|l| *l == format!("BEIZE-TOOL-{answer}")),
@@ -363,7 +363,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
     // How long the login took, on the guest's clock: from the start of the
     // serial getty to the start of the owner's shell (field 22 of its stat,
     // in clock ticks of 10 ms on x86).
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "read -r -a s < /proc/$$/stat; echo BEIZE-LOGIN \
          $(systemctl show -P ExecMainStartTimestampMonotonic serial-getty@ttyS0.service) ${s[21]}",
     )?;
@@ -378,7 +378,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         .with_context(|| format!("could not measure the login: {lines:?}"))?;
 
     let started = Instant::now();
-    let (status, lines) = shell.capture(&through_file("echo BEIZE-UID-$(id -u)"))?;
+    let (status, lines) = shell.attempt(&through_file("echo BEIZE-UID-$(id -u)"))?;
     let run0_ms = started.elapsed().saturating_sub(PASSWORD_PAUSE).as_millis();
     ensure!(
         status == 0 && lines.iter().any(|l| l.contains("BEIZE-UID-0")),
@@ -400,7 +400,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
          {run0_ms} ms (without typing)"
     );
     // Nobody logs in as root: no password matches its entry.
-    let (_, lines) = shell.capture(&through_file("getent shadow root"))?;
+    let lines = shell.capture(&through_file("getent shadow root"))?;
     ensure!(
         lines.iter().any(|l| l.starts_with("root:!*:")),
         "root's password is not locked: {lines:?}"
@@ -408,7 +408,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
     say!("  ok: root has no password, only run0 gives root");
 
     // Mount options of / and /usr (field 6 of mountinfo), without grep.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "while read -r _ _ _ _ m o _; do case $m in /|/usr) echo \"BEIZE-MOUNT $m $o\";; esac; \
          done < /proc/self/mountinfo",
     )?;
@@ -428,7 +428,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
     }
     // The counter-check: as root, a setuid copy of id and a copy of cat with
     // the capability to read any file, both in /var.
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "run0 bash -c 'cp /usr/bin/id /usr/bin/cat /var/tmp/ && chmod 4755 /var/tmp/id \
          && setcap cap_dac_read_search=ep /var/tmp/cat && echo BEIZE-PREPARED'",
     )?;
@@ -437,7 +437,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         "could not prepare the setuid and capability files (exit status {status}): {lines:?}"
     );
     // The same as the owner's own, whatever ID the account service gave.
-    let (_, lines) = shell.capture("echo BEIZE-SETUID-$(/var/tmp/id -u)-$(id -u)")?;
+    let lines = shell.capture("echo BEIZE-SETUID-$(/var/tmp/id -u)-$(id -u)")?;
     ensure!(
         lines.iter().any(|l| {
             l.strip_prefix("BEIZE-SETUID-")
@@ -446,7 +446,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         }),
         "a setuid-root file in /var ran with other rights than the owner's: {lines:?}"
     );
-    let (status, _) = shell.capture("/var/tmp/cat /etc/shadow > /dev/null")?;
+    let (status, _) = shell.attempt("/var/tmp/cat /etc/shadow > /dev/null")?;
     ensure!(
         status != 0,
         "a file with a capability in /var read /etc/shadow for the owner"
@@ -460,8 +460,8 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
     // Units' system call filters are in force (systemd with libseccomp):
     // mode 2 is "filter" in /proc/<pid>/status.
     for unit in ["systemd-journald", "ntpd-rs"] {
-        let (_, lines) = shell.capture(&format!(
-            "while read -r k v; do [ \"$k\" = Seccomp: ] && echo BEIZE-SECCOMP-$v; \
+        let lines = shell.capture(&format!(
+            "while read -r k v; do [ \"$k\" != Seccomp: ] || echo BEIZE-SECCOMP-$v; \
              done < /proc/$(systemctl show -P MainPID {unit})/status"
         ))?;
         note!(
@@ -480,7 +480,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         "ping -c 1 -W 2 ::1",
         "tracepath -n -m 2 127.0.0.1",
     ] {
-        let (status, lines) = shell.capture(&format!("{command} > /dev/null"))?;
+        let (status, lines) = shell.attempt(&format!("{command} > /dev/null"))?;
         note!(
             found,
             status == 0,
@@ -491,7 +491,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         say!("  ok: the owner pings (IPv4, IPv6) and traces a path without privileges");
     }
     // lsblk as the owner shows what udev knows (recipes/lsblk.toml).
-    let (_, lines) = shell.capture("lsblk -n -o PARTLABEL,FSTYPE")?;
+    let lines = shell.capture("lsblk -n -o PARTLABEL,FSTYPE")?;
     note!(
         found,
         lines
@@ -510,10 +510,10 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
     // trace (ADR 0023): systemd-coredump unwinds it with libdw. main in
     // sleep and __libc_start_call_main in glibc are in no dynamic symbol
     // table; only MiniDebugInfo names them.
-    let (_, lines) = shell.capture(
-        "/usr/bin/sleep 600 & p=$!; /usr/bin/sleep 1; kill -SEGV $p; wait $p; \
-         for _ in {1..40}; do coredumpctl info --no-pager $p > /tmp/crash 2>&1 && break; \
-         /usr/bin/sleep 0.25; done; cat /tmp/crash",
+    let lines = shell.capture(
+        "/usr/bin/sleep 600 & p=$!; /usr/bin/sleep 1; kill -SEGV $p; wait $p || true; \
+         for i in {1..40}; do coredumpctl info --no-pager $p > /tmp/crash 2>&1 && break; \
+         /usr/bin/sleep 0.25; [ $i -lt 40 ]; done; cat /tmp/crash",
     )?;
     let frame = |function: &str, object: &str| {
         lines
@@ -528,7 +528,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
 
     // Accounts (ADR 0019), through Beize's account service: the owner
     // changes their own password – a wrong current one changes nothing.
-    let (status, lines) = shell.capture("beize-account passwd")?;
+    let (status, lines) = shell.attempt("beize-account passwd")?;
     ensure!(
         status != 0
             && lines
@@ -538,14 +538,14 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
          (exit status {status}): {lines:?}"
     );
     let started = Instant::now();
-    let (status, lines) = shell.capture("beize-account passwd")?;
+    let (status, lines) = shell.attempt("beize-account passwd")?;
     let passwd_ms = started.elapsed().as_millis();
     ensure!(
         status == 0 && lines.iter().any(|l| l.contains("Password changed.")),
         "beize-account passwd did not change the owner's password (exit status {status}): \
          {lines:?}"
     );
-    let (status, lines) = shell.capture(&through_file("echo BEIZE-NEW-$(id -u)"))?;
+    let (status, lines) = shell.attempt(&through_file("echo BEIZE-NEW-$(id -u)"))?;
     ensure!(
         status == 0 && lines.iter().any(|l| l.contains("BEIZE-NEW-0")),
         "run0 did not take the owner's new password (exit status {status}): {lines:?}"
@@ -553,7 +553,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
     say!("  ok: the owner changed their password with beize-account; run0 takes the new one");
     // An administrator creates an account – not with a wrong password of
     // their own – and resets its password, as on macOS.
-    let (status, lines) = shell.capture("beize-account add guest")?;
+    let (status, lines) = shell.attempt("beize-account add guest")?;
     ensure!(
         status != 0
             && lines
@@ -562,12 +562,12 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         "an account was created without the administrator's password \
          (exit status {status}): {lines:?}"
     );
-    let (status, lines) = shell.capture("beize-account add guest")?;
+    let (status, lines) = shell.attempt("beize-account add guest")?;
     ensure!(
         status == 0 && lines.iter().any(|l| l.contains("Account guest created.")),
         "the owner could not create an account (exit status {status}): {lines:?}"
     );
-    let (status, lines) = shell.capture("beize-account reset guest")?;
+    let (status, lines) = shell.attempt("beize-account reset guest")?;
     ensure!(
         status == 0
             && lines
@@ -576,7 +576,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         "the owner could not reset the guest's password (exit status {status}): {lines:?}"
     );
     // PAM's own check (as root, which may read the hash) takes the new one.
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "run0 bash -c \"printf '%s\\0' {GUEST_RESET_PASSWORD} | unix_chkpwd guest nullok \
          && echo BEIZE-GUEST-OK\""
     ))?;
@@ -589,7 +589,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
          own password"
     );
     // Last (see the answers above): a wrong password gives nothing.
-    let (status, lines) = shell.capture("run0 id -u")?;
+    let (status, lines) = shell.attempt("run0 id -u")?;
     ensure!(
         status != 0 && lines.iter().any(|l| l.contains("AUTHENTICATION FAILED")),
         "run0 did not refuse a wrong password (exit status {status}): {lines:?}"

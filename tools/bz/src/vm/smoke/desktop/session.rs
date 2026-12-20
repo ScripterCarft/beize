@@ -42,7 +42,7 @@ pub(super) fn screen_comes_back(
 /// Unplugs the VM's screen (`off`) or plugs it in (`detect`), as root
 /// (`screen_comes_back` says how).
 pub(super) fn set_screen(shell: &Shell, status: &str) -> Result<()> {
-    let (code, lines) = shell.capture(&format!(
+    let (code, lines) = shell.attempt(&format!(
         "run0 sh -c 'c=$(echo /sys/class/drm/card*-{VM_SCREEN}) && echo {status} > \
          $c/status && udevadm trigger --action=change $(dirname $(readlink -f $c))'"
     ))?;
@@ -69,9 +69,9 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
     // The mouse moves meanwhile: no screen to keep it on (the compositor once
     // died of this). From a place it is not at: the same place is no event.
     drag(qmp, (1280, 800), (100, 100), (200, 200), false)?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "systemctl --user is-active beize-session.target beize-compositor.service \
-         beize-shell.service",
+         beize-shell.service || true",
     )?;
     ensure!(
         lines == ["inactive", "activating", "inactive"],
@@ -79,9 +79,9 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
          (target, compositor, shell): {lines:?}"
     );
     set_screen(shell, "detect")?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "for i in $(seq 300); do systemctl --user -q is-active beize-session.target && break; \
-         sleep 0.2; done; systemctl --user is-active beize-session.target",
+         sleep 0.2; [ $i -lt 300 ]; done; systemctl --user is-active beize-session.target",
     )?;
     ensure!(
         lines.iter().any(|l| l == "active"),
@@ -92,11 +92,11 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
     // wayland from the start (ADR 0036 §1.3); the greeter went once the
     // desktop showed (§1.4).
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "s=$(systemctl --user show-environment | sed -n 's/^XDG_SESSION_ID=//p'); \
          loginctl show-session \"$s\" -p TTY -p Active -p Type -p Name; \
-         for i in $(seq 300); do g=$(systemctl is-active beize-greeter.service); \
-         [ \"$g\" = inactive ] && break; sleep 0.2; done; echo BEIZE-GREETER-$g",
+         for i in $(seq 300); do g=$(systemctl is-active beize-greeter.service || true); \
+         [ \"$g\" = inactive ] && break; sleep 0.2; [ $i -lt 300 ]; done; echo BEIZE-GREETER-$g",
     )?;
     ensure!(
         lines
@@ -116,10 +116,10 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
     }
     // The compositor: the owner's process, in its system call filter, with
     // room for its clients' buffers (open files; 1024 ran out, 0.5.105).
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "p=$(systemctl --user show -P MainPID beize-compositor.service); \
          echo BEIZE-OWNER-$(stat -c %U /proc/$p); \
-         while read -r k v; do [ \"$k\" = Seccomp: ] && echo BEIZE-SECCOMP-$v; \
+         while read -r k v; do [ \"$k\" != Seccomp: ] || echo BEIZE-SECCOMP-$v; \
          done < /proc/$p/status; \
          echo BEIZE-FILES-$(awk '/^Max open files/ {print $4}' /proc/$p/limits)",
     )?;
@@ -139,7 +139,7 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
          own, the greeter gone, the compositor as the \
          owner, sandboxed, with room for 524288 open files"
     );
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t'",
     )?;
     ensure!(
@@ -149,11 +149,11 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
 
     // The shell: its own process in its system call filter, which the
     // compositor knows as the shell by its unit; its menu bar on the screen.
-    let (_, lines) = shell.capture(&format!(
-        "for i in $(seq 300); do [ \"$({SHELL_CONNECTED})\" -ge 1 ] && break; sleep 0.2; done; \
+    let lines = shell.capture(&format!(
+        "for i in $(seq 300); do [ \"$({SHELL_CONNECTED})\" -ge 1 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          echo BEIZE-SHELL-$({SHELL_CONNECTED}); \
          p=$(systemctl --user show -P MainPID beize-shell.service); \
-         while read -r k v; do [ \"$k\" = Seccomp: ] && echo BEIZE-SECCOMP-$v; \
+         while read -r k v; do [ \"$k\" != Seccomp: ] || echo BEIZE-SECCOMP-$v; \
          done < /proc/$p/status"
     ))?;
     ensure!(
@@ -175,7 +175,7 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
     // The service manager read every unit of the session as written: a key
     // it does not know there is ignored, quietly but for this line
     // (beize-shell's start limit sat under [Service] until 0.6).
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "journalctl --user -b -t systemd -o cat | grep -E 'Unknown (key|section)|Failed to parse' \
          | sort -u",
     )?;
@@ -288,9 +288,9 @@ pub(super) fn shell_restarts(
     // it once more and keeps the old one's panels until the new one is
     // ready (§6, a warning if it is not within the wait), the bar comes
     // back, the desktop and the window stay.
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "systemctl --user kill -s KILL beize-shell.service; \
-         for i in $(seq 300); do [ \"$({SHELL_CONNECTED})\" -ge 2 ] && break; sleep 0.2; done; \
+         for i in $(seq 300); do [ \"$({SHELL_CONNECTED})\" -ge 2 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          echo BEIZE-SHELL-$({SHELL_CONNECTED}); \
          systemctl --user is-active beize-shell.service beize-compositor.service \
          beize-session.target"
@@ -324,11 +324,11 @@ pub(super) fn shell_restarts(
     // once the compositor has drawn without the shell – it said so, and
     // half a second of frames followed, well within the wait of seconds –,
     // and a shell started then replaces them.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "k() { journalctl --user -b -u beize-compositor.service -o cat \
          | grep -c '^the shell failed: '; }; systemctl --user stop beize-shell.service; \
-         for i in $(seq 300); do [ \"$(k)\" -ge 2 ] && break; sleep 0.1; done; sleep 0.5; \
-         echo BEIZE-KEPT-$(k); systemctl --user is-active beize-shell.service",
+         for i in $(seq 300); do [ \"$(k)\" -ge 2 ] && break; sleep 0.1; [ $i -lt 300 ]; done; sleep 0.5; \
+         echo BEIZE-KEPT-$(k); systemctl --user is-active beize-shell.service || true",
     )?;
     ensure!(
         lines.iter().any(|l| l == "inactive") && lines.iter().any(|l| l == "BEIZE-KEPT-2"),
@@ -347,10 +347,10 @@ pub(super) fn shell_restarts(
             shown.display()
         )));
     }
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "r() { journalctl --user -b -u beize-compositor.service -o cat \
          | grep -c '^a new shell is ready '; }; systemctl --user start beize-shell.service; \
-         for i in $(seq 300); do [ \"$(r)\" -ge 2 ] && break; sleep 0.2; done; \
+         for i in $(seq 300); do [ \"$(r)\" -ge 2 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          echo BEIZE-REPLACED-$(r)",
     )?;
     ensure!(
@@ -367,10 +367,10 @@ pub(super) fn shell_restarts(
 /// localed renames a new file over the watched one, which is watched anew
 /// (`keyboard::Watch`). Back to the owner's layout after.
 pub(super) fn layout_follows(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "( n() { journalctl --user -b -u beize-compositor.service -o cat \
          | grep -c '^keyboard layout '; }; \
-         w() { for i in $(seq 300); do [ \"$(n)\" -gt \"$1\" ] && break; sleep 0.2; done; \
+         w() { for i in $(seq 300); do [ \"$(n)\" -gt \"$1\" ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          journalctl --user -b -u beize-compositor.service -o cat | grep '^keyboard layout ' \
          | tail -n 1 | sed 's/^/BEIZE-LAYOUT /'; }; \
          . /etc/vconsole.conf; s=$(n); \
@@ -402,7 +402,7 @@ pub(super) fn layout_follows(shell: &Shell) -> Result<()> {
 pub(super) fn no_warnings(shell: &Shell) -> Result<()> {
     // This desktop's compositor, its run since the login: the one before,
     // kept from starting on purpose (`greeter_refuses`), rightly failed.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "journalctl --user -b -u beize-compositor.service --invocation=0 -p warning -o cat",
     )?;
     let unexpected = unexpected_warnings(&lines);
@@ -413,8 +413,8 @@ pub(super) fn no_warnings(shell: &Shell) -> Result<()> {
     say!("  ok: no warnings from the compositor (but Smithay's known ones)");
     // Nothing typed or moved was lost: the kernel keeps 64 events of a
     // device, and libinput says when it had to drop some.
-    let (_, lines) = shell.capture(
-        "journalctl --user -b -u beize-compositor.service -o cat | grep -F SYN_DROPPED; true",
+    let lines = shell.capture(
+        "journalctl --user -b -u beize-compositor.service -o cat | grep -F SYN_DROPPED || true",
     )?;
     let dropped: Vec<&String> = lines
         .iter()
@@ -427,8 +427,8 @@ pub(super) fn no_warnings(shell: &Shell) -> Result<()> {
     // Every text drawn so far – menus, the control center, dialogs, the
     // terminal's title – shows as itself: no box for a character without a
     // glyph, no invisible character in a string (beize-draw `said_unseen`).
-    let (_, lines) = shell.capture(
-        "journalctl --user -b -p warning -o cat | grep -E '^text \".*\" \\([0-9]+ characters\\) (holds|has)' ; true",
+    let lines = shell.capture(
+        "journalctl --user -b -p warning -o cat | grep -E '^text \".*\" \\([0-9]+ characters\\) (holds|has)' || true",
     )?;
     let unseen: Vec<&String> = lines.iter().filter(|l| l.starts_with("text \"")).collect();
     ensure!(
@@ -465,7 +465,7 @@ pub(super) fn still(shell: &Shell) -> Result<()> {
     // main thread – and no other thread – have woken once: one voluntary
     // switch. Awake for it, the busy host may preempt it too (involuntary
     // switches, which a thread that sleeps cannot have).
-    let (_, left) = shell.capture(
+    let left = shell.capture(
         "systemctl --user list-units --state=active,activating,deactivating,reloading --plain \
          --no-legend 'beize-testclient*' 'beize-ui-test*' 'beize-load-test*' \
          | sed 's/^/BEIZE-LEFT /'",
@@ -479,7 +479,7 @@ pub(super) fn still(shell: &Shell) -> Result<()> {
         "test programs still run before the desktop is watched still: {left:?}"
     );
     thread::sleep(RUN_ENDED);
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "c() {{ cat /proc/$1/task/*/status | awk '/ctxt_switches/ {{s += $2}} END {{print s}}'; }}; \
          for try in 1 2; do \
          while s=$((10#$(date +%S))); [ $s -gt $((58 - {IDLE_SECONDS})) ] || [ $s -lt {AFTER_TICK} ]; \
@@ -564,7 +564,7 @@ pub(super) fn signed_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> R
     // took the GPU once in front. From here on – signing out to the greeter,
     // signing in again (`screen_goes_off`) – everyone may open it, as a
     // GPU's own render node, and both compositors prepare in full.
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "run0 sh -c 'mkdir -p /etc/udev/rules.d && \
          echo KERNEL==\\\"udmabuf\\\", MODE=\\\"0666\\\" \
          > /etc/udev/rules.d/99-beize-smoke-udmabuf.rules && udevadm control --reload && \
@@ -574,7 +574,7 @@ pub(super) fn signed_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> R
         status == 0 && lines.iter().any(|l| l.starts_with("crw-rw-rw-")),
         "could not let everyone open /dev/udmabuf: {lines:?}"
     );
-    let (_, before) = shell.capture("systemctl show -P StatusText beize-login.service")?;
+    let before = shell.capture("systemctl show -P StatusText beize-login.service")?;
     ensure!(
         before
             .iter()
@@ -605,7 +605,7 @@ pub(super) fn signed_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> R
     // Asked twice (`sign_out`), the desktop still stayed until the greeter
     // was prepared: ended at the second, it would have gone first.
     prepared_first(shell, false)?;
-    let (_, twice) = shell
+    let twice = shell
         .capture("journalctl -b -q -o cat -u beize-login.service | grep -c 'logs out already'")?;
     ensure!(
         twice.iter().any(|l| l.parse::<u32>().is_ok_and(|n| n > 0)),
@@ -634,35 +634,36 @@ fn sign_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<Vec<Str
     // that may ask; a helper moves there before the first – from a unit of
     // the user's service manager, which the user owns (delegated) – and asks
     // the moment beize-login says the greeter prepares.
-    let (status, moved) = shell.capture(
-        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-logout \
+    let (status, moved) = shell.attempt(
+        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-logout -p SyslogIdentifier=beize-test-logout \
          sh -c 'c=/sys/fs/cgroup$(systemctl --user show -P ControlGroup beize-shell.service); \
          echo $$ > $c/cgroup.procs || exit 1; \
          for i in $(seq 1000); do [ \"$(systemctl show -P StatusText beize-login.service)\" = \
          \"the greeter prepares\" ] && exec varlinkctl call /run/beize-login/session \
-         io.beize.Session.Logout {}; sleep 0.01; done; exit 2'; \
+         io.beize.Session.Logout {}; sleep 0.01; [ $i -lt 1000 ]; done; exit 2'; \
          sleep 0.5; systemctl --user show -P SubState beize-test-logout.service; \
-         journalctl --user -q -o cat -u beize-test-logout.service",
+         journalctl --user -q -o cat -t beize-test-logout.service",
     )?;
     ensure!(
         status == 0 && moved.iter().any(|l| l == "running"),
         "a helper should wait in the shell's cgroup to log out a second time: {moved:?}"
     );
     keys(qmp, &["ret"])?;
-    let (_, asked) = shell.capture(
+    let asked = shell.capture(
         "for i in $(seq 300); do systemctl --user -q is-active beize-test-logout.service \
-         || break; sleep 0.05; done; systemctl --user show -P Result beize-test-logout.service; \
-         journalctl --user -q -o cat -u beize-test-logout.service",
+         || break; sleep 0.05; [ $i -lt 300 ]; done; systemctl --user show -P Result beize-test-logout.service; \
+         journalctl --user -q -o cat -t beize-test-logout.service",
     )?;
     ensure!(
         asked.first().is_some_and(|r| r == "success"),
         "the second Logout from the shell's cgroup was not taken: {asked:?}"
     );
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "for i in $(seq 300); do systemctl --user show-environment | grep -q '^XDG_SESSION_ID=' \
-         || break; sleep 0.2; done; \
+         || break; sleep 0.2; [ $i -lt 300 ]; done; \
          systemctl --user is-active beize-session.target beize-compositor.service \
-         beize-shell.service graphical-session.target; systemctl --user show-environment",
+         beize-shell.service graphical-session.target || true; \
+         systemctl --user show-environment",
     )?;
     Ok(lines)
 }
@@ -679,9 +680,9 @@ fn sign_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<Vec<Str
 pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> {
     let after = SCREEN_OFF_AFTER.as_secs();
     let fade = SCREEN_FADE.as_secs();
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "systemctl --user set-environment BEIZE_SCREEN_OFF_AFTER={after} \
-         BEIZE_SCREEN_FADE={fade} && \
+         BEIZE_SCREEN_FADE={fade}; \
          echo BEIZE-SINCE-$({JOURNAL_HERE})"
     ))?;
     let since = lines
@@ -760,11 +761,11 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
 
     // A window with an idle inhibitor keeps it from fading, for twice the
     // time; ended, the screen fades and goes off.
-    let (_, lines) = shell.capture(
-        "systemd-run --user --unit=beize-testclient-inhibit /run/t/beize-testclient --inhibit \
-         --seconds 60 && for i in $(seq 300); do journalctl --user -u beize-testclient-inhibit \
-         -o cat | grep -q '^configure ' && break; sleep 0.2; done; \
-         journalctl --user -u beize-testclient-inhibit -o cat",
+    let lines = shell.capture(
+        "systemd-run --user --unit=beize-testclient-inhibit -p SyslogIdentifier=beize-testclient-inhibit /run/t/beize-testclient --inhibit \
+         --seconds 60; for i in $(seq 300); do journalctl --user -t beize-testclient-inhibit \
+         -o cat | grep -q '^configure ' && break; sleep 0.2; [ $i -lt 300 ]; done; \
+         journalctl --user -t beize-testclient-inhibit -o cat",
     )?;
     ensure!(
         lines.iter().any(|l| l.starts_with("configure ")),
@@ -776,7 +777,7 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         faded == fades,
         "the screen faded with a window that inhibits idling on it ({faded} fades, not {fades})"
     );
-    shell.capture("systemctl --user stop beize-testclient-inhibit")?;
+    shell.capture("systemctl --user stop beize-testclient-inhibit || true")?;
     said(FADES, fades + 1, DEADLINE)?;
     said("the screen is off", offs + 1, DEADLINE)?;
     let state = dpms(shell)?;
@@ -792,9 +793,9 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
 
     // Off, the screen is gone for clients: one drawing as Mesa's FIFO does
     // may draw as hidden windows do, not in the screen's pace.
-    let (_, lines) = shell.capture(&format!(
-        "systemd-run --user --wait --unit=beize-testclient-off /run/t/beize-testclient \
-         --fifo 1000 --seconds {}; journalctl --user -u beize-testclient-off -o cat \
+    let lines = shell.capture(&format!(
+        "systemd-run --user --wait --unit=beize-testclient-off -p SyslogIdentifier=beize-testclient-off /run/t/beize-testclient \
+         --fifo 1000 --seconds {}; journalctl --user -t beize-testclient-off -o cat \
          | grep '^drawing: '",
         OFF_DRAWING.as_secs()
     ))?;
@@ -832,7 +833,7 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         "the desktop did not come back as it was; the screens are in the logs as \
          fade-taken-back and screen-on"
     );
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "journalctl --user -u beize-compositor.service --after-cursor='{since}' -p warning -o cat"
     ))?;
     let unexpected = unexpected_warnings(&lines);
@@ -853,7 +854,7 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
 /// before the desktop was paused, which stayed alive until then. Read from
 /// beize-login's journal and this session's compositor (its last run).
 fn prepared_first(shell: &Shell, signing_in: bool) -> Result<()> {
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "journalctl -b -q -o short-monotonic -u beize-login.service \
          | grep -E 'beize-login: (.*s desktop|the greeter) is prepared|logs out$|s desktop shows$' \
          | sed 's/^/BEIZE-LOGIN /'; \
@@ -964,7 +965,7 @@ pub(super) fn said_since(
 ) -> Result<usize> {
     let deadline = Instant::now() + within;
     loop {
-        let (_, lines) = shell.capture(&format!(
+        let lines = shell.capture(&format!(
             "echo BEIZE-COUNT-$(journalctl --user -u beize-compositor.service --after-cursor='{since}' \
              -o cat | grep -cx '{line}')"
         ))?;
@@ -977,7 +978,7 @@ pub(super) fn said_since(
             return Ok(said);
         }
         if Instant::now() >= deadline {
-            let (_, last) = shell.capture(&format!(
+            let last = shell.capture(&format!(
                 "journalctl --user -u beize-compositor.service --after-cursor='{since}' \
                  -o short-monotonic | grep -v ': pointer at ' | tail -n 30"
             ))?;
@@ -994,7 +995,7 @@ pub(super) fn said_since(
 
 /// The VM screen's connector state as the kernel has it: `On` or `Off`.
 pub(super) fn dpms(shell: &Shell) -> Result<String> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "echo BEIZE-DPMS-$(cat /sys/class/drm/card*-{VM_SCREEN}/dpms)"
     ))?;
     lines
@@ -1057,7 +1058,7 @@ pub(super) fn screenshot(shell: &Shell, machine: &Machine) -> Result<(usize, usi
         .map(|(_, f)| f)
         .context("no file in the compositor's line")?;
     let png = crate::vm::serve::receive(|to| {
-        let (status, lines) = shell.capture(&format!("cat '{file}' > {to}"))?;
+        let (status, lines) = shell.attempt(&format!("cat '{file}' > {to}"))?;
         ensure!(status == 0, "could not read {file}: {lines:?}");
         Ok(())
     })?;
@@ -1088,7 +1089,7 @@ pub(super) fn screenshot(shell: &Shell, machine: &Machine) -> Result<(usize, usi
 /// other, 16.12.) show here, not once in a while.
 pub(super) fn again_and_again(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
     const ROUNDS: usize = 8;
-    let (_, lines) = shell.capture(&format!("echo BEIZE-SINCE-$({JOURNAL_HERE})"))?;
+    let lines = shell.capture(&format!("echo BEIZE-SINCE-$({JOURNAL_HERE})"))?;
     let since = lines
         .iter()
         .find_map(|l| l.strip_prefix("BEIZE-SINCE-"))
@@ -1108,7 +1109,7 @@ pub(super) fn again_and_again(shell: &Shell, qmp: &Path, screen: (usize, usize))
         );
     }
     wait_for_login_status(shell, "the greeter shows")?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "journalctl --user -u beize-compositor.service --after-cursor='{since}' -p warning -o cat; \
          journalctl -q -o cat -u beize-login.service --after-cursor='{since}' \
          | grep -E 'ended before|cannot|: [A-Za-z].*: ' | sed 's/^/BEIZE-LOGIN /'"
@@ -1136,14 +1137,14 @@ fn crash_while_the_greeter_prepares(shell: &Shell, qmp: &Path) -> Result<()> {
     wait_for_login_status(shell, "the greeter shows")?;
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "echo BEIZE-SINCE-$({JOURNAL_HERE}); \
-         systemd-run --user --quiet --expand-environment=no --unit=beize-test-crash \
+         systemd-run --user --quiet --expand-environment=no --unit=beize-test-crash -p SyslogIdentifier=beize-test-crash \
          sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
          beize-shell.service)/cgroup.procs || exit 1; varlinkctl call /run/beize-login/session \
          io.beize.Session.Logout {{}} > /dev/null || exit 2; for i in $(seq 2000); do \
          [ \"$(systemctl show -P StatusText beize-login.service)\" = \"the greeter prepares\" ] \
-         && exec systemctl --user kill -s KILL beize-compositor.service; sleep 0.005; done; exit 3'"
+         && exec systemctl --user kill -s KILL beize-compositor.service; sleep 0.005; [ $i -lt 2000 ]; done; exit 3'"
     ))?;
     let since = lines
         .iter()
@@ -1152,7 +1153,7 @@ fn crash_while_the_greeter_prepares(shell: &Shell, qmp: &Path) -> Result<()> {
         .to_owned();
     wait_for_login_status(shell, "the greeter shows")
         .context("the desktop crashed while the greeter prepared: the greeter never showed")?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "journalctl -q -o cat -u beize-login.service --after-cursor='{since}' \
          | grep -E 'logs out$|session ended|the greeter is prepared|the greeter shows' \
          | sed 's/^/BEIZE-LOGIN /'; sed 's/^/BEIZE-VT /' /sys/class/tty/tty0/active"
@@ -1184,14 +1185,14 @@ fn restart_while_a_session_stops(shell: &Shell, qmp: &Path) -> Result<()> {
     const HELD: u32 = 10;
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "echo BEIZE-SINCE-$({JOURNAL_HERE}); \
          u=$(systemctl list-units --plain --no-legend --state=active \
          'beize-session-{SMOKE_USER}-*.service' | awk '{{print $1}}'); echo BEIZE-UNIT $u; \
          run0 systemd-run --quiet --expand-environment=no --unit=beize-test-slow \
          -E C=/sys/fs/cgroup$(systemctl show -P ControlGroup $u) \
          sh -c 'echo $$ > $C/cgroup.procs || exit 1; trap \"\" TERM; sleep {HELD}'; sleep 0.3; \
-         systemd-run --user --quiet --expand-environment=no --unit=beize-test-out \
+         systemd-run --user --quiet --expand-environment=no --unit=beize-test-out -p SyslogIdentifier=beize-test-out \
          sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
          beize-shell.service)/cgroup.procs || exit 1; \
          exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {{}}'"
@@ -1208,12 +1209,13 @@ fn restart_while_a_session_stops(shell: &Shell, qmp: &Path) -> Result<()> {
         .with_context(|| format!("no session unit: {lines:?}"))?
         .to_owned();
     wait_for_login_status(shell, "the greeter shows")?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "for i in $(seq 60); do s=$(systemctl show -P ActiveState {unit}); \
-         [ \"$s\" = deactivating ] && break; sleep 0.05; done; echo BEIZE-STATE $s; \
+         [ \"$s\" = deactivating ] && break; sleep 0.05; [ $i -lt 60 ]; done; echo BEIZE-STATE $s; \
          run0 sh -c 'pid=$(systemctl show -P MainPID beize-login.service); kill -KILL $pid; \
          for i in $(seq 100); do n=$(systemctl show -P MainPID beize-login.service); \
-         [ \"$n\" != 0 ] && [ \"$n\" != \"$pid\" ] && break; sleep 0.05; done'"
+         [ \"$n\" != 0 ] && [ \"$n\" != \"$pid\" ] && break; sleep 0.05; \
+         [ $i -lt 100 ] || echo BEIZE-IN-VAIN; done'"
     ))?;
     ensure!(
         lines.iter().any(|l| l == "BEIZE-STATE deactivating"),
@@ -1223,7 +1225,7 @@ fn restart_while_a_session_stops(shell: &Shell, qmp: &Path) -> Result<()> {
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))
         .context("signed in again while the session before stopped")?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "journalctl -q -o cat -u beize-login.service --after-cursor='{since}' \
          | grep -E 'session is there|signs in once|session ended|session starts' \
          | sed 's/^/BEIZE-LOGIN /'"
@@ -1244,7 +1246,7 @@ fn restart_while_a_session_stops(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     // Out again: the greeter, as the steps after this one expect.
     shell.capture(
-        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-out-again \
+        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-out-again -p SyslogIdentifier=beize-test-out-again \
          sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
          beize-shell.service)/cgroup.procs || exit 1; \
          exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {}'",
@@ -1266,13 +1268,13 @@ fn restart_while_a_session_stops(shell: &Shell, qmp: &Path) -> Result<()> {
 /// `adopt` gets right. A root helper waits for beize-login's word that the
 /// desktop is prepared and kills it.
 fn restart_while_a_desktop_starts(shell: &Shell, qmp: &Path) -> Result<()> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "echo BEIZE-SINCE-$({JOURNAL_HERE}); \
          run0 systemd-run --quiet --expand-environment=no --unit=beize-test-killer \
          sh -c 'n() {{ journalctl -b -q -o cat -u beize-login.service \
          | grep -c \"desktop is prepared\"; }}; b=$(n); for i in $(seq 2000); do \
          [ $(n) -gt $b ] && exec kill -KILL $(systemctl show -P MainPID beize-login.service); \
-         sleep 0.01; done; exit 3'; \
+         sleep 0.01; [ $i -lt 2000 ]; done; exit 3'; \
          systemctl show -P SubState beize-test-killer.service | sed 's/^/BEIZE-KILLER /'"
     ))?;
     ensure!(
@@ -1287,9 +1289,9 @@ fn restart_while_a_desktop_starts(shell: &Shell, qmp: &Path) -> Result<()> {
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))
         .context("beize-login died as the desktop started: the desktop never showed")?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "for i in $(seq 100); do [ $(systemctl is-active beize-greeter.service) = inactive ] \
-         && break; sleep 0.05; done; \
+         && break; sleep 0.05; [ $i -lt 100 ]; done; \
          systemctl show -P Result beize-test-killer.service | sed 's/^/BEIZE-KILLER /'; \
          systemctl is-active beize-greeter.service | sed 's/^/BEIZE-GREETER /'; \
          sed 's/^/BEIZE-VT /' /sys/class/tty/tty0/active; \
@@ -1315,7 +1317,7 @@ fn restart_while_a_desktop_starts(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     // Out again: the greeter, as the steps after this one expect.
     shell.capture(
-        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-out-last \
+        "systemd-run --user --quiet --expand-environment=no --unit=beize-test-out-last -p SyslogIdentifier=beize-test-out-last \
          sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
          beize-shell.service)/cgroup.procs || exit 1; \
          exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {}'",
@@ -1335,7 +1337,7 @@ fn restart_while_a_desktop_starts(shell: &Shell, qmp: &Path) -> Result<()> {
 /// greeter asks for the first account (the owner) as before.
 fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
     const GUEST: &str = "guest";
-    let (status, lines) = shell.capture("beize-account add guest")?;
+    let (status, lines) = shell.attempt("beize-account add guest")?;
     ensure!(
         status == 0 && lines.iter().any(|l| l.contains("Account guest created.")),
         "the owner could not add an account (exit status {status}): {lines:?}"
@@ -1343,7 +1345,7 @@ fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
     // A greeter that starts now lists it: signed in and out once.
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
-    let (_, lines) = shell.capture(&format!("echo BEIZE-SINCE-$({JOURNAL_HERE})"))?;
+    let lines = shell.capture(&format!("echo BEIZE-SINCE-$({JOURNAL_HERE})"))?;
     let since = lines
         .iter()
         .find_map(|l| l.strip_prefix("BEIZE-SINCE-"))
@@ -1352,7 +1354,7 @@ fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
     log_out_from_the_shell(shell, "beize-test-out-owner")?;
     wait_for_login_status(shell, "the greeter shows")?;
     let greeter_said = |shell: &Shell| -> Result<Vec<String>> {
-        let (_, lines) = shell.capture(&format!(
+        let lines = shell.capture(&format!(
             "journalctl -q -o cat _UID=$(id -u beize-greeter) --after-cursor='{since}' \
              | grep -E 'greeter: ([0-9]+ accounts|asks for)' | sed 's/^/BEIZE-UI /'"
         ))?;
@@ -1386,7 +1388,7 @@ fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
     keys(qmp, &german_presses(GUEST_PASSWORD)?)?;
     wait_for_login_status(shell, &format!("{GUEST}'s desktop shows"))
         .context("the guest's password should open the guest's desktop")?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "journalctl -q -o cat -u beize-login.service --after-cursor='{since}' \
          | grep -E 'session starts on VT' | sed 's/^/BEIZE-LOGIN /'; \
          sed 's/^/BEIZE-VT /' /sys/class/tty/tty0/active; \
@@ -1415,7 +1417,7 @@ fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
     // the guest's shell's cgroup, as the owner's helpers do.
     shell.capture(&format!(
         "run0 systemd-run --user -M {GUEST}@ --quiet --expand-environment=no \
-         --unit=beize-test-out-guest sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P \
+         --unit=beize-test-out-guest -p SyslogIdentifier=beize-test-out-guest sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P \
          ControlGroup beize-shell.service)/cgroup.procs || exit 1; \
          exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {{}}'"
     ))?;
@@ -1439,7 +1441,7 @@ fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
 /// helper in the owner's service manager called `unit`.
 fn log_out_from_the_shell(shell: &Shell, unit: &str) -> Result<()> {
     shell.capture(&format!(
-        "systemd-run --user --quiet --expand-environment=no --unit={unit} \
+        "systemd-run --user --quiet --expand-environment=no --unit={unit} -p SyslogIdentifier={unit} \
          sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
          beize-shell.service)/cgroup.procs || exit 1; \
          exec varlinkctl call /run/beize-login/session io.beize.Session.Logout {{}}'"

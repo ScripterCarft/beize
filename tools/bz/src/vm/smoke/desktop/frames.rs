@@ -5,7 +5,7 @@ use super::*;
 
 /// The appearance the compositor kept (~/.config/beize/appearance).
 pub(super) fn keep_says(shell: &Shell) -> Result<String> {
-    let (_, lines) = shell.capture("cat ~/.config/beize/appearance | sed 's/^/BEIZE-SAID /'")?;
+    let lines = shell.capture("cat ~/.config/beize/appearance | sed 's/^/BEIZE-SAID /'")?;
     Ok(lines
         .iter()
         .find_map(|l| l.strip_prefix("BEIZE-SAID "))
@@ -24,10 +24,10 @@ pub(super) fn frames(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Resul
     let summed = pacing_summaries(shell)?;
     // Summed until they reach the client's 100th frame: a run that a stand
     // split comes in parts, the later one after any guessed pause.
-    let (status, lines) = shell.capture(&format!(
-        "systemd-run --user --unit=beize-testclient-frames /run/t/beize-testclient --frames 120 \
+    let (status, lines) = shell.attempt(&format!(
+        "systemd-run --user --unit=beize-testclient-frames -p SyslogIdentifier=beize-testclient-frames /run/t/beize-testclient --frames 120 \
          --seconds 20 && for i in $(seq 300); do [ \"$({PACING} | tail -n +{first} \
-         | awk '{{n += $2}} END {{print n + 0}}')\" -ge 100 ] && break; sleep 0.2; done; \
+         | awk '{{n += $2}} END {{print n + 0}}')\" -ge 100 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          {PACING} | tail -n +{first}",
         first = summed + 1
     ))?;
@@ -54,7 +54,7 @@ pub(super) fn frames(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Resul
     );
     say!("  ok: the compositor measured the client's frames: {pacing}");
     // Its window would go by itself later, in the middle of another check.
-    shell.capture("systemctl --user stop beize-testclient-frames")?;
+    shell.capture("systemctl --user stop beize-testclient-frames || true")?;
     fifo(shell)?;
     timed(shell)?;
     syncobj(shell)?;
@@ -67,7 +67,7 @@ pub(super) fn frames(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Resul
 fn paced_pointer(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
     const UNIT: &str = "beize-paced-pointer";
     shell.capture(&format!(
-        "systemd-run --user --unit={UNIT} /run/t/beize-testclient --paced pointer"
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --paced pointer"
     ))?;
     let ((x, y), (w, h)) = placed(shell, UNIT, 1)?;
     let over = (i32::try_from(x + w / 2)?, i32::try_from(y + h / 2)?);
@@ -89,7 +89,7 @@ fn paced_in_background(shell: &Shell) -> Result<()> {
     const UNIT: &str = "beize-paced-window";
     let paused = compositor_count(shell, "session paused")?;
     let active = compositor_count(shell, "session active")?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "sed 's/^tty/BEIZE-VT /' /sys/class/tty/tty0/active; run0 chvt 12 || echo BEIZE-NO-CHVT",
     )?;
     let vt = lines
@@ -98,7 +98,7 @@ fn paced_in_background(shell: &Shell) -> Result<()> {
         .with_context(|| format!("no VT of the desktop: {lines:?}"))?;
     wait_for_compositor_count(shell, "session paused", paused + 1)?;
     shell.capture(&format!(
-        "systemd-run --user --unit={UNIT} /run/t/beize-testclient --paced window"
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --paced window"
     ))?;
     let said = paced_said(shell, UNIT)?;
     let still_away = compositor_count(shell, "session active")? == active;
@@ -118,10 +118,10 @@ fn paced_in_background(shell: &Shell) -> Result<()> {
 
 /// The last line of a `--paced` client.
 fn paced_said(shell: &Shell, unit: &str) -> Result<String> {
-    let (_, lines) = shell.capture(&format!(
-        "for i in $(seq 200); do journalctl --user -u {unit} -o cat \
-         | grep -q -e '^paced [a-z]*: ' -e '^beize-testclient: ' && break; sleep 0.2; done; \
-         journalctl --user -u {unit} -o cat"
+    let lines = shell.capture(&format!(
+        "for i in $(seq 200); do journalctl --user -t {unit} -o cat \
+         | grep -q -e '^paced [a-z]*: ' -e '^beize-testclient: ' && break; sleep 0.2; [ $i -lt 200 ]; done; \
+         journalctl --user -t {unit} -o cat"
     ))?;
     lines
         .iter()
@@ -141,10 +141,10 @@ fn paced_said(shell: &Shell, unit: &str) -> Result<String> {
 /// showed, as Weston answers at repaint: answered at the vblank (until
 /// 0.5.107), a client at 240 Hz had ~1 ms left to draw its next.
 pub(super) fn presentation(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.capture(
-        "for i in $(seq 25); do journalctl --user -u beize-testclient-frames -o cat \
-         | grep -q '^presentation: ' && break; sleep 0.2; done; \
-         journalctl --user -u beize-testclient-frames -o cat \
+    let lines = shell.capture(
+        "for i in $(seq 25); do journalctl --user -t beize-testclient-frames -o cat \
+         | grep -q '^presentation: ' && break; sleep 0.2; [ $i -lt 25 ]; done; \
+         journalctl --user -t beize-testclient-frames -o cat \
          | grep -e '^presentation: ' -e '^frame done: '",
     )?;
     let line = lines
@@ -310,12 +310,12 @@ pub(super) fn client_summary(
     args: &str,
     last: &str,
 ) -> Result<Vec<String>> {
-    let (_, lines) = shell.capture(&format!(
-        "systemd-run --user --unit={unit} /run/t/beize-testclient {args} --seconds 20 \
-         && for i in $(seq 300); do journalctl --user -u {unit} -o cat | grep -q '^{last}' \
-         && break; sleep 0.2; done; journalctl --user -u {unit} -o cat \
+    let lines = shell.capture(&format!(
+        "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient {args} --seconds 20; \
+         for i in $(seq 300); do journalctl --user -t {unit} -o cat | grep -q '^{last}' \
+         && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {unit} -o cat \
          | grep -E '^(presentation|fifo|timed|(activation|syncobj) [a-z ]+): '; \
-         systemctl --user stop {unit}"
+         systemctl --user stop {unit} || true"
     ))?;
     Ok(lines)
 }
@@ -333,8 +333,8 @@ pub(super) fn load(
     screen: (usize, usize),
 ) -> Result<()> {
     const UNIT: &str = "beize-load-test";
-    let (status, lines) = shell.capture(&format!(
-        "systemd-run --user --unit={UNIT} /run/t/beize-load-test --windows {LOAD_WINDOWS} \
+    let (status, lines) = shell.attempt(&format!(
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-load-test --windows {LOAD_WINDOWS} \
          --seconds {LOAD_SECONDS}"
     ))?;
     ensure!(
@@ -363,10 +363,11 @@ pub(super) fn load(
     let before = Image::read_ppm(&fs::read(&file)?)?.pixel(glass_at.0, glass_at.1);
     wait_for_live_glass(machine, glass_at, before)?;
 
-    let (_, lines) = shell.capture(&format!(
-        "for i in $(seq {}); do systemctl --user -q is-active {UNIT} || break; sleep 0.2; \
-         done; systemctl --user is-active {UNIT}; journalctl --user -u {UNIT} -o cat",
-        (LOAD_SECONDS + 15) * 5
+    let tries = (LOAD_SECONDS + 15) * 5;
+    let lines = shell.capture(&format!(
+        "for i in $(seq {tries}); do systemctl --user -q is-active {UNIT} || break; sleep 0.2; \
+         [ $i -lt {tries} ]; done; systemctl --user is-active {UNIT} || true; \
+         journalctl --user -t {UNIT} -o cat"
     ))?;
     let drawn: Vec<usize> = lines
         .iter()
@@ -406,7 +407,7 @@ pub(super) fn load(
          drew ahead of the compositor"
     );
     // The compositor sums a run up a quarter second after its last frame.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "sleep 1; journalctl --user -b -u beize-compositor.service -o cat \
          | grep '^pacing: ' | tail -n 1",
     )?;
@@ -450,9 +451,9 @@ pub(super) fn load(
 /// The errors Beize's own protocols promise (`--protocol-errors`): a second
 /// menu or glass, a menu without a window, glass for a toplevel.
 pub(super) fn protocol_errors(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.capture(
-        "systemd-run --user --wait --unit=protocol-errors /run/t/beize-testclient \
-         --protocol-errors; journalctl --user -u protocol-errors -o cat | grep '^protocol '",
+    let lines = shell.capture(
+        "systemd-run --user --wait --unit=protocol-errors -p SyslogIdentifier=protocol-errors /run/t/beize-testclient \
+         --protocol-errors; journalctl --user -t protocol-errors -o cat | grep '^protocol '",
     )?;
     for case in [
         "second menu: error 0",
@@ -484,17 +485,17 @@ pub(super) fn grabs(shell: &Shell, qmp: &Path) -> Result<()> {
             .find(|l| l.starts_with("BEIZE-RESTARTS-"))
             .cloned()
     };
-    let (_, before) = shell.capture(&format!(
-        "{restarts}; systemd-run --user --unit={UNIT} /run/t/beize-testclient --grabs; \
-         for i in $(seq 300); do journalctl --user -u {UNIT} -o cat \
-         | grep -q '^grabs without input: ' && break; sleep 0.2; done"
+    let before = shell.capture(&format!(
+        "{restarts}; systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --grabs; \
+         for i in $(seq 300); do journalctl --user -t {UNIT} -o cat \
+         | grep -q '^grabs without input: ' && break; sleep 0.2; [ $i -lt 300 ]; done"
     ))?;
     keys(qmp, &["a"])?;
-    let (_, lines) = shell.capture(&format!(
-        "for i in $(seq 150); do journalctl --user -u {UNIT} -o cat \
-         | grep -q '^grabs flood: ' && break; sleep 0.2; done; \
-         journalctl --user -u {UNIT} -o cat | grep '^grabs '; {restarts}; \
-         systemctl --user is-active beize-shell.service; systemctl --user stop {UNIT}"
+    let lines = shell.capture(&format!(
+        "for i in $(seq 150); do journalctl --user -t {UNIT} -o cat \
+         | grep -q '^grabs flood: ' && break; sleep 0.2; [ $i -lt 150 ]; done; \
+         journalctl --user -t {UNIT} -o cat | grep '^grabs '; {restarts}; \
+         systemctl --user is-active beize-shell.service; systemctl --user stop {UNIT} || true"
     ))?;
     for wanted in [
         "grabs without input: refused",
@@ -524,7 +525,7 @@ pub(super) fn grabs(shell: &Shell, qmp: &Path) -> Result<()> {
         "a window that opened fullscreen should leave it below the menu bar: {line:?}"
     );
     // 190 MB drawn where nobody sees them, not kept.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "journalctl --user -b -u beize-compositor.service -o cat | grep '^uploads pile up' \
          | sed 's/^/BEIZE-PILE /'",
     )?;
@@ -542,7 +543,7 @@ pub(super) fn grabs(shell: &Shell, qmp: &Path) -> Result<()> {
 /// The clipboard outlives the app that copied: the test client copies and
 /// ends, another pastes it (the compositor kept it).
 pub(super) fn clipboard(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "systemd-run --user --wait --pipe --quiet /run/t/beize-testclient --copy 'kept ✓' \
          | sed 's/^/BEIZE-/'; \
          systemd-run --user --wait --pipe --quiet /run/t/beize-testclient --paste \
@@ -559,7 +560,7 @@ pub(super) fn clipboard(shell: &Shell) -> Result<()> {
 
 /// How many runs of frames the compositor has summed up in this boot.
 pub(super) fn pacing_summaries(shell: &Shell) -> Result<usize> {
-    let (_, lines) = shell.capture(&format!("echo BEIZE-SUMMED-$({PACING} | wc -l)"))?;
+    let lines = shell.capture(&format!("echo BEIZE-SUMMED-$({PACING} | wc -l)"))?;
     lines
         .iter()
         .find_map(|l| l.strip_prefix("BEIZE-SUMMED-")?.parse().ok())

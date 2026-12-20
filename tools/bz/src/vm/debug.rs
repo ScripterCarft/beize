@@ -23,8 +23,7 @@ const BOOTED: &str = "Reached target Graphical Interface";
 const LOGGED_IN: &str = "(automatic login)";
 /// Waits for the rest of the start; the status is 0 once it is done.
 const REST_OF_THE_START: &str = "for i in $(seq 600); do \
-    systemctl -q is-active graphical.target && break; sleep 0.2; done; \
-    systemctl -q is-active graphical.target";
+    systemctl -q is-active graphical.target && break; sleep 0.2; [ $i -lt 600 ]; done";
 /// How long the root shell may take to answer after the boot.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long one command may run.
@@ -34,6 +33,11 @@ pub(super) const POWER_OFF_TIMEOUT: Duration = Duration::from_secs(60);
 /// The shell prints this plus a tag after each command. It is typed as
 /// `printf 'BZ-DEBUG-%s\n' TAG`, so the echo of the typed line never matches.
 const MARKER: &str = "BZ-DEBUG-";
+/// In front of each step of a command that failed, see [`Shell::capture`].
+const FAILED_STEP: &str = "BZ-FAILED-";
+/// What a loop inside `sh -c` says when its time is up: the ERR trap does not
+/// reach in there.
+const IN_VAIN: &str = "BEIZE-IN-VAIN";
 
 /// Boots `machine` (`run`, or a machine `bz smoke` left in build/work),
 /// optionally with another TPM state directory, types `recovery_key` if the
@@ -190,24 +194,54 @@ impl Shell {
             );
         }
         shell.wait_until_ready()?;
-        let (status, _) = shell.capture(REST_OF_THE_START)?;
-        ensure!(
-            status == 0,
-            "the system did not finish booting: graphical.target is not reached"
-        );
+        shell
+            .capture(REST_OF_THE_START)
+            .context("the system did not finish booting: graphical.target is not reached")?;
         // The console is a terminal, so journalctl, systemctl and others
         // would wait in less for a key; bz reads their output instead.
-        let (status, lines) = shell.capture("export SYSTEMD_PAGER=cat PAGER=cat")?;
-        ensure!(
-            status == 0,
-            "could not turn off the pager (exit status {status}): {lines:?}"
-        );
+        shell.capture("export SYSTEMD_PAGER=cat PAGER=cat")?;
         Ok(shell)
     }
 
-    /// Runs `command` and returns its exit status and the console lines it
-    /// printed (without the echo of the command line itself).
-    pub(super) fn capture(&self, command: &str) -> Result<(i32, Vec<String>)> {
+    /// Runs `command` and returns the console lines it printed. Every step of
+    /// it has to succeed, also one in the middle (bash's ERR trap): a step
+    /// that may fail says so itself (`|| true`). Not seen is a step in front
+    /// of `&&`, which bash takes for a condition, and one in front of a pipe.
+    pub(super) fn capture(&self, command: &str) -> Result<Vec<String>> {
+        let (status, lines) = self.attempt(&format!(
+            "trap 'echo \"{FAILED_STEP}\"\"$? $BASH_COMMAND\"' ERR; {command}; \
+             bz_status=$?; trap - ERR; (exit $bz_status)"
+        ))?;
+        let (failed, lines) = failed_steps(lines);
+        ensure!(
+            status == 0 && failed.is_empty(),
+            "{} (exit status {status}) in `{command}`, which printed {lines:?}",
+            if failed.is_empty() {
+                "a step failed".to_owned()
+            } else {
+                failed.join(", ")
+            }
+        );
+        Ok(lines)
+    }
+
+    /// Runs `command`, which may fail, and returns its exit status and the
+    /// console lines it printed (without the echo of the command line itself).
+    pub(super) fn attempt(&self, command: &str) -> Result<(i32, Vec<String>)> {
+        ensure!(
+            !command.contains('\n'),
+            "a command is one line, the console runs each on its own: {command}"
+        );
+        ensure!(
+            !loses_last_words(command),
+            "the journal may not know whose a program's last words are; start it with \
+             `-p SyslogIdentifier=NAME` and read it with `-t NAME`: {command}"
+        );
+        ensure!(
+            !waits_in_vain_unsaid(command),
+            "a loop that waits goes on as if nothing were wrong when its time is up; end it \
+             with `sleep 0.2; [ $i -lt N ]; done` (in `sh -c`: `|| echo {IN_VAIN}`): {command}"
+        );
         self.session
             .type_line(&format!("{command}; {}", marker_command("rc$?")));
         let done = format!("{MARKER}rc");
@@ -226,6 +260,10 @@ impl Shell {
                 if !output.is_empty() {
                     lines.push(output.to_owned());
                 }
+                ensure!(
+                    !lines.iter().any(|l| l == IN_VAIN),
+                    "waited in vain in `{command}`, which printed {lines:?}"
+                );
                 return Ok((status.parse()?, lines));
             }
             lines.push(line);
@@ -276,7 +314,7 @@ impl Shell {
         self.session.type_line(&format!(
             "exec run0 systemd-run --quiet --no-block sh -c 'systemctl stop \
              serial-getty@ttyS0.service; while loginctl show-user smoke -P State \
-             2>/dev/null | grep -qE \"active|online\"; do sleep 0.1; done; \
+             2>/dev/null | grep -qE \"active|online\"; do sleep 0.1; [ $i -lt 600 ]; done; \
              {{ echo; echo {LEFT}; }} > /dev/ttyS0'"
         ));
         ensure!(
@@ -367,6 +405,66 @@ impl Shell {
     }
 }
 
+/// Whether a loop of `command` waits without failing once its time is up.
+fn waits_in_vain_unsaid(command: &str) -> bool {
+    command.split("for ").skip(1).any(|rest| {
+        let body = rest.split("done").next().unwrap_or_default();
+        body.contains("sleep ") && !body.contains("[ $i -lt ")
+    })
+}
+
+/// Whether `command` starts or reads a program of the test in a way that can
+/// lose what it says as it ends: journald looks up the unit when the first
+/// line comes, and a program that is gone by then has none (20.12.: one line
+/// of 3886, 40 s waited for it). The name given at the start is always there.
+/// Beize's own services speak early, and their unit's other lines count too.
+fn loses_last_words(command: &str) -> bool {
+    const OWN: [&str; 5] = [
+        "beize-compositor",
+        "beize-shell",
+        "beize-login-ui",
+        "pipewire",
+        "wireplumber",
+    ];
+    let unnamed = command.split("systemd-run ").skip(1).any(|run| {
+        let options = run.split([';', '|']).next().unwrap_or_default();
+        options.contains("--user")
+            && options.contains("--unit=")
+            && !options.contains("SyslogIdentifier=")
+    });
+    let by_unit = command.split("journalctl --user ").skip(1).any(|query| {
+        let query = query.split([';', '|', ')']).next().unwrap_or_default();
+        query
+            .split("-u ")
+            .skip(1)
+            .any(|unit| !OWN.iter().any(|own| unit.starts_with(own)))
+    });
+    unnamed || by_unit
+}
+
+/// Takes the steps that failed out of the lines a command printed, as words
+/// for the report.
+fn failed_steps(lines: Vec<String>) -> (Vec<String>, Vec<String>) {
+    let (mut failed, mut printed) = (Vec::new(), Vec::new());
+    for line in lines {
+        let Some((before, step)) = line.split_once(FAILED_STEP) else {
+            printed.push(line);
+            continue;
+        };
+        // Glued to the output if that ends without a line break.
+        if !before.is_empty() {
+            printed.push(before.to_owned());
+        }
+        let (status, step) = step.split_once(' ').unwrap_or((step, ""));
+        failed.push(if step.starts_with("[ $i -lt ") {
+            "waited in vain".to_owned()
+        } else {
+            format!("`{step}` failed with {status}")
+        });
+    }
+    (failed, printed)
+}
+
 /// What a console line says, if it is output: not the echo of the command
 /// typed, which is known by the whole line – the shell redraws a long one
 /// where it wraps (`\r`, cursor up and right, its last characters), and
@@ -382,6 +480,50 @@ fn output_line(line: &str, echo: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_step_is_named() {
+        let lines = [
+            "one",
+            "twoBZ-FAILED-3 systemctl is-active x",
+            "BZ-FAILED-1 [ $i -lt 300 ]",
+        ];
+        let (failed, printed) = failed_steps(lines.map(str::to_owned).to_vec());
+        assert_eq!(
+            failed,
+            ["`systemctl is-active x` failed with 3", "waited in vain"]
+        );
+        assert_eq!(printed, ["one", "two"]);
+    }
+
+    #[test]
+    fn a_programs_last_words_are_found_by_its_name() {
+        assert!(loses_last_words(
+            "systemd-run --user --unit=x /run/t/y; true"
+        ));
+        assert!(!loses_last_words(
+            "systemd-run --user --unit=x -p SyslogIdentifier=x /run/t/y"
+        ));
+        assert!(loses_last_words(
+            "journalctl --user -u x -o cat | tail -n 1"
+        ));
+        assert!(!loses_last_words("journalctl --user -t x -o cat"));
+        assert!(!loses_last_words(
+            "journalctl --user -b -u beize-shell.service -o cat | grep -c y"
+        ));
+        assert!(!loses_last_words("journalctl -b -u beize-smoke-ap -o cat"));
+    }
+
+    #[test]
+    fn a_loop_says_when_its_time_is_up() {
+        let good = "for i in $(seq 9); do x && break; sleep 0.2; [ $i -lt 9 ]; done";
+        assert!(!waits_in_vain_unsaid(good));
+        assert!(waits_in_vain_unsaid(&format!(
+            "{good}; for i in $(seq 9); do y && break; sleep 0.2; done"
+        )));
+        assert!(!waits_in_vain_unsaid("for i in $(seq 40); do echo; done"));
+        assert!(!waits_in_vain_unsaid(REST_OF_THE_START));
+    }
 
     #[test]
     fn a_redrawn_echo_is_no_output() {

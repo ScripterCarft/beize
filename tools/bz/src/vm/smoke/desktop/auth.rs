@@ -21,7 +21,7 @@ const ASKS: (&str, &str) = (
 
 /// How often the shell said it asks for the terminal's run0.
 fn asked(shell: &Shell) -> Result<usize> {
-    let (_, lines) = shell.capture(SHELL_SAID)?;
+    let lines = shell.capture(SHELL_SAID)?;
     Ok(lines
         .iter()
         .filter(|l| l.starts_with(ASKS.0) && l.ends_with(ASKS.1))
@@ -50,7 +50,7 @@ pub(super) fn authentication(
     // The agent is the display session's: the desktop's, on a VT of its
     // own (ADR 0036), not the greeter's VT 1.
     let agent = wait_for_shell_line(shell, |l| l.starts_with("polkit agent for session "))?;
-    let (_, said) = shell.capture(
+    let said = shell.capture(
         "d=$(loginctl show-user $(id -u) -p Display --value); echo \"BEIZE-SAID $d \
          $(loginctl show-session $d -p TTY --value)\"",
     )?;
@@ -67,13 +67,15 @@ pub(super) fn authentication(
         "the shell's polkit agent is not the desktop session's: {agent:?}, display {display:?}"
     );
 
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "printf 'run0 true; echo run0 $? >> %s/{SCRIPT}.out\\n' \"$HOME\" > ~/{SCRIPT} \
          && rm -f ~/{SCRIPT}.out"
     ))?;
     ensure!(status == 0, "could not write the script: {lines:?}");
     let outcomes = || -> Result<Vec<String>> {
-        let (_, lines) = shell.capture(&format!("sed 's/^/BEIZE-SAID /' ~/{SCRIPT}.out"))?;
+        let lines = shell.capture(&format!(
+            "[ ! -e ~/{SCRIPT}.out ] || sed 's/^/BEIZE-SAID /' ~/{SCRIPT}.out"
+        ))?;
         Ok(lines
             .iter()
             .filter_map(|l| l.strip_prefix("BEIZE-SAID "))
@@ -149,7 +151,7 @@ pub(super) fn authentication(
     // keyboard; Escape then lets run0 fail.
     run(2)?;
     let behind = |shell: &Shell| -> Result<usize> {
-        let (_, lines) = shell.capture(&format!(
+        let lines = shell.capture(&format!(
             "journalctl --user -b -u beize-compositor.service -o cat | grep -c '{BEHIND}' \
              | sed 's/^/BEIZE-COUNT /'"
         ))?;
@@ -159,12 +161,12 @@ pub(super) fn authentication(
             .context("the windows opened behind were not counted")
     };
     let before = behind(shell)?;
-    let (_, lines) = shell.capture(&format!(
-        "systemd-run --user --unit=auth-behind /run/t/beize-testclient --seconds 30; \
+    let lines = shell.capture(&format!(
+        "systemd-run --user --unit=auth-behind -p SyslogIdentifier=auth-behind /run/t/beize-testclient --seconds 30; \
          for i in $(seq 300); do [ $(journalctl --user -b -u beize-compositor.service -o cat \
-         | grep -c '{BEHIND}') -gt {before} ] && break; sleep 0.2; done; \
-         journalctl --user -u auth-behind -o cat | grep -E '^(configure|keyboard focus)'; \
-         systemctl --user stop auth-behind"
+         | grep -c '{BEHIND}') -gt {before} ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
+         journalctl --user -t auth-behind -o cat | grep -E '^(configure|keyboard focus)'; \
+         systemctl --user stop auth-behind || true"
     ))?;
     ensure!(
         behind(shell)? == before + 1
@@ -193,7 +195,7 @@ pub(super) fn authentication(
 
     // No password in any journal of this boot – the system's too, which the
     // owner reads as a member of wheel (polkit's helper writes there).
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "echo BEIZE-HELPER $(journalctl -b -o cat -u 'polkit-agent-helper@*' | wc -l); \
          echo BEIZE-FOUND $(journalctl -b -o cat | grep -c -e '{SMOKE_PASSWORD}' -e '{WRONG}')"
     ))?;
@@ -214,7 +216,7 @@ pub(super) fn authentication(
 
     // Counter-checks. The right password with a cookie polkitd never gave
     // out: the helper says FAILURE – the password alone allows nothing.
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "printf '%s\\n' '{SMOKE_PASSWORD}' | /run/t/beize-testclient --polkit-helper \
          beize-no-such-cookie"
     ))?;
@@ -223,11 +225,11 @@ pub(super) fn authentication(
         "polkit's helper did not refuse a cookie polkitd never gave out: {lines:?}"
     );
     // Only polkitd may call the agent (polkit's bus policy): the owner may not.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "n=$(busctl --system --no-legend list | awk '$3 == \"beize-shell\" { print $1; exit }'); \
          echo BEIZE-NAME $n; busctl --system call \"$n\" \
          /org/freedesktop/PolicyKit1/AuthenticationAgent \
-         org.freedesktop.PolicyKit1.AuthenticationAgent CancelAuthentication s x 2>&1",
+         org.freedesktop.PolicyKit1.AuthenticationAgent CancelAuthentication s x 2>&1 || true",
     )?;
     ensure!(
         lines

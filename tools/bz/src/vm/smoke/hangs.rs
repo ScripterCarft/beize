@@ -45,12 +45,12 @@ pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()
     let shell = boot()?;
     let settings = "cd /proc/sys/kernel && echo BEIZE-HANG $(cat hung_task_timeout_secs \
                     hung_task_panic softlockup_panic)";
-    let (_, before) = shell.capture(settings)?;
+    let before = shell.capture(settings)?;
     ensure!(
         before.iter().any(|l| l == "BEIZE-HANG 120 0 0"),
         "while the system is used, a task that waits must not panic the kernel: {before:?}"
     );
-    let (_, after) = shell.capture(&format!(
+    let after = shell.capture(&format!(
         "/usr/lib/systemd/system-shutdown/beize-hang-ends reboot; {settings}"
     ))?;
     ensure!(
@@ -72,7 +72,7 @@ pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()
     );
 
     let shell = boot()?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "grep -rlF 'hung_task: blocked tasks' /var/lib/systemd/pstore | sed 's/^/BEIZE-TRACE /'",
     )?;
     ensure!(
@@ -81,7 +81,7 @@ pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()
     );
     say!("  ok: a kernel that hangs on the way down panics, restarts and leaves its log");
 
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "echo 'temporary write back' | tee /sys/class/scsi_disk/*/cache_type; \
          busctl set-property org.freedesktop.systemd1 /org/freedesktop/systemd1 \
          org.freedesktop.systemd1.Manager RebootWatchdogUSec t 20000000; \

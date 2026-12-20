@@ -100,7 +100,7 @@ fn pictures(
     // The factor as a user sets it until the settings choose it (ADR 0034
     // §3); the owner's service manager runs since the serial login and
     // reads environment.d anew on a reload.
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "mkdir -p ~/.config/environment.d && \
          echo BEIZE_SCALE={scale} > ~/.config/environment.d/60-beize-scale.conf && \
          systemctl --user daemon-reload"
@@ -110,7 +110,7 @@ fn pictures(
         "could not set the scale {scale} (exit status {status}): {lines:?}"
     );
     sign_in(&shell, &machine, &qmp)?;
-    let (status, lines) = shell.capture(
+    let (status, lines) = shell.attempt(
         "run0 sh -c 'modprobe hci_vhci && systemd-run --quiet --unit=beize-btvirt /run/t/btvirt -l2'",
     )?;
     ensure!(
@@ -148,8 +148,8 @@ fn pictures(
     if states == States::ControlCenter {
         for name in ["control-center", "control-center-playing"] {
             if name == "control-center-playing" {
-                let (status, lines) = shell.capture(
-                    "systemd-run --user --quiet --unit=beize-media-player \
+                let (status, lines) = shell.attempt(
+                    "systemd-run --user --quiet --unit=beize-media-player -p SyslogIdentifier=beize-media-player \
                      /run/t/beize-media-player",
                 )?;
                 ensure!(status == 0, "the media player did not start: {lines:?}");
@@ -300,9 +300,9 @@ fn pictures(
     }
     // Three apps in the dock, their windows over the terminals, below the
     // control center: the test client and Beize UI's sample, for a minute.
-    let (_, said) = shell.capture(
-        "systemd-run --user --unit=gallery-client /run/t/beize-testclient --seconds 60 && \
-         systemd-run --user --unit=gallery-ui /run/t/beize-ui-test --seconds 60 && echo STARTED",
+    let said = shell.capture(
+        "systemd-run --user --unit=gallery-client -p SyslogIdentifier=gallery-client /run/t/beize-testclient --seconds 60; \
+         systemd-run --user --unit=gallery-ui -p SyslogIdentifier=gallery-ui /run/t/beize-ui-test --seconds 60; echo STARTED",
     )?;
     ensure!(
         said.iter().any(|l| l == "STARTED"),
@@ -376,7 +376,7 @@ fn failing(
         shell_count(shell, BOTH)?,
         shell_count(shell, "not responding: none")?,
     );
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "systemctl --user stop pipewire-pulse.socket pipewire-pulse.service && \
          run0 sh -c 'systemctl stop {NETWORKD} systemd-networkd.service \
          && cp /run/systemd/netif/state /run/systemd/netif/.beize-state \
@@ -407,7 +407,7 @@ fn failing(
         park(qmp, screen)?;
         close(shell, qmp, "ControlCenter closed")?;
     }
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "systemctl --user start pipewire-pulse.socket && run0 systemctl start {NETWORKD}"
     ))?;
     ensure!(
@@ -491,14 +491,14 @@ fn bluetooth(
     screen: (usize, usize),
     shot: &mut dyn FnMut(&str) -> Result<()>,
 ) -> Result<()> {
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "for i in $(seq 300); do busctl get-property org.bluez /org/bluez/hci1 \
-         org.bluez.Adapter1 Powered 2>/dev/null | grep -q true && break; sleep 0.2; done; \
+         org.bluez.Adapter1 Powered 2>/dev/null | grep -q true && break; sleep 0.2; [ $i -lt 300 ]; done; \
          busctl set-property org.bluez /org/bluez/hci1 org.bluez.Adapter1 Alias s \
          'Wireless Studio Headphones (Living Room)' && \
-         systemd-run --user --quiet --unit=beize-bluetooth-peer \
+         systemd-run --user --quiet --unit=beize-bluetooth-peer -p SyslogIdentifier=beize-bluetooth-peer \
          /run/t/beize-bluetooth-peer /org/bluez/hci1 && \
-         systemd-run --user --quiet --unit=beize-media-player /run/t/beize-media-player && \
+         systemd-run --user --quiet --unit=beize-media-player -p SyslogIdentifier=beize-media-player /run/t/beize-media-player && \
          echo STARTED",
     )?;
     ensure!(
@@ -565,7 +565,7 @@ fn bluetooth(
         back_and_close(shell, qmp, "Outputs")?;
 
         // Undone on both sides, for the next look's pairing.
-        let (_, lines) = shell.capture(
+        let lines = shell.capture(
             "for a in hci0 hci1; do for d in $(busctl tree org.bluez --list \
              | grep \"^/org/bluez/$a/dev_\"); do busctl call org.bluez /org/bluez/$a \
              org.bluez.Adapter1 RemoveDevice o $d; done; done; echo REMOVED",
@@ -580,7 +580,7 @@ fn bluetooth(
 
 /// How many of the shell's lines `wanted` picks.
 fn said(shell: &Shell, wanted: impl Fn(&str) -> bool) -> Result<usize> {
-    let (_, lines) = shell.capture(SHELL_SAID)?;
+    let lines = shell.capture(SHELL_SAID)?;
     Ok(lines.iter().filter(|l| wanted(l)).count())
 }
 
@@ -597,7 +597,7 @@ fn wait_until(mut done: impl FnMut() -> Result<bool>) -> Result<()> {
 /// The centres of the control center's list's rows, in the popup, as the
 /// shell said them last.
 fn last_rows(shell: &Shell) -> Result<Vec<(i32, i32)>> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "{SHELL_SAID} | grep '^control center rows: ' | tail -n 1"
     ))?;
     let line = lines
@@ -619,7 +619,7 @@ fn set_dark(shell: &Shell, qmp: &Path, screen: (usize, usize), dark: bool) -> Re
     } else {
         "appearance Light"
     };
-    let (_, lines) = shell.capture(&format!("{SHELL_SAID} | grep '^appearance ' | tail -n 1"))?;
+    let lines = shell.capture(&format!("{SHELL_SAID} | grep '^appearance ' | tail -n 1"))?;
     let now = lines
         .iter()
         .rfind(|l| l.starts_with("appearance "))
@@ -640,7 +640,7 @@ fn set_dark(shell: &Shell, qmp: &Path, screen: (usize, usize), dark: bool) -> Re
 /// Where the bar's menus are, as the shell said last.
 fn bar_menus(shell: &Shell) -> Result<Vec<(i32, i32)>> {
     let line = wait_for_shell_line(shell, |l| l.starts_with("menu bar menus: "))?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "{SHELL_SAID} | grep '^menu bar menus: ' | tail -n 1"
     ))?;
     let line = lines

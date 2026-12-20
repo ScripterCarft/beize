@@ -15,7 +15,7 @@ pub(super) fn switcher(
     screen: (usize, usize),
 ) -> Result<()> {
     let compositor_count = |line: &str| -> Result<usize> {
-        let (_, lines) = shell.capture(&format!(
+        let lines = shell.capture(&format!(
             "journalctl --user -b -u beize-compositor.service -o cat | grep -c -x '{line}' \
              | sed 's/^/BEIZE-COUNT /'"
         ))?;
@@ -99,7 +99,7 @@ pub(super) fn switcher(
     keys(qmp, &["tab"])?;
     wait_for_said(shell, "switcher shown", shown + 1)?;
     shell.capture(
-        "systemd-run --user --unit=beize-switcher-late /run/t/beize-testclient --seconds 30",
+        "systemd-run --user --unit=beize-switcher-late -p SyslogIdentifier=beize-switcher-late /run/t/beize-testclient --seconds 30",
     )?;
     wait_for_said(shell, gained, joined + 1)?;
     wait_for_shell_line(shell, |l| {
@@ -110,7 +110,7 @@ pub(super) fn switcher(
     hold(qmp, "alt", false)?;
     wait_for_said(shell, &chose("beize-terminal"), chosen + 1)?;
     let gone = compositor_count("destroyed beize-testclient")?;
-    shell.capture("systemctl --user stop beize-switcher-late")?;
+    shell.capture("systemctl --user stop beize-switcher-late || true")?;
     wait_for_said(shell, "destroyed beize-testclient", gone + 1)?;
     tap("beize-testclient")?;
     // Tab, Tab, Shift+Tab: on the second window; Alt let go chooses it.
@@ -147,7 +147,7 @@ pub(super) fn switcher(
 
 /// Stops or continues the test client's process.
 fn signal_client(shell: &Shell, signal: &str) -> Result<()> {
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "systemctl --user kill --signal={signal} beize-testclient.service"
     ))?;
     ensure!(status == 0, "could not send the client {signal}: {lines:?}");
@@ -182,7 +182,7 @@ pub(super) fn hung(
     signal_client(shell, "CONT")?;
     // What ends it shows a moment later; a pause can only let a fault pass.
     thread::sleep(Duration::from_secs(1));
-    let (_, lines) = shell.capture("systemctl --user is-active beize-testclient.service")?;
+    let lines = shell.capture("systemctl --user is-active beize-testclient.service")?;
     ensure!(
         lines == ["active"],
         "the client that hung under the moving pointer is gone: {lines:?}"
@@ -207,10 +207,10 @@ pub(super) fn hung(
     })?;
     button(qmp, screen, by(grip, away), false)?;
     let held = format!("{},{}", grown.0 / 2, CLIENT_TITLE / 2);
-    let (_, lines) = shell.capture(&format!(
-        "p() {{ journalctl --user -b -u beize-testclient -o cat \
+    let lines = shell.capture(&format!(
+        "p() {{ journalctl --user -b -t beize-testclient -o cat \
          | grep -E '^pointer (enter|at) ' | tail -n 1; }}; \
-         for i in $(seq 50); do p | grep -q ' {held}$' && break; sleep 0.2; done; p"
+         for i in $(seq 50); do p | grep -q ' {held}$' && break; sleep 0.2; [ $i -lt 50 ]; done; p"
     ))?;
     ensure!(
         lines.iter().any(|l| l.ends_with(&format!(" {held}"))),
@@ -556,10 +556,10 @@ pub(super) fn framed(
     ui_buttons: &Image,
 ) -> Result<()> {
     const UNIT: &str = "beize-testclient-framed";
-    let (_, lines) = shell.capture(&format!(
-        "systemd-run --user --unit={UNIT} /run/t/beize-testclient --server-side --seconds 60 \
-         && for i in $(seq 300); do journalctl --user -u {UNIT} -o cat | grep -q '^configure ' \
-         && break; sleep 0.2; done; journalctl --user -u {UNIT} -o cat"
+    let lines = shell.capture(&format!(
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --server-side --seconds 60; \
+         for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^configure ' \
+         && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {UNIT} -o cat"
     ))?;
     ensure!(
         lines.iter().any(|l| l == "decoration server_side"),
@@ -631,9 +631,9 @@ pub(super) fn framed(
     );
     click(qmp, screen, close, 1)?;
     park(qmp, screen)?;
-    let (_, lines) = shell.capture(&format!(
-        "for i in $(seq 300); do systemctl --user -q is-active {UNIT} || break; sleep 0.2; done; \
-         systemctl --user is-active {UNIT}; journalctl --user -u {UNIT} -o cat | tail -n 1"
+    let lines = shell.capture(&format!(
+        "for i in $(seq 300); do systemctl --user -q is-active {UNIT} || break; sleep 0.2; [ $i -lt 300 ]; done; \
+         systemctl --user is-active {UNIT} || true; journalctl --user -t {UNIT} -o cat | tail -n 1"
     ))?;
     ensure!(
         lines.iter().any(|l| l == "inactive") && lines.iter().any(|l| l == "done"),
@@ -652,10 +652,10 @@ pub(super) fn framed(
 /// buffer – but where scaling blends the seams.
 pub(super) fn viewport(shell: &Shell, machine: &Machine) -> Result<()> {
     const UNIT: &str = "beize-testclient-viewport";
-    let (status, lines) = shell.capture(&format!(
-        "systemd-run --user --unit={UNIT} /run/t/beize-testclient --viewport --seconds 60 \
-         && for i in $(seq 300); do journalctl --user -u {UNIT} -o cat | grep -q '^configure ' \
-         && break; sleep 0.2; done; journalctl --user -u {UNIT} -o cat"
+    let (status, lines) = shell.attempt(&format!(
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --viewport --seconds 60 \
+         && for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^configure ' \
+         && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {UNIT} -o cat"
     ))?;
     ensure!(
         lines.iter().any(|l| l.starts_with("configure ")),
@@ -693,7 +693,7 @@ pub(super) fn viewport(shell: &Shell, machine: &Machine) -> Result<()> {
             screen_file(machine, "viewport").display()
         )));
     }
-    shell.capture(&format!("systemctl --user stop {UNIT}"))?;
+    shell.capture(&format!("systemctl --user stop {UNIT} || true"))?;
     say!(
         "  ok: a client's viewport cropped and scaled its buffer: {}x{}, the part it named",
         size.0,
@@ -748,19 +748,19 @@ pub(super) fn hidden_window(shell: &Shell, qmp: &Path) -> Result<()> {
     // Its window opens, then Alt+Tab brings back the terminal before it, on the
     // left half as the window tests left it, and Super+Up gives it the screen.
     shell.capture(&format!(
-        "systemd-run --user --unit={UNIT} /run/t/beize-testclient --frames 100000 --seconds 8; \
-         for i in $(seq 300); do journalctl --user -u {UNIT} -o cat | grep -q '^configure ' \
-         && break; sleep 0.2; done"
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --frames 100000 --seconds 8; \
+         for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^configure ' \
+         && break; sleep 0.2; [ $i -lt 300 ]; done"
     ))?;
     // Super+Up goes to the window Alt+Tab chose, once it chose.
     let chose = super::compositor_count(shell, "switcher chose beize-terminal")?;
     keys(qmp, &["alt+tab"])?;
     super::wait_for_compositor_count(shell, "switcher chose beize-terminal", chose + 1)?;
     keys(qmp, &["meta_l+up"])?;
-    let (_, lines) = shell.capture(&format!(
-        "for i in $(seq 300); do journalctl --user -u {UNIT} -o cat | grep -q '^frames: ' \
-         && break; sleep 0.2; done; journalctl --user -u {UNIT} -o cat | grep '^frames: '; \
-         systemctl --user stop {UNIT}"
+    let lines = shell.capture(&format!(
+        "for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^frames: ' \
+         && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {UNIT} -o cat | grep '^frames: '; \
+         systemctl --user stop {UNIT} || true"
     ))?;
     let line = lines
         .iter()
@@ -800,7 +800,7 @@ pub(super) fn hidden_window(shell: &Shell, qmp: &Path) -> Result<()> {
 pub(super) fn new_window(shell: &Shell, qmp: &Path) -> Result<()> {
     const BEHIND: &str = "opens behind: Beize holds the keyboard";
     let count = || -> Result<usize> {
-        let (_, lines) = shell.capture(&format!(
+        let lines = shell.capture(&format!(
             "journalctl --user -b -u beize-compositor.service -o cat | grep -c '{BEHIND}' \
              | sed 's/^/BEIZE-COUNT /'"
         ))?;
@@ -812,11 +812,11 @@ pub(super) fn new_window(shell: &Shell, qmp: &Path) -> Result<()> {
     // Starts the client as `unit`, waits for `until` (a shell condition) and
     // says what the client heard.
     let run = |unit: &str, until: &str| -> Result<Vec<String>> {
-        let (_, lines) = shell.capture(&format!(
-            "systemd-run --user --unit={unit} /run/t/beize-testclient --seconds 30; \
-             for i in $(seq 300); do {until} && break; sleep 0.2; done; \
-             journalctl --user -u {unit} -o cat | grep -E '^(configure|keyboard focus)'; \
-             systemctl --user stop {unit}"
+        let lines = shell.capture(&format!(
+            "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient --seconds 30; \
+             for i in $(seq 300); do {until} && break; sleep 0.2; [ $i -lt 300 ]; done; \
+             journalctl --user -t {unit} -o cat | grep -E '^(configure|keyboard focus)'; \
+             systemctl --user stop {unit} || true"
         ))?;
         Ok(lines)
     };
@@ -825,7 +825,7 @@ pub(super) fn new_window(shell: &Shell, qmp: &Path) -> Result<()> {
     let before = count()?;
     let lines = run(
         "new-window",
-        "journalctl --user -u new-window -o cat | grep -q '^keyboard focus'",
+        "journalctl --user -t new-window -o cat | grep -q '^keyboard focus'",
     )?;
     ensure!(
         lines.iter().any(|l| l.starts_with("keyboard focus")),
@@ -884,8 +884,8 @@ pub(super) fn fast_resize(
     let edge = (i32::try_from(x + w + 2)?, i32::try_from(y + h / 2)?);
     let out = (edge.0 + FAST_RESIZE_BY, edge.1);
     let sizes = || -> Result<usize> {
-        let (_, lines) = shell.capture(
-            "journalctl --user -b -u beize-ui-test -o cat | grep -c '^configure ' \
+        let lines = shell.capture(
+            "journalctl --user -b -t beize-ui-test -o cat | grep -c '^configure ' \
              | sed 's/^/BEIZE-COUNT /'",
         )?;
         lines
@@ -897,9 +897,9 @@ pub(super) fn fast_resize(
     swipe(qmp, screen, &[edge, out, edge], Duration::from_millis(1))?;
     park(qmp, screen)?;
     let wanted = format!("resized beize-ui-test to {w}x{h}, ");
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "for i in $(seq 300); do journalctl --user -b -u beize-compositor.service -o cat \
-         | grep -q '^{wanted}' && break; sleep 0.2; done; \
+         | grep -q '^{wanted}' && break; sleep 0.2; [ $i -lt 300 ]; done; \
          journalctl --user -b -u beize-compositor.service -o cat | grep '^resized ' | tail -n 1"
     ))?;
     let said = lines

@@ -12,7 +12,7 @@ fn quoted(text: &str) -> String {
 /// options and pattern) takes, this boot. Counted in the guest: its whole
 /// journal over the serial console, a VM exit a byte, was 1.6 MB a run.
 fn said(shell: &Shell, unit: &str, grep: &str) -> Result<usize> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "echo BEIZE-COUNT-$(journalctl --user -b -u {unit} -o cat | grep -c {grep})"
     ))?;
     lines
@@ -30,7 +30,7 @@ fn wait_until_said(shell: &Shell, unit: &str, grep: &str, count: usize) -> Resul
     }
     // Not a pipe: the shell would wait for journalctl, which ends only with
     // the next line it writes.
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "timeout {} grep -q -m {count} {grep} \
          < <(exec journalctl --user -b -u {unit} -o cat --lines=all --follow); \
          echo BEIZE-HEARD-$?",
@@ -100,7 +100,7 @@ pub(in crate::vm::smoke) fn wait_for_compositor_count(
 /// The bytes the guest took from its PS/2 keyboard so far: the interrupts
 /// of IRQ 1 (i8042), one per byte, summed over the CPUs.
 pub(super) fn keyboard_bytes(shell: &Shell) -> Result<usize> {
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         r#"awk '$1 == "1:" { s = 0; for (i = 2; i <= NF && $i ~ /^[0-9]+$/; i++) s += $i; print "BEIZE-KEYBOARD-BYTES " s }' /proc/interrupts"#,
     )?;
     lines
@@ -113,7 +113,7 @@ pub(super) fn keyboard_bytes(shell: &Shell) -> Result<usize> {
 /// `app-beize\x2dterminal@.service`, with the number of processes in each
 /// (the terminal, and its shell once it has a window).
 pub(super) fn terminals(shell: &Shell) -> Result<Vec<(String, usize)>> {
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "systemctl --user list-units 'app-beize\\x2dterminal@*' --state=active --plain \
          --no-legend | while read -r u _; do \
          echo \"BEIZE-TERMINAL $u $(grep -c . /sys/fs/cgroup$(systemctl --user show -P \
@@ -175,11 +175,11 @@ pub(super) fn wait_for_terminals(shell: &Shell, count: usize) -> Result<Vec<Stri
 /// takes the terminal out of canonical mode for that. Keys pressed before
 /// it would be echoed by the terminal driver ahead of the prompt.
 pub(super) fn wait_for_prompt(shell: &Shell, unit: &str) -> Result<()> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "d=/sys/fs/cgroup$(systemctl --user show -P ControlGroup '{unit}'); r=; \
          for i in $(seq 300); do for p in $(cat \"$d/cgroup.procs\"); do \
          [ \"$(cat /proc/$p/comm)\" != beize-terminal ] && stty -F /proc/$p/fd/0 -a 2>/dev/null \
-         | grep -qw -- -icanon && r=1; done; [ -n \"$r\" ] && break; sleep 0.2; done; \
+         | grep -qw -- -icanon && r=1; done; [ -n \"$r\" ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
          echo BEIZE-PROMPT-${{r:-none}}"
     ))?;
     ensure!(
@@ -195,7 +195,7 @@ pub(super) fn placed(shell: &Shell, app: &str, count: usize) -> Result<Window> {
     let mut found = Vec::new();
     let deadline = Instant::now() + DEADLINE;
     while Instant::now() < deadline {
-        let (_, lines) = shell.capture(PLACED)?;
+        let lines = shell.capture(PLACED)?;
         found = lines
             .iter()
             .filter_map(|l| placement(l, app))
@@ -213,7 +213,7 @@ pub(super) fn placed(shell: &Shell, app: &str, count: usize) -> Result<Window> {
 
 /// Where the compositor last placed a window of `app`.
 pub(super) fn last_placed(shell: &Shell, app: &str) -> Result<Window> {
-    let (_, lines) = shell.capture(PLACED)?;
+    let lines = shell.capture(PLACED)?;
     lines
         .iter()
         .filter_map(|l| placement(l, app))
@@ -237,11 +237,11 @@ pub(super) fn placement(line: &str, app: &str) -> Option<Window> {
     ))
 }
 
-/// What `units` last said but the pointer's moves, for a failure: the VM's
+/// What `units` (as the journal names them) last said but the pointer's moves, for a failure: the VM's
 /// journal is gone with the VM.
 pub(super) fn last_said(shell: &Shell, units: &[&str]) -> Result<Vec<String>> {
-    let units: String = units.iter().map(|u| format!(" -u {u}")).collect();
-    let (_, said) = shell.capture(&format!(
+    let units: String = units.iter().map(|u| format!(" -t {u}")).collect();
+    let said = shell.capture(&format!(
         "journalctl --user -b -o cat{units} | grep -v '^pointer at' | tail -n 30"
     ))?;
     Ok(said)
@@ -255,8 +255,8 @@ pub(super) fn wait_for_configure(shell: &Shell, app: &str, size: (usize, usize))
     let mut last = None;
     let deadline = Instant::now() + DEADLINE;
     while Instant::now() < deadline {
-        let (_, lines) = shell.capture(&format!(
-            "journalctl --user -u {app} -o cat | grep '^configure ' | tail -n 1"
+        let lines = shell.capture(&format!(
+            "journalctl --user -t {app} -o cat | grep '^configure ' | tail -n 1"
         ))?;
         last = lines.into_iter().find(|l| l.starts_with("configure "));
         if last.as_deref() == Some(wanted.as_str()) {
@@ -283,9 +283,7 @@ pub(in crate::vm::smoke) fn wait_for_shell_line(
     let mut lines = Vec::new();
     let deadline = Instant::now() + SCREEN_TIMEOUT;
     loop {
-        let new = shell
-            .capture(&format!("{SHELL_SAID} -q --cursor-file={SEEN}"))?
-            .1;
+        let new = shell.capture(&format!("{SHELL_SAID} -q --cursor-file={SEEN}"))?;
         if let Some(line) = new.iter().find(|l| wanted(l)) {
             return Ok(line.clone());
         }
@@ -300,7 +298,7 @@ pub(in crate::vm::smoke) fn wait_for_shell_line(
 
 /// The apps of the shell's last `dock:` line.
 pub(super) fn last_dock(shell: &Shell) -> Result<Vec<String>> {
-    let (_, lines) = shell.capture(&format!("{SHELL_SAID} | grep '^dock: ' | tail -n 1"))?;
+    let lines = shell.capture(&format!("{SHELL_SAID} | grep '^dock: ' | tail -n 1"))?;
     let line = lines
         .iter()
         .rev()
@@ -334,11 +332,11 @@ pub(super) fn wait_for_dock(
 /// on the screen, the click is beside it and closes it. Counted, so an earlier one's
 /// "appeared" never stands in for it.
 pub(in crate::vm::smoke) fn wait_for_control_center_grown(shell: &Shell, nth: usize) -> Result<()> {
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "for i in $(seq 300); do journalctl --user -b -u beize-compositor.service -o cat \
          | awk -v n={nth} '/^animation: control center appears$/ {{ c++ }} \
          c == n && /^animation: control center appeared$/ {{ print \"BEIZE-GROWN\"; exit }}' \
-         | grep -q BEIZE-GROWN && echo BEIZE-GROWN && break; sleep 0.2; done"
+         | grep -q BEIZE-GROWN && echo BEIZE-GROWN && break; sleep 0.2; [ $i -lt 300 ]; done"
     ))?;
     ensure!(
         lines.iter().any(|l| l == "BEIZE-GROWN"),
@@ -349,14 +347,14 @@ pub(in crate::vm::smoke) fn wait_for_control_center_grown(shell: &Shell, nth: us
 
 pub(in crate::vm::smoke) fn wait_for_compositor_line(shell: &Shell, line: &str) -> Result<String> {
     wait_until_said(shell, COMPOSITOR, &format!("-x -- {}", quoted(line)), 1)?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "journalctl --user -b -u beize-compositor.service -o cat | grep -x '{line}' \
          | sed 's/^/BEIZE-SAID /' | tail -n 1"
     ))?;
     if let Some(said) = lines.iter().find_map(|l| l.strip_prefix("BEIZE-SAID ")) {
         return Ok(said.to_owned());
     }
-    let (_, last) = shell.capture(
+    let last = shell.capture(
         "journalctl --user -b -u beize-compositor.service -u beize-shell.service \
          -o short-monotonic | grep -v ': pointer at ' | tail -n 30",
     )?;

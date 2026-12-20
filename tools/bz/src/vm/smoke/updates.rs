@@ -68,7 +68,7 @@ pub(super) fn update(
     )?;
     // The boot loader is updated at the end of the boot (beize-boot-update):
     // the signed one from /usr over both copies of the older one.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "systemctl is-system-running --wait; \
          journalctl -b -o cat -u beize-boot-update.service",
     )?;
@@ -93,19 +93,19 @@ pub(super) fn update(
     );
     for (what, dir, says) in &refused {
         let server = Server::start(dir)?;
-        let (status, lines) = shell.capture(&format!("beize-update install {}", server.url()))?;
+        let (status, lines) = shell.attempt(&format!("beize-update install {}", server.url()))?;
         ensure!(
             status != 0 && lines.iter().any(|l| l.contains(says)),
             "beize-update did not refuse {what} (exit status {status}): {lines:?}"
         );
     }
-    let (_, lines) = shell.capture("ls /boot/EFI/Linux")?;
+    let lines = shell.capture("ls /boot/EFI/Linux")?;
     ensure!(
         !lines.iter().any(|l| l.contains(&version)),
         "a refused release was written: {lines:?}"
     );
     // Nor is a copy of one kept (a changed file is refused while copying).
-    let (_, lines) = shell.capture("ls -A /var/lib/beize-update /var/cache/beize-update")?;
+    let lines = shell.capture("ls -A /var/lib/beize-update /var/cache/beize-update")?;
     ensure!(
         !lines
             .iter()
@@ -124,7 +124,7 @@ pub(super) fn update(
     // An installation older than a system user of /usr: the update's first
     // start creates it (sysusers, ConditionNeedsUpdate=/etc). On 0.5.137 the
     // brightness and Wi-Fi services found no user and refused to start.
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "sed -i '/^{NEW_USER}:/d' /etc/passwd /etc/group /etc/shadow /etc/gshadow; \
          getent passwd {NEW_USER} || echo gone"
     ))?;
@@ -135,7 +135,7 @@ pub(super) fn update(
 
     let server = Server::start(good)?;
     let started = Instant::now();
-    let (status, lines) = shell.capture(&format!("beize-update install {}", server.url()))?;
+    let (status, lines) = shell.attempt(&format!("beize-update install {}", server.url()))?;
     let install_s = started.elapsed().as_secs_f64();
     ensure!(
         status == 0
@@ -146,7 +146,7 @@ pub(super) fn update(
     );
     drop(server);
     // systemd-sysupdate warned of nothing and wrote its install database.
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "echo \"warnings=$(journalctl -b -p warning -o cat -t systemd-sysupdate | wc -l) \
          installdb=$(ls /var/lib/systemd/sysupdate/installdb | wc -l)\"",
     )?;
@@ -188,7 +188,7 @@ pub(super) fn update(
     // does not count as successful, and nothing of it is kept.
     let credentials = [&DEBUG_CONSOLE_CREDENTIALS[..], &[FAILING_NTP_CREDENTIAL]].concat();
     let shell = Shell::boot(&machine, &Answers::none(), &credentials, false)?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "echo \"state=$(systemctl is-system-running --wait) \
          ntp=$(systemctl show -P SubState ntpd-rs.service) \
          health=$(systemctl is-active beize-boot-health.service) \
@@ -210,7 +210,7 @@ pub(super) fn update(
          (expected {expected}): {lines:?}"
     );
     // And nothing replaces the last good version from such a start.
-    let (status, lines) = shell.capture("beize-update install http://127.0.0.1:1/none")?;
+    let (status, lines) = shell.attempt("beize-update install http://127.0.0.1:1/none")?;
     ensure!(
         status != 0 && lines.iter().any(|l| l.contains("not been marked good")),
         "an update from a start not marked good was not refused (exit status {status}): {lines:?}"
@@ -247,7 +247,7 @@ pub(super) fn update(
         &DEBUG_CONSOLE_CREDENTIALS,
         false,
     )?;
-    let (status, lines) = shell.capture(&format!(
+    let (status, lines) = shell.attempt(&format!(
         "mkdir -p /run/stick && mount -o ro /dev/disk/by-label/{STICK_LABEL} /run/stick \
          && beize-update install /run/stick/beize-{next}"
     ))?;
@@ -306,11 +306,11 @@ pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Pa
         &DEBUG_CONSOLE_CREDENTIALS,
         false,
     )?;
-    let (_, lines) = shell.capture(&format!(
+    let lines = shell.capture(&format!(
         "beize-update install {} >/dev/null 2>&1 & \
          for i in $(seq 1200); do cat /proc/[0-9]*/comm 2>/dev/null \
          | grep -qE '^systemd-(import|pull)' && {{ echo BEIZE-WRITING; break; }}; \
-         sleep 0.02; done",
+         sleep 0.02; [ $i -lt 1200 ]; done",
         server.url()
     ))?;
     ensure!(
@@ -337,7 +337,7 @@ pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Pa
         &DEBUG_CONSOLE_CREDENTIALS,
         false,
     )?;
-    let (_, lines) = shell.capture(
+    let lines = shell.capture(
         "echo \"BEIZE-AFTER-LOSS $(systemctl show -P ActiveState beize-update-cleanup.service) \
          $(systemctl show -P Result systemd-repart.service) \
          $(test -e /var/lib/beize-update/writing && echo marked || echo unmarked)\"",
@@ -454,7 +454,7 @@ pub(super) fn broken_update(
         false,
     )?;
     let server = Server::start(&broken)?;
-    let (status, lines) = shell.capture(&format!("beize-update install {}", server.url()))?;
+    let (status, lines) = shell.attempt(&format!("beize-update install {}", server.url()))?;
     ensure!(
         status != 0 && lines.iter().any(|l| l.contains("no tries left")),
         "installing the version that used up its tries was not refused \
@@ -549,7 +549,7 @@ pub(super) fn test_release(
 fn install_update(machine: &Machine, dir: &Path, version: &str) -> Result<()> {
     let shell = Shell::boot(machine, &Answers::none(), &DEBUG_CONSOLE_CREDENTIALS, false)?;
     let server = Server::start(dir)?;
-    let (status, lines) = shell.capture(&format!("beize-update install {}", server.url()))?;
+    let (status, lines) = shell.attempt(&format!("beize-update install {}", server.url()))?;
     ensure!(
         status == 0
             && lines
