@@ -24,6 +24,19 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
+0. **Überblick** (Besitzer 20.12., eigener Chat gleich nach der Abnahme des Testsystems): einmal das Ganze
+   ansehen statt einzelner Fehler. Nur lesen und messen, nichts umbauen. Ergebnis, zusammen höchstens
+   drei Seiten: eine Karte (Teile, Techniken, Sprachen, was doppelt oder angehängt ist), ein fester Weg
+   für neue Funktionen von der Idee bis zur Hardware, und höchstens drei Umbauten mit Zielzahl, Risiko
+   und Rückweg; die gibt der Besitzer frei. Zu beantworten:
+   - **Tests:** Fenster, Menüs und Animationen im Programm selbst prüfen, mit künstlicher Uhr, statt in
+     der VM in echter Zeit? Eine feste Schnittstelle (was liegt wo, auch für Screenreader) statt
+     Logtexten? Was bleibt der VM, was misst echte Hardware von allein?
+   - **Gestaltung:** Warum greifen die Regeln nicht? Der Greeter wurde nach Funktion gebaut, die
+     Gestaltung auf Phase D verschoben; der Besitzer findet ihn hässlich. Vorschlag: Sichtbares wird
+     gestaltet, wenn es gebaut wird: Vorbild, Entwurf als Bild, Freigabe, erst dann Code; am Ende
+     Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
+   - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
    1. Architektur 5 mit dem Besitzer klären: das Passwort erreicht kein PAM-Sitzungsmodul
       (Schlüsselbund für Brave, 1Password).
@@ -46,7 +59,7 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
    unabhängige Prüfung (Code und Oberfläche getrennt) und ein schlankeres Image (Größe je Paket).
 3. **Große Schlussprüfung** (Besitzer 19.12.), erst wenn 1 und 2 stehen: Bericht an ihn (was ist messbar
    besser, welche Nachteile), dann Agenten über ganz Beize: Dokumente und ADRs gegen den Code,
-   Architektur, Leistung, ob Ursachen behoben oder verdeckt sind, ob zu viel Eigenes da ist.
+   Architektur gegen die Karte aus 0, Leistung, ob Ursachen behoben oder verdeckt sind, ob zu viel Eigenes da ist.
 4. **Apps installieren** (C3): vorher Optionen mit Abwägung, dann ADR. Kein Store-UI, sondern ein
    verlässliches System: saubere Deinstallation, überwachte Updates, erkannte Lücken. **Nur offizielle
    Quellen der Hersteller.** Seine Apps: Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher,
