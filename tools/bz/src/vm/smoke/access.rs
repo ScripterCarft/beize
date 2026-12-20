@@ -511,7 +511,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
     // sleep and __libc_start_call_main in glibc are in no dynamic symbol
     // table; only MiniDebugInfo names them.
     let lines = shell.capture(
-        "/usr/bin/sleep 600 & p=$!; /usr/bin/sleep 1; kill -SEGV $p; wait $p || true; \
+        "p=$(/usr/bin/sleep 600 > /dev/null & echo $!); /usr/bin/sleep 1; kill -SEGV $p; \
          for i in {1..40}; do coredumpctl info --no-pager $p > /tmp/crash 2>&1 && break; \
          /usr/bin/sleep 0.25; [ $i -lt 40 ]; done; cat /tmp/crash",
     )?;

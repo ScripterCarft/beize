@@ -245,6 +245,11 @@ impl Shell {
              `-p SyslogIdentifier=NAME` and read it with `-t NAME`: {command}"
         );
         ensure!(
+            !leaves_a_job(command),
+            "bash tells of a job's end in the middle of whatever comes next; start it as \
+             `p=$(PROGRAM > /dev/null & echo $!)`: {command}"
+        );
+        ensure!(
             !waits_in_vain_unsaid(command),
             "a loop that waits goes on as if nothing were wrong when its time is up; end it \
              with `sleep 0.2; [ $i -lt N ]; done` (in `sh -c`: `|| echo {IN_VAIN}`): {command}"
@@ -465,6 +470,14 @@ fn loses_last_words(command: &str) -> bool {
     unnamed || by_unit
 }
 
+/// Whether `command` makes a program a job of the console's shell: bash says
+/// "[1]+  Done ..." once it ends, also into the echo of the next command,
+/// which then passes for output (20.12., 1 of 10 gates). Started in a
+/// command substitution, it is no job of that shell.
+fn leaves_a_job(command: &str) -> bool {
+    command.contains("=$!")
+}
+
 /// Takes the steps that failed out of the lines a command printed, as words
 /// for the report.
 fn failed_steps(lines: Vec<String>) -> (Vec<String>, Vec<String>) {
@@ -544,6 +557,12 @@ mod tests {
             "journalctl --user -b -u beize-shell.service -o cat | grep -c y"
         ));
         assert!(!loses_last_words("journalctl -b -u beize-smoke-ap -o cat"));
+    }
+
+    #[test]
+    fn a_background_program_is_no_job_of_the_console() {
+        assert!(leaves_a_job("sleep 9 & p=$!; kill $p"));
+        assert!(!leaves_a_job("p=$(sleep 9 > /dev/null & echo $!); kill $p"));
     }
 
     #[test]

@@ -1158,9 +1158,11 @@ fn crash_while_the_greeter_prepares(shell: &Shell, qmp: &Path) -> Result<()> {
 /// gets the new session only once it has ended – never a second one beside
 /// it (Logik A9: the stopping unit was not listed, the sign-in started
 /// another session at once). A process in the session's unit that ignores
-/// SIGTERM for some seconds holds the unit stopping.
+/// SIGTERM holds the unit stopping until the sign-in is seen to wait: held
+/// for a time instead, a slow computer had it ended before (20.12., 10 s).
 fn restart_while_a_session_stops(shell: &Shell, qmp: &Path) -> Result<()> {
-    const HELD: u32 = 10;
+    const HELD: &str = "/run/beize-test-held";
+    const RELEASED: &str = "/run/beize-test-released";
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
     let lines = shell.capture(&format!(
@@ -1169,7 +1171,9 @@ fn restart_while_a_session_stops(shell: &Shell, qmp: &Path) -> Result<()> {
          'beize-session-{SMOKE_USER}-*.service' | awk '{{print $1}}'); echo BEIZE-UNIT $u; \
          run0 systemd-run --quiet --expand-environment=no --unit=beize-test-slow \
          -E C=/sys/fs/cgroup$(systemctl show -P ControlGroup $u) \
-         sh -c 'echo $$ > $C/cgroup.procs || exit 1; trap \"\" TERM; sleep {HELD}'; sleep 0.3; \
+         sh -c 'echo $$ > $C/cgroup.procs || exit 1; trap \"\" TERM; \
+         touch {HELD}; while [ ! -e {RELEASED} ]; do sleep 0.1; done'; \
+         for i in $(seq 100); do [ -e {HELD} ] && break; sleep 0.05; [ $i -lt 100 ]; done; \
          systemd-run --user --quiet --expand-environment=no --unit=beize-test-out -p SyslogIdentifier=beize-test-out \
          sh -c 'echo $$ > /sys/fs/cgroup$(systemctl --user show -P ControlGroup \
          beize-shell.service)/cgroup.procs || exit 1; \
@@ -1201,6 +1205,12 @@ fn restart_while_a_session_stops(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     wait_for_login_status(shell, "the greeter shows")?;
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    // It waits, or wrongly starts a session at once: either way seen below.
+    shell.capture(&format!(
+        "for i in $(seq 300); do journalctl -q -o cat -u beize-login.service \
+         --after-cursor='{since}' | grep -qE 'signs in once|session starts' && break; \
+         sleep 0.2; [ $i -lt 300 ]; done; run0 touch {RELEASED}"
+    ))?;
     wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))
         .context("signed in again while the session before stopped")?;
     let lines = shell.capture(&format!(

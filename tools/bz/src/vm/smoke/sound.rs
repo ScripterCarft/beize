@@ -424,7 +424,8 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     // It plays: silence from libpulse, in the format of a browser, until the
     // card's DMA runs; meanwhile PipeWire's audio thread is real time.
     let lines = shell.capture(&format!(
-        "{PACAT} --raw --format=s16le --rate=48000 --channels=2 < /dev/zero & a=$!; \
+        "a=$({PACAT} --raw --format=s16le --rate=48000 --channels=2 < /dev/zero > /dev/null & \
+         echo $!); \
          for i in $(seq 300); do grep -qs RUNNING /proc/asound/card*/pcm*p/sub0/status && break; \
          sleep 0.2; [ $i -lt 300 ]; done; grep -hs ^state /proc/asound/card*/pcm*p/sub0/status; \
          p=$(systemctl --user show -P MainPID pipewire.service); \
