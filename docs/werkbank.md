@@ -47,6 +47,8 @@ ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
 #   Gegenprobe: baut den Fehler in einem Overlay ein und verlangt Rot mit TEXT; mehrere zugleich gehen
 #   Quellen werden beim Start kopiert, Bearbeiten daneben stört nicht. Baut `./bz` daneben neu, sagt sie
 #   "PROVES NOTHING" und gilt nicht. Ihr eigener Test: ci/counter-check-test.sh (15 s)
+ci/self-check.sh                          # das Testsystem prüft sich selbst: acht eingebaute Fehler, alle müssen gefunden werden (~4 min)
+#   --only TEXT nur einer · --fits nur, ob sie noch zum Code passen (in `bz check`)
 ./bz smoke --only gallery                 # jeder Zustand hell/dunkel als PNG, je Bildschirm: build/gallery/{hd,1440p,4k}/ (~5 min)
 #   (Beleg für den Design-Gutachter; nicht im Gate)
 ./bz smoke --only control-center          # nur das Kontrollzentrum hell/dunkel (1440p), in build/gallery/control-center/: zum Ansehen einer Änderung, ~2 min
@@ -96,11 +98,35 @@ ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
   kommt nie auf `main`.
 - **CI** (`.github/workflows/ci.yml`): Buildroot-Image in GHCR; `./bz check` je Push; auf `main`
   `ci/system.sh` mit KVM: jeder Push `SMOKE=quick`, Basis und Desktop auf je einem Runner;
-  nachts/manuell voll, die Szenarien auf vier Runner verteilt (`bz smoke --share 2/4`);
+  nachts/manuell voll, die Szenarien auf vier Runner verteilt (`bz smoke --share 2/4`), dazu die
+  Selbstprüfung und die Galerie auf je einem;
   wöchentlich voll von null, mit verify und Fuzzing. Jede Nacht `bz cve` als eigener Job („Known
   vulnerabilities“: NVD + RustSec; rot = aktualisieren oder bewerten, nicht kaputt).
   Nur-Doku-Pushes bauen nichts. Release nur von einem Commit mit grünem vollem Lauf. Runner
   4 vCPU/16 GB.
+
+## Ein Szenario schreiben
+
+Muster zum Abschreiben: `key_while_menu_fades` (`desktop/animations.rs`) und `greyed_network`
+(`sound.rs`). Regeln mit **(baut nicht)** oder **(Test)** hält das Testsystem selbst ein.
+
+1. **Tun und warten ist eins:** `until_shell_says`, `until_compositor_says`, `until_session_says`. Liegt
+   etwas dazwischen: `shell_mark`/`compositor_mark`, danach `again()`. Nie „zum dritten Mal“ **(baut nicht)**.
+2. **Klicken nach Namen** (`controls.rs`): `control`, `slider`, `rows`, `menu`, `shell_menu`, `tile`,
+   `open_control_center`. Fehlt ein Name, sagt ihn das Programm; gerechnet wird nicht. Noch offen:
+   Leistenmenüs (nach Platz) und Fensterknöpfe.
+3. **Keine Pause ohne Grund** **(Test)**: `pause.rs` hat je Grund eine. Fenster enden mit dem Test, nicht
+   nach Sekunden **(Test)**.
+4. **Tippen:** `keys` nimmt nur, was der Kernel puffert (zehn Tasten), sonst Fehler; Längeres mit `type_text`.
+5. **Befehle im Gast:** `capture` wird rot, wenn ein Schritt scheitert. Darf er das, steht es da
+   (`|| true`), oder `attempt` gibt den Status zurück. Nicht gesehen wird ein Schritt vor `&&` oder einer
+   Pipe. Eigene Programme mit `-p SyslogIdentifier=NAME` starten. Warteschleifen enden mit
+   `sleep 0.2; [ $i -lt N ]; done` (wird geprüft).
+6. **Die Voraussetzung beweisen:** Prüft ein Test etwas „während“ oder „trotz“, zeigt er, dass es so war.
+7. **Gegenprobe**, sonst zählt die Prüfung nicht. Das Szenario dazu: den Text der Prüfung unter
+   `tools/bz/src/vm/smoke` suchen, dann in `desktop/mod.rs`, welcher Teil ihre Funktion ruft. Den Fehler
+   dort einbauen, wo die Prüfung hinsieht.
+8. **Neue Art von Falle:** ein Fehler mehr in `ci/self-check.sh`.
 
 ## Bekannte Fallstricke
 

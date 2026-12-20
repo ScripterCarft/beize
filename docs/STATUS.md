@@ -31,7 +31,9 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
    und Rückweg; die gibt der Besitzer frei. Zu beantworten:
    - **Tests:** Fenster, Menüs und Animationen im Programm selbst prüfen, mit künstlicher Uhr, statt in
      der VM in echter Zeit? Eine feste Schnittstelle (was liegt wo, auch für Screenreader) statt
-     Logtexten? Was bleibt der VM, was misst echte Hardware von allein?
+     Logtexten? Was bleibt der VM, was misst echte Hardware von allein? Am 19.12. verworfen ist nur, den
+     Weg auf den Bildschirm ohne VM zu prüfen (`docs/werkbank.md`); ob das auch für Logik und Uhr gilt,
+     ist offen und wird gemessen, nicht vermutet.
    - **Gestaltung:** Warum greifen die Regeln nicht? Der Greeter wurde nach Funktion gebaut, die
      Gestaltung auf Phase D verschoben; der Besitzer findet ihn hässlich. Vorschlag: Sichtbares wird
      gestaltet, wenn es gebaut wird: Vorbild, Entwurf als Bild, Freigabe, erst dann Code; am Ende

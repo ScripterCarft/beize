@@ -190,11 +190,12 @@ jobs:
       fail-fast: false
       matrix:
         # The base and the desktop beside each other; by night and by hand
-        # the desktop's scenarios on four runners. The weekly run builds
+        # the desktop's scenarios on four runners, the test system tested
+        # itself and the gallery on one each. The weekly run builds
         # from scratch, for hours: not on each of four.
         part: >-
           ${{ fromJSON((github.event.schedule == '17 3 * * *' || github.event_name == 'workflow_dispatch')
-          && '["base", "1/4", "2/4", "3/4", "4/4"]' || '["base", "desktop"]') }}
+          && '["base", "1/4", "2/4", "3/4", "4/4", "self", "pictures"]' || '["base", "desktop"]') }}
     env:
       # One of the parts with the desktop keeps the build state for the next
       # run: it has the base's packages too.
@@ -275,6 +276,11 @@ jobs:
       # runs the build verifies new sources itself.
       - run: ci/system.sh
         env:
+          # ci/counter-check.sh asks git for the sources; the checkout is
+          # another user's.
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: safe.directory
+          GIT_CONFIG_VALUE_0: "*"
           PART: ${{ matrix.part }}
           VERIFY_SOURCES: ${{ matrix.part == 'base' && (env.WEEKLY == 'true' || github.event_name == 'workflow_dispatch') }}
           SMOKE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'quick' }}

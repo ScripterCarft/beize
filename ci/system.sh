@@ -11,7 +11,9 @@
 #
 # PART says which part of it this computer does, so several share the work:
 # base, desktop, or a share of the desktop's scenarios (2/4, `bz smoke
-# --share`); all, as by hand, is everything.
+# --share`); all, as by hand, is everything. Two parts only the night has:
+# self, the test system tested itself (ci/self-check.sh), and pictures, the
+# gallery, which is red if it does not get to a state it shows.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,7 +23,9 @@ case $SMOKE:$PART in
     quick:all | quick:base | quick:desktop) smoke=(--quick) ;;
     full:all | full:base | full:desktop) smoke=() ;;
     full:[0-9]*/[0-9]*) smoke=(--share "$PART") ;;
-    *) echo "SMOKE must be quick or full, PART all, base, desktop or, in full, a share like 2/4; not $SMOKE and $PART" >&2; exit 1 ;;
+    full:pictures) smoke=(--only gallery --only control-center) ;;
+    full:self) smoke=() ;;
+    *) echo "SMOKE must be quick or full, PART all, base, desktop or, in full, self, pictures or a share like 2/4; not $SMOKE and $PART" >&2; exit 1 ;;
 esac
 
 # What the build runs on (build jobs and test VMs follow from it).
@@ -48,6 +52,10 @@ fi
 if [ "$PART" != base ]; then
     ./bz build --locked --variant desktop
     df -h .
-    ./bz smoke "${smoke[@]}" --variant desktop
+    if [ "$PART" = self ]; then
+        ci/self-check.sh
+    else
+        ./bz smoke "${smoke[@]}" --variant desktop
+    fi
 fi
 df -h .

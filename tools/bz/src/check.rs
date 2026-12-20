@@ -60,6 +60,10 @@ pub fn check() -> Result<()> {
         util::step(title);
         util::run(Command::new("cargo").args(args))?;
     }
+    // The night puts them in (`ci/self-check.sh`); that code moved away
+    // beneath one is known now, not then.
+    util::step("Faults of the self-check");
+    util::run(Command::new("ci/self-check.sh").arg("--fits"))?;
     Ok(())
 }
 
