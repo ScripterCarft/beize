@@ -77,6 +77,7 @@ mod picture;
 mod reshape;
 mod window;
 
+mod cover;
 pub use dialog::{centre, fades, grows, is_dialog, mark_dialog, mark_fades, mark_grows};
 #[cfg(test)]
 use minimize::genie_unseen;
@@ -151,6 +152,9 @@ pub struct Animations {
     reshapes: Vec<Reshape>,
     /// The snap preview fading in.
     preview: Motion,
+    /// The greeter's cover, and the desktop's panels landing (`cover`).
+    cover: Option<cover::Cover>,
+    arrival: Option<cover::Arrival>,
 }
 
 /// A window snapped or maximized, or back: asked for its new size, then,
@@ -315,6 +319,8 @@ impl Animations {
             genies: Vec::new(),
             reshapes: Vec::new(),
             preview: Motion::new(1.0, UNSEEN),
+            cover: None,
+            arrival: None,
         }
     }
 
@@ -357,6 +363,7 @@ impl Animations {
             closing.started = true;
             closing.shown.to(0.0, longer(closing.spring), from);
         }
+        self.start_cover(from);
         let genie = self.spring(GENIE);
         for g in &mut self.genies {
             g.placed = false;
@@ -631,17 +638,19 @@ impl Animations {
             }
             !done
         });
+        let arrived = self.end_cover(at);
         let after = self.opening.len()
             + self.closing.len()
             + self.dialogs.len()
             + self.dialogs_closing.len()
             + self.genies.len()
             + self.reshapes.len();
-        after < before
+        after < before || arrived
     }
 
     /// Without a screen nothing shows them: all end at once (ADR 0032 §3).
     pub fn finish(&mut self) {
+        self.finish_cover();
         for o in self.opening.drain(..) {
             info!("animation: {} opened", o.app);
         }
@@ -679,6 +688,7 @@ impl Animations {
             || !self.genies.is_empty()
             || self.reshapes.iter().any(Reshape::moving)
             || self.preview.moving()
+            || self.cover_moves()
     }
 
     /// The snap preview shows anew at `now`: it fades in.

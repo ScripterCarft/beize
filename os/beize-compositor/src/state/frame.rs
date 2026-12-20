@@ -303,6 +303,10 @@ impl State {
         // What the windows' pictures drew: shown with them (`animation`).
         let mut offscreen = RenderElementStates::default();
         let veil = self.opening.veil(shown_at);
+        let (nearer, covered) = self.animations.background(shown_at);
+        if veil == Veil::None {
+            self.standing = None;
+        }
         let shade = match (veil, self.idle.black(shown_at)) {
             (Veil::None, Some(black)) if black > 0.0 => Veil::Fading(black),
             _ => veil,
@@ -317,12 +321,13 @@ impl State {
                 self.veil_alpha = alpha;
                 self.veil_commit.increment();
             }
-            elements.push(scene::veil_over(
-                &self.veil_id,
-                self.veil_commit,
-                screen,
-                alpha,
-            ));
+            elements.push(match &self.standing {
+                // From the picture that stood before this session's.
+                Some(picture) if veil != Veil::None => {
+                    Element::Wallpaper(scene::standing(picture, alpha, screen, scale))
+                }
+                _ => scene::veil_over(&self.veil_id, self.veil_commit, screen, alpha),
+            });
         }
         if !on_plane && let Some((buffer, hotspot)) = self.cursor.drawn(began) {
             let location = (at - Point::from(hotspot)).to_f64();
@@ -419,8 +424,9 @@ impl State {
         );
         let lower = scene::lend(source, false, shown, &mut elements);
         if let Some(backdrop) = &self.backdrop {
-            elements.push(Element::Wallpaper(backdrop.scrim()));
-            elements.push(Element::Wallpaper(backdrop.wallpaper()));
+            let dark = backdrop.shade(covered);
+            elements.push(Element::Wallpaper(dark.unwrap_or_else(|| backdrop.scrim())));
+            elements.push(Element::Wallpaper(backdrop.wallpaper(nearer)));
         }
         let scene_done: Duration = self.clock.now().into();
         // An app's glass goes with the frame that no longer shows it.

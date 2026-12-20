@@ -70,6 +70,12 @@ Inter, wie bisher; Terminal JetBrains Mono.
   (Fenstertitel, Dialogtitel, Name der aktiven App, Titel im Kontrollzentrum). 540 und 700
   entfallen.
 - Keine Größe aus einem Faktor: das Kontrollzentrum nutzt dieselben 15 und 13.
+- **Ausnahme: Uhr und Datum der Anmeldung** (und der Sperre) sind Bild, nicht Text: Uhr 13,6 % der
+  Höhe, Datum 18,4 % der Uhr, beide auf dem Raster von 4, Gewicht 600, enger gesetzt. Sie sind
+  **immer weiß**, auch auf dem hellen Hintergrund (Besitzer, 20.12.); lesbar macht sie eine
+  Abdunklung, die oben und unten am stärksten ist. Sie liegt unter dem Glas (`backdrop.rs`).
+- Was frei auf dem Hintergrund liegt und bedient wird (Passwortfeld, Ausschalter), ist eine Kapsel
+  oder ein Kreis auf dichtem Glas.
 
 ### 5. Farben nach Bedeutung
 

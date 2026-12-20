@@ -219,6 +219,38 @@ fn scrim_alpha(y: i32, height: i32) -> f32 {
     SCRIM_TOP * (1.0 - t * t * (3.0 - 2.0 * t))
 }
 
+/// The shade over the greeter's background, in the scrim's place: how far
+/// down, how much black; strongest where its white text lies (the owner,
+/// 20.12.: the clock white on the light background too), below its glass,
+/// which stays light. Half of it in the dark appearance.
+const SHADE: [(f32, f32); 6] = [
+    (0.0, 0.42),
+    (0.24, 0.36),
+    (0.44, 0.08),
+    (0.64, 0.08),
+    (0.88, 0.40),
+    (1.0, 0.42),
+];
+/// Its column's pixels, stretched over the screen's height.
+const SHADE_ROWS: i32 = 256;
+
+/// The shade's opacity in row `y` of `height`.
+fn shade_alpha(y: i32, height: i32, appearance: Appearance) -> f32 {
+    let t = (y as f32 + 0.5) / height.max(1) as f32;
+    let much = match appearance {
+        Appearance::Light => 1.0,
+        Appearance::Dark => 0.5,
+    };
+    SHADE
+        .windows(2)
+        .find(|pair| t <= pair[1].0)
+        .map_or(SHADE[5].1, |pair| {
+            let ((from, above), (to, below)) = (pair[0], pair[1]);
+            above + (below - above) * (t - from) / (to - from)
+        })
+        * much
+}
+
 fn decoded(encoded: f32) -> f32 {
     if encoded <= 0.04045 {
         encoded / 12.92
@@ -246,6 +278,8 @@ pub struct Backdrop {
     scrim: TextureBuffer<VkTexture>,
     /// The scrim's height in pixels.
     scrim_height: i32,
+    /// The greeter's shade, in the greeter only.
+    shade: Option<TextureBuffer<VkTexture>>,
     /// The glass below the menu bar over a fullscreen window (`plate`)
     /// until `LiveGlass` first gives it what lies behind: drawn again when
     /// its place changes.
@@ -271,7 +305,10 @@ impl Backdrop {
         let strip_height = crate::scale::pixels(BAR_STRIP, scale);
         let strip = Rectangle::from_size((buffer.w, strip_height.min(buffer.h)).into());
         let measuring = Some(renderer.copy_texture(&wallpaper, strip, Fourcc::Abgr8888)?);
-        let scrim = scrim(renderer, scrim_height)?;
+        let scrim = column(renderer, scrim_height, scrim_alpha)?;
+        let shade = crate::login::greeter()
+            .then(|| column(renderer, SHADE_ROWS, |y, h| shade_alpha(y, h, appearance)))
+            .transpose()?;
         // Opaque: nothing below it is drawn.
         let opaque = Some(vec![Rectangle::from_size(buffer)]);
         let picture = wallpaper.clone();
@@ -289,6 +326,7 @@ impl Backdrop {
             measuring,
             scrim,
             scrim_height,
+            shade,
             plate: (Id::new(), CommitCounter::default(), None),
             generation,
         })
@@ -408,15 +446,21 @@ impl Backdrop {
         false
     }
 
-    /// The background, behind everything: its every pixel on one of the
-    /// screen's, as large as the screen in points.
-    pub fn wallpaper(&self) -> TextureRenderElement<VkTexture> {
+    /// The background, behind everything, as large as the screen in points:
+    /// its every pixel on one of the screen's, or `nearer` than that, about
+    /// its centre (`Animations::background`).
+    pub fn wallpaper(&self, nearer: f64) -> TextureRenderElement<VkTexture> {
         let whole = (f64::from(self.size.w), f64::from(self.size.h));
+        // What is cut off at each end.
+        let part = |length: f64| length * (1.0 - 1.0 / nearer) / 2.0;
         TextureRenderElement::from_texture_buffer(
             Point::from((0.0, 0.0)),
             &self.wallpaper,
             None,
-            Some(Rectangle::from_size(whole.into())),
+            Some(Rectangle::new(
+                (part(whole.0), part(whole.1)).into(),
+                (whole.0 / nearer, whole.1 / nearer).into(),
+            )),
             Some(self.logical),
             Kind::Unspecified,
         )
@@ -436,6 +480,19 @@ impl Backdrop {
             Some((self.logical.w, SCRIM_HEIGHT).into()),
             Kind::Unspecified,
         )
+    }
+
+    /// The greeter's shade at `alpha`, over all of the background; none in
+    /// a desktop.
+    pub fn shade(&self, alpha: f32) -> Option<TextureRenderElement<VkTexture>> {
+        Some(TextureRenderElement::from_texture_buffer(
+            Point::from((0.0, 0.0)),
+            self.shade.as_ref()?,
+            Some(alpha),
+            Some(Rectangle::from_size((1.0, f64::from(SHADE_ROWS)).into())),
+            Some(self.logical),
+            Kind::Unspecified,
+        ))
     }
 
     /// The glass below `surface`, a panel or a popup of one at `at`, if it
@@ -668,13 +725,17 @@ fn say_tone(luminance: f64, tone: Tone) {
     tracing::info!("background behind the menu bar: luminance {luminance:.3}, {tone:?}");
 }
 
-/// The scrim: one column `height` pixels high, stretched across the
-/// screen; black, premultiplied.
-fn scrim(renderer: &mut VkRenderer, height: i32) -> Result<TextureBuffer<VkTexture>> {
+/// One column `height` pixels high, stretched across the screen (the scrim,
+/// the shade): black of the opacity `alpha` gives its rows, premultiplied.
+fn column(
+    renderer: &mut VkRenderer,
+    height: i32,
+    alpha: impl Fn(i32, i32) -> f32,
+) -> Result<TextureBuffer<VkTexture>> {
     let height = height.max(1);
     let mut data = Vec::with_capacity(height as usize * 4);
     for y in 0..height {
-        data.extend_from_slice(&[0, 0, 0, (scrim_alpha(y, height) * 255.0).round() as u8]);
+        data.extend_from_slice(&[0, 0, 0, (alpha(y, height) * 255.0).round() as u8]);
     }
     let texture = renderer.import_memory(&data, Fourcc::Abgr8888, (1, height).into(), false)?;
     Ok(TextureBuffer::from_texture(

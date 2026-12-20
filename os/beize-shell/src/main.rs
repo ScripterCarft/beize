@@ -38,7 +38,6 @@ mod control_center;
 mod dock;
 mod media;
 mod menus;
-mod network;
 mod shell;
 mod sound;
 mod switcher;
@@ -49,6 +48,7 @@ use std::os::fd::BorrowedFd;
 use std::process::ExitCode;
 
 use beize_systemd::login::{self, Power};
+use beize_systemd::network;
 use beize_ui::dialog::{self, Dialog};
 use beize_ui::draw::Cap;
 use beize_ui::input::{Button, KeyState, Pointer};

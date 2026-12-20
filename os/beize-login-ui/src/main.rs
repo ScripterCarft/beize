@@ -1,79 +1,62 @@
 //! `beize-login-ui` – Beize's greeter screen (ADR 0036 §1.3), in the
 //! greeter's session in place of the shell: macOS' login window as it
 //! looks since 14 – the date and a large time at the top, the account at
-//! the bottom with its password field, over the desktop's background,
-//! which the compositor draws behind it. A cover over the whole screen
-//! (`App::cover`) with the keyboard.
+//! the bottom, over the desktop's background, which the compositor draws
+//! behind it (`look`). A cover over the whole screen (`App::cover`) with
+//! the keyboard.
 //!
-//! The password goes to `beize-login-auth` over the greeter's socket and
-//! nowhere else (`talk`). Right, the controls go and the background stays:
-//! the desktop shows the same one, and beize-login ends the greeter once
-//! it does. Wrong, the field shakes and empties, as macOS'.
+//! The password field comes when it is wanted: with a click, with Space or
+//! Return, or with the first character, which is already in it. Escape puts
+//! it away. The password goes to `beize-login-auth` over the greeter's
+//! socket and nowhere else (`talk`). Wrong, the field shakes, turns red for
+//! a moment and empties.
 //!
 //! The accounts are the persons' (`beize_login::is_person`'s range);
-//! the first in the list is asked for, Up and Down choose another. Their
-//! pictures and backgrounds come with the store of accounts (ADR 0036
-//! §1.3, step 4 of its build).
+//! the first in the list is asked for, the left and right arrow or a click
+//! choose another. Their pictures and backgrounds come with the store of
+//! accounts (ADR 0036 §1.3, step 4 of its build).
 //!
-//! Restart and Shut Down below, as macOS' login window has them: a click
-//! does it, without asking – nobody is signed in to lose anything. logind
-//! decides (polkit: the active local session may); with someone else
-//! signed in it would ask for a password, which the greeter does not, and
-//! says so.
+//! The power button opens a menu with Restart and Shut Down, done without
+//! asking – nobody is signed in to lose anything. logind decides (polkit:
+//! the active local session may); with someone else signed in it would ask
+//! for a password, which the greeter does not, and says so.
 
 mod accounts;
+mod keyboard;
+mod look;
 mod talk;
 mod time;
 
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 use beize_systemd::login::{self, Power};
-use beize_ui::field::{self, Edit, Field};
+use beize_systemd::network;
+use beize_ui::field::{Edit, Field};
 use beize_ui::input::{Button, Input, KeyState, Keysym, Pointer};
-use beize_ui::{App, Appearance, Color, Family, Rect, Scene, Style, Text, Watch, WindowId};
+use beize_ui::menu::{Entry, Menu, Outcome};
+use beize_ui::{Align, App, Events, Glass, Motion, Popup, Rect, Spring, Watch, WindowId};
 use tracing::{info, warn};
 use zeroize::Zeroizing;
 
 use talk::{Heard, Talk};
 
-/// The look: light ink on the background, as macOS' login window has it
-/// over any picture; the field in the dark appearance's colours.
-const INK: Color = Color::rgb(0xffffff);
-const INK_SECONDARY: Color = Color {
-    r: 0xff,
-    g: 0xff,
-    b: 0xff,
-    a: 0xb8,
-};
-/// The measures, macOS 15's login window at a 1x screen (the owner's
-/// reference, D:\beize-ref): the date 22 semibold 64 below the top, the
-/// time 96 bold beneath it; the field 220 wide, 120 above the bottom, the
-/// name above it, the picture above that.
-const DATE_TOP: f32 = 64.0;
-const DATE_SIZE: f32 = 22.0;
-const TIME_SIZE: f32 = 96.0;
-const FIELD_WIDTH: f32 = 220.0;
-const FIELD_BOTTOM: f32 = 120.0;
-const NAME_SIZE: f32 = 17.0;
-const PICTURE: f32 = 64.0;
-const GAP: f32 = 12.0;
-/// The note below the field: why it did not work.
-const NOTE_SIZE: f32 = 13.0;
-/// How long the field's dots stay dimmed while PAM decides (field::draw).
-const WAITING: u8 = 0x60;
-/// Restart and Shut Down: discs with their symbol, the label beneath,
-/// centred on the bottom, clear of a note of two lines under the field
-/// (the disc's centre `POWER_BOTTOM` above the bottom).
-const POWER_DISC: f32 = 40.0;
-const POWER_SYMBOL: u32 = 20;
-const POWER_APART: f32 = 88.0;
-const POWER_BOTTOM: f32 = 50.0;
-const LABEL_SIZE: f32 = 12.0;
-/// The two, left to right.
+/// The power button's menu.
 const POWER: [(Power, &str, &str); 2] = [
     (Power::Restart, "arrow-clockwise", "Restart"),
     (Power::ShutDown, "power", "Shut Down"),
 ];
+
+/// How the field comes and goes (ADR 0032).
+const OPEN: Spring = Spring::new(0.25, 0.0);
+/// The shake of a wrong password, the authorization dialog's: how fast and
+/// how far in points.
+const SHAKE: Spring = Spring::new(0.15, 0.7);
+const SHAKE_REACH: f64 = 10.0;
+/// How its red goes.
+const CALM: Spring = Spring::new(0.9, 0.0);
+/// Below this an opacity or a size is no longer seen to move.
+const UNSEEN: f64 = 0.002;
 
 #[link(name = "systemd")]
 unsafe extern "C" {
@@ -110,8 +93,24 @@ struct Greeter {
     /// Where the pointer is, and the size drawn last: what a click hits.
     pointer: Option<(f32, f32)>,
     size: (f32, f32),
-    /// The power button pressed, done once released over it.
-    pressed: Option<Power>,
+    /// The glass set last.
+    glass: Option<Glass>,
+    /// The field is wanted, and how far it is there; how red it is and how
+    /// far aside; how far the note is there. On `since`'s clock.
+    asked: bool,
+    open: Motion,
+    wrong: Motion,
+    aside: Motion,
+    noted: Motion,
+    since: Instant,
+    /// The power button's menu, while it shows.
+    menu: Option<(WindowId, Menu)>,
+    redraw_menu: bool,
+    /// The compositor was asked to show the cover.
+    here: bool,
+    keyboard: String,
+    network: network::Watch,
+    online: bool,
 }
 
 fn run() -> Result<(), String> {
@@ -139,15 +138,49 @@ fn run() -> Result<(), String> {
         redraw: false,
         pointer: None,
         size: (0.0, 0.0),
-        pressed: None,
+        glass: None,
+        asked: false,
+        open: Motion::new(0.0, UNSEEN),
+        wrong: Motion::new(0.0, UNSEEN),
+        aside: Motion::new(0.0, 0.25),
+        noted: Motion::new(0.0, UNSEEN),
+        since: Instant::now(),
+        menu: None,
+        redraw_menu: false,
+        here: false,
+        keyboard: keyboard::short(),
+        network: network::Watch::new(),
+        online: false,
     };
     let mut shown = false;
     loop {
-        let watches: Vec<Watch<'_>> = greeter.talk.fd().map(Watch::Read).into_iter().collect();
+        // What is ready is named by its place in the list.
+        let (files, answer) = greeter.network.fds();
+        let talk = greeter.talk.fd();
+        let places = [files.is_some(), answer.is_some(), talk.is_some()];
+        let watches: Vec<Watch<'_>> = [files, answer, talk]
+            .into_iter()
+            .flatten()
+            .map(Watch::Read)
+            .collect();
+        let minute = time::until_next_minute();
+        let wait = greeter.network.timeout().map_or(minute, |t| t.min(minute));
         let mut dispatched = app
-            .dispatch(Some(time::until_next_minute()), &watches)
+            .dispatch(Some(wait), &watches)
             .map_err(|e| e.to_string())?;
-        let talked = !dispatched.ready.is_empty();
+        let is_ready = |which: usize| {
+            let before = places[..which].iter().filter(|there| **there).count();
+            places[which] && dispatched.ready.contains(&before)
+        };
+        let (changed, answered, talked) = (is_ready(0), is_ready(1), is_ready(2));
+        if let Some(status) = greeter.network.changed(changed, answered) {
+            greeter.redraw |= status.connected != greeter.online;
+            greeter.online = status.connected;
+        }
+        if let Some((id, _)) = greeter.menu {
+            let events = dispatched.take(id);
+            greeter.menu_events(&mut app, &events);
+        }
         let events = dispatched.take(window);
         if events.closed {
             return Ok(());
@@ -164,20 +197,22 @@ fn run() -> Result<(), String> {
         }
         if talked {
             for heard in greeter.talk.heard() {
-                greeter.heard(&mut app, window, heard);
+                greeter.heard(heard, app.modifiers().caps_lock);
             }
         }
         // A new minute (or the clock was set).
         if time::minute_changed() {
             greeter.redraw = true;
         }
+        // Signed in, the cover goes and only the background stays; it comes
+        // at the start, and again if the desktop did not.
+        if greeter.here == greeter.done {
+            greeter.here = !greeter.done;
+            app.show_cover(window, greeter.here);
+        }
         if greeter.redraw && app.ready(window) {
             greeter.redraw = false;
-            let size = app.size(window);
-            greeter.size = (size.0 as f32, size.1 as f32);
-            let caps = app.modifiers().caps_lock;
-            let scene = greeter.draw(app.text(), size, caps);
-            app.draw(window, &scene).map_err(|e| e.to_string())?;
+            greeter.draw(&mut app, window)?;
             if !shown {
                 shown = true;
                 app.desktop_ready();
@@ -185,6 +220,7 @@ fn run() -> Result<(), String> {
                 unsafe { sd_notify(0, c"READY=1".as_ptr()) };
             }
         }
+        greeter.draw_menu(&mut app)?;
     }
 }
 
@@ -200,24 +236,21 @@ impl Greeter {
         }
         match key.sym {
             Keysym::Return | Keysym::KP_Enter if key.state == KeyState::Pressed => {
-                self.sign_in(app, window);
+                self.sign_in();
             }
-            Keysym::Up | Keysym::Down if self.accounts.len() > 1 => {
+            Keysym::Left | Keysym::Right if self.accounts.len() > 1 => {
                 let n = self.accounts.len();
-                self.chosen = if key.sym == Keysym::Up {
-                    (self.chosen + n - 1) % n
-                } else {
-                    (self.chosen + 1) % n
-                };
-                info!("greeter: asks for {}", self.accounts[self.chosen].name);
-                self.field.clear();
-                self.note = None;
-                self.talk.cancel();
-                self.redraw = true;
+                let by = if key.sym == Keysym::Left { n - 1 } else { 1 };
+                self.choose((self.chosen + by) % n);
             }
+            Keysym::Escape => self.put_away(),
+            // It only brings the field; a password may begin with one once
+            // that is there.
+            Keysym::space if !self.asked => self.ask(),
             // A paste needs a clipboard: none at the greeter.
             _ => match self.field.key(key) {
                 Edit::Changed => {
+                    self.ask();
                     self.note = None;
                     self.redraw = true;
                 }
@@ -226,69 +259,166 @@ impl Greeter {
         }
     }
 
-    /// The pointer: a press and release over Restart or Shut Down does it.
+    /// The field is wanted.
+    fn ask(&mut self) {
+        if !std::mem::replace(&mut self.asked, true) {
+            self.open.to(1.0, OPEN, self.since.elapsed());
+            self.redraw = true;
+        }
+    }
+
+    /// Escape: the field goes, empty, and with it what PAM was asked.
+    fn put_away(&mut self) {
+        self.asked = false;
+        self.open.to(0.0, OPEN, self.since.elapsed());
+        self.note = None;
+        self.reset();
+    }
+
+    /// Another account is asked for.
+    fn choose(&mut self, i: usize) {
+        if i == self.chosen {
+            return;
+        }
+        self.chosen = i;
+        info!("greeter: asks for {}", self.accounts[i].name);
+        self.note = None;
+        self.reset();
+    }
+
+    /// The pointer: a press on the power button opens its menu, on another
+    /// account chooses it; anywhere it brings the field.
     fn pointer(&mut self, app: &mut App, window: WindowId, pointer: &Pointer) {
         match *pointer {
             Pointer::Enter(x, y) | Pointer::Motion(x, y) => {
                 self.pointer = Some((x as f32, y as f32))
             }
-            Pointer::Leave => {
-                self.pointer = None;
-                self.pressed = None;
-            }
+            Pointer::Leave => self.pointer = None,
             Pointer::Button {
                 button: Button::Left,
-                pressed,
-            } => {
-                let over = self.power_under();
-                if pressed {
-                    self.pressed = over;
-                } else if let Some(what) = self.pressed.take()
-                    && over == Some(what)
-                    && !self.done
-                {
-                    self.power(app, window, what);
+                pressed: true,
+            } if !self.done => {
+                let Some((x, y)) = self.pointer else {
+                    return;
+                };
+                let on = |r: Rect| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+                if on(look::power(self.size)) {
+                    self.open_menu(app, window);
+                } else if !self.waiting {
+                    let n = self.accounts.len();
+                    let disc = |i: &usize| on(look::account(self.size, *i, n, self.chosen));
+                    if let Some(i) = (0..n).find(disc) {
+                        self.choose(i);
+                    }
+                    self.ask();
                 }
             }
             _ => {}
         }
     }
 
-    /// Restart or Shut Down, now. Refused (someone else is signed in,
-    /// polkit would ask), the note says so.
-    fn power(&mut self, app: &mut App, window: WindowId, what: Power) {
-        info!("greeter: {what:?}");
-        if let Err(e) = login::power(what) {
-            warn!("greeter: {what:?}: {e}");
-            let note = match what {
-                Power::Restart => "Beize can't restart right now.",
-                _ => "Beize can't shut down right now.",
-            };
-            // The password typed so far stays.
-            app.shake(window);
-            self.note = Some(note.into());
-            self.redraw = true;
+    fn open_menu(&mut self, app: &mut App, window: WindowId) {
+        if self.menu.is_some() {
+            return;
+        }
+        let menu = Menu::new(
+            POWER
+                .iter()
+                .map(|(_, symbol, title)| Entry::item(*title).symbol(symbol))
+                .collect(),
+        );
+        let popup = Popup {
+            anchor: look::power(self.size),
+            size: menu.size(app.text()),
+            align: Align::Right,
+            above: true,
+        };
+        match app.popup(window, &popup) {
+            Ok(id) => {
+                info!("greeter: power menu open");
+                info!("menu rows: {}", menu.places_said(popup.size.0));
+                self.menu = Some((id, menu));
+                self.redraw = true;
+            }
+            Err(e) => warn!("opening the power menu: {e}"),
         }
     }
 
-    /// The power button under the pointer.
-    fn power_under(&self) -> Option<Power> {
-        let (x, y) = self.pointer?;
-        POWER.iter().enumerate().find_map(|(i, (what, _, _))| {
-            let [cx, cy] = power_centre(self.size, i);
-            let r = POWER_DISC / 2.0;
-            // The disc and its label beneath.
-            (x >= cx - POWER_APART / 2.0
-                && x < cx + POWER_APART / 2.0
-                && y >= cy - r
-                && y < cy + r + GAP / 2.0 + LABEL_SIZE * 1.4)
-                .then_some(*what)
-        })
+    /// What happened to the power button's menu.
+    fn menu_events(&mut self, app: &mut App, events: &Events) {
+        let Some((id, menu)) = &mut self.menu else {
+            return;
+        };
+        let id = *id;
+        self.redraw_menu |= events.configured;
+        let width = app.size(id).0;
+        let mut close = events.closed;
+        let mut chosen = None;
+        for input in &events.input {
+            match menu.input(input, width) {
+                Outcome::None | Outcome::Neighbour(_) => {}
+                Outcome::Changed => self.redraw_menu = true,
+                Outcome::Dismissed => close = true,
+                Outcome::Chosen(i) => {
+                    close = true;
+                    chosen = POWER.get(i).map(|(what, ..)| *what);
+                }
+            }
+        }
+        if close {
+            app.close(id);
+            self.menu = None;
+            self.redraw = true;
+        }
+        if let Some(what) = chosen {
+            self.power(what);
+        }
+    }
+
+    fn draw_menu(&mut self, app: &mut App) -> Result<(), String> {
+        let Some((id, menu)) = &self.menu else {
+            return Ok(());
+        };
+        if !self.redraw_menu || !app.ready(*id) {
+            return Ok(());
+        }
+        self.redraw_menu = false;
+        let (size, appearance) = (app.size(*id), app.appearance());
+        let scene = menu.draw(app.text(), size, appearance);
+        app.set_glass(*id, Some(Menu::glass(size)));
+        app.draw(*id, &scene).map_err(|e| e.to_string())
+    }
+
+    /// Restart or Shut Down, now. Refused (someone else is signed in,
+    /// polkit would ask), the note says so.
+    fn power(&mut self, what: Power) {
+        info!("greeter: {what:?}");
+        if let Err(e) = login::power(what) {
+            warn!("greeter: {what:?}: {e}");
+            // The password typed so far stays.
+            self.refuse(match what {
+                Power::Restart => "Beize can't restart right now.",
+                _ => "Beize can't shut down right now.",
+            });
+        }
+    }
+
+    /// Why it did not work, with a shake.
+    fn refuse(&mut self, note: impl Into<String>) {
+        let now = self.since.elapsed();
+        self.aside.kick(-SHAKE.kick_for(SHAKE_REACH), SHAKE, now);
+        self.noted.jump(0.0);
+        self.noted.to(1.0, OPEN, now);
+        self.note = Some(note.into());
+        self.redraw = true;
     }
 
     /// The password to PAM: a new conversation, or the answer to a
     /// question PAM asks in this one.
-    fn sign_in(&mut self, app: &mut App, window: WindowId) {
+    fn sign_in(&mut self) {
+        if !self.asked {
+            return self.ask();
+        }
         // None found at the start (NSS not answering yet, an account made
         // since): looked for again, not a dead field.
         if self.accounts.is_empty() {
@@ -313,15 +443,11 @@ impl Greeter {
         };
         if let Err(e) = sent {
             warn!("asking beize-login: {e}");
-            self.failed(
-                app,
-                window,
-                "Beize can't check the password right now.".into(),
-            );
+            self.failed("Beize can't check the password right now.");
         }
     }
 
-    fn heard(&mut self, app: &mut App, window: WindowId, heard: Heard) {
+    fn heard(&mut self, heard: Heard, caps_lock: bool) {
         match heard {
             // PAM asks something more (a second factor): the field takes it.
             Heard::Ask {
@@ -334,169 +460,99 @@ impl Greeter {
                 // A code shows as typed, a password as dots.
                 self.field.set_prompt(&text, !secret);
                 self.note = shown(notes);
+                self.noted.jump(1.0);
                 self.redraw = true;
             }
-            Heard::SignedIn => {
-                info!("greeter: signed in");
-                self.done = true;
-                self.redraw = true;
-            }
+            // The cover goes while the desktop starts (`here`).
+            Heard::Opening => self.done = true,
+            Heard::SignedIn => info!("greeter: signed in"),
             Heard::Wrong { notes } => {
-                self.note = shown(notes);
+                let said = shown(notes);
                 // PAM's notes say nothing secret (pam_faillock's lock).
-                match &self.note {
+                match &said {
                     Some(note) => info!("greeter: wrong password; {note}"),
                     None => info!("greeter: wrong password"),
                 }
-                app.shake(window);
-                self.reset();
+                self.wrong.jump(1.0);
+                self.wrong.to(0.0, CALM, self.since.elapsed());
+                match said {
+                    Some(note) => self.failed(locked(&note).unwrap_or(note)),
+                    None if caps_lock => self.failed("Wrong password. Caps Lock is on."),
+                    None => self.failed("Wrong password. Please try again."),
+                }
             }
             Heard::NotNow { notes } => {
                 let note =
                     shown(notes).unwrap_or_else(|| "This account can't sign in right now.".into());
-                self.failed(app, window, note);
+                self.failed(note);
             }
             Heard::Failed { reason } => {
                 warn!("greeter: {reason}");
-                self.failed(app, window, "Beize couldn't sign you in.".into());
+                self.failed("Beize couldn't sign you in.");
             }
             Heard::SessionFailed { reason } => {
                 warn!("greeter: the desktop did not start: {reason}");
-                self.failed(
-                    app,
-                    window,
-                    "Your desktop didn't start. Please try again.".into(),
-                );
+                self.failed("Your desktop didn't start. Please try again.");
             }
         }
     }
 
-    fn failed(&mut self, app: &mut App, window: WindowId, note: String) {
-        app.shake(window);
-        self.note = Some(note);
+    fn failed(&mut self, note: impl Into<String>) {
+        self.refuse(note);
         self.reset();
     }
 
     /// Ready for the next attempt: a new conversation.
     fn reset(&mut self) {
         self.waiting = false;
+        self.done = false;
         self.field.release();
         self.field = Field::password();
         self.talk.cancel();
         self.redraw = true;
     }
 
-    fn draw(&self, text: &mut Text, (w, h): (u32, u32), caps_lock: bool) -> Scene {
-        let (w, h) = (w as f32, h as f32);
-        let mut scene = Scene::new();
-        // All transparent: the background shows.
-        scene.clear(Rect {
-            x: 0.0,
-            y: 0.0,
-            w,
-            h,
-        });
-        if self.done {
-            return scene;
-        }
-        let style = |size, weight, color| Style {
-            family: Family::Sans,
-            size,
-            weight,
-            color,
+    /// Draws the screen as it is now, and again while something moves.
+    fn draw(&mut self, app: &mut App, window: WindowId) -> Result<(), String> {
+        let (w, h) = app.size(window);
+        self.size = (w as f32, h as f32);
+        let now: Duration = self.since.elapsed();
+        let shown = look::Shown {
+            accounts: &self.accounts,
+            chosen: self.chosen,
+            field: &self.field,
+            open: self.open.at(now) as f32,
+            wrong: self.wrong.at(now) as f32,
+            aside: self.aside.at(now) as f32,
+            note: self.note.as_deref(),
+            noted: self.noted.at(now) as f32,
+            waiting: self.waiting,
+            caps_lock: app.modifiers().caps_lock,
+            keyboard: &self.keyboard,
+            online: self.online,
+            power_open: self.menu.is_some(),
+            appearance: app.appearance(),
         };
-        let mut centred = |scene: &mut Scene, line: &str, style: &Style, y: f32| {
-            let layout = text.layout(line, style, None);
-            let height = layout.height();
-            scene.text(&layout, ((w - layout.width()) / 2.0).round(), y);
-            height
-        };
-        if let Some((date, clock)) = time::now() {
-            let date_height = centred(&mut scene, &date, &style(DATE_SIZE, 600.0, INK), DATE_TOP);
-            centred(
-                &mut scene,
-                &clock,
-                &style(TIME_SIZE, 700.0, INK),
-                DATE_TOP + date_height,
-            );
+        let (scene, glass) = look::draw(app.text(), self.size, &shown);
+        self.redraw = [&self.open, &self.wrong, &self.aside, &self.noted]
+            .iter()
+            .any(|m| m.moving());
+        if self.glass.as_ref() != Some(&glass) {
+            app.set_glass(window, Some(glass.clone()));
+            self.glass = Some(glass);
         }
-        let field_top = h - FIELD_BOTTOM - field::HEIGHT;
-        if let Some(account) = self.accounts.get(self.chosen) {
-            let name_top = field_top - GAP - NAME_SIZE * 1.3;
-            centred(
-                &mut scene,
-                &account.shown,
-                &style(NAME_SIZE, 600.0, INK),
-                name_top,
-            );
-            // The picture: its initial on a disc, until accounts have
-            // pictures (step 4).
-            let centre = [w / 2.0, name_top - GAP - PICTURE / 2.0];
-            scene.circle(centre, PICTURE / 2.0, Color { a: 0x50, ..INK });
-            let initial: String = account.shown.chars().take(1).collect();
-            let layout = text.layout(&initial.to_uppercase(), &style(28.0, 600.0, INK), None);
-            scene.text(
-                &layout,
-                (centre[0] - layout.width() / 2.0).round(),
-                (centre[1] - layout.height() / 2.0).round(),
-            );
-        }
-        let rect = Rect {
-            x: ((w - FIELD_WIDTH) / 2.0).round(),
-            y: field_top,
-            w: FIELD_WIDTH,
-            h: field::HEIGHT,
-        };
-        self.field.draw(
-            &mut scene,
-            text,
-            rect,
-            Appearance::Dark,
-            true,
-            caps_lock,
-            self.waiting.then_some(WAITING),
-        );
-        // Under the field: why it did not work, else the hint to the other
-        // accounts.
-        let under = match &self.note {
-            Some(note) => Some(note.as_str()),
-            None => (self.accounts.len() > 1).then_some("↑ ↓ other accounts"),
-        };
-        if let Some(note) = under {
-            let layout = text.layout(
-                note,
-                &style(NOTE_SIZE, 400.0, INK_SECONDARY),
-                Some(w - 2.0 * GAP),
-            );
-            scene.text(
-                &layout,
-                ((w - layout.width()) / 2.0).round(),
-                field_top + field::HEIGHT + GAP,
-            );
-        }
-        for (i, (_, symbol, label)) in POWER.iter().enumerate() {
-            let [cx, cy] = power_centre((w, h), i);
-            scene.circle([cx, cy], POWER_DISC / 2.0, Color { a: 0x50, ..INK });
-            let half = POWER_SYMBOL as f32 / 2.0;
-            scene.symbol(symbol, cx - half, cy - half, POWER_SYMBOL, INK);
-            let layout = text.layout(label, &style(LABEL_SIZE, 500.0, INK), None);
-            scene.text(
-                &layout,
-                (cx - layout.width() / 2.0).round(),
-                cy + POWER_DISC / 2.0 + GAP / 2.0,
-            );
-        }
-        scene
+        app.draw(window, &scene).map_err(|e| e.to_string())
     }
 }
 
-/// The centre of the `i`th power button's disc on a screen of `(w, h)`.
-fn power_centre((w, h): (f32, f32), i: usize) -> [f32; 2] {
-    let first = w / 2.0 - POWER_APART * (POWER.len() - 1) as f32 / 2.0;
-    [
-        (first + POWER_APART * i as f32).round(),
-        (h - POWER_BOTTOM).round(),
-    ]
+/// pam_faillock's lock, said as Beize does: "The account is locked due to 5
+/// failed logins. (1 minute left to unlock)".
+fn locked(note: &str) -> Option<String> {
+    let (_, after) = note
+        .strip_prefix("The account is locked")?
+        .rsplit_once('(')?;
+    let left = after.strip_suffix(" left to unlock)")?;
+    Some(format!("Too many attempts. Try again in {left}."))
 }
 
 /// PAM's notes as one line under the field: "The account is locked due to
@@ -509,4 +565,19 @@ fn shown(notes: Vec<String>) -> Option<String> {
         .collect::<Vec<_>>()
         .join(" ");
     (!line.is_empty()).then_some(line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_says_how_long() {
+        assert_eq!(
+            locked("The account is locked due to 5 failed logins. (1 minute left to unlock)")
+                .as_deref(),
+            Some("Too many attempts. Try again in 1 minute.")
+        );
+        assert_eq!(locked("Your password expires tomorrow."), None);
+    }
 }

@@ -12,7 +12,7 @@ use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, render_elements_from_surface_tree,
 };
-use smithay::backend::renderer::element::texture::TextureRenderElement;
+use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::element::{Id, Kind, RenderElementStates};
 use smithay::backend::renderer::utils::CommitCounter;
@@ -245,6 +245,26 @@ pub fn veil_over(id: &Id, commit: CommitCounter, size: Size<i32, Physical>, alph
         [0.0, 0.0, 0.0, alpha],
         Kind::Unspecified,
     ))
+}
+
+/// The `picture` another session left on a screen of `size` pixels, over
+/// all of it at `alpha`: what the desktop fades in from once there is one
+/// (`Gpu::standing`).
+pub fn standing(
+    picture: &TextureBuffer<VkTexture>,
+    alpha: f32,
+    size: Size<i32, Physical>,
+    scale: Scale<f64>,
+) -> TextureRenderElement<VkTexture> {
+    let whole = (f64::from(size.w), f64::from(size.h));
+    TextureRenderElement::from_texture_buffer(
+        Point::from((0.0, 0.0)),
+        picture,
+        Some(alpha),
+        Some(Rectangle::from_size(whole.into())),
+        Some(size.to_f64().to_logical(scale).to_i32_round()),
+        Kind::Unspecified,
+    )
 }
 
 /// A panel as a frame draws it: its place, whether it lies above the

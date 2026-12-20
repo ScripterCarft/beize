@@ -6,29 +6,29 @@ docs/STATUS.md und docs/anmeldung-auftrag.md.“ Die Datei geht, wenn der neue G
 **Ziel (Besitzer):** Das Anmeldebild sieht man bei jedem Einschalten zuerst. Es soll sich immens schnell und
 fortschrittlich anfühlen. Der heutige Greeter funktioniert, aber er findet ihn hässlich.
 
-## Stand (20.12. abends): Entwurf liegt vor, wartet auf die Freigabe
+## Stand (20.12.2026): A ist freigegeben und gebaut, noch nicht auf Hardware gesehen
 
-Bilder, Übersichten (`*-SHEET-*`) und Quelle in `~/scratch/anmeldung` (`design.html` hat alle Maße, `wall.mjs`
-rechnet den Hintergrund aus `backdrop.frag` nach). Drei Richtungen, je 17 Zustände, hell und dunkel;
-`beize-design-auditor` hat sie geprüft, seine Funde sind eingearbeitet. **Empfohlen: A.** Gebaut ist nichts.
+Entwürfe in `~/scratch/anmeldung`, die Bewegung zum Anklicken in `bewegung/motion.html`. Der Besitzer dazu:
+„A ist sehr gut“, sauber wie bei Apple, **Datum und Uhr immer weiß**, falsch = kurz wackeln und leicht rot, und ein
+Übergang mit Wirkung. Neues schnell, wiederverwendbar und nur das Nötige; Glas mit Lichtbrechung später.
 
-- **A, zwei ruhige Punkte:** Datum und Uhr oben (Uhr 12,8 % der Höhe), unten Bild 80, Name, leise Zeile; das Feld
-  (Kapsel 240 × 36, dichtes Glas, ohne Fokusring) kommt genau an die Stelle der leisen Zeile. Ein Ausschalter unten
-  rechts mit Menü; in der Sperre muss er nachfragen. B: alles an der linken Kante. C: Uhr mittig, Anmeldung als Karte.
-- **Tinte nach dem Hintergrund:** Weiß hält auf dem hellen Bild stellenweise nur 1,2 : 1. Die Leiste des Desktops
-  bleibt dort weiß: beim Anmelden aus- und neu einblenden, nie umfärben. Für fremde Bilder je Block messen.
-- **Angemeldet:** Leiste, Konto und Feld gehen sofort, die Uhr bleibt stehen, bis der Desktop da ist (Vorschlag).
-- **Gesperrt:** Feld gedimmt, eigener kurzer Satz statt dem von PAM, danach von selbst frei.
-- **Glas:** nach dem Code geht `beize_glass_v1` im Greeter (`trust.rs`, `glass.rs`); Kosten noch nicht gemessen.
-- **Vor dem Bau in ADR 0033:** Anzeigegrößen für Uhr und Datum, „frei auf dem Bild = Kapsel“.
+- **Ansicht:** `os/beize-login-ui/src/look.rs` (Maße oben), Verhalten in `main.rs`. Das Feld kommt mit Klick,
+  Leertaste, Eingabe oder dem ersten Zeichen, das schon darin steht; Escape räumt es weg.
+- **Bewegung:** `os/beize-compositor/src/animation/cover.rs` (ADR 0032, Tabelle), stehendes Bild `Gpu::standing`.
+- **„Bereit“** heißt weiter: gezeichnet. Ein Weg hinein ist der Greeter auch ohne sichtbares Feld, denn jede Taste holt es.
+
+**Offen:** Zahlen vom PC des Besitzers (Pacing-Log beim An- und Abmelden, Kosten des Glases) · Kontrast von Weiß
+auf dem hellen Hintergrund · der Greeter kennt das Erscheinungsbild des Kontos nicht, er ist hell (Ablage der
+Konten, §1.3) · gesperrt bleibt das Feld bedienbar und zählt nicht herunter · Platz für Mitteilungen, sobald es
+welche gibt · Zeichen beim Abmelden, dass der Klick ankam · die Ansicht als Bibliothek, wenn die Sperre kommt.
 
 ## Ablauf
 
-1. **Entwurf als Bild, kein Code:** zwei oder drei Richtungen, dieselben Zustände (unten), auf hellem und
+1. ~~Entwurf als Bild~~ (fertig): zwei oder drei Richtungen, dieselben Zustände (unten), auf hellem und
    dunklem Hintergrund, 2560×1440. Eine Empfehlung mit Begründung. `beize-design-auditor` prüft sie vorher.
-2. **Der Besitzer gibt eine frei.** Vorher wird nichts gebaut.
-3. Bauen, mit Smoke und Gegenprobe. Danach die Sperre (`beize-lock`) mit derselben Ansicht, dann Startbild und
-   Übergänge (ADR 0036, STATUS 1.3 bis 1.5).
+2. ~~Der Besitzer gibt eine frei~~ (A, 20.12.).
+3. Bauen, mit Smoke und Gegenprobe (fertig); Abnahme auf dem PC des Besitzers. Danach die Sperre
+   (`beize-lock`) mit derselben Ansicht, dann Startbild und Übergänge (ADR 0036, STATUS 1.3 bis 1.5).
 
 ## Was er will (17. und 19.12.)
 
@@ -44,16 +44,6 @@ rechnet den Hintergrund aus `backdrop.frag` nach). Drei Richtungen, je 17 Zustä
   Hintergrunds an. Unten mittig nur Bild, Name und eine leise Zeile. Oben rechts Tastatur und WLAN.
 - `sperrbildschirm-pinjpg.jpg`: mit Passwortfeld, einer schmalen Pille an der Stelle der leisen Zeile. Sonst
   bewegt sich nichts. Das ist der Kern: zwei ruhige Punkte und viel Bild dazwischen.
-
-## Was heute da ist
-
-`os/beize-login-ui/src/main.rs` (`draw`, Maße als Konstanten oben):
-- Datum 22 und Uhr 96 in flachem Weiß, oben mittig.
-- Unten in einer Säule: Kreis mit Anfangsbuchstabe, Name, Passwortfeld (immer da), Hinweis, direkt darunter
-  Restart und Shut Down als zwei Kreise. Fünf Dinge auf engem Raum: daher wirkt es voll.
-- Keine Leiste, kein Netz, keine Tastaturbelegung, kein Überfahren der Knöpfe, kein Übergang (`done` leert das Bild).
-- Den Hintergrund zeichnet der Compositor dahinter.
-- In der Galerie (`gallery.rs`) kommt der Greeter nicht vor: mit dem Bau ergänzen.
 
 ## Zustände, die jeder Entwurf zeigt
 

@@ -16,6 +16,7 @@ pub mod device;
 pub mod follow;
 pub mod login;
 pub mod mpris;
+pub mod network;
 pub mod polkit;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};

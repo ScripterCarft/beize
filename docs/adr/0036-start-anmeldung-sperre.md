@@ -271,7 +271,7 @@ Im Benutzermanager des Greeters laufen:
   - Konten mit Name, Bild und Hintergrund sowie das zuletzt angemeldete Konto in
     `/var/lib/beize/accounts/`. Die Ablage schreiben `beize-accountsd` und der Aufseher. Vorbild ist
     `/var/lib/AccountsService/icons`.
-  - Die Tastaturbelegung des Systems (ADR 0017).
+  - Die Tastaturbelegung des Systems (ADR 0017), oben rechts als Kürzel.
   - Das Netz über die lesenden Teile von `beize-wireless` und networkd.
 
 **Die Sitzung eines Kontos** öffnet der Aufseher als transiente Unit:
@@ -299,7 +299,9 @@ Im Benutzermanager des Greeters laufen:
 
 **Anmelden:**
 
-1. Das Passwort stimmt. Der Greeter blendet seine Bedienelemente aus. Stehen bleibt der
+1. Das Passwort stimmt; `beize-login-auth` sagt das sofort (`opening`), nicht erst, wenn der
+   Desktop steht. Der Greeter geht als Ganzes (`beize_shell_v1.cover`, ADR 0032): Der
+   Compositor bewegt ihn, `beize-login-ui` zeichnet dafür nichts neu. Stehen bleibt der
    Hintergrund des Kontos, denselben zeigt gleich der Desktop.
 2. Der Aufseher öffnet die Sitzung auf VT N. Er setzt VT N in den Grafikmodus (`KD_GRAPHICS`),
    schaltet aber noch nicht um: **erst vorbereiten, dann umschalten** (Gutachten Architektur 2,
@@ -333,9 +335,9 @@ Im Benutzermanager des Greeters laufen:
    Ebene ersetzt hat. Sein RMFB trifft dann keine Ebene mehr. `CLOSEFB` kommt mit dem Startbild
    (Schritt 3 des Baus), das endet, bevor der Greeter zeichnet.
 4. Der Compositor des Kontos übernimmt den Modus ohne Umstellung (§2) und zeichnet sein erstes
-   Bild: Hintergrund, Menüleiste und Dock blenden ein – vorerst aus Schwarz; mit den Übergängen
-   (Bau Schritt 3) vom stehenden Bild des Greeters aus, das der neue Master lesen kann
-   (`GETFB2`). Dann meldet er „bereit“. Das zählt nur vom
+   Bild: Hintergrund, Menüleiste und Dock blenden vom stehenden Bild des Greeters aus ein, das der
+   neue Master lesen kann (`GETFB2`, `Gpu::standing`); geht das nicht, aus Schwarz, und das Journal
+   sagt, warum. Beim Abmelden ebenso, vom Desktop zum Greeter. Dann meldet er „bereit“. Das zählt nur vom
    Compositor selbst: Der Aufseher prüft die Cgroup des Aufrufers (`SO_PEERPIDFD`), nicht nur die
    UID. Ist das Konto schon angemeldet, schaltet der Aufseher zu dieser Sitzung, und der Compositor
    meldet „bereit“ nach seinem ersten Bild danach. Der Test schickt „bereit“ von einem anderen

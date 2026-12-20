@@ -170,7 +170,7 @@ impl Animations {
         at: Duration,
     ) -> Pose {
         let Some(dialog) = self.dialogs.iter_mut().find(|d| d.surface == *surface) else {
-            return Pose::still();
+            return self.cover_pose(surface, place, at);
         };
         // Its size may swing past whole (the control center); its
         // opacity stops there.

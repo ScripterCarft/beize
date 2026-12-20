@@ -1,0 +1,176 @@
+//! Signing in and out as one motion (ADR 0036 §1.4): the greeter's cover
+//! lands on the background and passes the person as it goes; the desktop's
+//! panels land the same way from a little nearer. The background is nearer
+//! while the cover is there and settles behind the desktop. Nothing is
+//! drawn anew for it: surfaces scale and fade as a dialog's do (`Pose`),
+//! the background is read from a smaller part of itself.
+
+use super::*;
+
+/// How much larger the cover is while it is not there, and the panels
+/// before they land.
+const COVER_NEAR: f64 = 0.15;
+const PANELS_NEAR: f64 = 0.08;
+/// How much nearer the background is behind the cover.
+const BACKGROUND_NEAR: f64 = 0.06;
+const COMES: Spring = Spring::new(0.7, 0.0);
+const GOES: Spring = Spring::new(0.45, 0.0);
+/// At rest about when the desktop is prepared (1.08 s after the password,
+/// 0.5.145): the greeter's last picture is then the desktop's background.
+const SETTLES: Spring = Spring::new(1.2, 0.0);
+const ARRIVES: Spring = Spring::new(0.6, 0.0);
+
+/// The greeter's cover.
+pub(super) struct Cover {
+    surface: WlSurface,
+    /// Whether it comes or goes.
+    here: bool,
+    started: bool,
+    /// How far it is there, and how near the background is.
+    shown: Motion,
+    near: Motion,
+    moving: bool,
+}
+
+/// The desktop's panels land about the screen's centre.
+pub(super) struct Arrival {
+    about: Point<f64, Physical>,
+    landed: Motion,
+    started: bool,
+}
+
+impl Animations {
+    /// The cover on `surface` comes, or goes, from its next frame.
+    pub fn cover(&mut self, surface: &WlSurface, here: bool) {
+        if self.cover.as_ref().is_none_or(|c| c.surface != *surface) {
+            self.cover = Some(Cover {
+                surface: surface.clone(),
+                here: false,
+                started: true,
+                shown: Motion::new(0.0, UNSEEN),
+                near: Motion::new(0.0, UNSEEN),
+                moving: false,
+            });
+        }
+        if let Some(cover) = self.cover.as_mut().filter(|c| c.here != here) {
+            info!("animation: cover {}", if here { "comes" } else { "goes" });
+            cover.here = here;
+            cover.started = false;
+            cover.moving = true;
+        }
+    }
+
+    /// The desktop's panels land about `about`, the screen's centre, from
+    /// the next frame.
+    pub fn arrive(&mut self, about: Point<f64, Physical>) {
+        self.arrival = Some(Arrival {
+            about,
+            landed: Motion::new(0.0, UNSEEN),
+            started: false,
+        });
+    }
+
+    /// How much larger than itself the background shows `at`, and how far
+    /// the cover is there.
+    pub fn background(&mut self, at: Duration) -> (f64, f32) {
+        self.cover.as_mut().map_or((1.0, 0.0), |c| {
+            let near = c.near.at(at).max(0.0);
+            let shown = c.shown.at(at).clamp(0.0, 1.0);
+            (1.0 + BACKGROUND_NEAR * near, shown as f32)
+        })
+    }
+
+    pub(super) fn cover_pose(
+        &mut self,
+        surface: &WlSurface,
+        place: Rectangle<i32, Logical>,
+        at: Duration,
+    ) -> Pose {
+        if let Some(cover) = self.cover.as_mut().filter(|c| c.surface == *surface) {
+            let shown = cover.shown.at(at).clamp(0.0, 1.0);
+            return Pose {
+                scale: 1.0 + COVER_NEAR * (1.0 - shown),
+                about: centre(place, self.scale),
+                opacity: shown as f32,
+                shift: 0,
+            };
+        }
+        match &mut self.arrival {
+            Some(arrival) => Pose {
+                scale: 1.0 + PANELS_NEAR * (1.0 - arrival.landed.at(at)),
+                about: arrival.about,
+                ..Pose::still()
+            },
+            None => Pose::still(),
+        }
+    }
+
+    pub(super) fn start_cover(&mut self, from: Duration) {
+        let (comes, goes, settles, arrives) = (
+            self.spring(COMES),
+            self.spring(GOES),
+            self.spring(SETTLES),
+            self.spring(ARRIVES),
+        );
+        if let Some(cover) = self.cover.as_mut().filter(|c| !c.started) {
+            cover.started = true;
+            let (to, spring) = if cover.here {
+                (1.0, comes)
+            } else {
+                (0.0, goes)
+            };
+            cover.shown.to(to, spring, from);
+            cover.near.to(to, settles, from);
+        }
+        if let Some(arrival) = self.arrival.as_mut().filter(|a| !a.started) {
+            arrival.started = true;
+            arrival.landed.to(1.0, arrives, from);
+        }
+    }
+
+    /// Says in the journal what has come to rest; whether the panels landed.
+    pub(super) fn end_cover(&mut self, at: Duration) -> bool {
+        if let Some(cover) = self.cover.as_mut().filter(|c| c.started && c.moving) {
+            cover.shown.at(at);
+            cover.near.at(at);
+            if !cover.shown.moving() && !cover.near.moving() {
+                cover.say();
+            }
+        }
+        let landed = self.arrival.as_mut().is_some_and(|a| {
+            a.landed.at(at);
+            a.started && !a.landed.moving()
+        });
+        if landed {
+            info!("animation: desktop arrived");
+            self.arrival = None;
+        }
+        landed
+    }
+
+    /// Without a screen: at rest at once.
+    pub(super) fn finish_cover(&mut self) {
+        if let Some(cover) = self.cover.as_mut().filter(|c| c.moving) {
+            let to = if cover.here { 1.0 } else { 0.0 };
+            cover.started = true;
+            cover.shown.jump(to);
+            cover.near.jump(to);
+            cover.say();
+        }
+        self.arrival = None;
+    }
+
+    pub(super) fn cover_moves(&self) -> bool {
+        self.cover.as_ref().is_some_and(|c| c.moving) || self.arrival.is_some()
+    }
+}
+
+impl Cover {
+    fn say(&mut self) {
+        self.moving = false;
+        info!(
+            "animation: cover {}",
+            if self.here { "came" } else { "went" }
+        );
+    }
+}

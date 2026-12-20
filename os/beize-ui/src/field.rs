@@ -172,18 +172,8 @@ impl Field {
         caps_lock: bool,
         waiting: Option<u8>,
     ) {
-        let focused = focused && waiting.is_none();
         let palette = tokens::palette(appearance);
-        let ink = match waiting {
-            Some(by) => Color {
-                a: by,
-                ..palette.ink
-            },
-            None => palette.ink,
-        };
-        // The placeholder and the Caps Lock symbol.
-        let hint = palette.ink_secondary;
-        if focused {
+        if focused && waiting.is_none() {
             let out = tokens::FOCUS_SPACE + tokens::FOCUS_WIDTH;
             let around = Rect {
                 x: rect.x - out,
@@ -195,14 +185,46 @@ impl Field {
         }
         scene.rounded(rect, RADIUS, palette.field);
         scene.ring(rect, RADIUS, 1.0, palette.field_rim);
+        let caret = focused.then_some(palette.accent);
+        self.content(
+            scene, text, rect, TEXT_INSET, appearance, caret, caps_lock, waiting,
+        );
+    }
+
+    /// What the field holds without the field itself, for one that lies on
+    /// glass (the greeter's): the dots or the text `inset` in, the caret in
+    /// its colour while it has the keyboard, the Caps Lock symbol while it
+    /// is on; `waiting` as `draw` has it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn content(
+        &self,
+        scene: &mut Scene,
+        text: &mut Text,
+        rect: Rect,
+        inset: f32,
+        appearance: Appearance,
+        caret: Option<Color>,
+        caps_lock: bool,
+        waiting: Option<u8>,
+    ) {
+        let palette = tokens::palette(appearance);
+        let ink = match waiting {
+            Some(by) => Color {
+                a: by,
+                ..palette.ink
+            },
+            None => palette.ink,
+        };
+        // The placeholder and the Caps Lock symbol.
+        let hint = palette.ink_secondary;
         let style = |color| Style {
             family: Family::Sans,
             size: tokens::TEXT,
             weight: tokens::REGULAR,
             color,
         };
-        let x = rect.x + TEXT_INSET;
-        let mut caret = x;
+        let x = rect.x + inset;
+        let mut end = x;
         if self.text.is_empty() && self.handed == 0 {
             let layout = text.layout(&self.placeholder, &style(hint), None);
             let y = (rect.y + (rect.h - layout.height()) / 2.0).round();
@@ -218,17 +240,17 @@ impl Field {
             let layout = text.layout(&shown, &style(ink), None);
             let y = (rect.y + (rect.h - layout.height()) / 2.0).round();
             scene.text(&layout, x, y);
-            caret = (x + layout.width() + 1.0).round();
+            end = (x + layout.width() + 1.0).round();
         }
-        if focused {
+        if let Some(color) = caret.filter(|_| waiting.is_none()) {
             scene.fill(
                 Rect {
-                    x: caret,
+                    x: end,
                     y: rect.y + CARET_INSET,
                     w: CARET_WIDTH,
                     h: rect.h - 2.0 * CARET_INSET,
                 },
-                palette.accent,
+                color,
             );
         }
         if caps_lock {

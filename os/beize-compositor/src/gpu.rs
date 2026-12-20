@@ -14,9 +14,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use smithay::backend::allocator::Modifier;
+use smithay::backend::allocator::dmabuf::{Dmabuf, DmabufFlags};
 use smithay::backend::allocator::dumb::DumbAllocator;
+use smithay::backend::allocator::format::get_opaque;
 use smithay::backend::allocator::vulkan::{ImageUsageFlags, VulkanAllocator};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEventMetadata, DrmNode};
+use smithay::backend::renderer::ImportDma;
+use smithay::backend::renderer::element::texture::TextureBuffer;
 use smithay::backend::renderer::element::{RenderElement, RenderElementStates};
 use smithay::backend::session::Session;
 use smithay::backend::session::libseat::LibSeatSession;
@@ -30,14 +34,17 @@ use smithay::reexports::drm::control::{
 };
 use smithay::reexports::drm::{Device as _, DriverCapability};
 use smithay::reexports::rustix::fs::OFlags;
-use smithay::utils::{DeviceFd, Physical, Point};
+use smithay::utils::{DeviceFd, Physical, Point, Transform};
 use tracing::{info, warn};
 
 use crate::cursor;
 use crate::error::{Context, Result, error};
 use crate::output::{self, DmabufExporter, DumbExporter, Frame, Info, Output};
 use crate::pacing::Parts;
-use crate::render::VkRenderer;
+use crate::render::{VkRenderer, VkTexture};
+
+/// `DRM_CLOEXEC`, for exported buffers.
+const CLOEXEC: u32 = OFlags::CLOEXEC.bits();
 
 /// A screen, by the way its images are made.
 enum Screen {
@@ -672,6 +679,63 @@ impl Gpu {
             each!(screen, o => o.pause());
         }
         self.drm.pause();
+    }
+
+    /// The picture on the screen that another session drew, before this one
+    /// draws its first: the master may read it (`GETFB2`), and it stays as
+    /// it is, the other session being paused. Held by its dmabuf, however
+    /// soon that session ends.
+    pub fn standing(&mut self) -> Result<TextureBuffer<VkTexture>> {
+        let screen = self.screen.as_ref().context("no screen")?;
+        let crtc = each!(screen, o => o.crtc());
+        let device = self.drm.device_fd().clone();
+        let framebuffer = device
+            .get_crtc(crtc)
+            .context("reading the screen")?
+            .framebuffer()
+            .context("nothing stands on the screen")?;
+        let info = device
+            .get_planar_framebuffer(framebuffer)
+            .map_err(|e| error(format!("reading the framebuffer: {e}")))?;
+        let handles = info.buffers();
+        let (w, h) = info.size();
+        let format = info.pixel_format();
+        // Read as opaque, as the screen shows it.
+        let mut buffer = Dmabuf::builder(
+            (w as i32, h as i32),
+            get_opaque(format).unwrap_or(format),
+            info.modifier().unwrap_or(Modifier::Linear),
+            DmabufFlags::empty(),
+        );
+        let mut exported = Ok(());
+        for (i, handle) in (0u32..).zip(handles).filter_map(|(i, h)| Some((i, h?))) {
+            match device.buffer_to_prime_fd(handle, CLOEXEC) {
+                Ok(fd) => {
+                    let plane = i as usize;
+                    buffer.add_plane(fd, i, info.offsets()[plane], info.pitches()[plane]);
+                }
+                Err(e) => exported = Err(e),
+            }
+        }
+        // GETFB2's handles are ours to close, each once.
+        let mut closed: Vec<_> = handles.into_iter().flatten().collect();
+        closed.sort_by_key(|h| u32::from(*h));
+        closed.dedup();
+        for handle in closed {
+            if let Err(e) = device.close_buffer(handle) {
+                warn!("closing the standing picture's handle: {e}");
+            }
+        }
+        exported.context("exporting the framebuffer")?;
+        let buffer = buffer.build().context("a framebuffer without a buffer")?;
+        let texture = self.renderer.import_dmabuf(&buffer, None)?;
+        Ok(TextureBuffer::from_texture(
+            &self.renderer,
+            texture,
+            1,
+            Transform::Normal,
+            None,
+        ))
     }
 
     /// The GPU is ours again: the screen is set anew; the caller draws and

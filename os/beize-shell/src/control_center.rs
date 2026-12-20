@@ -76,11 +76,11 @@ use beize_ui::{
 
 use crate::bluetooth::{self, Power};
 use crate::media;
-use crate::network::{Kind, Status};
 use crate::sound;
 use crate::wifi;
 use beize_devices::{self as devices, Chain, Stage};
 use beize_systemd::mpris::Press;
+use beize_systemd::network::{Kind, Status};
 
 /// A cell of the grid.
 const CELL: f32 = 19.0 * tokens::GRID;

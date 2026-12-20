@@ -118,6 +118,18 @@ impl App {
         }
     }
 
+    /// The cover `id` (`App::cover`) comes, or goes while it stays open:
+    /// the compositor moves it, never the app. First before its first
+    /// content.
+    pub fn show_cover(&mut self, id: WindowId, here: bool) {
+        if let (Some(wl), Some(desktop)) = (
+            self.state.surface(id).map(|s| s.wl.clone()),
+            &self.state.desktop,
+        ) {
+            desktop.cover(&wl, here);
+        }
+    }
+
     /// The shell's window `id` fades in with its first frame, and with
     /// `out` fades out when closed – the compositor fades it, never the
     /// app (the switcher, the level display). Before its first content.

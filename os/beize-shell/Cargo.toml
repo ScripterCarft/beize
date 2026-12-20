@@ -22,9 +22,8 @@ beize-wireless = { path = "../beize-wireless" }
 beize-brightness = { path = "../beize-brightness" }
 # The local time: glibc's localtime_r with the zone in /etc/localtime.
 libc = "0.2"
-# The minute's timer (timerfd), which also hears when the clock is set;
-# networkd's state files watched (inotify).
-rustix = { version = "1.1", default-features = false, features = ["std", "time", "fs"] }
+# The minute's timer (timerfd), which also hears when the clock is set.
+rustix = { version = "1.1", default-features = false, features = ["std", "time"] }
 tracing = "0.1"
 # The password and a paste into its field overwritten when they go
 # (ADR 0031), as Beize UI's field.

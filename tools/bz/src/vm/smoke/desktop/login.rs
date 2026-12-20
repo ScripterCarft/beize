@@ -168,6 +168,9 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
         &format!("{SMOKE_USER}'s session ended before it showed"),
         0,
     )?;
+    // Escape puts the password field away, Space only brings it back: a
+    // space in the password would be refused, and no session would start.
+    keys(qmp, &["esc", "spc"])?;
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     let after = login_said(
         shell,

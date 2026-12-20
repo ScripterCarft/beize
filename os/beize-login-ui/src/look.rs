@@ -1,0 +1,335 @@
+//! How the greeter looks (the owner, 20.12.: direction A, the clock and the
+//! date white in both appearances): the bar's symbols at the top right, the
+//! date and a large time below, the account at the bottom, its password
+//! field once it is wanted, and the power button in the corner. Text that
+//! lies on the background is white, over the shade the compositor lays on
+//! it there (its `backdrop`); what can be used lies on Beize glass (ADR 0033 §6).
+
+use beize_ui::field::Field;
+use beize_ui::{
+    Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Style, Text, tokens,
+};
+
+use crate::accounts::Account;
+use crate::time;
+
+const INK: Color = Color::rgb(0xffffff);
+/// The time's size, a share of the screen's height, on the grid: 196 at
+/// 1440, 148 at 1080; the date's from it; where the date begins.
+const CLOCK: f32 = 0.136;
+const DATE: f32 = 0.184;
+const DATE_SMALLEST: f32 = 20.0;
+const TIME_TOP: f32 = 0.092;
+/// Large figures stand closer than text's.
+const CLOCK_SPACING: f32 = -0.045;
+const DATE_SPACING: f32 = -0.01;
+/// The line the bar's symbols are centred in, as high as the desktop's, and
+/// how far in they lie.
+const BAR: f32 = 32.0;
+const EDGE: f32 = 20.0;
+const SYMBOL: u32 = 20;
+const SYMBOLS_APART: f32 = 22.0;
+const LABEL_APART: f32 = 8.0;
+/// The field, its lower edge above the screen's, and its width as it comes.
+const FIELD: (f32, f32) = (240.0, 36.0);
+const FIELD_BOTTOM: f32 = 100.0;
+const FIELD_NARROW: f32 = 0.86;
+const FIELD_INSET: f32 = 16.0;
+/// The line why it did not work, its top above the screen's lower edge.
+const NOTE_TOP: f32 = 88.0;
+const NOTE_WIDTH: f32 = 360.0;
+/// The accounts' discs: the chosen one's, the others', between them.
+const ACCOUNT: f32 = 80.0;
+const OTHER_ACCOUNT: f32 = 56.0;
+const ACCOUNTS_APART: f32 = 40.0;
+const OTHER_OPACITY: f32 = 0.8;
+const GAP: f32 = 12.0;
+/// The initial's size in its disc.
+const INITIAL: f32 = 0.425;
+/// A line of text's height.
+const LINE: f32 = 20.0;
+const POWER: f32 = 40.0;
+/// The dots while PAM decides (`Field::content`).
+const WAITING: u8 = 0x60;
+/// A wrong password: red over the field's glass, at most this much.
+const WRONG: Color = Color::rgb(0xd42030);
+const WRONG_SHOWS: f32 = 0.45;
+/// What there is to show.
+pub struct Shown<'a> {
+    pub accounts: &'a [Account],
+    pub chosen: usize,
+    pub field: &'a Field,
+    /// How far the field is there, 0 to 1; before, a line says how it comes.
+    pub open: f32,
+    /// How red the field is, 0 to 1, and how far it swings aside.
+    pub wrong: f32,
+    pub aside: f32,
+    pub note: Option<&'a str>,
+    pub noted: f32,
+    pub waiting: bool,
+    pub caps_lock: bool,
+    pub keyboard: &'a str,
+    pub online: bool,
+    pub power_open: bool,
+    pub appearance: Appearance,
+}
+
+/// The power button on a screen of `(w, h)`.
+pub fn power((w, h): (f32, f32)) -> Rect {
+    Rect {
+        x: w - EDGE - POWER,
+        y: h - EDGE - POWER,
+        w: POWER,
+        h: POWER,
+    }
+}
+
+/// The disc of account `i` of `n`.
+pub fn account((w, h): (f32, f32), i: usize, n: usize, chosen: usize) -> Rect {
+    let size = |j: usize| if j == chosen { ACCOUNT } else { OTHER_ACCOUNT };
+    let wide = ACCOUNT + (n.max(1) - 1) as f32 * (OTHER_ACCOUNT + ACCOUNTS_APART);
+    let before: f32 = (0..i).map(|j| size(j) + ACCOUNTS_APART).sum();
+    let middle = name_top(h) - GAP - ACCOUNT / 2.0;
+    Rect {
+        x: ((w - wide) / 2.0 + before).round(),
+        y: (middle - size(i) / 2.0).round(),
+        w: size(i),
+        h: size(i),
+    }
+}
+
+fn field_top(h: f32) -> f32 {
+    h - FIELD_BOTTOM - FIELD.1
+}
+
+fn name_top(h: f32) -> f32 {
+    field_top(h) - GAP - LINE
+}
+
+fn style(size: f32, weight: f32, color: Color) -> Style {
+    Style {
+        family: Family::Sans,
+        size,
+        weight,
+        color,
+    }
+}
+
+/// On the grid (ADR 0033 §2).
+fn on_grid(size: f32) -> f32 {
+    (size / tokens::GRID).round() * tokens::GRID
+}
+
+/// The screen, and the glass below it.
+pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, Glass) {
+    let mut scene = Scene::new();
+    // All transparent: the background shows.
+    scene.clear(Rect {
+        x: 0.0,
+        y: 0.0,
+        w,
+        h,
+    });
+    clock(&mut scene, text, (w, h));
+    bar(&mut scene, text, w, shown);
+    let mut glass = Glass {
+        shapes: Vec::new(),
+        density: Density::Dense,
+        shadow: Shadow::Resting,
+    };
+    let palette = tokens::palette(shown.appearance);
+    // Whole points: a glyph's picture is kept per quarter of one.
+    let aside = shown.aside.round();
+    let n = shown.accounts.len();
+    for (i, person) in shown.accounts.iter().enumerate() {
+        let mut disc = account((w, h), i, n, shown.chosen);
+        disc.x += aside;
+        let opacity = if i == shown.chosen {
+            1.0
+        } else {
+            OTHER_OPACITY
+        };
+        glass.shapes.push(GlassShape {
+            opacity,
+            ..GlassShape::new(disc, disc.w / 2.0, true)
+        });
+        // Its initial, until accounts have pictures (ADR 0036, step 4).
+        let from = scene.len();
+        let initial: String = person.shown.chars().take(1).collect();
+        let size = (disc.w * INITIAL).round();
+        let look = style(size, tokens::SEMIBOLD, palette.ink);
+        let layout = text.layout(&initial.to_uppercase(), &look, None);
+        scene.text(
+            &layout,
+            (disc.x + (disc.w - layout.width()) / 2.0).round(),
+            (disc.y + (disc.h - layout.height()) / 2.0).round(),
+        );
+        scene.fade_since(from, opacity);
+    }
+    let middle = (w / 2.0 + aside, w);
+    if let Some(chosen) = shown.accounts.get(shown.chosen) {
+        let look = style(tokens::TEXT, tokens::SEMIBOLD, INK);
+        line(&mut scene, text, &chosen.shown, &look, middle, name_top(h));
+    }
+    if shown.open < 1.0 {
+        let from = scene.len();
+        let hint = if n > 1 {
+            "Use ← → to choose an account"
+        } else {
+            "Click or start typing"
+        };
+        let look = style(tokens::TEXT_SMALL, tokens::MEDIUM, INK);
+        let y = field_top(h) + (FIELD.1 - LINE) / 2.0;
+        line(&mut scene, text, hint, &look, middle, y);
+        scene.fade_since(from, 1.0 - shown.open);
+    }
+    if let Some(note) = shown.note {
+        let from = scene.len();
+        let look = style(tokens::TEXT, tokens::MEDIUM, INK);
+        let within = (middle.0, NOTE_WIDTH);
+        line(&mut scene, text, note, &look, within, h - NOTE_TOP);
+        scene.fade_since(from, shown.noted);
+    }
+    if shown.open > 0.0 {
+        let wide = FIELD.0 * (FIELD_NARROW + (1.0 - FIELD_NARROW) * shown.open);
+        let rect = Rect {
+            x: (w - wide) / 2.0 + aside,
+            y: field_top(h),
+            w: wide,
+            h: FIELD.1,
+        };
+        glass.shapes.push(GlassShape {
+            opacity: shown.open,
+            ..GlassShape::new(rect, rect.h / 2.0, true)
+        });
+        let from = scene.len();
+        if shown.wrong > 0.0 {
+            let red = Color {
+                a: (255.0 * WRONG_SHOWS * shown.wrong).round() as u8,
+                ..WRONG
+            };
+            scene.rounded(rect, rect.h / 2.0, red);
+        }
+        shown.field.content(
+            &mut scene,
+            text,
+            rect,
+            FIELD_INSET,
+            shown.appearance,
+            Some(palette.ink),
+            shown.caps_lock,
+            shown.waiting.then_some(WAITING),
+        );
+        scene.fade_since(from, shown.open);
+    }
+    let button = power((w, h));
+    glass
+        .shapes
+        .push(GlassShape::new(button, button.w / 2.0, true));
+    if shown.power_open {
+        scene.rounded(button, button.w / 2.0, palette.fill_chosen);
+    }
+    let inset = (POWER - SYMBOL as f32) / 2.0;
+    scene.symbol(
+        "power",
+        button.x + inset,
+        button.y + inset,
+        SYMBOL,
+        palette.ink,
+    );
+    (scene, glass)
+}
+
+/// `words` centred about `middle`, no wider than `width`, in a line of
+/// `LINE` at `y`; more lines follow below it.
+fn line(
+    scene: &mut Scene,
+    text: &mut Text,
+    words: &str,
+    style: &Style,
+    (middle, width): (f32, f32),
+    y: f32,
+) {
+    let layout = text.layout(words, style, Some(width));
+    let first = layout
+        .lines()
+        .next()
+        .map_or(LINE, |l| l.metrics().line_height);
+    scene.text(
+        &layout,
+        (middle - layout.width() / 2.0).round(),
+        (y + (LINE - first) / 2.0).round(),
+    );
+}
+
+/// The date and below it the time, centred.
+fn clock(scene: &mut Scene, text: &mut Text, (w, h): (f32, f32)) {
+    let Some((date, clock)) = time::now() else {
+        return;
+    };
+    let size = on_grid(h * CLOCK);
+    let date_size = on_grid(size * DATE).max(DATE_SMALLEST);
+    let mut y = (h * TIME_TOP).round();
+    for (words, size, spacing, height) in [
+        (date, date_size, DATE_SPACING, 1.25),
+        (clock, size, CLOCK_SPACING, 0.98),
+    ] {
+        let look = style(size, tokens::SEMIBOLD, INK);
+        let layout = text.display(&words, &look, spacing);
+        // The last letter's spacing stands after it: not part of what is
+        // centred.
+        let wide = layout.width() - spacing * size;
+        scene.text(
+            &layout,
+            ((w - wide) / 2.0).round(),
+            (y + (size * height - layout.height()) / 2.0).round(),
+        );
+        y += (size * height).round();
+    }
+}
+
+/// The keyboard's layout and the network, where the desktop's bar has its
+/// symbols; they only tell.
+fn bar(scene: &mut Scene, text: &mut Text, w: f32, shown: &Shown<'_>) {
+    let size = SYMBOL as f32;
+    let y = (BAR - size) / 2.0;
+    let mut x = w - EDGE - size;
+    let network = if shown.online {
+        "globe-simple"
+    } else {
+        "globe-simple-x"
+    };
+    scene.symbol(network, x, y, SYMBOL, INK);
+    x -= SYMBOLS_APART + size;
+    scene.symbol("keyboard", x, y, SYMBOL, INK);
+    let look = style(tokens::TEXT, tokens::MEDIUM, INK);
+    let layout = text.layout(shown.keyboard, &look, None);
+    scene.text(
+        &layout,
+        (x - LABEL_APART - layout.width()).round(),
+        ((BAR - layout.height()) / 2.0).round(),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_accounts_stand_centred_side_by_side() {
+        let screen = (1280.0, 800.0);
+        let one = account(screen, 0, 1, 0);
+        assert_eq!((one.x, one.w), (600.0, ACCOUNT));
+        let discs: Vec<Rect> = (0..3).map(|i| account(screen, i, 3, 1)).collect();
+        assert_eq!(discs[0].x + discs[2].x + discs[2].w, 1280.0);
+        assert_eq!(discs[1].x - (discs[0].x + discs[0].w), ACCOUNTS_APART);
+        assert_eq!(discs[1].w, ACCOUNT);
+    }
+
+    #[test]
+    fn the_clock_stays_clear_of_the_account_on_a_small_screen() {
+        let h = 600.0;
+        let clock_ends = h * (TIME_TOP + CLOCK * (DATE * 1.25 + 0.98));
+        assert!(clock_ends < account((800.0, h), 0, 1, 0).y);
+    }
+}

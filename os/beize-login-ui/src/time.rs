@@ -1,12 +1,12 @@
-//! The date and time the greeter shows, as macOS' login window: "Wednesday
-//! 16 December" above "09:41", 24 hours, in English until Beize has
+//! The date and time the greeter shows, as macOS' login window: "Wed 16
+//! Dec" above "09:41" (the owner, 17.12.: days short), 24 hours, in English until Beize has
 //! languages (as the shell's clock, ADR 0017).
 
 use std::cell::Cell;
 use std::ffi::CStr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const DATE: &CStr = c"%A %-d %B";
+const DATE: &CStr = c"%a %-d %b";
 const TIME: &CStr = c"%H:%M";
 
 unsafe extern "C" {
@@ -80,7 +80,7 @@ mod tests {
         tm.tm_wday = 3;
         tm.tm_hour = 9;
         tm.tm_min = 41;
-        assert_eq!(format(&tm, DATE).as_deref(), Some("Wednesday 16 December"));
+        assert_eq!(format(&tm, DATE).as_deref(), Some("Wed 16 Dec"));
         assert_eq!(format(&tm, TIME).as_deref(), Some("09:41"));
         assert!(until_next_minute() <= Duration::from_millis(60_005));
     }

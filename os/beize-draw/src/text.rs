@@ -110,6 +110,22 @@ impl Text {
 
     /// `text` set in `style`, broken into lines no wider than `width`.
     pub fn layout(&mut self, text: &str, style: &Style, width: Option<f32>) -> Layout<Color> {
+        self.spaced(text, style, width, 0.0)
+    }
+
+    /// One line of `text` at a display size, its letters `spacing` em
+    /// further apart – below 0 closer, as large figures want it.
+    pub fn display(&mut self, text: &str, style: &Style, spacing: f32) -> Layout<Color> {
+        self.spaced(text, style, None, spacing)
+    }
+
+    fn spaced(
+        &mut self,
+        text: &str,
+        style: &Style,
+        width: Option<f32>,
+        spacing: f32,
+    ) -> Layout<Color> {
         let generic = match style.family {
             Family::Sans => GenericFamily::SansSerif,
             Family::Mono => GenericFamily::Monospace,
@@ -125,6 +141,7 @@ impl Text {
         builder.push_default(StyleProperty::FontSize(style.size));
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(style.weight)));
         builder.push_default(StyleProperty::Brush(style.color));
+        builder.push_default(StyleProperty::LetterSpacing(spacing * style.size));
         let mut layout = builder.build(text);
         // Aligned to the start as it breaks (parley 0.13's default).
         layout.break_all_lines(width);

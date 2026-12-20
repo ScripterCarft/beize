@@ -110,8 +110,10 @@ use crate::layers::{Side, side};
 use crate::opening::{Opening, SHELL_WAIT, Veil};
 use crate::output::{FLIP_TIMEOUT, Frame, Info};
 use crate::pacing::Parts;
+use crate::render::VkTexture;
 use crate::scene::{self, Element};
 use crate::syncobj::{self, Holds};
+use smithay::backend::renderer::element::texture::TextureBuffer;
 
 mod clipboard;
 mod focus;
@@ -230,6 +232,9 @@ pub struct State {
     /// The desktop's start (`opening`): when the screen was taken, the
     /// wait for the shell, the black it fades in from.
     opening: Opening,
+    /// The picture another session left on the screen, while this one fades
+    /// in from it.
+    standing: Option<TextureBuffer<VkTexture>>,
     /// Windows opening and closing (ADR 0032).
     pub animations: Animations,
     screen_at: Option<Duration>,
@@ -437,6 +442,7 @@ impl State {
             backdrops: 0,
             live_glass: Vec::new(),
             opening: Opening::Waiting { shell: false },
+            standing: None,
             animations: Animations::from_environment(),
             screen_at: None,
             wait_timer: None,

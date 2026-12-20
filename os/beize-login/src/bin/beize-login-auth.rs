@@ -6,9 +6,10 @@
 //!
 //! `Begin(name)` starts PAM for an account and gives its first question,
 //! `Answer(text)` answers one, until PAM allows the account or not.
-//! `Cancel()` ends a conversation. Once PAM allows it, this asks the
-//! supervisor to open the account's session and answers when the desktop
-//! shows, or why it did not.
+//! `Cancel()` ends a conversation. Once PAM allows it, this says so at once
+//! (`opening`, more to come: the greeter goes while the desktop starts),
+//! asks the supervisor to open the account's session and answers when the
+//! desktop shows, or why it did not.
 //!
 //! A wrong password costs 2 s and five in a row lock the account for a
 //! minute (pam_faildelay, pam_faillock in /usr/lib/pam.d/beize-login).
@@ -56,14 +57,18 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        let reply = handle(&mut talk, request.expose());
+        let reply = handle(&mut stream, &mut talk, request.expose());
         if write_message(&mut stream, reply.expose()).is_err() {
             return ExitCode::FAILURE;
         }
     }
 }
 
-fn handle(talk: &mut Option<(Conversation, String)>, request: &str) -> Secret {
+fn handle(
+    stream: &mut UnixStream,
+    talk: &mut Option<(Conversation, String)>,
+    request: &str,
+) -> Secret {
     let Ok(request) = Json::parse(request, true) else {
         return error("org.varlink.service.InvalidParameter", "", &[]);
     };
@@ -84,7 +89,7 @@ fn handle(talk: &mut Option<(Conversation, String)>, request: &str) -> Secret {
             match Conversation::begin(PAM_LOGIN, name) {
                 Ok((conversation, step)) => {
                     *talk = Some((conversation, name.to_owned()));
-                    after(talk, step)
+                    after(stream, talk, step)
                 }
                 Err(e) => {
                     eprintln!("beize-login-auth: {e}");
@@ -100,7 +105,7 @@ fn handle(talk: &mut Option<(Conversation, String)>, request: &str) -> Secret {
                 return error("org.varlink.service.InvalidParameter", "text", &[]);
             };
             let step = conversation.answer(Secret::new(text.to_owned()));
-            after(talk, step)
+            after(stream, talk, step)
         }
         Some("Cancel") => {
             *talk = None;
@@ -110,8 +115,12 @@ fn handle(talk: &mut Option<(Conversation, String)>, request: &str) -> Secret {
     }
 }
 
+/// PAM allowed the account; its desktop starts, and what became of it
+/// follows.
+const OPENING: &str = r#"{"parameters":{"state":"opening"},"continues":true}"#;
+
 /// The reply to a step of PAM's; at its end, the session.
-fn after(talk: &mut Option<(Conversation, String)>, step: Step) -> Secret {
+fn after(stream: &mut UnixStream, talk: &mut Option<(Conversation, String)>, step: Step) -> Secret {
     match step {
         Step::Ask {
             secret,
@@ -135,19 +144,23 @@ fn after(talk: &mut Option<(Conversation, String)>, step: Step) -> Secret {
                         &notes,
                     )
                 }
-                Ok(name) => match open_session(&name) {
-                    Ok(()) => {
-                        eprintln!("beize-login-auth: {name} signed in");
-                        Secret::new(format!(
-                            "{{\"parameters\":{{\"state\":\"signedIn\",\"notes\":{}}}}}",
-                            strings(&notes)
-                        ))
+                Ok(name) => {
+                    // A greeter gone meanwhile hears the end no more either.
+                    let _ = write_message(stream, OPENING);
+                    match open_session(&name) {
+                        Ok(()) => {
+                            eprintln!("beize-login-auth: {name} signed in");
+                            Secret::new(format!(
+                                "{{\"parameters\":{{\"state\":\"signedIn\",\"notes\":{}}}}}",
+                                strings(&notes)
+                            ))
+                        }
+                        Err(reason) => {
+                            eprintln!("beize-login-auth: {name}'s session: {reason}");
+                            error(&format!("{LOGIN}.SessionFailed"), &reason, &notes)
+                        }
                     }
-                    Err(reason) => {
-                        eprintln!("beize-login-auth: {name}'s session: {reason}");
-                        error(&format!("{LOGIN}.SessionFailed"), &reason, &notes)
-                    }
-                },
+                }
                 Err(denial) => {
                     eprintln!("beize-login-auth: {asked} not allowed: {denial:?}");
                     denied(denial, &notes)

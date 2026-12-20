@@ -272,6 +272,11 @@ impl Desktop {
         self.shell.grows(surface);
     }
 
+    /// The cover on `surface` comes or goes (`beize_shell_v1.cover`).
+    pub(crate) fn cover(&self, surface: &WlSurface, here: bool) {
+        self.shell.cover(surface, u32::from(here));
+    }
+
     /// `surface` fades in, and with `out` out too (`beize_shell_v1.fades`).
     pub(crate) fn fades(&self, surface: &WlSurface, out: bool) {
         self.shell.fades(

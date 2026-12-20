@@ -11,8 +11,9 @@ license.workspace = true
 # When to ask a service again (`retry`), one rule with the Varlink clients.
 beize-varlink = { path = "../beize-varlink" }
 # Random instance names for apps' units (`apps`); the monotonic clock sd-bus
-# counts its calls' timeouts on (`bus`).
-rustix = { version = "1.1", default-features = false, features = ["rand", "std", "time"] }
+# counts its calls' timeouts on (`bus`); networkd's state files watched
+# (`network`).
+rustix = { version = "1.1", default-features = false, features = ["fs", "rand", "std", "time"] }
 tracing = "0.1"
 
 [lints]

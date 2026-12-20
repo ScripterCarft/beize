@@ -22,6 +22,7 @@ impl State {
                     Opening::Prepared => {
                         self.opening = Opening::fading(self.clock.now().into());
                         self.shown_again = true;
+                        self.take_over();
                     }
                     // In front before it was ready (found starting by a
                     // beize-login that restarted): black until it is, and
@@ -37,6 +38,26 @@ impl State {
         self.redraw = true;
         self.schedule_render();
         Ok(())
+    }
+
+    /// Fades in from what the session before left on the screen, the
+    /// greeter's background or the desktop (ADR 0036 §1.4); what cannot be
+    /// read is black, as at the start.
+    fn take_over(&mut self) {
+        let Some(gpu) = &mut self.gpu else {
+            return;
+        };
+        match gpu.standing() {
+            Ok(picture) => {
+                info!("fades in from the picture that stands");
+                self.standing = Some(picture);
+            }
+            Err(e) => info!("fades in from black: {e}"),
+        }
+        if !crate::login::greeter() {
+            let about = crate::animation::centre(self.screen_area(), self.scale());
+            self.animations.arrive(about);
+        }
     }
 
     /// Another session took the screen and the input devices.

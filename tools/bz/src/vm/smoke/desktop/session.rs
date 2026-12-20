@@ -585,6 +585,17 @@ pub(super) fn signed_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> R
     // Asked twice (`sign_out`), the desktop still stayed until the greeter
     // was prepared: ended at the second, it would have gone first.
     prepared_first(shell, false)?;
+    // From the desktop, not from black (ADR 0036 §1.4).
+    let lines = shell.capture(
+        "said() { journalctl -b -q -o cat _UID=$(id -u beize-greeter) \
+         | grep -oE 'fades in from .*|animation: cover came'; }; \
+         for i in $(seq 150); do said | tail -n 1 | grep -q 'cover came' && break; sleep 0.2; \
+         [ $i -lt 150 ]; done; said",
+    )?;
+    ensure!(
+        lines.ends_with(&[STANDING.to_owned(), "animation: cover came".to_owned()]),
+        "the greeter should have come back from the desktop's last picture: {lines:?}"
+    );
     let twice = shell
         .capture("journalctl -b -q -o cat -u beize-login.service | found -c 'logs out already'")?;
     ensure!(
@@ -594,6 +605,9 @@ pub(super) fn signed_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> R
     say!("  ok: asked twice to log out, beize-login logged out once");
     Ok(())
 }
+
+/// What a compositor says that takes over the screen of another session.
+const STANDING: &str = "fades in from the picture that stands";
 
 /// Signs out from the Beize menu with its confirmation, and waits until
 /// beize-session took the environment back: the desktop's units' states and
@@ -686,6 +700,24 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
     ensure!(
         dpms(shell)? == "On",
         "the screen is not on after signing in"
+    );
+    // From the greeter's last picture, not from black; the panels land.
+    said("animation: desktop arrived", 1, DEADLINE)?;
+    // The greeter went before, as the password was right: told only once the
+    // desktop showed, it stood still until then (20.12.).
+    let lines = shell.capture(&format!(
+        "journalctl -q -o cat --after-cursor='{since}' \
+         | found -oE 'animation: (cover goes|desktop arrived)|{STANDING}'"
+    ))?;
+    ensure!(
+        lines
+            == [
+                "animation: cover goes",
+                STANDING,
+                "animation: desktop arrived"
+            ],
+        "the greeter should have gone, then the desktop have come from its last picture: \
+         {lines:?}"
     );
     // Once the desktop has faded in (its opening): the screen to compare with.
     wait_for_panels(machine)?;
@@ -1319,7 +1351,7 @@ fn restart_while_a_desktop_starts(shell: &Shell, qmp: &Path) -> Result<()> {
 }
 
 /// Two people's accounts: the owner adds "guest"; the next greeter lists
-/// both, Down chooses the guest, whose password opens the guest's own
+/// both, the right arrow chooses the guest, whose password opens the guest's own
 /// desktop on a VT of its own; signed out, the greeter comes back and the
 /// owner signs in again. The guest stays for the steps after this one: the
 /// greeter asks for the first account (the owner) as before.
@@ -1356,7 +1388,7 @@ fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
                 .any(|l| l.ends_with(&format!("greeter: asks for {SMOKE_USER}"))),
         "the greeter should list both accounts and ask for the owner first: {said:?}"
     );
-    keys(qmp, &["down"])?;
+    keys(qmp, &["right"])?;
     let mut said = Vec::new();
     for _ in 0..50 {
         said = greeter_said(shell)?;
@@ -1371,7 +1403,7 @@ fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
     ensure!(
         said.iter()
             .any(|l| l.ends_with(&format!("asks for {GUEST}"))),
-        "Down should have chosen the guest: {said:?}"
+        "the right arrow should have chosen the guest: {said:?}"
     );
     keys(qmp, &german_presses(GUEST_PASSWORD)?)?;
     wait_for_login_status(shell, &format!("{GUEST}'s desktop shows"))
@@ -1418,8 +1450,8 @@ fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
     log_out_from_the_shell(shell, "beize-test-out-owner-again")?;
     wait_for_login_status(shell, "the greeter shows")?;
     say!(
-        "  ok: two accounts: the greeter listed both, Down chose the guest, whose desktop came on \
-         VT {vt}; signed out, the owner signed in again"
+        "  ok: two accounts: the greeter listed both, the right arrow chose the guest, \
+         whose desktop came on VT {vt}; signed out, the owner signed in again"
     );
     Ok(())
 }

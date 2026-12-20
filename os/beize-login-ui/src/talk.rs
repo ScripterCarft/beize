@@ -22,6 +22,9 @@ pub enum Heard {
         text: String,
         notes: Vec<String>,
     },
+    /// PAM allowed it; the desktop starts.
+    Opening,
+    /// The desktop shows.
     SignedIn,
     Wrong {
         notes: Vec<String>,
@@ -179,6 +182,7 @@ fn parse(message: &str) -> Result<Heard, String> {
                 .to_owned(),
             notes,
         }),
+        Some("opening") => Ok(Heard::Opening),
         Some("signedIn") => Ok(Heard::SignedIn),
         other => Err(format!("an answer it does not know: {other:?}")),
     }
@@ -245,6 +249,10 @@ mod tests {
                 text: "Password: ".into(),
                 notes: vec![]
             })
+        );
+        assert_eq!(
+            parse(r#"{"parameters":{"state":"opening"},"continues":true}"#),
+            Ok(Heard::Opening)
         );
         assert_eq!(
             parse(r#"{"parameters":{"state":"signedIn","notes":[]}}"#),

@@ -497,6 +497,10 @@ impl Dispatch<BeizeShellV1, ()> for State {
                     state.changed();
                 }
             }
+            beize_shell_v1::Request::Cover { surface, here } => {
+                state.animations.cover(&surface, here != 0);
+                state.changed();
+            }
             beize_shell_v1::Request::ClearThumbnails { surface } => {
                 crate::switcher::set_pending(&surface, |t| t.0.clear());
             }

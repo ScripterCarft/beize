@@ -1,5 +1,5 @@
-//! The network as the menu bar and the control center show it (ADR 0028
-//! §5): networkd's links over Varlink (`io.systemd.Network.Describe`, which
+//! The network as the menu bar, the control center (ADR 0028 §5) and the
+//! greeter show it: networkd's links over Varlink (`io.systemd.Network.Describe`, which
 //! anyone may call), asked again whenever networkd writes its state anew.
 //!
 //! When to ask is sd-network's way, as systemd's own daemons follow
@@ -54,6 +54,12 @@ pub struct Watch {
     again: bool,
     /// While asking or watching failed: when to try again.
     retry: Option<Retry>,
+}
+
+impl Default for Watch {
+    fn default() -> Watch {
+        Watch::new()
+    }
 }
 
 impl Watch {

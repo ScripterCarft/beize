@@ -976,9 +976,9 @@ pub(super) fn desktop_menus(paths: &Paths, installed: &Installed) -> Result<()> 
 
 /// The greeter's Shut Down powers the machine off, without a password:
 /// nobody is signed in once the console has left too (with someone, polkit
-/// would ask, and the greeter says it cannot). Its place as beize-login-ui
-/// draws it (`power_centre`): the second of two discs 88 apart, centred, 50
-/// above the bottom.
+/// would ask, and the greeter says it cannot). The power button lies 40
+/// from the right and the bottom (`look::power`), its menu above it, which
+/// says where its rows are.
 fn greeter_shuts_down(shell: Shell, machine: &Machine, (w, h): (usize, usize)) -> Result<()> {
     let qmp = &machine.qmp();
     // How it looks, kept with the logs, once it faded in from black
@@ -988,7 +988,46 @@ fn greeter_shuts_down(shell: Shell, machine: &Machine, (w, h): (usize, usize)) -
         "a picture; before it fades in, the black screen is still too",
     );
     screendump(qmp, &machine.screens.join("greeter.png"))?;
-    let at = (i32::try_from(w / 2 + 44)?, i32::try_from(h)? - 50);
+    keys(qmp, &["x"])?;
+    pause::until_still(machine)?;
+    screendump(qmp, &machine.screens.join("greeter-field.png"))?;
+    // Its glass is light, as the appearance: nothing dark lies over it (the
+    // greeter's shade did, 20.12.). Right of its middle, where it is empty.
+    let file = machine.screens.join("greeter-field.ppm");
+    screendump(qmp, &file)?;
+    let shown = Image::read_ppm(&fs::read(&file)?)?;
+    let pixel = ((h - 118) * shown.width + w / 2 + 60) * 3;
+    let glass = &shown.pixels[pixel..pixel + 3];
+    ensure!(
+        glass.iter().all(|c| *c >= 200),
+        "the password field's glass is not light: {glass:?}"
+    );
+    keys(qmp, &["esc"])?;
+    let (right, bottom) = (i32::try_from(w)?, i32::try_from(h)?);
+    click(qmp, (w, h), (right - 40, bottom - 40), 1)?;
+    let lines = shell.capture(
+        "said() { journalctl -b -q -o cat _UID=$(id -u beize-greeter) \
+         | grep -o 'menu rows: Restart .*'; }; \
+         for i in $(seq 150); do said > /dev/null && break; sleep 0.2; \
+         [ $i -lt 150 ]; done; said | tail -n 1",
+    )?;
+    // "menu rows: Restart 50,21 | Shut Down 50,51": as far from the menu's
+    // lower edge, which is the button's upper one, as the first is from its
+    // upper edge.
+    let inset: i32 = lines
+        .iter()
+        .find_map(|l| {
+            l.split_once("Restart ")?
+                .1
+                .split_once(" | ")?
+                .0
+                .split_once(',')
+        })
+        .and_then(|(_, y)| y.parse().ok())
+        .with_context(|| format!("the power button opened no menu: {lines:?}"))?;
+    pause::until_still(machine)?;
+    screendump(qmp, &machine.screens.join("greeter-menu.png"))?;
+    let at = (right - 60, bottom - 60 - inset);
     let off = shell.leaves_then(|| click(qmp, (w, h), at, 1), POWER_OFF_TIMEOUT)?;
     ensure!(
         off,

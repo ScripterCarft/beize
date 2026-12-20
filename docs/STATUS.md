@@ -24,7 +24,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes 1.2: Der Entwurf der Anmeldung wartet auf die Freigabe des Besitzers** (`docs/anmeldung-auftrag.md`).
+**Als Nächstes 1.2: Der neue Greeter (Richtung A, freigegeben 20.12.) wartet auf den Blick des Besitzers auf Hardware**
+(`docs/anmeldung-auftrag.md`).
 Er wartet nicht auf die Abnahme des Testsystems; die läuft nebenher, wenn der Besitzer den PC nicht braucht.
 
 0. **Überblick** (Besitzer 20.12., eigener Chat; nach dem Entwurf der Anmeldung): einmal das Ganze
