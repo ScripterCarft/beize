@@ -593,6 +593,10 @@ fn changed(shell: &Shell, ssid: &str, kind: &str, passphrase: &str) -> Result<()
         saved.is_err(),
         "with its {kind} password changed {ssid} should refuse the saved one: {saved:?}"
     );
+    // Once is enough: iwd's code for it is the same for each kind.
+    if ssid == WPA2_SSID {
+        typed_unheard(shell, ssid, passphrase)?;
+    }
     joined(shell, ssid, Some(passphrase))?;
     say!(
         "  ok: with its {kind} password changed, {ssid} refused the saved one and joined \
@@ -653,6 +657,58 @@ fn joined(shell: &Shell, ssid: &str, passphrase: Option<&str>) -> Result<Value> 
     }
 }
 
+/// One `Connect`: whether it joined, whether it never reached the router
+/// (iwd's "connect-timeout"), and what the service said.
+struct Attempt {
+    done: bool,
+    unheard: bool,
+    text: String,
+}
+
+/// Calls Connect for the network `id`, once.
+fn connect(shell: &Shell, id: &str, passphrase: Option<&str>) -> Result<Attempt> {
+    let mut parameters = serde_json::json!({ "network": id });
+    if let Some(passphrase) = passphrase {
+        parameters["passphrase"] = passphrase.into();
+    }
+    let (status, lines) = shell.attempt(&format!(
+        "here=$({JOURNAL_HERE}); \
+         systemd-run --user --wait --pipe --quiet varlinkctl --no-pager call {SOCKET} \
+         io.beize.Wireless.Connect '{parameters}' 2>&1; s=$?; \
+         journalctl -b -q -u iwd.service -o cat --after-cursor=\"$here\" \
+         | grep -q '^event: connect-timeout' && echo BEIZE-UNHEARD; (exit $s)"
+    ))?;
+    Ok(Attempt {
+        done: status == 0,
+        unheard: lines.iter().any(|l| l == "BEIZE-UNHEARD"),
+        text: lines.join("\n"),
+    })
+}
+
+/// The router falls silent as the new passphrase is tried for the first
+/// time. That says nothing of the passphrase: typed again, it has to be the
+/// one that is used. iwd took the saved one again and never asked for the
+/// new one (the gate of 20.12., the host had stalled; iwd patch 0004).
+fn typed_unheard(shell: &Shell, ssid: &str, passphrase: &str) -> Result<()> {
+    let wifi = wireless(shell, "Watch", "{}")?;
+    let id = networks(&wifi)
+        .find(|n| n["name"] == ssid)
+        .and_then(|n| n["id"].as_str())
+        .with_context(|| format!("no {ssid} in the list: {wifi}"))?;
+    hostapd(shell, &["disable"])?;
+    let Attempt {
+        done,
+        unheard,
+        text,
+    } = connect(shell, id, Some(passphrase))?;
+    hostapd(shell, &["enable"])?;
+    ensure!(
+        !done && unheard,
+        "with its router silent {ssid} should not have been heard: {text}"
+    );
+    Ok(())
+}
+
 /// Connect to the network named `ssid`, with `passphrase` if given, once a
 /// scan found it: Ok, or the service's error. iwd still busy joining on its
 /// own (a known network in range) answers InProgress: asked again. So is a
@@ -678,22 +734,14 @@ fn join(
             pause::look_again(Duration::from_millis(500));
             continue;
         };
-        let mut parameters = serde_json::json!({ "network": id });
-        if let Some(passphrase) = passphrase {
-            parameters["passphrase"] = passphrase.into();
-        }
-        let (status, lines) = shell.attempt(&format!(
-            "here=$({JOURNAL_HERE}); \
-             systemd-run --user --wait --pipe --quiet varlinkctl --no-pager call {SOCKET} \
-             io.beize.Wireless.Connect '{parameters}' 2>&1; s=$?; \
-             journalctl -b -q -u iwd.service -o cat --after-cursor=\"$here\" \
-             | grep -q '^event: connect-timeout' && echo BEIZE-UNHEARD; (exit $s)"
-        ))?;
-        let text = lines.join("\n");
-        if status == 0 || text.contains("AlreadyConnected") {
+        let Attempt {
+            done,
+            unheard,
+            text,
+        } = connect(shell, &id, passphrase)?;
+        if done || text.contains("AlreadyConnected") {
             return Ok(Ok(()));
         }
-        let unheard = lines.iter().any(|l| l == "BEIZE-UNHEARD");
         if unheard {
             ensure!(
                 Instant::now() < deadline,
