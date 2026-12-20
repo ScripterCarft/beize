@@ -283,7 +283,7 @@ impl Scenario {
                     }
                     None => {
                         kept.0.clear()?;
-                        let installed = install(paths)?;
+                        let installed = install(paths, smoke.only.is_empty())?;
                         kept.keep(paths, &installed)?;
                         installed
                     }
@@ -821,7 +821,7 @@ pub fn short(why: &str) -> String {
 
 /// Installs the image, boots it twice and checks everything a first and a
 /// later start must do.
-fn install(paths: &Paths) -> Result<Installed> {
+fn install(paths: &Paths, timed: bool) -> Result<Installed> {
     let machine = Machine::install(paths, INSTALLED)?;
 
     let first = boot_healthy(&machine, 1, &Answers::none())?;
@@ -891,7 +891,11 @@ fn install(paths: &Paths) -> Result<Installed> {
     // The first boot creates partitions and asks questions: the second is
     // the one every later boot is like.
     show_slowest_units(&second)?;
-    check_boot_budget(&second.report)?;
+    // Scenarios asked for by name may run beside others (a counter-check
+    // boots two VMs at once): their start would measure the host.
+    if timed {
+        check_boot_budget(&second.report)?;
+    }
     check_units(&second.console, &paths.variant.running_units()?)?;
     ensure!(
         second.report.machine_id == first.report.machine_id,
