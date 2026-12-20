@@ -1,67 +1,63 @@
-# Rettungsplan: das Fundament, auf dem Beize gebaut und geprüft wird
+# Rettungsplan: was noch fehlt
 
-Für einen eigenen Chat (Besitzer 19.12.2026). Beize ist ein eigenes OS und wird gebaut wie eines:
-Eine Änderung ist schnell gemacht, schnell und sicher geprüft, und ein Fehler zeigt seine Ursache
-sofort. Heute braucht jede Änderung zu viele und zu lange Prüfungen, und das Werkzeug macht eigene
-Fehler. **Das kommt zuerst; alles Weitere (Anmeldung, Sperre, Updates, Design) baut darauf.**
+Übergabe an den nächsten Chat (20.12.2026). Der Besitzer schreibt nur: „Rettungsplan weiter. Lies
+CLAUDE.md, docs/STATUS.md und docs/tempo-auftrag.md.“ Der Plan ist freigegeben, es wird selbständig
+weitergearbeitet. Diese Datei geht, wenn die Abnahme steht; das Ergebnis steht in `docs/werkbank.md`.
 
-**Ziel:** Bauen, Prüfen, CI und der Weg zum Release sind so gut, dass man damit veröffentlichen
-könnte, und sie wachsen mit: doppelt so viele Tests bedeuten nicht doppelt so lange Wartezeit. Gilt
-für Menschen, die testen, und für KI. Danach ist auch das Alte geschlossen: Fehler,
-Dokumente, offene Punkte. Nicht Teil des Auftrags: neue Funktionen (Anmeldung und Sperre fertig
-bauen, dann Updates, folgen auf diesem Fundament) und ein Release veröffentlichen (das macht der
-Besitzer).
+**Ziel (Besitzer):** ein Testsystem, auf das man stolz ist: Fremde können darin nichts falsch machen, es
+ist selbst so gut wie nie schuld, keine knappen Zeiten, nichts von Hand gezählt, Rot ist verständlich.
+Schneller heißt nie: eine Falle mehr. Keine Prüfung fällt ohne Begründung weg.
 
-**Kein Zeitdruck (Besitzer 19.12.):** Das wird einmal gemacht, dafür gründlich. Schnell werden soll
-das Werkzeug, nicht die Arbeit daran.
+**Wie gearbeitet wird:** Je Schritt eigener Commit, Gegenprobe, `./bz gate`. Pushes **sammeln** und den
+Besitzer fragen, wenn er am Rechner ist: 1Password fragt jedes Mal ihn. Während das Gate misst, läuft
+nichts daneben. Nach zwei Umbauten ohne Gewinn den Plan ändern. Keine neuen Funktionen vor der Abnahme.
 
-## Ablauf
+## Fertig
 
-1. **Verstehen, nur lesen und messen.** `CLAUDE.md`, `docs/STATUS.md`, `docs/werkbank.md`,
-   `docs/durchsicht-2026-12.md`, ADR 0020 bis 0022 und 0025, `tools/bz`, `ci/`, die Workflows.
-   Messen, wo die Zeit bleibt (Bau, Abbild, Installation, Szenarien, CI). Nachsehen, wie es die
-   Großen lösen: Chromium und ChromeOS, Fedora (openQA), NixOS, Android.
-2. **Plan im Planmodus**, den der Besitzer freigibt: so viele Stufen wie nötig, jede für sich fertig und
-   nützlich, mit Ziel in Zahlen, Risiko und Rückweg. Dazu, was bleibt, was ersetzt und was gelöscht
-   wird. Nicht um Kaputtes herumbauen: Trägt ein Teil nicht, wird er ersetzt. Was gut ist, bleibt;
-   kein Neubau um des Neubaus willen.
-3. **Gründlich umsetzen**, Stufe für Stufe, selbständig; der Besitzer soll möglichst nichts tun müssen.
-   Nach jeder Stufe: gemessen, gepusht, CI grün, zwei Sätze an den Besitzer.
-4. **Offenes schließen**, sobald das Fundament steht: jeden offenen Punkt in `docs/STATUS.md`, in
-   `docs/durchsicht-2026-12.md`, in den ADRs und in den Issues einzeln durchgehen. Jeder wird
-   behoben (mit Gegenprobe), mit Begründung verworfen oder gehört zu einer benannten späteren Stufe.
-   Dokumente gegen den Code prüfen, Veraltetes löschen. Was nur der Besitzer kann (am PC messen,
-   Upstream senden, Entscheidungen), steht am Ende in **einer** kurzen Liste.
-5. **Abnahme** durch einen frischen Agenten, der die Zahlen nachmisst und bekannte Fehler absichtlich
-   einbaut: Findet das neue System sie alle?
+Stufen 1 bis 4 (verlässlich, `bz` lügt nicht, Einzelversuch billig, Gate schnell), 5 geprüft und verworfen,
+6 (CI) am Ziel. Aus 7b: gescheiterte Gastbefehle sind rot, keine Pause ohne Grund, kein Zählen von Hand,
+Kontrollzentrum, Menüs und Dock nach Namen, Tippen ohne Verlust, Gegenprobe merkt, wenn neben ihr gebaut
+wird, nächtliche Selbstprüfung und Galerie, Anleitung in der Werkbank. Gate: vorher 410 s und rot,
+jetzt um 240 bis 255 s.
 
-**Reihenfolge, wenn nichts dagegen spricht:** erst richtig (`bz` prüft nie ein altes Programm, keine
-Wettläufe, Fehler zeigen ihre Ursache), dann schnell, dann skalierbar, dann das Offene schließen.
+## Als Nächstes, in dieser Reihenfolge
 
-**Grenzen:** nichts Schweres. Kein Dienst und keine neue Abhängigkeit ohne klaren, gemessenen Gewinn;
-lieber löschen als dazubauen. Nach zwei Umbauten ohne Gewinn den Plan ändern statt weitermachen.
-Agenten und Planmodus sind erlaubt. Wenn fertig: Ergebnis nach `docs/werkbank.md`, diese Datei löschen.
+1. **Dauerlauf statt Zufall.** Am 20.12. war das Gate viermal rot, jedes Mal wegen des Zeitpunkts: ein
+   echter Fehler in iwd, ein zu schnell tippender Test, zwei zu strenge Prüfungen (alle behoben). So etwas findet man
+   bisher nur nebenbei. Ein Befehl fährt N volle Gates ohne Aufsicht, hört bei Rot nicht auf und legt am
+   Ende jede Ursache einmal mit Log und Häufigkeit hin. Über Nacht laufen lassen, alles Gefundene auf
+   einmal beheben. Zehn grüne in Folge sind zugleich der erste Teil der Abnahme.
+2. **Den ersten Nachtlauf der CI** nach dem Push lesen: Ob `self` und `pictures` auf den Runnern laufen,
+   ist nur lokal belegt (dort root, 4 CPUs, Overlay im Container).
+3. **Rest von 7b:** Leistenmenüs (`menu bar menus:` hat keine Namen) und Fensterknöpfe nach Namen; Rot sagt
+   immer „Beize“ oder „Testsystem“; Fristen an einer Stelle; `sleep` in Gastbefehlen und Schritte vor
+   `&&` oder einer Pipe erfasst noch keine Regel; ein Versuch mit fester Zeitgrenze, ob die VM die echte
+   Grafikkarte nutzen kann (`/dev/dri/renderD128` in WSL), sonst bleibt der Prozessor, begründet.
+   Das Gate soll unter 250 s bleiben.
+4. **Offener Fehler:** Die Lautstärke-Anzeige bleibt selten aus (STATUS, „Offen“). Beim nächsten Rot
+   zuerst die Zeilen `sound routes:` lesen.
+5. **Upstream-Patches** (`docs/upstream.md`). Befunde eines Review-Agenten, jeder erst am Quelltext prüfen:
+   - BlueZ 0005 (sdpd): fertig, nur Wortlaut.
+   - Kernel 0006: die andere Reihenfolge (Abbruch fertig, dann Connection Complete, `conn` schon weg) lässt
+     die Verbindung weiter stehen; nur trennen bei `conn->abort_reason` und gültigem Handle; dieselbe Regel
+     für LE und SCO bauen oder begründen; `Fixes: 16e3b6429159`; neu aus bluetooth-next; Tests in mgmt-tester.
+   - BlueZ 0004 (Emulator): `match_acl_remote()` trifft auch LE-Verbindungen; `bool bredr` in
+     `struct btdev_conn`; Beschreibung und Spec-Stelle (Vol 1 Part F 2.11) berichtigen; Tests.
+   - iwd 0004: braucht noch den Review-Agenten. In allen Patches der volle Name des Besitzers.
+6. **21 Issues** einzeln: beheben, begründet schließen oder einer Stufe zuordnen. Anfangen mit #10, #39, #41
+   (Eigenheiten der VM), #4, #5, #22; #12, #13, #20, #21 gehören zu Upstream; die übrigen stehen in STATUS.
 
-**Freie Hand (Besitzer 19.12.):** Was aufhält oder nicht zusammenpasst, darf der Chat ändern,
-ersetzen oder ergänzen: Werkzeug, Tests, CI, Abläufe und Doku, auch entgegen den Vorschlägen unten.
-Er entscheidet selbst und begründet es im Commit. Bedingung: Nichts wird schlechter, weder
-Sicherheit noch Stabilität noch das, was die Prüfungen finden. Die Regeln in `CLAUDE.md` zu
-Signieren, Veröffentlichen, Upstream und fremden Projekten bleiben.
+## Abnahme
 
-**Fehlerquellen beseitigen, nicht nur aufschreiben:** Jeder Fehler aus der Tabelle unten soll danach
-nicht mehr möglich sein, weil das Werkzeug ihn verhindert, nicht weil jemand daran denkt. Was
-man sich heute merken muss, macht `bz` selbst. Zuerst:
+Zehn volle Gates nacheinander ohne unerklärtes Rot. Dann misst **ein frischer Agent** nach und baut Fehler
+ein, auch die aus der Tabelle unten, **und sucht nach Fallen** (Besitzer): altes Abbild, falscher Stand im
+Bericht, verlorene Logs, Reste nach einem Abbruch, Dateien, die sich VMs teilen, Tests, die grün sind,
+ohne etwas geprüft zu haben. Noch ohne Gegenprobe: der genannte Stand im roten Bericht und der Hinweis von
+`bz debug --machine smoke-…`. Was durchrutscht, wird behoben und neu geprüft. Danach: diese Datei und
+`~/scratch/tempo` löschen; `~/hw-logs` und `~/upstream` nur nach Rückfrage. Zuletzt beginnt der Besitzer den
+Chat „Überblick“ (STATUS, Punkt 0).
 
-- Eine Gegenprobe ist ein Befehl: Korrektur in einer Kopie herausnehmen, Szenario fahren, erwartete
-  Fehlermeldung vergleichen. Der Arbeitsbaum bleibt unberührt.
-- Ein altes Programm kann nie unter dem Stempel eines neuen Quelltexts liegen.
-- Startet eine VM nicht, steht QEMUs eigene Meldung sofort da; Mitschnitte gehen über einen Schalter.
-- Szenarien teilen nichts, was eines von ihnen ändert.
-- Am Ende eines Laufs steht kurz da: was rot ist, warum, welcher Stand, welches Log.
-
-## Was am 19.12. aufgehalten hat
-
-Punkt 2b war im Code weitgehend fertig; das Belegen dauerte danach über eine Stunde.
+## Was am 19.12. aufgehalten hat (für die Abnahme)
 
 | Was | Folge | Ursache |
 | --- | --- | --- |
@@ -84,65 +80,3 @@ ein guter Neustart mit laufendem Wächter. `lost_key` erzwingt die Wettläufe ni
 im Gate: die Zeile blieb bei „Pairing…“; seitdem endet das Koppeln am Signal „Paired“, der Fall trat
 seither nicht wieder ein). In BlueZ vergisst `device_bonding_complete` (`device.c:7571`) die
 Anfrage, wenn das Gerät schon gekoppelt ist: nach einem Beleg ein Fall für Upstream.
-
-## Zahlen (19.12., Rechner des Besitzers)
-
-- Gate 362 s, davon Smoke 352 s; 5 VMs nebeneinander, 23 Szenarien.
-- Die längsten: `desktop` 263 s, `greeter-start` 226 s, `sound` 220 s, `animations` 125 s.
-  Untere Grenze heute: Installation 28 s + `desktop` 263 s = **291 s**. Die
-  längsten zuerst zu starten brachte nichts (352 s vorher und nachher); warum, ist nicht untersucht.
-- CI je Push 8 min 46 s (19.12., Kernel dabei neu gebaut; der Push davor 10 min 54 s): der Bau läuft
-  jetzt neben `check`. Der Kernel-Cache (vorher 47 s je Push) wirkt ab dem Push danach.
-- Nicht gemessen: wie lange der Bau des Abbilds nach einer kleinen Änderung braucht, und wie viel
-  eines langen Szenarios reines Warten ist. **Damit anfangen.**
-
-## Vorschläge, größter Nutzen zuerst
-
-1. **Nur prüfen, was betroffen ist.** Heute fährt das Gate für jede Änderung alles. Aus den
-   geänderten Pfaden die Szenarien ableiten (Vorbild: Chromiums Commit Queue); ist die Zuordnung
-   unklar, alles. Der volle Satz läuft jede Nacht in der CI und vor jedem Release. Erst belegen:
-   an den letzten roten Läufen zeigen, dass die Auswahl jeden dieser Fehler vor dem Push gefunden
-   hätte. Gelingt das nicht, bleibt das volle Gate, oder der Besitzer entscheidet.
-2. **Lange Szenarien teilen.** `desktop`, `greeter-start` und `sound` in unabhängige Teile, die alle
-   von der fertigen Installation starten. Zuerst nachsehen, welche Wartezeiten echte Fristen sind
-   (Sperre nach fünf Passwörtern, polkit 26 s) und ob sie sich im Test kürzer stellen lassen.
-3. **Installation wiederverwenden.** Gleiches Abbild, gleiche Installation: bei `--only` die vom
-   letzten Lauf nehmen (Schlüssel: Hash des Abbilds). Spart etwa 28 s je Versuch.
-4. **Gegenproben in einer Kopie.** Ein eigener `git worktree` mit eigenem Bauordner, damit der
-   Arbeitsbaum frei bleibt und nichts zurückgelegt werden muss. Platz und Bauzeit vorher messen.
-5. **Mehr Fehler je Lauf.** Prüfungen, die nichts verändern (Journal, Zeiten, Warnungen), sammeln
-   statt abbrechen; ein Lauf zeigt dann alle.
-6. **QEMU-Fehler sofort melden.** Endet QEMU vor dem Start, dessen Meldung zeigen statt „did not
-   finish booting“.
-7. **Doppeltes streichen.** Was mehrere Szenarien prüfen, einmal prüfen; was ohne VM geht, als
-   Unit-Test. Jede gestrichene Prüfung begründen.
-8. **Weniger vCPUs** für Szenarien ohne Desktop (`docs/durchsicht-2026-12.md`, B4), dann mehr VMs
-   nebeneinander. Nur wenn die Zeitprüfungen stabil bleiben.
-
-**Für Menschen, die testen:** den Weg vom fertigen Stand bis zum Ergebnis eines Hardware-Tests
-(`hw-test.sh` auf dem Messzweig) einmal durchgehen: jeden Handgriff zählen, kürzen, und am Ende
-auf dem Bildschirm sagen, was grün ist und was fehlt.
-
-**Platz (Besitzer 19.12.):** etwa 75 GB auf Windows, davon 60 GB in WSL belegt (`~/beize` 27 GB, davon
-`build/` 16 GB; `~/upstream` 19 GB; `~/hw-logs` 4 GB; `~/scratch` 4 GB). Klären, was davon gebraucht
-wird; `bz` räumt Wiederherstellbares (alte Releases, Stempel, rote Logs) nach klaren Regeln selbst
-auf. Messdaten und Upstream-Arbeit nur nach Rückfrage löschen. Die WSL-Platte wird nicht von selbst kleiner.
-
-**Beize auf Beize bauen:** das Ziel nach den Updates (ADR 0004: das Werkzeug hängt nicht an WSL). Jetzt
-nur: nichts bauen, was WSL voraussetzt, und aufschreiben, was auf Beize noch fehlt.
-
-**Für KI:** `docs/STATUS.md` ist über 500 Zeilen lang und wird in jedem Chat ganz gelesen. Auf
-Stand, nächste Schritte und offene Punkte kürzen; Verlauf gehört in Git.
-
-## So arbeiten, bis das gebaut ist
-
-- Vor dem zweiten Lauf mit demselben Fehler: Mitschnitt oder Log, keine Vermutung.
-- Mehrere unabhängige Gegenproben in einen Lauf legen, aber nicht zwei in dasselbe Szenario.
-- Skripte liegen im Scratchpad, Ausgaben für den Smoke unter `build/work/`.
-- Läufe in den Hintergrund; währenddessen nur, was weder Baum noch CPU braucht.
-
-## Fertig, wenn
-
-Vorher und nachher gemessen: Gate nach einer kleinen Änderung, ganzes Gate, ein `--only`-Versuch,
-CI je Push. Ziel als Vorschlag, nicht belegt: kleine Änderung unter 2 min, ganzes Gate unter 4 min.
-Zehn volle Gates nacheinander ohne unerklärten roten Lauf, und jede gestrichene Prüfung begründet.
