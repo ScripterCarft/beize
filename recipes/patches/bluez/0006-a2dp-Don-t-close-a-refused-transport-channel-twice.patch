@@ -1,0 +1,54 @@
+From e2737a9351f432309626a758c0552e5aa7fd047f Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Sun, 20 Dec 2026 17:24:35 +0100
+Subject: [PATCH] a2dp: Don't close a refused transport channel twice
+
+If avdtp_stream_set_transport() refuses the channel, transport_cb() shuts
+it down after setup_unref(), which, as setup->io still refers to the same
+channel, has done so already. The second close() fails ("GLib: Invalid
+file descriptor.") or, worse, hits a descriptor opened in between. Let go
+of setup->io first.
+
+Say why the channel is refused, too: the audio stream is lost without a
+word otherwise.
+---
+ profiles/audio/a2dp.c  | 8 ++++++++
+ profiles/audio/avdtp.c | 3 +++
+ 2 files changed, 11 insertions(+)
+
+diff --git a/profiles/audio/a2dp.c b/profiles/audio/a2dp.c
+index 3b29ec2..b1328d4 100644
+--- a/profiles/audio/a2dp.c
++++ b/profiles/audio/a2dp.c
+@@ -2764,6 +2764,14 @@ static void transport_cb(GIOChannel *io, GError *err, gpointer user_data)
+ 	return;
+ 
+ drop:
++	/* Shut down once, below: setup_free() would do so as well, and the
++	 * second time the descriptor may already be another channel's.
++	 */
++	if (setup->io) {
++		g_io_channel_unref(setup->io);
++		setup->io = NULL;
++	}
++
+ 	setup_unref(setup);
+ 	g_io_channel_shutdown(io, TRUE, NULL);
+ 
+diff --git a/profiles/audio/avdtp.c b/profiles/audio/avdtp.c
+index 30f80a0..8a0abbf 100644
+--- a/profiles/audio/avdtp.c
++++ b/profiles/audio/avdtp.c
+@@ -3327,6 +3327,9 @@ gboolean avdtp_stream_set_transport(struct avdtp_stream *stream, int fd,
+ 	return TRUE;
+ 
+ failed:
++	error("Transport channel refused: %s", stream->session->pending_open ?
++					"another stream is being opened" :
++					"the stream can't be opened");
+ 	g_io_channel_unref(io);
+ 	return FALSE;
+ }
+-- 
+2.53.0
+

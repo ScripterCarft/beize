@@ -28,6 +28,8 @@ Abnahme; alles andere steht in `docs/STATUS.md` („Später am Testsystem“) un
 1. **Zehn Gates in Folge** (`./bz gate --times 10`). Zweite Reihe am 20.12. auf `0194fde`: neun von zehn
    grün, acht in Folge; rot war `desktop` („the still desktop woke“): Die Uhr wurde zwischen dem Zählen und
    der Marke im Journal gestellt. Behoben.
+   Dritte Reihe auf `ec70f5e`: neun von zehn, sieben in Folge; rot war `bluetooth`, ein Fehler in BlueZ
+   (STATUS, „bluetoothd verwirft selten den Musikkanal“).
 2. **Voller Lauf der CI** (`gh workflow run ci.yml`). Auf `0194fde` waren `self` (Zeitbudget des Starts,
    obwohl die Gegenprobe zwei VMs zugleich startet) und `base` (mirrors.kernel.org nicht erreichbar) rot,
    beides behoben, aber auf den Runnern noch nicht belegt. `pictures` ist grün.

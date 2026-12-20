@@ -137,6 +137,11 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - **Bluetooth:** „Gerät vergessen“ mit den Einstellungen; eingehendes Koppeln prüft der Smoke nicht;
   kein Akkustand (kein UPower). In BlueZ vergisst `device_bonding_complete` (`device.c:7571`) die
   Anfrage, wenn das Gerät schon gekoppelt ist: nach einem Beleg upstream.
+- **bluetoothd verwirft selten den Musikkanal** zwischen zwei PCs (Gate 20.12., `bluetooth`, einmal in zwanzig;
+  WirePlumber: „Could not find valid non-headset profile“). Nur das doppelte Schließen danach ist behoben
+  (BlueZ 0006). Vermutet war ein zweiter Stream, der den ersten in `setup->stream` überschreibt: in 31
+  Kanälen mit 100 ms Verzögerung nicht eingetreten. Beim nächsten Rot zuerst „Transport channel refused“
+  im Journal lesen.
 - **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
   Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
   (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).
