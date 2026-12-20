@@ -110,6 +110,22 @@ const TWO_PCS_CLOSED: (&str, &str) = (
     "ext_connect() Unable to get connect data for Hands-Free ",
     ": getpeername: Transport endpoint is not connected (107)",
 );
+/// Switched off while bluetoothd still connects a profile: the kernel has
+/// taken the adapter down, bluetoothd hears of it a moment later and says
+/// what its connect got (`btd_service_connect`; it keeps quiet once it
+/// knows). For these profiles "No route to host" means nothing else: no
+/// adapter that is up has the address connected from (the kernel's
+/// `l2cap_chan_connect`, `hci_get_route`; gate of 20.12.).
+const SWITCHED_OFF: (&str, &str) = ("btd_service_connect() Hands-Free ", ": No route to host");
+
+/// Whether `warning` is one of those above: nothing is wrong with Beize.
+fn expected(warning: &str) -> bool {
+    TWO_PCS.iter().any(|said| warning.ends_with(said))
+        || [TWO_PCS_RESET, TWO_PCS_CLOSED, SWITCHED_OFF]
+            .iter()
+            .any(|(start, end)| warning.contains(start) && warning.ends_with(end))
+}
+
 /// The brightness of the monitor made up (os/beize-brightness/tests), a file
 /// of the owner's, and what root does once for it: first the real service
 /// asked outside any session, then the monitor in its place (as the owner of
@@ -522,12 +538,7 @@ fn no_warnings(shell: &Shell) -> Result<()> {
     let warnings: Vec<&String> = lines
         .iter()
         .filter(|l| l.starts_with("BEIZE-WARNING "))
-        .filter(|l| !TWO_PCS.iter().any(|said| l.ends_with(said)))
-        .filter(|l| {
-            ![TWO_PCS_RESET, TWO_PCS_CLOSED]
-                .iter()
-                .any(|(start, end)| l.contains(start) && l.ends_with(end))
-        })
+        .filter(|l| !expected(l))
         .collect();
     ensure!(
         warnings.is_empty(),
@@ -1468,4 +1479,28 @@ pub(super) fn wait_for_login_status(shell: &Shell, wanted: &str) -> Result<()> {
         "beize-login did not say \"{wanted}\": {lines:?}"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_adapter_switched_off_excuses_a_profile() {
+        let said = |profile: &str, why: &str| {
+            format!(
+                "BEIZE-WARNING src/service.c:btd_service_connect() {profile} profile connect \
+                 failed for 00:AA:01:00:00:00: {why}"
+            )
+        };
+        assert!(expected(&said(
+            "Hands-Free Voice gateway",
+            "No route to host"
+        )));
+        assert!(!expected(&said(
+            "Hands-Free Voice gateway",
+            "Connection refused"
+        )));
+        assert!(!expected(&said("a2dp-sink", "No route to host")));
+    }
 }
