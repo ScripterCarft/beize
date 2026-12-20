@@ -1,3 +1,8 @@
 # Tests may unwrap: a panic there is the failure report (Cargo.toml's lints).
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+
+# An event of the source may wait in the same dispatch: calloop warns then.
+[[disallowed-methods]]
+path = "calloop::LoopHandle::remove"
+reason = "use beize-compositor's sources::retire, or PostAction::Remove in its own callback"

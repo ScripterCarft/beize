@@ -249,7 +249,7 @@ impl State {
         let now: Duration = self.clock.now().into();
         let greeters_first = crate::login::screen_ready();
         if let Some(kept) = self.kept.take() {
-            self.handle.remove(kept.timer);
+            crate::sources::retire(&self.handle, kept.timer);
             info!(
                 "a new shell is ready {} ms after the old one failed: its panels replace the kept ones",
                 now.saturating_sub(kept.since).as_millis()
@@ -277,7 +277,7 @@ impl State {
     /// failed or was not ready in time – without them.
     pub(super) fn show_desktop(&mut self, now: Duration, with_shell: bool) {
         if let Some(timer) = self.wait_timer.take() {
-            self.handle.remove(timer);
+            crate::sources::retire(&self.handle, timer);
         }
         if with_shell {
             let after = now.saturating_sub(self.screen_at.unwrap_or(now));
@@ -311,7 +311,7 @@ impl State {
             return;
         }
         if let Some(kept) = self.kept.take() {
-            self.handle.remove(kept.timer);
+            crate::sources::retire(&self.handle, kept.timer);
             warn!("a new shell ended before it was ready: the kept panels go");
             self.arrange_windows();
             self.changed();

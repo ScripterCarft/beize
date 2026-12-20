@@ -114,7 +114,8 @@ pub fn watch(surface: &WlSurface) {
                 .unwrap_or_default()
         });
         for (_, token) in waits {
-            state.handle.remove(token);
+            // Its callback finds no surface any more.
+            crate::sources::remove_later(&state.handle, token);
         }
     });
 }

@@ -539,8 +539,13 @@ fn download(url: &str, dest: &Path) -> Result<()> {
                 "=https",
                 "--proto-redir",
                 "=https",
+                // A connection reset or never made as well, which curl alone
+                // does not try again: a night of the CI was red of one.
                 "--retry",
-                "3",
+                "5",
+                "--retry-all-errors",
+                "--connect-timeout",
+                "30",
                 "--silent",
                 "--show-error",
             ])

@@ -182,7 +182,7 @@ impl State {
             crate::decorations::forget(window);
         }
         if let Some(kept) = self.kept.take() {
-            self.handle.remove(kept.timer);
+            crate::sources::retire(&self.handle, kept.timer);
             self.arrange_windows();
         }
         // What the old device read is let go of, what it drew never shows.
@@ -659,32 +659,23 @@ impl State {
                         FLIP_TIMEOUT
                     }
                 };
-                if let Some((_, at)) = &mut state.flip_watch {
-                    *at = now + next;
-                }
                 TimeoutAction::ToDuration(next)
             },
         );
         match token {
-            Ok(token) => self.flip_watch = Some((token, at)),
+            Ok(token) => self.flip_watch = Some(token),
             Err(e) => warn!("page flip timer: {}", e.error),
         }
     }
 
     /// The vblank of a commit on `crtc` came: the watch goes – not for an
-    /// event of a screen gone, nor once its time is reached: then its event
-    /// may wait in this same dispatch (calloop warns of an event for a
-    /// source gone); it finds no commit then and goes itself.
+    /// event of a screen gone.
     pub(super) fn flip_came(&mut self, crtc: smithay::reexports::drm::control::crtc::Handle) {
         if !self.gpu.as_ref().is_some_and(|gpu| gpu.flipping_on(crtc)) {
             return;
         }
-        let now = self.now();
-        if let Some((token, at)) = self.flip_watch
-            && now < at
-        {
-            self.flip_watch = None;
-            self.handle.remove(token);
+        if let Some(token) = self.flip_watch.take() {
+            crate::sources::retire(&self.handle, token);
         }
     }
 

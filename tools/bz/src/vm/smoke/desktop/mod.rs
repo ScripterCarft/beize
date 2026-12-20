@@ -266,8 +266,10 @@ const SHELL_SAID: &str = "journalctl --user -b -u beize-shell.service -o cat";
 const PACING: &str = "journalctl --user -b -u beize-compositor.service -o cat | grep '^pacing: '";
 
 /// The compositor's line for each window it places (os/beize-compositor,
-/// `windows`): `window <app id> <w>x<h> at <x>,<y>`.
-const PLACED: &str = "journalctl --user -b -u beize-compositor.service -o cat | grep '^window '";
+/// `windows`): `window <app id> <w>x<h> at <x>,<y>`. None yet is an answer,
+/// too: who asks may wait for the first.
+const PLACED: &str = "journalctl --user -b -u beize-compositor.service -o cat \
+                      | { grep '^window ' || [ $? = 1 ]; }";
 
 /// The test client's top rows, which move its window like a title bar
 /// (os/beize-testclient, `TITLE`).

@@ -57,7 +57,7 @@ impl State {
     /// An app set the clipboard (`SelectionHandler::new_selection`).
     pub(super) fn clipboard_set(&mut self, source: Option<&SelectionSource>, seat: &Seat<State>) {
         if let Some(reading) = self.clipboard.reading.take() {
-            self.handle.remove(reading);
+            crate::sources::retire(&self.handle, reading);
         }
         self.clipboard.kept = None;
         self.clipboard.owner = None;

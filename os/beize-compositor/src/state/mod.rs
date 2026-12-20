@@ -274,8 +274,8 @@ pub struct State {
     frame_timer: Option<RegistrationToken>,
     /// When hidden windows hear "frame done" next (`hidden_tick`).
     hidden_timer: Option<RegistrationToken>,
-    /// Watches a commit for its vblank (`watch_flip`), and when it fires.
-    flip_watch: Option<(RegistrationToken, Duration)>,
+    /// Watches a commit for its vblank (`watch_flip`).
+    flip_watch: Option<RegistrationToken>,
     /// Draws an animated pointer's next frame.
     cursor_timer: Option<RegistrationToken>,
     /// What clients hear once their content shows (`Shown`): that of the

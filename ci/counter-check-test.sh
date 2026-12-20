@@ -5,9 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 file=$(mktemp ci/counter-check-test.XXXXXX)
 new=$file.new
-made=target/buildroot/counter-check-test.$$
+# Where `./bz` builds, as in ci/counter-check.sh.
+target=target/buildroot
+[ ! -e /etc/beize-buildroot ] || target=${CARGO_TARGET_DIR:-target}
+made=$target/counter-check-test.$$
 out=$(mktemp)
-trap 'rm -f "$file" "$new" "$made" "$out"' EXIT
+marks=
+trap 'rm -rf "$file" "$new" "$made" "$out" "$marks"' EXIT
 echo good > "$file"
 
 # expect STATUS TEXT NAME ARGUMENTS...: what it ends with and says
@@ -34,17 +38,29 @@ expect 1 'PROVES NOTHING: red without' 'a check that is always red' -w 'it is ba
 expect 2 'changes nothing' 'a fault that changes nothing' -w 'it is bad' -e s/none/bad/ "$file" "${run[@]}"
 [ "$(cat "$file")" = good ] || { echo "FAILED: the fault reached the working tree" >&2; exit 1; }
 
-# Beside a run: it started once it made its overlay's log.
-# beside COMMAND...: does it while the next run waits for it
-beside() {
-    (
-        until compgen -G "${XDG_CACHE_HOME:-$HOME/.cache}/beize/counter-check.*/log" > /dev/null; do
+# Beside a run: both of it, with the fault and without, say that they have
+# their copy of the sources, and go on once what happens beside them is done.
+# No guessed time, and not one of them for the other.
+marks=$(mktemp -d)
+# until_there FILE...: a minute at most, so that nothing hangs
+until_there() {
+    local file
+    for file in "$@"; do
+        for _ in $(seq 600); do
+            [ ! -e "$file" ] || continue 2
             sleep 0.1
         done
-        "$@"
-    ) &
+        echo "waited in vain for $file" >&2
+        return 1
+    done
 }
-slow=(-- bash -c "sleep 4; $check" - "$file")
+export -f until_there
+# beside COMMAND...: does it while the next run waits for it
+beside() {
+    rm -f "$marks"/*
+    (until_there "$marks/good" "$marks/bad" && "$@" && : > "$marks/done") &
+}
+slow=(-- bash -c ": > '$marks'/\$(cat \"\$1\"); until_there '$marks/done' || exit 1; $check" - "$file")
 beside touch "$made"
 expect 1 'PROVES NOTHING: the working tree changed' 'built beneath a run' -w 'it is bad' "${bad[@]}" "${slow[@]}"
 wait

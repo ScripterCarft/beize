@@ -214,7 +214,7 @@ impl State {
             return;
         };
         if let Some(timer) = switcher.timer {
-            self.handle.remove(timer);
+            crate::sources::retire(&self.handle, timer);
         }
         if switcher.shown {
             info!("switcher hidden");

@@ -52,6 +52,7 @@ mod schedule;
 mod screenshot;
 mod shell;
 mod shell_v1;
+mod sources;
 mod state;
 mod switcher;
 mod syncobj;
