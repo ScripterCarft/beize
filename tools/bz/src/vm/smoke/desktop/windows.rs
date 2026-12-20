@@ -84,7 +84,7 @@ pub(super) fn switcher(
     keys(qmp, &["esc"])?;
     wait_for_said(shell, "switcher hidden", shown + 1)?;
     hold(qmp, "alt", false)?;
-    thread::sleep(Duration::from_millis(300));
+    pause::nothing_happens(Duration::from_millis(300));
     ensure!(
         compositor_count(&chose("beize-terminal"))? == chosen,
         "Escape chose a window"
@@ -180,8 +180,7 @@ pub(super) fn hung(
         Duration::from_millis(1),
     )?;
     signal_client(shell, "CONT")?;
-    // What ends it shows a moment later; a pause can only let a fault pass.
-    thread::sleep(Duration::from_secs(1));
+    pause::nothing_happens(Duration::from_secs(1));
     let lines = shell.capture("systemctl --user is-active beize-testclient.service")?;
     ensure!(
         lines == ["active"],
@@ -480,9 +479,7 @@ pub(super) fn fullscreen(
     wait_for_shell_count(shell, "BeizeMenu open", opened + 1)?;
     wait_for_menu(shell, menus + 1)?;
     drag(qmp, screen, to((middle.0, 0))?, to(middle)?, false)?;
-    // That the bar stays takes a frame to show; a pause can only let a
-    // fault pass.
-    thread::sleep(Duration::from_millis(300));
+    pause::nothing_happens(Duration::from_millis(300));
     let stays = self::screen(machine, "fullscreen-menu-stays")?;
     ensure!(
         !same(stays.pixel(bar_at.0, bar_at.1), QUADRANTS[1]),
@@ -942,11 +939,11 @@ pub(super) fn arrow_body(
     let (x, y) = (usize::try_from(at.0)?, usize::try_from(at.1)?);
     let deadline = Instant::now() + DEADLINE;
     let (a, b) = loop {
-        // A frame for the pointer's last move.
-        thread::sleep(Duration::from_millis(300));
+        // A frame for the pointer's last move; it moves again until it shows.
+        pause::look_again(Duration::from_millis(300));
         screendump(qmp, &with)?;
         park(qmp, screen)?;
-        thread::sleep(Duration::from_millis(300));
+        pause::look_again(Duration::from_millis(300));
         screendump(qmp, &without)?;
         let a = Image::read_ppm(&fs::read(&with)?)?;
         let b = Image::read_ppm(&fs::read(&without)?)?;

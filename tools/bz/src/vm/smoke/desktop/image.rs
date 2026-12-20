@@ -100,7 +100,7 @@ pub(super) fn poll_screen<T>(
         match check(&screen) {
             Ok(value) => return Ok(Ok(value)),
             Err(e) if Instant::now() >= deadline => return Ok(Err((screen, e))),
-            Err(_) => thread::sleep(SCREEN_POLL),
+            Err(_) => pause::look_again(SCREEN_POLL),
         }
     }
 }

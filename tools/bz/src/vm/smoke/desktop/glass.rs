@@ -55,7 +55,7 @@ pub(super) fn dock_glass(
         drag_window(shell, qmp, screen, there, next)?;
         there = next;
         park(qmp, screen)?;
-        thread::sleep(Duration::from_secs(1));
+        pause::until_still(machine)?;
         self::screen(machine, name)?.write_png(&machine.screens.join(format!("{name}.png")))?;
     }
     drag_window(shell, qmp, screen, there, grip)?;
@@ -140,7 +140,7 @@ pub(super) fn control_center_glass(
         said.iter().any(|l| l == "BEIZE-TEXT-written"),
         "no text went to the terminal's shell: {said:?}"
     );
-    thread::sleep(Duration::from_secs(1));
+    pause::until_still(machine)?;
     let closed = self::screen(machine, "glass-closed")?;
     let sharp = detail(&closed, glass.0.clone(), glass.1.clone());
     ensure!(

@@ -47,6 +47,7 @@ mod access;
 mod desktop;
 mod hangs;
 mod integrity;
+mod pause;
 mod radio;
 mod sound;
 mod trust;

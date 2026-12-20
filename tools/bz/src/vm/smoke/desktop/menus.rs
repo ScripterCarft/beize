@@ -19,7 +19,7 @@ pub(super) fn wait_for_said(shell: &Shell, line: &str, count: usize) -> Result<(
         if seen >= count {
             return Ok(());
         }
-        thread::sleep(Duration::from_millis(200));
+        pause::look_again(Duration::from_millis(200));
     }
     bail!("the session said {line:?} {seen} times, not {count}")
 }
@@ -105,9 +105,7 @@ pub(super) fn confirmation(
     // Alt+F4 does not reach the window behind a dialog with the keyboard.
     let open_terminals = terminals(shell)?.len();
     keys(qmp, &["alt+f4"])?;
-    // That nothing happens takes a while to show; a pause here can only let
-    // a fault pass, never fail a good run.
-    thread::sleep(Duration::from_millis(500));
+    pause::nothing_happens(Duration::from_millis(500));
     ensure!(
         terminals(shell)?.len() == open_terminals,
         "Alt+F4 closed the window behind the dialog"
@@ -123,9 +121,9 @@ pub(super) fn confirmation(
         1,
     )?;
     // The click's focus comes before the key: the compositor takes input in
-    // order. That nothing answers takes a while to show (as above).
+    // order.
     keys(qmp, &["ret"])?;
-    thread::sleep(Duration::from_millis(500));
+    pause::nothing_happens(Duration::from_millis(500));
     ensure!(
         shell_count(shell, "asked: Power(Restart), yes")? == 0
             && shell_count(shell, "asked: Power(Restart), no")? == 1,
@@ -287,7 +285,7 @@ pub(super) fn app_menus(
         if now > before && places(5).is_ok() {
             break;
         }
-        thread::sleep(Duration::from_millis(200));
+        pause::look_again(Duration::from_millis(200));
     }
     ensure!(
         now > before && places(5).is_ok(),
@@ -508,10 +506,9 @@ pub(super) fn context_menus(
         Ok(())
     })?;
     self::screen(machine, "context-menu")?.write_png(&machine.screens.join("context-menu.png"))?;
-    // Copy with nothing selected: nothing; the menu stays. That nothing
-    // happens takes a while to show; a pause can only let a fault pass.
+    // Copy with nothing selected: nothing; the menu stays.
     click(qmp, screen, row(0), 1)?;
-    thread::sleep(Duration::from_millis(300));
+    pause::nothing_happens(Duration::from_millis(300));
     ensure!(
         brightness(spot(&self::screen(machine, "context-disabled")?)) > brightness(before) + 8,
         "a disabled command closed the menu"
@@ -593,7 +590,7 @@ pub(super) fn context_menus(
             rows if Instant::now() >= deadline => {
                 bail!("the terminal in /usr is not named after it in the dock's menu: {rows:?}")
             }
-            _ => thread::sleep(Duration::from_millis(200)),
+            _ => pause::look_again(Duration::from_millis(200)),
         }
     };
     ensure!(in_usr(&rows), "{rows}");
@@ -735,7 +732,10 @@ pub(super) fn menus(
         );
         Ok(())
     })?;
-    thread::sleep(Duration::from_millis(500));
+    pause::on_purpose(
+        Duration::from_millis(500),
+        "a picture to look at; a long name scrolls, so it is never still",
+    );
     self::screen(machine, "control-center")?
         .write_png(&machine.screens.join("control-center-dark.png"))?;
     click(qmp, screen, tile, 1)?;
@@ -804,7 +804,7 @@ pub(super) fn menus(
     click(qmp, screen, centre, 1)?;
     wait_for_shell_count(shell, "ControlCenter open", 2)?;
     hold(qmp, "esc", false)?;
-    thread::sleep(Duration::from_secs(1));
+    pause::nothing_happens(Duration::from_secs(1));
     let closed = shell_count(shell, "ControlCenter closed")?;
     ensure!(
         closed == 1,

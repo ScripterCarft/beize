@@ -20,7 +20,7 @@ pub(super) fn frames(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Resul
     // the next summary, alone: as many frames as it drew, not more. The
     // drag's frames end their run first; a short run is summed up only for
     // debugging, so there is nothing to wait for but its end.
-    thread::sleep(RUN_ENDED);
+    pause::on_purpose(RUN_ENDED, "the drag's run of frames has to end");
     let summed = pacing_summaries(shell)?;
     // Summed until they reach the client's 100th frame: a run that a stand
     // split comes in parts, the later one after any guessed pause.
@@ -352,8 +352,11 @@ pub(super) fn load(
     );
     drag_window(shell, qmp, screen, grip, to)?;
     park(qmp, screen)?;
-    // Settled behind the dock, then compared with itself a moment later.
-    thread::sleep(Duration::from_secs(1));
+    // Then compared with itself a moment later.
+    pause::on_purpose(
+        Duration::from_secs(1),
+        "settled behind the dock; the windows draw all the time, so it is never still",
+    );
     let glass_at = (
         screen.0 / 2,
         screen.1 - DOCK_ZONE + DOCK_PADDING + DOCK_TILE + 1,

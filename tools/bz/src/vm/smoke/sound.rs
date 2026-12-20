@@ -51,7 +51,6 @@
 //! Last, Wi-Fi and Bluetooth switched off in the control center stay off
 //! across a restart (rfkill, `radio::switch_off`, `radio::restored`).
 
-use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
@@ -61,6 +60,7 @@ use super::desktop::{
     shell_count, wait_for_compositor_count, wait_for_compositor_line,
     wait_for_control_center_grown, wait_for_shell_count, wait_for_shell_line,
 };
+use super::pause;
 use super::{Installed, radio};
 use crate::paths::Paths;
 use crate::say;
@@ -1142,7 +1142,7 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
                 keys(qmp, &["ret"])?;
                 yes += 1;
             }
-            thread::sleep(Duration::from_millis(200));
+            pause::look_again(Duration::from_millis(200));
         }
     } else {
         // No question of Beize's, which would have closed the control center.

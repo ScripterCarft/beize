@@ -102,10 +102,12 @@ pub(super) fn authentication(
     let asking = Instant::now();
     // The lock carries the terminal's own icon, as the dock draws it.
     wait_for_shell_count(shell, "authentication badge: terminal-bold", 1)?;
-    thread::sleep(Duration::from_millis(500));
+    pause::until_still(machine)?;
     self::screen(machine, "auth")?.write_png(&machine.screens.join("auth.png"))?;
-    // Beyond the bus timeout before anything is typed.
-    thread::sleep((BUS_TIMEOUT + Duration::from_secs(1)).saturating_sub(asking.elapsed()));
+    pause::on_purpose(
+        (BUS_TIMEOUT + Duration::from_secs(1)).saturating_sub(asking.elapsed()),
+        "beyond the bus timeout before anything is typed",
+    );
     // A wrong password: the dialog stays and says so, the field empty – the
     // right one alone then has to pass.
     keys(qmp, &german_presses(WRONG)?)?;
@@ -113,7 +115,7 @@ pub(super) fn authentication(
     // With the verdict it shook, and the shake ended (ADR 0032).
     wait_for_compositor_line(shell, "animation: dialog shakes")?;
     wait_for_compositor_line(shell, "animation: dialog shook")?;
-    thread::sleep(Duration::from_millis(500));
+    pause::until_still(machine)?;
     self::screen(machine, "auth-failed")?.write_png(&machine.screens.join("auth-failed.png"))?;
     ensure!(
         shell_count(shell, "authentication: allowed")? == 0 && outcomes()?.is_empty(),
@@ -250,7 +252,7 @@ fn wait_for(mut done: impl FnMut() -> Result<bool>) -> Result<()> {
     let deadline = Instant::now() + SCREEN_TIMEOUT;
     while !done()? {
         ensure!(Instant::now() < deadline, "not in time");
-        thread::sleep(Duration::from_millis(200));
+        pause::look_again(Duration::from_millis(200));
     }
     Ok(())
 }

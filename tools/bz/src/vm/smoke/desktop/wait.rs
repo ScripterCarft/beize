@@ -179,7 +179,7 @@ pub(super) fn wait_for_terminals(shell: &Shell, count: usize) -> Result<Vec<Stri
         if found.len() == count && found.iter().all(|(_, processes)| *processes >= 2) {
             return Ok(found.into_iter().map(|(unit, _)| unit).collect());
         }
-        thread::sleep(Duration::from_millis(200));
+        pause::look_again(Duration::from_millis(200));
     }
     bail!("not {count} terminals with a shell each: {found:?}")
 }
@@ -216,7 +216,7 @@ pub(super) fn placed(shell: &Shell, app: &str, count: usize) -> Result<Window> {
         if found.len() >= count {
             return Ok(found[count - 1]);
         }
-        thread::sleep(Duration::from_millis(200));
+        pause::look_again(Duration::from_millis(200));
     }
     bail!(
         "the compositor placed {} windows of {app}, not {count}",
@@ -275,7 +275,7 @@ pub(super) fn wait_for_configure(shell: &Shell, app: &str, size: (usize, usize))
         if last.as_deref() == Some(wanted.as_str()) {
             return Ok(());
         }
-        thread::sleep(Duration::from_millis(200));
+        pause::look_again(Duration::from_millis(200));
     }
     bail!("{app} was not configured to {wanted}, last: {last:?}")
 }
@@ -305,7 +305,7 @@ pub(in crate::vm::smoke) fn wait_for_shell_line(
             Instant::now() < deadline,
             "the shell did not say what was waited for; it said: {lines:?}"
         );
-        thread::sleep(Duration::from_millis(200));
+        pause::look_again(Duration::from_millis(200));
     }
 }
 
@@ -335,7 +335,7 @@ pub(super) fn wait_for_dock(
             Instant::now() < deadline,
             "the dock did not become what was waited for: {apps:?}"
         );
-        thread::sleep(Duration::from_millis(200));
+        pause::look_again(Duration::from_millis(200));
     }
 }
 

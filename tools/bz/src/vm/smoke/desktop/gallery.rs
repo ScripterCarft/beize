@@ -12,6 +12,8 @@ use super::*;
 /// the VM's CPU at a few frames a second. A picture, not a check: a state
 /// caught a frame early shows it, nothing fails.
 const SETTLE: Duration = Duration::from_millis(1500);
+/// When the level display is in full view and not yet going.
+const LEVEL_SHOWS: Duration = Duration::from_millis(500);
 
 /// The screens of ADR 0034 (step 5), each at the factor a real one gets by
 /// default: a 24" HD and the owner's 27" 1440p 1, a 27" 4K 1.5 – Beize as
@@ -139,7 +141,7 @@ fn pictures(
     );
     let mut taken = 0;
     let mut shot = |name: &str| -> Result<()> {
-        thread::sleep(SETTLE);
+        pause::on_purpose(SETTLE, "a picture; what plays or scrolls is never still");
         self::screen(&machine, "gallery")?.write_png(&dir.join(format!("{name}.png")))?;
         taken += 1;
         Ok(())
@@ -173,7 +175,7 @@ fn pictures(
             let gone = shell_count(&shell, "level display gone")?;
             keys(&qmp, &["volumedown"])?;
             wait_for_shell_count(&shell, "level display: Volume shown", shown + 1)?;
-            thread::sleep(Duration::from_millis(500));
+            pause::on_purpose(LEVEL_SHOWS, "a picture, taken before the level goes");
             self::screen(&machine, "gallery")?
                 .write_png(&dir.join(format!("control-center-level-{look}.png")))?;
             taken += 1;
@@ -181,7 +183,7 @@ fn pictures(
             let (_, centre) = bar_buttons(&shell)?;
             let on = (centre.0 - 80, centre.1 * 2 + 50);
             drag(&qmp, screen, on, on, false)?;
-            thread::sleep(Duration::from_millis(500));
+            pause::on_purpose(LEVEL_SHOWS, "a picture, taken before the level goes");
             self::screen(&machine, "gallery")?
                 .write_png(&dir.join(format!("control-center-level-hover-{look}.png")))?;
             taken += 1;
@@ -257,7 +259,7 @@ fn pictures(
         open(&shell, &qmp, screen, beize, "BeizeMenu open")?;
         let asked = shell_count(&shell, "asking: Power(Restart)")?;
         // As `confirmation`: the menu takes a click once it is drawn.
-        thread::sleep(Duration::from_millis(300));
+        pause::until_still(&machine)?;
         click(&qmp, screen, beize_menu_row(beize, 1, false), 1)?;
         wait_for_shell_count(&shell, "asking: Power(Restart)", asked + 1)?;
         park(&qmp, screen)?;
@@ -458,7 +460,7 @@ fn modules(
         let (_, centre) = bar_buttons(shell)?;
         open(shell, qmp, screen, centre, "ControlCenter open")?;
         button(qmp, screen, slider, true)?;
-        thread::sleep(SETTLE);
+        pause::on_purpose(SETTLE, "a picture; what plays or scrolls is never still");
         shot(&format!("17b-slider-held-{look}"))?;
         button(qmp, screen, slider, false)?;
         close(shell, qmp, "ControlCenter closed")?;
@@ -589,7 +591,7 @@ fn wait_until(mut done: impl FnMut() -> Result<bool>) -> Result<()> {
     let deadline = Instant::now() + SCREEN_TIMEOUT;
     while !done()? {
         ensure!(Instant::now() < deadline, "waited in vain");
-        thread::sleep(Duration::from_millis(200));
+        pause::look_again(Duration::from_millis(200));
     }
     Ok(())
 }

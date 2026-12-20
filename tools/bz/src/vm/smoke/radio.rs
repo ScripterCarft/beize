@@ -19,7 +19,6 @@
 //! systemd-rfkill saves it and blocks the radios again when they come.
 
 use std::path::Path;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
@@ -29,6 +28,7 @@ use super::desktop::{
     BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE, MENU_BAR, bar_buttons, compositor_count,
     shell_count, wait_for_compositor_count, wait_for_shell_count, wait_for_shell_line,
 };
+use super::pause;
 use super::sound::{JOURNAL_HERE, SCREEN, bluetooth_said, rows_said, sign_in_at_greeter};
 use crate::say;
 use crate::vm::console::{SMOKE_PASSWORD, click, german_presses, keys};
@@ -247,7 +247,7 @@ pub(super) fn wifi(shell: &Shell) -> Result<()> {
             Instant::now() < deadline,
             "beize-wireless did not find {SSID}: {wifi}"
         );
-        thread::sleep(Duration::from_millis(500));
+        pause::look_again(Duration::from_millis(500));
     };
     ensure!(
         network["known"] == false && network["security"] == "psk",
@@ -591,7 +591,7 @@ fn restart(shell: &Shell, settings: &[&str], left: bool) -> Result<()> {
                 Instant::now() < deadline,
                 "the station should have left the access point: {wifi}"
             );
-            thread::sleep(Duration::from_millis(200));
+            pause::look_again(Duration::from_millis(200));
         }
     }
     Ok(())
@@ -687,7 +687,7 @@ fn join(
         let Some(id) = id else {
             ensure!(Instant::now() < deadline, "no {ssid} found: {wifi}");
             wireless(shell, "Scan", "{}")?;
-            thread::sleep(Duration::from_millis(500));
+            pause::look_again(Duration::from_millis(500));
             continue;
         };
         let mut parameters = serde_json::json!({ "network": id });
@@ -717,7 +717,7 @@ fn join(
         if unheard
             || (text.contains("InProgress") || text.contains("Busy")) && Instant::now() < deadline
         {
-            thread::sleep(Duration::from_millis(500));
+            pause::look_again(Duration::from_millis(500));
             continue;
         }
         return Ok(Err(text));
@@ -980,7 +980,7 @@ pub(super) fn restored(shell: &Shell, qmp: &Path) -> Result<()> {
             Instant::now() < deadline,
             "after the restart, the service should say Wi-Fi is there and off: {watched}"
         );
-        thread::sleep(Duration::from_millis(500));
+        pause::look_again(Duration::from_millis(500));
     };
     wifi_said(shell, "off")?;
     bluetooth_said(shell, "blocked", "")?;

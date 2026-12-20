@@ -478,7 +478,7 @@ pub(super) fn still(shell: &Shell) -> Result<()> {
         left.is_empty(),
         "test programs still run before the desktop is watched still: {left:?}"
     );
-    thread::sleep(RUN_ENDED);
+    pause::on_purpose(RUN_ENDED, "the run of frames before this has to end");
     let lines = shell.capture(&format!(
         "c() {{ cat /proc/$1/task/*/status | awk '/ctxt_switches/ {{s += $2}} END {{print s}}'; }}; \
          for try in 1 2; do \
@@ -771,7 +771,7 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         lines.iter().any(|l| l.starts_with("configure ")),
         "the test client with an idle inhibitor got no window: {lines:?}"
     );
-    thread::sleep(2 * SCREEN_OFF_AFTER + SCREEN_OFF_SLACK / 5);
+    pause::nothing_happens(2 * SCREEN_OFF_AFTER + SCREEN_OFF_SLACK / 5);
     let faded = said(FADES, 0, Duration::ZERO)?;
     ensure!(
         faded == fades,
@@ -989,7 +989,7 @@ pub(super) fn said_since(
                 last.join("\n")
             );
         }
-        thread::sleep(Duration::from_millis(200));
+        pause::look_again(Duration::from_millis(200));
     }
 }
 
@@ -1023,7 +1023,7 @@ pub(super) fn remove_screens(screens: &Path) -> Result<()> {
 pub(super) fn screenshot(shell: &Shell, machine: &Machine) -> Result<(usize, usize)> {
     let qmp = machine.qmp();
     park(&qmp, screen_size(machine)?)?;
-    thread::sleep(Duration::from_secs(1));
+    pause::until_still(machine)?;
     let dump = |name: &str| -> Result<Image> {
         let file = machine.screens.join(format!("{name}.ppm"));
         screendump(&qmp, &file)?;
@@ -1043,7 +1043,7 @@ pub(super) fn screenshot(shell: &Shell, machine: &Machine) -> Result<(usize, usi
                 break said;
             }
             ensure!(Instant::now() < deadline, "no second screenshot");
-            thread::sleep(Duration::from_millis(200));
+            pause::look_again(Duration::from_millis(200));
         };
         let after = dump("screenshot-after")?;
         if before.pixels == after.pixels {
@@ -1378,7 +1378,7 @@ fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
         {
             break;
         }
-        thread::sleep(Duration::from_millis(100));
+        pause::look_again(Duration::from_millis(100));
     }
     ensure!(
         said.iter()

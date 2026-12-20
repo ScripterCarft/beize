@@ -68,7 +68,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -77,6 +76,7 @@ use super::access::{
     GUEST_NAME_PROMPT, GUEST_PASSWORD, GUEST_PASSWORD_AGAIN_PROMPT, GUEST_PASSWORD_PROMPT,
     OWN_PASSWORD_PROMPT,
 };
+use super::pause;
 use super::sound::{JOURNAL_HERE, wait_for_login_status};
 use super::{DesktopPart, Installed};
 use crate::paths::Paths;
@@ -990,7 +990,10 @@ fn greeter_shuts_down(shell: Shell, machine: &Machine, (w, h): (usize, usize)) -
     let qmp = &machine.qmp();
     // How it looks, kept with the logs, once it faded in from black
     // (`opening`, 0.5 s).
-    thread::sleep(Duration::from_millis(1500));
+    pause::on_purpose(
+        Duration::from_millis(1500),
+        "a picture; before it fades in, the black screen is still too",
+    );
     screendump(qmp, &machine.screens.join("greeter.png"))?;
     let at = (i32::try_from(w / 2 + 44)?, i32::try_from(h)? - 50);
     let off = shell.leaves_then(|| click(qmp, (w, h), at, 1), POWER_OFF_TIMEOUT)?;

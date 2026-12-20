@@ -1,0 +1,104 @@
+//! Every pause of a scenario, by its reason. A test waits for what it waits
+//! for, never for a time that was enough on the day it was written: a pause
+//! that guesses is too short on a busy host and too long on every other. So
+//! no scenario calls `thread::sleep` itself (the test below).
+
+use std::fs;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use anyhow::{Result, ensure};
+
+use crate::vm::console::screendump;
+use crate::vm::machine::Machine;
+
+/// How long the screen stays the same until it counts as still: longer than
+/// a frame takes in a VM beside others.
+const STILL: Duration = Duration::from_millis(500);
+/// An emergency brake, no measure.
+const DEADLINE: Duration = Duration::from_secs(60);
+
+/// Between two looks of a loop that ends by what it sees, and by a deadline
+/// only if that never comes.
+pub(super) fn look_again(after: Duration) {
+    thread::sleep(after);
+}
+
+/// Time for something that must not happen. Too short, it lets a fault pass;
+/// it never fails a good run.
+pub(super) fn nothing_happens(within: Duration) {
+    thread::sleep(within);
+}
+
+/// A time that is meant: the test is about it, or nothing says when it is
+/// over. `why` is for who reads the call.
+pub(super) fn on_purpose(time: Duration, _why: &'static str) {
+    thread::sleep(time);
+}
+
+/// Until the screen shows the same for `STILL`: animations are over, the
+/// last frame is there. Not where something draws all the time, and only
+/// after what changes the screen was seen to begin: before it, it is still.
+pub(super) fn until_still(machine: &Machine) -> Result<()> {
+    let file = machine.screens.join("still-screen.ppm");
+    let started = Instant::now();
+    let mut since = started;
+    let mut last = Vec::new();
+    loop {
+        screendump(&machine.qmp(), &file)?;
+        let now = fs::read(&file)?;
+        if now != last {
+            last = now;
+            since = Instant::now();
+        } else if since.elapsed() >= STILL {
+            return Ok(());
+        }
+        ensure!(
+            started.elapsed() < DEADLINE,
+            "the screen never came to rest in {} s; it last looked like {}",
+            DEADLINE.as_secs(),
+            file.display()
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    /// The files below `dir` that pause by themselves, and how many were read.
+    fn pausing(dir: &Path) -> (Vec<String>, usize) {
+        let (mut found, mut read) = (Vec::new(), 0);
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                let (more, count) = pausing(&path);
+                found.extend(more);
+                read += count;
+            } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("pause.rs") {
+                read += 1;
+                for (n, line) in fs::read_to_string(&path).unwrap().lines().enumerate() {
+                    if line.contains("thread::sleep") || line.contains("thread::park_timeout") {
+                        found.push(format!("{}:{}", path.display(), n + 1));
+                    }
+                }
+            }
+        }
+        (found, read)
+    }
+
+    #[test]
+    fn every_pause_has_its_reason() {
+        let smoke = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vm/smoke");
+        let (found, read) = pausing(&smoke);
+        assert!(read > 10, "only {read} files read in {}", smoke.display());
+        assert!(
+            found.is_empty(),
+            "wait for what you wait for, or say why not: `pause.rs` instead of `thread::sleep` \
+             in {found:#?}"
+        );
+    }
+}
