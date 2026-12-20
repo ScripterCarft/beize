@@ -427,7 +427,8 @@ pub(super) fn still(shell: &Shell) -> Result<()> {
     // meanwhile: the run0 below lengthens the window by its password, and
     // once, 27.10., it ended past the minute; again if ntp-daemon set the
     // clock, which rightly wakes the shell's clock, CANCEL_ON_SET: 867 ms on
-    // 31.10.), once the terminal's first
+    // 31.10.; the journal is marked before the first count, or a clock set
+    // between the two is missed: 20.12.), once the terminal's first
     // frames are done – and with no test program left, whose window going
     // by itself would wake them rightly (a test client did, 25.10.) – nor
     // one still stopping. Woken, each thread that switched is named
@@ -463,7 +464,7 @@ pub(super) fn still(shell: &Shell) -> Result<()> {
          for try in 1 2; do \
          while s=$((10#$(date +%S))); [ $s -gt $((58 - {IDLE_SECONDS})) ] || [ $s -lt {AFTER_TICK} ]; \
          do sleep 0.5; done; \
-         minute=$(date +%H%M); \
+         here=$({JOURNAL_HERE}); minute=$(date +%H%M); \
          m=$(pgrep -u $(id -u) -xf /usr/lib/beize/beize-compositor); \
          v() {{ awk '/^voluntary_ctxt_switches/ {{print $2}}' /proc/$m/task/$m/status; }}; mv=$(v); \
          pinged=$(systemctl --user show -P WatchdogTimestampMonotonic beize-compositor.service); \
@@ -471,7 +472,7 @@ pub(super) fn still(shell: &Shell) -> Result<()> {
          p=$(pgrep -u $(id -u) -f \"^/usr/lib/beize/$n( |\\$)\" | head -n 1); echo \"$n $p $(c $p)\"; \
          for t in /proc/$p/task/*; do echo \"$n ${{t##*/}} $(tr ' ' _ < $t/comm) \
          $(awk '/ctxt_switches/ {{s += $2}} END {{print s}}' $t/status)\" >> /tmp/idle-threads; \
-         done; done > /tmp/idle; here=$({JOURNAL_HERE}); \
+         done; done > /tmp/idle; \
          run0 systemd-run -q -p DynamicUser=yes true; \
          sleep {IDLE_SECONDS}; \
          [ \"$(date +%H%M)\" = \"$minute\" ] \
