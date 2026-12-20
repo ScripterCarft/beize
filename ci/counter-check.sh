@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Counter-check: puts a fault in and requires a check to find it, for the
 # reason given – and, at the same time, to be green without the fault: one
-# that is always red finds nothing. Each in an overlay of its own over the working tree, which stays
-# as it is: work goes on beside it, and several run at once.
+# that is always red finds nothing. Each in an overlay of its own over the
+# working tree, which stays as it is, and several run at once. The sources are
+# copied as it starts: edits beside it do not reach it. What was built is not:
+# should `./bz` build in the working tree meanwhile, the run says that it
+# proves nothing, whatever came out.
 #
 #   ci/counter-check.sh -w TEXT (-e SED FILE | -r COMMIT FILE)... -- COMMAND...
 #
@@ -15,8 +18,8 @@
 #       -e 's/SECCOMP-2/SECCOMP-9/' tools/bz/src/vm/smoke/access.rs \
 #       -- ./bz smoke --only privileges
 #
-# Do not change the working tree while it starts up and builds. Ends with 0
-# if the check found the fault, 1 if not or if it is red without it too, 2 if the fault could not be put in.
+# Ends with 0 if the check found the fault, 1 if not or if it proves nothing,
+# 2 if the fault could not be put in. ci/counter-check-test.sh tests it.
 # With 1 the whole log and those of failed scenarios stay, and it says where.
 set -euo pipefail
 self=$(readlink -f "$0")
@@ -51,9 +54,13 @@ if [ "${1:-}" != --inside ]; then
     # Held by all that runs in here: what a killed run left has no holder.
     exec 9> "$base/lock"
     flock 9
+    others=''
     for old in "$cache"/counter-check.*/; do
+        [ "$old" -ef "$base" ] && continue
         if [ ! -e "$old/lock" ] || flock -n "$old/lock" true; then
             drop "$old"
+        else
+            others=1
         fi
     done
     if [ -n "$control" ]; then
@@ -61,10 +68,39 @@ if [ "${1:-}" != --inside ]; then
     else
         trap 'drop "$base"' EXIT
     fi
+    cd "$repo"
+    # bz itself up to date first: the next `./bz` beside this run then finds
+    # nothing to build. Not under a run that began before.
+    if [ -z "$others" ]; then
+        ./bz exec cargo build --quiet --profile bz -p bz < /dev/null 8>&- 9>&- || exit 2
+    fi
+    sources() { git ls-files -z --cached --others --exclude-standard | sort -zu; }
+    sources > "$base/sources"
+    # Not one deleted, but still in the index.
+    while IFS= read -r -d '' file; do
+        [ ! -e "$file" ] && [ ! -L "$file" ] || printf '%s\0' "$file"
+    done < "$base/sources" | xargs -0 cp -a --parents -t "$base/upper" --
+    : > "$base/started"
+    # What came into the working tree since, and the run could see: what a
+    # build makes, and files that are new.
+    changed() {
+        local made=(target/buildroot build/out build/sysroot build/tools build/manifests
+            build/work/stamps build/work/cargo-target build/work/variant-*/usr-tree
+            build/work/variant-*/test-medium.erofs)
+        find "${made[@]}" -type f -cnewer "$base/started" 2>/dev/null || true
+        sources | comm -z -13 "$base/sources" - | tr '\0' '\n'
+    }
     exec 8>&-
     status=0
     unshare --user --map-current-user --keep-caps --mount \
         "$self" --mount "$base" "$@" || status=$?
+    changed > "$base/changed"
+    if [ -s "$base/changed" ] && [ "$status" != 2 ]; then
+        echo "PROVES NOTHING: the working tree changed beneath it, $(wc -l < "$base/changed") files:" >&2
+        head -n 5 "$base/changed" >&2
+        echo "Let ./bz finish there first, or start it after this run." >&2
+        status=1
+    fi
     if [ "$status" = 1 ] && [ -e "$base/log" ]; then
         kept=$cache/kept/$(date +%Y%m%d-%H%M%S)-$$
         mkdir -p "$kept"

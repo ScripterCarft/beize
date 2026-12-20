@@ -45,6 +45,8 @@
 ./bz smoke --only hanging-restart --trace 'tco_*'   # QEMUs Ereignisse ins .qemu.log
 ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
 #   Gegenprobe: baut den Fehler in einem Overlay ein und verlangt Rot mit TEXT; mehrere zugleich gehen
+#   Quellen werden beim Start kopiert, Bearbeiten daneben stört nicht. Baut `./bz` daneben neu, sagt sie
+#   "PROVES NOTHING" und gilt nicht. Ihr eigener Test: ci/counter-check-test.sh (15 s)
 ./bz smoke --only gallery                 # jeder Zustand hell/dunkel als PNG, je Bildschirm: build/gallery/{hd,1440p,4k}/ (~5 min)
 #   (Beleg für den Design-Gutachter; nicht im Gate)
 ./bz smoke --only control-center          # nur das Kontrollzentrum hell/dunkel (1440p), in build/gallery/control-center/: zum Ansehen einer Änderung, ~2 min
