@@ -20,6 +20,7 @@
 //! (a damaged /usr, starts that fail), `desktop` (the login that starts it).
 
 use std::collections::VecDeque;
+use std::fs;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -730,6 +731,12 @@ impl Smoke<'_> {
                 say!("  {}: {}", name(done.scenario), short(&red.why));
                 if let Some(log) = &red.log {
                     say!("    log: {}", log.display());
+                    if fs::read(log).is_ok_and(|l| lost_input(&String::from_utf8_lossy(&l))) {
+                        say!(
+                            "    first look here: keys or moves were lost, the desktop read its \
+                             input too late (SYN_DROPPED in the log); what follows may come from that"
+                        );
+                    }
                 }
             }
         }
@@ -753,6 +760,12 @@ fn state_of_the_tree() -> String {
         "--dirty=, with changes not committed",
     ]))
     .map_or_else(|e| format!("unknown state: {e:#}"), |s| s.trim().to_owned())
+}
+
+/// Whether a red run's log has libinput say that the kernel dropped input.
+/// The scenario may have failed of it before it came to ask.
+fn lost_input(log: &str) -> bool {
+    log.contains(": SYN_DROPPED event")
 }
 
 /// The begin and the end of a long reason: some carry the whole journal.
@@ -918,6 +931,16 @@ fn keep_failed(log: &std::path::Path, error: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What libinput says, and not the command that asks for it, which the
+    /// log has, too.
+    #[test]
+    fn a_log_says_that_input_was_lost() {
+        assert!(lost_input(
+            "libinput info: event1  - AT Translated Set 2 keyboard: SYN_DROPPED event - some"
+        ));
+        assert!(!lost_input("-o cat | grep -F SYN_DROPPED || true"));
+    }
 
     /// A scenario in no share would never run in the CI's full test.
     #[test]

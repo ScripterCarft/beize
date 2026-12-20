@@ -197,16 +197,45 @@ pub(in crate::vm::smoke) fn compositor_count(shell: &Shell, line: &str) -> Resul
     said(shell, COMPOSITOR, &format!("-x -- {}", quoted(line)))
 }
 
-/// The bytes the guest took from its PS/2 keyboard so far: the interrupts
-/// of IRQ 1 (i8042), one per byte, summed over the CPUs.
-pub(super) fn keyboard_bytes(shell: &Shell) -> Result<usize> {
-    let lines = shell.capture(
-        r#"awk '$1 == "1:" { s = 0; for (i = 2; i <= NF && $i ~ /^[0-9]+$/; i++) s += $i; print "BEIZE-KEYBOARD-BYTES " s }' /proc/interrupts"#,
-    )?;
-    lines
+/// Prints the bytes the guest took from its PS/2 keyboard so far: the
+/// interrupts of IRQ 1 (i8042), one per byte, summed over the CPUs.
+const KEYBOARD_BYTES: &str = r#"awk '$1 == "1:" { s = 0; for (i = 2; i <= NF && $i ~ /^[0-9]+$/; i++) s += $i; print s }' /proc/interrupts"#;
+
+/// Types `text` and Enter on the German keyboard into the user's desktop,
+/// however long: in portions the kernel keeps (`console::portions`), and the
+/// next one once the compositor read the one before.
+pub(super) fn type_text(shell: &Shell, qmp: &Path, text: &str) -> Result<()> {
+    let presses = german_presses(text)?;
+    let lines = shell.capture(&format!("echo BEIZE-KEYBOARD-BYTES $({KEYBOARD_BYTES})"))?;
+    let mut bytes: usize = lines
         .iter()
         .find_map(|l| l.strip_prefix("BEIZE-KEYBOARD-BYTES ")?.trim().parse().ok())
-        .with_context(|| format!("no keyboard interrupts in /proc/interrupts: {lines:?}"))
+        .with_context(|| format!("no keyboard interrupts in /proc/interrupts: {lines:?}"))?;
+    for portion in portions(&presses) {
+        keys(qmp, portion)?;
+        // A byte for each key down and each up (scan code set 1, none of
+        // these keys an extended one).
+        bytes += portion
+            .iter()
+            .map(|p| 2 * p.split('+').count())
+            .sum::<usize>();
+        typed_is_read(shell, bytes).with_context(|| {
+            format!("typing {text:?}: the guest or its compositor did not read {portion:?}")
+        })?;
+    }
+    Ok(())
+}
+
+/// Waits until the guest took `bytes` from its keyboard and the compositor
+/// read them: its main thread, which reads all input, waits for something to
+/// happen. With input unread it would not wait.
+fn typed_is_read(shell: &Shell, bytes: usize) -> Result<()> {
+    shell.capture(&format!(
+        "p=$(systemctl --user show -P MainPID beize-compositor.service); \
+         for i in $(seq 300); do [ \"$({KEYBOARD_BYTES})\" -ge {bytes} ] \
+         && [ \"$(cat /proc/$p/wchan)\" = do_epoll_wait ] && break; sleep 0.2; [ $i -lt 300 ]; done"
+    ))?;
+    Ok(())
 }
 
 /// The terminals in the owner's service manager, units of the template

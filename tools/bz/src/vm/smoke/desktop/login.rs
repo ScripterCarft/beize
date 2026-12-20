@@ -10,7 +10,7 @@
 use super::*;
 
 /// What the owner types wrongly at the greeter.
-const WRONG: &str = "wrong-password";
+const WRONG: &str = "wrong-pw1";
 /// pam_faillock's `deny=` in the login's stack (os/beize-login/pam).
 const TRIES: usize = 5;
 /// The passwords to look for in the journals, one per line.

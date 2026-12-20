@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 
 use super::machine::{Machine, Swtpm, qemu};
 use crate::say;
@@ -119,7 +119,7 @@ pub(super) const RECOVERY_KEY_SAVED_PROMPT: &str =
 
 /// The owner's account the tests create on first boot (beize-setup).
 pub(super) const SMOKE_USER: &str = "smoke";
-pub(super) const SMOKE_PASSWORD: &str = "smoke-test-password";
+pub(super) const SMOKE_PASSWORD: &str = "smoke-pw1";
 
 /// Credentials that log the owner in on the serial console without a
 /// password (as [`super::run::DEBUG_CONSOLE_CREDENTIALS`] do for root):
@@ -349,8 +349,42 @@ pub(super) fn screendump(socket: &Path, file: &Path) -> Result<()> {
     ))
 }
 
-/// Presses `keys` on a running machine (QEMU key names, `+` for together).
+/// How many events of a device the kernel keeps for a program that does not
+/// read just now (evdev's EVDEV_MIN_BUFFER_SIZE, less the one it keeps
+/// free). Beyond them it drops all: a compositor drawing for 0.8 s on the
+/// host's CPU lost most of a line typed meanwhile (20.12.).
+const KERNEL_KEEPS: usize = 63;
+
+/// The events of a press: each key down and up is three (its scan code, the
+/// key, the end of the report).
+fn events(press: &str) -> usize {
+    press.split('+').count() * 6
+}
+
+/// `keys` in portions the kernel keeps even if nobody reads meanwhile.
+pub(super) fn portions<'a>(keys: &'a [&'a str]) -> Vec<&'a [&'a str]> {
+    let (mut portions, mut begin, mut sum) = (Vec::new(), 0, 0);
+    for (n, key) in keys.iter().enumerate() {
+        if sum + events(key) > KERNEL_KEEPS {
+            portions.push(&keys[begin..n]);
+            (begin, sum) = (n, 0);
+        }
+        sum += events(key);
+    }
+    portions.push(&keys[begin..]);
+    portions
+}
+
+/// Presses `keys` on a running machine (QEMU key names, `+` for together):
+/// no more than the kernel keeps, so none is lost however busy the desktop
+/// is. A longer text is for `type_text`.
 pub(super) fn keys(socket: &Path, keys: &[&str]) -> Result<()> {
+    ensure!(
+        portions(keys).len() == 1,
+        "{} keys at once are more than the kernel keeps for a busy desktop: `type_text` types \
+         them in portions and waits until each was read",
+        keys.len()
+    );
     Keyboard::connect(socket)?.press(keys)
 }
 
@@ -1175,6 +1209,24 @@ pub(super) fn strip_ansi(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn types_no_more_than_the_kernel_keeps() {
+        // A password and Return always fit, whatever the desktop does.
+        for password in [SMOKE_PASSWORD, "wrong-pw1"] {
+            assert_eq!(portions(&german_presses(password).unwrap()).len(), 1);
+        }
+        let ten = ["a"; 10];
+        assert_eq!(portions(&ten), [&ten[..]]);
+        let long = ["a", "shift+7"].repeat(10);
+        let parts = portions(&long);
+        assert_eq!(parts.concat(), long);
+        for part in parts {
+            assert!(part.iter().map(|k| events(k)).sum::<usize>() <= KERNEL_KEEPS);
+        }
+        let refused = keys(Path::new("/nowhere"), &["a"; 11]).unwrap_err();
+        assert!(refused.to_string().contains("type_text"), "{refused}");
+    }
 
     #[test]
     fn types_on_a_german_keyboard() {

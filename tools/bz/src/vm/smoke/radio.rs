@@ -60,7 +60,7 @@ pub(super) const ROOT_SETUP: &str = concat!(
     r#"mkdir -p /run/systemd/network && printf "%s\n" "[Match]" "WLANInterfaceType=ap" "[Network]" "Address=192.168.77.1/24" "DHCPServer=yes" > /run/systemd/network/10-smoke-ap.network && networkctl reload && "#,
     devices!(),
     " && systemd-run --quiet --unit=beize-smoke-ap /run/t/wifi-access-point beize-smoke \
-     beize-smoke-wlan && systemd-run --quiet --unit=beize-smoke-btmon /run/t/btmon -w ",
+     wlan-key1 && systemd-run --quiet --unit=beize-smoke-btmon /run/t/btmon -w ",
     btmon_file!()
 );
 
@@ -282,7 +282,7 @@ pub(super) fn wifi_join(shell: &Shell, qmp: &Path) -> Result<()> {
     })?;
     until_compositor_says(shell, "animation: dialog appeared", || {
         until_shell_says(shell, "Wi-Fi dialog: password, again", || {
-            keys(qmp, &german_presses("beize-wrong-password")?)
+            keys(qmp, &german_presses("wrong-pw1")?)
         })
     })?;
     say!(
@@ -768,7 +768,7 @@ fn join(
 /// beize-wireless' socket.
 const SOCKET: &str = "/run/beize-wireless/io.beize.Wireless";
 /// The access point's passphrase (`ROOT_SETUP`).
-const PASSPHRASE: &str = "beize-smoke-wlan";
+const PASSPHRASE: &str = "wlan-key1";
 
 /// Calls `method` of beize-wireless with `parameters`, from the owner's
 /// service manager as the shell does – polkit takes the display session

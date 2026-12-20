@@ -45,7 +45,7 @@ const CHANGED_PASSWORD: &str = "smoke-changed-password";
 const RESET_PASSWORD: &str = "smoke-reset-password";
 const WRONG_PASSWORD: &str = "wrong-password";
 /// The guest's password, as created and after the owner reset it.
-pub(super) const GUEST_PASSWORD: &str = "guest-first-password";
+pub(super) const GUEST_PASSWORD: &str = "guest-pw1";
 const GUEST_RESET_PASSWORD: &str = "guest-reset-password";
 
 /// Like a thief who damages the disk so that the start fails after the TPM

@@ -86,7 +86,7 @@ use crate::paths::Paths;
 use crate::say;
 use crate::vm::console::{
     Answers, OWNER_CONSOLE_CREDENTIALS, SMOKE_PASSWORD, SMOKE_USER, button, click, drag,
-    german_presses, hold, keys, right_click, screendump, swipe,
+    german_presses, hold, keys, portions, right_click, screendump, swipe,
 };
 use crate::vm::debug::{POWER_OFF_TIMEOUT, Shell};
 use crate::vm::machine::{Machine, test_medium};

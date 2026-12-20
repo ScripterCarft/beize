@@ -37,7 +37,7 @@ const SCRIPT: &str = "auth-test";
 /// under the owner and run0 failed. Only the real wait tests both: PID 1
 /// does not read run0's `SYSTEMD_BUS_TIMEOUT`.
 const BUS_TIMEOUT: Duration = Duration::from_secs(25);
-const WRONG: &str = "wrong-password";
+const WRONG: &str = "wrong-pw1";
 /// The compositor's line for a window that opened behind (ADR 0030).
 const BEHIND: &str = "opens behind: Beize holds the keyboard";
 
@@ -93,7 +93,7 @@ pub(super) fn authentication(
         )?;
         // The click's focus comes before the keys: the compositor takes
         // input in order.
-        keys(qmp, &german_presses(&format!("bash {SCRIPT}"))?)?;
+        type_text(shell, qmp, &format!("bash {SCRIPT}"))?;
         wait_for(|| Ok(asked(shell)? >= n))
             .with_context(|| format!("the dialog did not ask for run0 the {n}. time"))
     };
