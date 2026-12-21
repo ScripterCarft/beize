@@ -5,7 +5,8 @@ Documentation=file:/usr/lib/beize/beize-login-auth
 [Socket]
 ListenStream=/run/beize-login/unlock
 DirectoryMode=0755
-# Everyone, each for their own account (SO_PEERCRED).
+# Every user's lock screen, each for their own account (SO_PEERCRED and its
+# cgroup, beize-login-auth).
 SocketMode=0666
 Accept=yes
 # One try at a time per user: several at once would all pass pam_faillock's

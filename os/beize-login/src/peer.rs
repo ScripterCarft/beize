@@ -1,8 +1,9 @@
-//! Who connected on the session socket (ADR 0036 §1.4): a user's
-//! compositor or shell, not just any process of that user. The kernel names the
+//! Who connected on the session socket (ADR 0036 §1.4) or the one to unlock
+//! (§1.5): a user's compositor, shell or lock screen, not just any process
+//! of that user. The kernel names the
 //! caller as a pidfd (`SO_PEERPIDFD`) and the pidfd its cgroup
 //! (`PIDFD_GET_INFO`), with no race against a pid that comes back – as the
-//! compositor knows its shell (os/beize-compositor/src/trust.rs). Both
+//! compositor knows its shell (os/beize-compositor/src/trust.rs). They
 //! run in the user's service manager, in `session.slice`; a cgroup's id is
 //! the inode of its directory.
 //!
@@ -57,6 +58,8 @@ const PIDFD_GET_INFO: c_ulong =
 pub const COMPOSITOR: &str = "beize-compositor.service";
 /// The desktop's shell, whose Beize menu logs out.
 pub const SHELL: &str = "beize-shell.service";
+/// The lock screen, which alone unlocks.
+pub const LOCK: &str = "beize-lock.service";
 
 /// Whether the caller at the other end of `stream` runs in one of `units`
 /// of `uid`'s service manager. Any doubt says no.

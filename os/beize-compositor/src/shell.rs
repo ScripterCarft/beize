@@ -203,14 +203,15 @@ impl XdgShellHandler for State {
             }
         };
         let earlier = grab.previous_serial().unwrap_or(serial);
-        if let Some(keyboard) = seat.get_keyboard() {
-            if keyboard.is_grabbed() && !(keyboard.has_grab(serial) || keyboard.has_grab(earlier)) {
-                grab.ungrab(PopupUngrabStrategy::All);
-                return;
-            }
-            keyboard.set_focus(self, grab.current_grab(), serial);
-            keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        if let Some(keyboard) = seat.get_keyboard()
+            && keyboard.is_grabbed()
+            && !(keyboard.has_grab(serial) || keyboard.has_grab(earlier))
+        {
+            grab.ungrab(PopupUngrabStrategy::All);
+            return;
         }
+        // Both looked at before either is taken: a menu refused for the
+        // pointer kept the keyboard for as long as its app did not close it.
         if let Some(pointer) = seat.get_pointer() {
             if pointer.is_grabbed()
                 && !(pointer.has_grab(serial)
@@ -220,6 +221,10 @@ impl XdgShellHandler for State {
                 return;
             }
             pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+        }
+        if let Some(keyboard) = seat.get_keyboard() {
+            keyboard.set_focus(self, grab.current_grab(), serial);
+            keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
         }
         self.popup_grab = Some(grab);
         // A panel's menu opened by a key, over a fullscreen window: its panel

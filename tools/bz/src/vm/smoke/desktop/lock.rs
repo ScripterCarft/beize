@@ -34,6 +34,19 @@ fn changed_between(a: &Image, b: &Image) -> usize {
     .count()
 }
 
+/// Not locked, the lock screen's process ends: once its cover has gone.
+fn lock_screen_ended(shell: &Shell) -> Result<()> {
+    let lines = shell.capture(
+        "for i in $(seq 150); do s=$(systemctl --user is-active beize-lock.service || true); \
+         [ $s = inactive ] && break; sleep 0.2; [ $i -lt 150 ]; done; echo BEIZE-LOCK $s",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-LOCK inactive"),
+        "unlocked, the lock screen should have ended: {lines:?}"
+    );
+    Ok(())
+}
+
 pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> {
     let lines = shell.capture(&format!("echo BEIZE-SINCE-$({JOURNAL_HERE})"))?;
     let since = lines
@@ -64,6 +77,21 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
         "a window shows through the lock screen: {changed} pixels changed as it closed"
     );
 
+    // In the lock screen's cgroup, as itself: for one's own account alone.
+    let lines = shell.capture(
+        "systemd-run --user --quiet --wait --pipe --expand-environment=no -p SyslogIdentifier=beize-test-unlock sh -c \
+         'c=/sys/fs/cgroup$(systemctl --user show -P ControlGroup beize-lock.service); \
+         echo $$ > $c/cgroup.procs || exit 1; \
+         varlinkctl --no-pager call unix:/run/beize-login/unlock io.beize.Login.Begin \
+         \"{\\\"name\\\":\\\"root\\\"}\" 2>&1' | sed 's/^/BEIZE-NAMED /'",
+    )?;
+    ensure!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("BEIZE-NAMED ") && l.contains("\"reason\":\"name\"")),
+        "to unlock, another's account should not be asked for: {lines:?}"
+    );
+
     // The desktop's keys, then a wrong password: PAM's word for it.
     keys(qmp, &["ctrl+alt+t", "esc"])?;
     keys(qmp, &german_presses(WRONG)?)?;
@@ -83,6 +111,10 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     shell.capture("pkill -KILL -u $(id -u) -xf '/usr/lib/beize/beize-login-ui lock'")?;
     said("the lock screen went without unlocking", 1)?;
     lock_screen_shows(shell, &since, 2)?;
+    // SIGTERM is no crash to systemd.
+    shell.capture("pkill -TERM -u $(id -u) -xf '/usr/lib/beize/beize-login-ui lock'")?;
+    said("the lock screen went without unlocking", 2)?;
+    lock_screen_shows(shell, &since, 3)?;
     ensure!(
         said("unlocked", 0)? == 0,
         "a wrong password or a crash of the lock screen unlocked the session"
@@ -90,15 +122,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     unlock(shell, qmp, &since, 1)?;
     said("animation: desktop arrived", 1)?;
     wait_for_panels(machine)?;
-    // Its process ends once the cover has gone.
-    let lines = shell.capture(
-        "for i in $(seq 150); do s=$(systemctl --user is-active beize-lock.service || true); \
-         [ $s = inactive ] && break; sleep 0.2; [ $i -lt 150 ]; done; echo BEIZE-LOCK $s",
-    )?;
-    ensure!(
-        lines.iter().any(|l| l == "BEIZE-LOCK inactive"),
-        "unlocked, the lock screen should have ended: {lines:?}"
-    );
+    lock_screen_ended(shell)?;
     say!(
         "  ok: Super+L locked at once, no window and no key of the desktop came through; a wrong \
          password and a crash left it locked, the right password brought the desktop back"
@@ -107,7 +131,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     // logind's word.
     shell.capture("loginctl lock-session $(loginctl show-user $(id -u) -P Display)")?;
     said("locked", 2)?;
-    lock_screen_shows(shell, &since, 3)?;
+    lock_screen_shows(shell, &since, 4)?;
     unlock(shell, qmp, &since, 2)?;
     said("animation: desktop arrived", 2)?;
     // Before sleep, which the kernel only plays here (pm_test): it freezes
@@ -138,7 +162,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
         locked <= slept,
         "the computer slept at {slept} s, before the lock showed at {locked} s"
     );
-    lock_screen_shows(shell, &since, 4)?;
+    lock_screen_shows(shell, &since, 5)?;
     unlock(shell, qmp, &since, 3)?;
     said("animation: desktop arrived", 3)?;
     wait_for_panels(machine)?;
@@ -149,7 +173,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     })?;
     click(qmp, screen_size(machine)?, menu.row("Lock Screen")?, 1)?;
     said("locked", 4)?;
-    lock_screen_shows(shell, &since, 5)?;
+    lock_screen_shows(shell, &since, 6)?;
     unlock(shell, qmp, &since, 4)?;
     said("animation: desktop arrived", 4)?;
     wait_for_panels(machine)?;
@@ -157,5 +181,57 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
         "  ok: loginctl lock-session and the Beize menu locked, and before sleep the lock showed {:.0} ms ahead",
         (slept - locked) * 1000.0
     );
+
+    // One that starts while not locked, as after a crash on its way out,
+    // does not stay over the desktop.
+    lock_screen_ended(shell)?;
+    shell.capture("systemctl --user start beize-lock.service || true")?;
+    said("a lock screen came while not locked: stopped", 1)?;
+    lock_screen_ended(shell)?;
+
+    // An app that took the keyboard and does not let go: a menu asked for
+    // with an old key while a button is held, never closed.
+    let held = |line: &str| -> Result<usize> {
+        let lines = shell.capture(&format!(
+            "echo BEIZE-HELD $(journalctl --user -q -o cat -t beize-testclient-held | found -cx 'held menu: {line}')"
+        ))?;
+        lines
+            .iter()
+            .find_map(|l| l.strip_prefix("BEIZE-HELD ")?.trim().parse().ok())
+            .with_context(|| format!("could not count: {lines:?}"))
+    };
+    let held_says = |line: &str| {
+        shell.capture(&format!(
+            "for i in $(seq 150); do journalctl --user -q -o cat -t beize-testclient-held \
+             | grep -qx 'held menu: {line}' && break; sleep 0.2; [ $i -lt 150 ]; done"
+        ))
+    };
+    shell.capture(
+        "systemd-run --user --unit=beize-testclient-held -p SyslogIdentifier=beize-testclient-held \
+         /run/t/beize-testclient --held-menu",
+    )?;
+    held_says("window")?;
+    keys(qmp, &["a"])?;
+    let size = screen_size(machine)?;
+    let middle = (size.0 as i32 / 2, size.1 as i32 / 2);
+    button(qmp, size, middle, true)?;
+    held_says("asked")?;
+    keys(qmp, &["meta_l+l"])?;
+    said("locked", 5)?;
+    lock_screen_shows(shell, &since, 8)?;
+    button(qmp, size, middle, false)?;
+    let before = held("key")?;
+    keys(qmp, &["b", "esc"])?;
+    pause::nothing_happens(Duration::from_secs(1));
+    let got = held("key")? - before;
+    ensure!(
+        got == 0,
+        "locked, an app that held the keyboard got {got} keys"
+    );
+    unlock(shell, qmp, &since, 5)?;
+    said("animation: desktop arrived", 5)?;
+    shell.capture("systemctl --user stop beize-testclient-held || true")?;
+    wait_for_panels(machine)?;
+    say!("  ok: an app that held the keyboard with a menu lost it to the lock screen");
     Ok(())
 }

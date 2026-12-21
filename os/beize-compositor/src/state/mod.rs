@@ -258,7 +258,7 @@ pub struct State {
     /// The GPU and its screen: None until the session is first active, as
     /// only then does logind hand out the GPU (a session started on a
     /// background VT waits).
-    gpu: Option<Gpu>,
+    pub gpu: Option<Gpu>,
     /// The screen for clients; it stays while none is connected, until
     /// another replaces it (ADR 0029 §3).
     pub output: Option<WlOutput>,

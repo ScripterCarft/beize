@@ -18,6 +18,7 @@ use smithay::utils::SERIAL_COUNTER;
 use smithay::wayland::shell::xdg::PopupSurface;
 use tracing::{info, warn};
 
+use crate::apps::LockScreen;
 use crate::state::{ClientState, State};
 
 /// Whether `surface` is the lock screen's.
@@ -70,15 +71,24 @@ impl State {
     /// The computer may sleep once the screen shows the lock: what it
     /// shows as it wakes is what it showed last.
     pub fn sleep_may_come(&mut self) {
-        let to_come = self.on_screen() && self.redraw;
+        // Drawn, it may still wait for the GPU or its vblank.
+        let on_its_way = self.gpu.as_ref().is_some_and(|g| g.flip_since().is_some());
+        let to_come = self.on_screen() && (self.redraw || on_its_way);
         if !to_come && self.sleep_waits.take().is_some() {
             info!("locked before sleep");
         }
     }
 
-    /// Super+L, the Beize menu, the screen gone off.
+    /// Super+L, the Beize menu, the screen gone off. Locked without a lock
+    /// screen, as after a start that failed, it is asked for once more.
     pub fn lock(&mut self) {
-        if self.locked || crate::login::greeter() {
+        if crate::login::greeter() {
+            return;
+        }
+        if self.locked {
+            if self.lock_surface.is_none() {
+                crate::apps::lock_screen(LockScreen::Start);
+            }
             return;
         }
         info!("locked");
@@ -93,13 +103,17 @@ impl State {
         {
             pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), self.time_msec());
         }
+        let keyboard = self.keyboard.clone();
+        if keyboard.is_grabbed() {
+            keyboard.unset_grab(self);
+        }
         self.set_snap_preview(None);
         self.locked = true;
-        // Of the lock before, on its way out (`start_lock` ends it).
+        // Of the lock before, on its way out (restarted below).
         self.lock_surface = None;
         self.set_keyboard(None);
         crate::input::refresh_pointer(self);
-        crate::apps::start_lock();
+        crate::apps::lock_screen(LockScreen::Anew);
         self.changed();
     }
 
@@ -151,6 +165,14 @@ impl State {
             info!("the lock screen went without unlocking");
         }
         was
+    }
+
+    /// A lock screen came to a session that is not locked – crashed as it
+    /// left, systemd started it again –: it goes, or it would lie over the
+    /// desktop.
+    pub fn lock_screen_unasked(&mut self) {
+        info!("a lock screen came while not locked: stopped");
+        crate::apps::lock_screen(LockScreen::Stop);
     }
 
     /// Unlocked and passed by, the lock screen may end: it hears that its

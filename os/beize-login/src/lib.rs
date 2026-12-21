@@ -14,6 +14,7 @@
 //! socket there is the supervisor's, whoever connects to it.
 
 pub mod pam;
+pub mod peer;
 
 /// The greeter's requests: sign in (`Begin`, `Answer`, `Cancel`). 0660
 /// root:beize-greeter; one `beize-login-auth` per connection.

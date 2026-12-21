@@ -24,6 +24,7 @@ use wayland_client::protocol::{
     wl_buffer::WlBuffer,
     wl_compositor::WlCompositor,
     wl_keyboard::{self, WlKeyboard},
+    wl_pointer::{self, WlPointer},
     wl_registry::WlRegistry,
     wl_seat::{self, WlSeat},
     wl_shm::{self, WlShm},
@@ -67,6 +68,9 @@ struct App {
     entered: Option<u32>,
     pressed: Option<u32>,
     released: bool,
+    /// The keys pressed, and whether a button was.
+    keys: u32,
+    button: bool,
     enters: u32,
     leaves: u32,
 }
@@ -160,6 +164,49 @@ fn send_all(connection: &Connection) -> Result<(), String> {
             }
             Err(e) => return Err(format!("sending: {e}")),
         }
+    }
+}
+
+/// `--held-menu`: takes the keyboard as an app might that wants it for good
+/// (os/beize-compositor, `lock`): with a button held on its window, it asks
+/// for a menu with the serial of a key pressed before, and never closes it.
+/// Says `held menu: window`, `held menu: asked`, then `held menu: key` for
+/// each key it gets.
+pub fn hold() -> Result<(), String> {
+    let connection = Connection::connect_to_env().map_err(|e| format!("connecting: {e}"))?;
+    let (globals, mut queue) =
+        registry_queue_init::<App>(&connection).map_err(|e| format!("registry: {e}"))?;
+    let qh = queue.handle();
+    let compositor: WlCompositor = bind(&globals, &qh, 4)?;
+    let shm: WlShm = bind(&globals, &qh, 1)?;
+    let wm_base: XdgWmBase = bind(&globals, &qh, 1)?;
+    let seat: WlSeat = bind(&globals, &qh, 5)?;
+    let mut app = App::default();
+    let surface = compositor.create_surface(&qh, ());
+    let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, Which::Window);
+    let toplevel = xdg_surface.get_toplevel(&qh, ());
+    toplevel.set_app_id("beize-testclient".into());
+    // Where the test clicks, whatever the screen.
+    toplevel.set_fullscreen(None);
+    surface.commit();
+    wait(&mut queue, &mut app, |a| a.window_configured)?;
+    let window_buffer = buffer(&shm, &qh, HIDDEN + 2 * SIZE)?;
+    surface.attach(Some(&window_buffer), 0, 0);
+    surface.commit();
+    wait(&mut queue, &mut app, |a| a.entered.is_some())?;
+    println!("held menu: window");
+    wait(&mut queue, &mut app, |a| a.released && a.button)?;
+    let pressed = app.pressed.unwrap_or(0);
+    let _menu = Menu::open(&compositor, &wm_base, &xdg_surface, &seat, pressed, &qh);
+    queue
+        .roundtrip(&mut app)
+        .map_err(|e| format!("roundtrip: {e}"))?;
+    println!("held menu: asked");
+    let mut said = app.keys;
+    loop {
+        wait(&mut queue, &mut app, |a| a.keys > said)?;
+        said += 1;
+        println!("held menu: key");
     }
 }
 
@@ -387,10 +434,27 @@ impl Dispatch<WlSeat, ()> for App {
         if let wl_seat::Event::Capabilities {
             capabilities: WEnum::Value(capabilities),
         } = event
-            && capabilities.contains(wl_seat::Capability::Keyboard)
         {
-            seat.get_keyboard(qh, ());
+            if capabilities.contains(wl_seat::Capability::Keyboard) {
+                seat.get_keyboard(qh, ());
+            }
+            if capabilities.contains(wl_seat::Capability::Pointer) {
+                seat.get_pointer(qh, ());
+            }
         }
+    }
+}
+
+impl Dispatch<WlPointer, ()> for App {
+    fn event(
+        app: &mut App,
+        _: &WlPointer,
+        event: wl_pointer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<App>,
+    ) {
+        app.button |= matches!(event, wl_pointer::Event::Button { .. });
     }
 }
 
@@ -415,6 +479,7 @@ impl Dispatch<WlKeyboard, ()> for App {
                 ..
             } => {
                 app.pressed.get_or_insert(serial);
+                app.keys += 1;
             }
             wl_keyboard::Event::Key {
                 state: WEnum::Value(wl_keyboard::KeyState::Released),

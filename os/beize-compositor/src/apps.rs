@@ -6,20 +6,34 @@
 /// The terminal (`os/beize-terminal`).
 const TERMINAL: &str = "beize-terminal";
 
+/// What to do with the lock screen's unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockScreen {
+    /// A new process, also where that of the lock before still leaves.
+    Anew,
+    /// One, unless it runs or starts already.
+    Start,
+    Stop,
+}
+
 /// The lock screen (`lock`), a unit of the session's own: not a child in
-/// the compositor's sandbox, and back when it crashes. Restarted: the one
-/// of the lock before may still be on its way out.
-pub fn start_lock() {
+/// the compositor's sandbox, and back when it crashes.
+pub fn lock_screen(what: LockScreen) {
     let unit = crate::login::LOCK_UNIT;
     let spawned = std::thread::Builder::new()
         .name("lock".into())
         .spawn(move || {
-            if let Err(e) = beize_systemd::Manager::connect().and_then(|m| m.restart(unit)) {
-                tracing::error!("starting {unit}: {e}");
+            let done = beize_systemd::Manager::connect().and_then(|m| match what {
+                LockScreen::Anew => m.restart(unit).map(drop),
+                LockScreen::Start => m.start(unit).map(drop),
+                LockScreen::Stop => m.stop(unit),
+            });
+            if let Err(e) = done {
+                tracing::error!("{unit}, {what:?}: {e}");
             }
         });
     if let Err(e) = spawned {
-        tracing::error!("starting {unit}: {e}");
+        tracing::error!("{unit}, {what:?}: {e}");
     }
 }
 

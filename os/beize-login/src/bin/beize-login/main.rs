@@ -47,7 +47,6 @@
 //! systemd passes its sockets (`beize-login-control.socket`,
 //! `beize-login-session.socket`), named by `FileDescriptorName=`.
 
-mod peer;
 mod vt;
 
 use std::ffi::{CStr, c_char, c_int};
@@ -62,7 +61,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use beize_login::{CONTROL, GREETER_USER, MAX_MESSAGE, SESSION, is_person, uid_of};
+use beize_login::{CONTROL, GREETER_USER, MAX_MESSAGE, SESSION, is_person, peer, uid_of};
 use beize_systemd::bus::{Bus, Event, Match, Value, Wait};
 use beize_varlink::json::Json;
 use beize_varlink::{error_message, read_message, write_message};

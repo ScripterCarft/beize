@@ -127,14 +127,14 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
                 state.taken_keys.insert(code);
                 return FilterResult::Intercept(switcher_key(sym).map(Action::Switcher));
             }
-            // Locked, only the volume; the VT keys stay held back.
+            // Locked, only the volume and Super+L; the VT keys stay held back.
             let locked = state.locked;
             match action(
                 modifiers,
                 keysym.modified_sym(),
                 keysym.raw_latin_sym_or_raw_current_sym(),
             )
-            .filter(|a| !locked || matches!(a, Action::VtKey | Action::Volume(_)))
+            .filter(|a| !locked || matches!(a, Action::VtKey | Action::Volume(_) | Action::Lock))
             {
                 Some(action) => {
                     state.taken_keys.insert(code);

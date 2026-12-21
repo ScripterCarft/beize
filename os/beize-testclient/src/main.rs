@@ -58,6 +58,8 @@
 //! `--paced pointer` and `--paced window` check what waits for a frame where
 //! none names its surface (`paced`).
 //!
+//! `--held-menu` takes the keyboard with a menu it never closes (`grabs`).
+//!
 //! `--copy TEXT` and `--paste` copy and paste instead (`clipboard`).
 //!
 //! `--polkit-helper COOKIE` talks to polkit's helper as an agent does
@@ -401,6 +403,7 @@ fn run() -> Result<()> {
         }
         Some("--copy") => return clipboard::copy(&args.next().ok_or("--copy needs a text")?),
         Some("--paste") => return clipboard::paste(),
+        Some("--held-menu") => return grabs::hold(),
         Some("--paced") => {
             return paced::run(&args.next().ok_or("--paced needs pointer or window")?);
         }

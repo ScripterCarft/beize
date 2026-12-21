@@ -246,7 +246,9 @@ fn overlay_opened(state: &mut State, output: &Output, surface: &WlSurface) {
         if crate::animation::fades(surface).is_some() && state.shows() {
             state.animations.fade_in(surface);
         }
-        if takes {
+        if crate::lock::is_locks(surface) && !state.locked {
+            state.lock_screen_unasked();
+        } else if takes {
             state.give_overlay_keyboard(surface.clone());
         }
         crate::input::refresh_pointer(state);

@@ -17,6 +17,9 @@ TimeoutAbortSec=5
 ExecStart=/usr/lib/beize/beize-login-ui lock
 # Straight back after a crash, later each time it crashes again.
 Restart=on-failure
+# systemd takes an end by these for a clean one; `systemctl stop` still
+# ends it.
+RestartForceExitStatus=SIGTERM SIGINT SIGHUP SIGPIPE
 RestartSec=100ms
 RestartSteps=5
 RestartMaxDelaySec=4

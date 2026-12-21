@@ -73,6 +73,9 @@ pub fn can(what: Power) -> Result<String, String> {
         .ok_or_else(|| "no answer".into())
 }
 
+/// Without logind's delay for sleep: how long until it is asked for again.
+const DELAY_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// What logind says to a session that can lock itself.
 pub enum Lock {
     /// `loginctl lock-session`.
@@ -120,7 +123,9 @@ pub fn follow_locks(session: &str, mut lock: impl FnMut(Lock) -> bool) -> Result
             let on = match signal.member.as_str() {
                 "Lock" => lock(Lock::Asked),
                 "PrepareForSleep" if signal.args.first().and_then(Value::as_bool) == Some(true) => {
-                    held.take().is_none_or(|held| lock(Lock::BeforeSleep(held)))
+                    // Without the delay it locks all the same, only sleep does
+                    // not wait.
+                    lock(held.take().map_or(Lock::Asked, Lock::BeforeSleep))
                 }
                 // Awake again.
                 "PrepareForSleep" => {
@@ -133,7 +138,12 @@ pub fn follow_locks(session: &str, mut lock: impl FnMut(Lock) -> bool) -> Result
                 return Ok(());
             }
         }
-        bus.wait()?;
+        // A sleep that failed to start gives no word that it is over: the
+        // delay is asked for again.
+        bus.wait_at_most(held.is_none().then_some(DELAY_AGAIN))?;
+        if held.is_none() {
+            held = delay(&bus);
+        }
     }
 }
 

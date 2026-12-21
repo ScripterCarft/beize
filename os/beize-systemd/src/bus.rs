@@ -1189,8 +1189,14 @@ impl Bus {
     /// Waits until something arrives or a call times out, for a program
     /// with nothing else to wait on (a test's).
     pub fn wait(&mut self) -> Result<(), String> {
-        // SAFETY: an open bus; no timeout of its own.
-        let r = unsafe { sd_bus_wait(self.bus, NO_TIMEOUT) };
+        self.wait_at_most(None)
+    }
+
+    /// As `wait`, but no longer than `most`.
+    pub fn wait_at_most(&mut self, most: Option<Duration>) -> Result<(), String> {
+        let usec = most.map_or(NO_TIMEOUT, |t| t.as_micros() as u64);
+        // SAFETY: an open bus.
+        let r = unsafe { sd_bus_wait(self.bus, usec) };
         if r < 0 { Err(errno(r)) } else { Ok(()) }
     }
 

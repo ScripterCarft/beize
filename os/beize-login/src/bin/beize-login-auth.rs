@@ -4,8 +4,10 @@
 //!
 //! At the greeter (beize-login-auth.socket) only the greeter and root may
 //! ask, for any person's account. To unlock (`beize-login-auth unlock`,
-//! beize-unlock.socket) every person may ask, for their own account alone:
-//! it is the caller's, never one the request names. The end is then
+//! beize-unlock.socket) a person's lock screen may ask (`peer`), for their
+//! own account alone: it is the caller's, never one the request names. Any
+//! other program is sent away at once: with one conversation per user at a
+//! time, one that held it would keep the lock screen from unlocking. The end is then
 //! `unlocked`, and no session opens.
 //!
 //! `Begin(name)` starts PAM for an account and gives its first question,
@@ -27,7 +29,7 @@ use std::time::Duration;
 use beize_login::pam::{Conversation, Denial, Step};
 use beize_login::{
     CONTROL, CONTROL_SOCKET, GREETER_USER, LOGIN, MAX_MESSAGE, PAM_LOGIN, PAM_UNLOCK, is_person,
-    name_of, uid_of,
+    name_of, peer, uid_of,
 };
 use beize_varlink::json::{self, Json};
 use beize_varlink::{Secret, call_message, read_message, write_message};
@@ -45,10 +47,10 @@ enum Caller {
 }
 
 /// The caller of `uid`, if it may ask here.
-fn caller(uid: u32, unlock: bool) -> Option<Caller> {
+fn caller(stream: &UnixStream, uid: u32, unlock: bool) -> Option<Caller> {
     if unlock {
         return name_of(uid)
-            .filter(|name| is_person(name))
+            .filter(|name| is_person(name) && peer::runs_in(stream, uid, &[peer::LOCK]))
             .map(Caller::Person);
     }
     (uid == 0 || Some(uid) == uid_of(GREETER_USER)).then_some(Caller::Greeter)
@@ -60,7 +62,7 @@ fn main() -> ExitCode {
     let mut stream = unsafe { UnixStream::from_raw_fd(0) };
     let unlock = std::env::args_os().nth(1).is_some_and(|a| a == "unlock");
     let caller = match beize_varlink::peer_uid(&stream) {
-        Ok(uid) => match caller(uid, unlock) {
+        Ok(uid) => match caller(&stream, uid, unlock) {
             Some(caller) => caller,
             None => {
                 eprintln!("beize-login-auth: uid {uid} may not ask here");

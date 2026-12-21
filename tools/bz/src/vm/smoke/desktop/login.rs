@@ -154,34 +154,19 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
          one too, and the greeter said so; no journal holds a password"
     );
 
-    // To unlock, everyone may ask, for their own account alone: a name is
-    // refused, and so is who is no person. One connection at a time: PAM
-    // still counts a question left unanswered (2 s), waited for.
+    // To unlock, a person's own programs may not ask, only their lock screen
+    // (`lock`): one of them could keep it from the one conversation there is.
     let lines = shell.capture(
-        "ask() { varlinkctl --no-pager call unix:/run/beize-login/unlock io.beize.Login.Begin \"$1\" 2>&1; }; \
-         ask '{}' | tr -d ' \\n' | sed 's/^/BEIZE-OWN /'; echo; \
-         for i in $(seq 100); do [ \"$(systemctl show -P NConnections beize-unlock.socket)\" = 0 ] && break; \
-         sleep 0.2; [ $i -lt 100 ]; done; \
-         ask '{\"name\":\"root\"}' | sed 's/^/BEIZE-NAMED /'; \
-         run0 sh -c 'systemd-run --quiet --wait --pipe --uid=nobody varlinkctl --no-pager \
-         call unix:/run/beize-login/unlock io.beize.Login.Begin {} 2>&1 | sed \"s/^/BEIZE-NOBODY /\"; \
-         journalctl -b -q -o cat SYSLOG_IDENTIFIER=beize-login-auth | grep -c \"^beize-login-auth: uid 65534 may not ask here\" \
-         | sed \"s/^/BEIZE-REFUSED /\"'",
+        "varlinkctl --no-pager call unix:/run/beize-login/unlock io.beize.Login.Begin {} 2>&1 \
+         | tr -d ' \\n' | sed 's/^/BEIZE-OWN /'; echo; \
+         run0 sh -c 'journalctl -b -q -o cat SYSLOG_IDENTIFIER=beize-login-auth \
+         | grep -c \"^beize-login-auth: uid 1000 may not ask here\" | sed \"s/^/BEIZE-REFUSED /\"'",
     )?;
-    let said = |tag: &str, what: &str| {
-        lines
-            .iter()
-            .any(|l| l.strip_prefix(tag).is_some_and(|l| l.contains(what)))
-    };
     ensure!(
-        said("BEIZE-OWN ", "\"state\":\"ask\"") && said("BEIZE-NAMED ", "\"reason\":\"name\""),
-        "to unlock, one's own account should be asked for, and no other: {lines:?}"
+        lines.iter().any(|l| l == "BEIZE-REFUSED 1") && !lines.iter().any(|l| l.contains("ask\"")),
+        "a program that is not the lock screen could ask to unlock: {lines:?}"
     );
-    ensure!(
-        said("BEIZE-REFUSED ", "1") && !said("BEIZE-NOBODY ", "ask"),
-        "who is no person could ask to unlock: {lines:?}"
-    );
-    say!("  ok: to unlock, a person asks for their own account alone");
+    say!("  ok: to unlock, no program of the person's may ask but the lock screen");
 
     // A desktop that does not start: back at the greeter, which says so.
     let (status, lines) = shell.attempt(&format!(
