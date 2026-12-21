@@ -76,6 +76,9 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
         changed == 0,
         "a window shows through the lock screen: {changed} pixels changed as it closed"
     );
+    // Locked and still, nothing wakes but the watchdogs (and the clock, each
+    // minute).
+    still(shell, "lock screen", &LOCKED)?;
 
     // In the lock screen's cgroup, as itself: for one's own account alone.
     let lines = shell.capture(

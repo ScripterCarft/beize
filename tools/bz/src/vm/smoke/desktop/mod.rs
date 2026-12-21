@@ -884,7 +884,7 @@ pub(super) fn desktop(
     layout_follows(&shell)?;
     phases.done("layout");
     no_warnings(&shell)?;
-    still(&shell)?;
+    still(&shell, "desktop", &DESKTOP)?;
     phases.done("still");
     journal.passed = true;
     drop(journal);

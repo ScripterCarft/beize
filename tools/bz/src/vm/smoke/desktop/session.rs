@@ -453,33 +453,76 @@ pub(super) fn no_warnings(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
-/// The still desktop does not wake.
-pub(super) fn still(shell: &Shell) -> Result<()> {
-    // Still, nothing of the desktop wakes (ADR 0027 §6: events, no
-    // polling): for IDLE_SECONDS the compositor, the shell and the terminal
-    // switch to no other task, not one of their threads – measured off the
-    // minute, when the menu bar's clock ticks (measured again if one began
-    // meanwhile: the run0 below lengthens the window by its password, and
-    // once, 27.10., it ended past the minute; again if ntp-daemon set the
-    // clock, which rightly wakes the shell's clock, CANCEL_ON_SET: 867 ms on
-    // 31.10.; the journal is marked before the first count, or a clock set
-    // between the two is missed: 20.12.), once the terminal's first
-    // frames are done – and with no test program left, whose window going
-    // by itself would wake them rightly (a test client did, 25.10.) – nor
-    // one still stopping. Woken, each thread that switched is named
-    // (`BEIZE-WOKE`) with what the journal says meanwhile (`BEIZE-JOURNAL`).
+/// A program watched still (`still`): its name in /usr/lib/beize, and the
+/// unit whose watchdog it pings, if any.
+pub(super) struct Watched {
+    pub name: &'static str,
+    pub watchdog: Option<&'static str>,
+}
+
+/// The desktop: the compositor, the shell and the terminal.
+pub(super) const DESKTOP: [Watched; 3] = [
+    Watched {
+        name: "beize-compositor",
+        watchdog: Some("beize-compositor.service"),
+    },
+    Watched {
+        name: "beize-shell",
+        watchdog: None,
+    },
+    Watched {
+        name: "beize-terminal",
+        watchdog: None,
+    },
+];
+
+/// Locked: the compositor and the lock screen, and the desktop behind it.
+pub(super) const LOCKED: [Watched; 4] = [
+    Watched {
+        name: "beize-compositor",
+        watchdog: Some("beize-compositor.service"),
+    },
+    Watched {
+        name: "beize-login-ui",
+        watchdog: Some("beize-lock.service"),
+    },
+    Watched {
+        name: "beize-shell",
+        watchdog: None,
+    },
+    Watched {
+        name: "beize-terminal",
+        watchdog: None,
+    },
+];
+
+/// The still desktop – or the still lock screen – does not wake.
+pub(super) fn still(shell: &Shell, what: &str, watched: &[Watched]) -> Result<()> {
+    // Still, nothing of it wakes (ADR 0027 §6: events, no polling): for
+    // IDLE_SECONDS the programs watched switch to no other task, not one of
+    // their threads – measured off the minute, when the menu bar's clock
+    // and the lock screen's tick (measured again if one began meanwhile:
+    // the run0 below lengthens the window by its password, and once, 27.10.,
+    // it ended past the minute; again if ntp-daemon set the clock, which
+    // rightly wakes the shell's clock, CANCEL_ON_SET: 867 ms on 31.10.; the
+    // journal is marked before the first count, or a clock set between the
+    // two is missed: 20.12.), once the terminal's first frames are done –
+    // and with no test program left, whose window going by itself would
+    // wake them rightly (a test client did, 25.10.) – nor one still
+    // stopping. Woken, each thread that switched is named (`BEIZE-WOKE`)
+    // with what the journal says meanwhile (`BEIZE-JOURNAL`).
     // Meanwhile the system goes on: a service with DynamicUser= starts, for
     // which systemd takes /etc/.pwd.lock – while the compositor watched all
     // of /etc for its keyboard layout, that woke it (main thread once, in
     // ~1 of 9 runs 25.–27.10., when ntpd-rs or another such service started).
-    // The ping's time and the main thread's wakes are taken before the
+    // The pings' times and the main threads' wakes are taken before the
     // totals: a ping between would otherwise count in them but not here.
-    // One wake is the compositor's own, and only one: its watchdog ping
-    // every 10 s (ADR 0036 §1.4, a hung desktop ends). Systemd notes each
-    // ping's time; only if one fell into the window may the compositor's
-    // main thread – and no other thread – have woken once: one voluntary
-    // switch. Awake for it, the busy host may preempt it too (involuntary
-    // switches, which a thread that sleeps cannot have).
+    // One wake of a program is its own, and only one: its watchdog ping
+    // every 10 s (ADR 0036 §1.4: a hung desktop or lock screen ends).
+    // Systemd notes each ping's time; only if one fell into the window may
+    // that program's main thread – and no other thread – have woken once:
+    // one voluntary switch. Awake for it, the busy host may preempt it too
+    // (involuntary switches, which a thread that sleeps cannot have).
     let left = shell.capture(
         "systemctl --user list-units --state=active,activating,deactivating,reloading --plain \
          --no-legend 'beize-testclient*' 'beize-ui-test*' 'beize-load-test*' \
@@ -491,19 +534,35 @@ pub(super) fn still(shell: &Shell) -> Result<()> {
         .collect();
     ensure!(
         left.is_empty(),
-        "test programs still run before the desktop is watched still: {left:?}"
+        "test programs still run before the {what} is watched still: {left:?}"
     );
     pause::on_purpose(RUN_ENDED, "the run of frames before this has to end");
+    let names = watched.iter().map(|w| w.name).collect::<Vec<_>>().join(" ");
+    // Per program with a watchdog: its main thread's voluntary switches and
+    // its unit's last ping, before and after.
+    let (mut before, mut after) = (String::new(), String::new());
+    for (i, w) in watched.iter().enumerate() {
+        let Some(unit) = w.watchdog else { continue };
+        let n = w.name;
+        before.push_str(&format!(
+            "m{i}=$(pgrep -u $(id -u) -f \"^/usr/lib/beize/{n}( |\\$)\" | head -n 1); \
+             v{i}=$(v $m{i}); w{i}=$(systemctl --user show -P WatchdogTimestampMonotonic {unit}); "
+        ));
+        after.push_str(&format!(
+            "[ \"$(systemctl --user show -P WatchdogTimestampMonotonic {unit})\" != \"$w{i}\" ] \
+             && echo BEIZE-PINGED {n}; \
+             echo BEIZE-MAIN-VOLUNTARY {n} $(( $(v $m{i}) - v{i} )); "
+        ));
+    }
     let lines = shell.capture(&format!(
         "c() {{ cat /proc/$1/task/*/status | awk '/ctxt_switches/ {{s += $2}} END {{print s}}'; }}; \
+         v() {{ awk '/^voluntary_ctxt_switches/ {{print $2}}' /proc/$1/task/$1/status; }}; \
          for try in 1 2; do \
          while s=$((10#$(date +%S))); [ $s -gt $((58 - {IDLE_SECONDS})) ] || [ $s -lt {AFTER_TICK} ]; \
          do sleep 0.5; done; \
          here=$({JOURNAL_HERE}); minute=$(date +%H%M); \
-         m=$(pgrep -u $(id -u) -xf /usr/lib/beize/beize-compositor); \
-         v() {{ awk '/^voluntary_ctxt_switches/ {{print $2}}' /proc/$m/task/$m/status; }}; mv=$(v); \
-         pinged=$(systemctl --user show -P WatchdogTimestampMonotonic beize-compositor.service); \
-         : > /tmp/idle-threads; for n in beize-compositor beize-shell beize-terminal; do \
+         {before}\
+         : > /tmp/idle-threads; for n in {names}; do \
          p=$(pgrep -u $(id -u) -f \"^/usr/lib/beize/$n( |\\$)\" | head -n 1); echo \"$n $p $(c $p)\"; \
          for t in /proc/$p/task/*; do echo \"$n ${{t##*/}} $(tr ' ' _ < $t/comm) \
          $(awk '/ctxt_switches/ {{s += $2}} END {{print s}}' $t/status)\" >> /tmp/idle-threads; \
@@ -515,9 +574,7 @@ pub(super) fn still(shell: &Shell) -> Result<()> {
          echo BEIZE-NEW-MINUTE; \
          sleep {settle}; done; \
          while read -r n p s; do echo \"BEIZE-IDLE $n $(( $(c $p) - s ))\"; done < /tmp/idle; \
-         [ \"$(systemctl --user show -P WatchdogTimestampMonotonic beize-compositor.service)\" \
-         != \"$pinged\" ] && echo BEIZE-PINGED; \
-         echo BEIZE-MAIN-VOLUNTARY $(( $(v) - mv )); \
+         {after}\
          while read -r n t name s; do \
          now=$(awk '/ctxt_switches/ {{s += $2}} END {{print s}}' /proc/*/task/$t/status 2>/dev/null); \
          [ \"${{now:-$s}}\" != \"$s\" ] && echo \"BEIZE-WOKE $n $name/$t $(( ${{now:-$s}} - s ))\"; \
@@ -535,33 +592,49 @@ pub(super) fn still(shell: &Shell) -> Result<()> {
             Some((name, switches.parse().ok()?))
         })
         .collect();
-    let pinged = lines.iter().any(|l| l == "BEIZE-PINGED");
-    let main_woke: u64 = lines
-        .iter()
-        .find_map(|l| l.strip_prefix("BEIZE-MAIN-VOLUNTARY "))
-        .and_then(|n| n.parse().ok())
-        .with_context(|| format!("no count of the main thread's wakes: {lines:?}"))?;
+    let pinged = |name: &str| lines.iter().any(|l| l == &format!("BEIZE-PINGED {name}"));
+    let main_woke = |name: &str| -> Option<u64> {
+        lines
+            .iter()
+            .find_map(|l| l.strip_prefix(&format!("BEIZE-MAIN-VOLUNTARY {name} ")))
+            .and_then(|n| n.parse().ok())
+    };
     // The main thread's name is the program's, cut to 15 bytes by the kernel.
-    let only_main = lines
-        .iter()
-        .filter_map(|l| l.strip_prefix("BEIZE-WOKE beize-compositor "))
-        .all(|thread| thread.starts_with("beize-composito/"));
-    let still = |name: &str, n: u64| match name {
-        "beize-compositor" if pinged && only_main => main_woke <= 1,
-        _ => n == 0,
+    let only_main = |name: &str| {
+        let main = format!("{}/", &name[..name.len().min(15)]);
+        lines
+            .iter()
+            .filter_map(|l| l.strip_prefix(&format!("BEIZE-WOKE {name} ")))
+            .all(|thread| thread.starts_with(&main))
+    };
+    let pinging = |name: &str| {
+        watched
+            .iter()
+            .any(|w| w.name == name && w.watchdog.is_some())
+    };
+    let still = |name: &str, n: u64| {
+        n == 0
+            || (pinging(name)
+                && pinged(name)
+                && only_main(name)
+                && main_woke(name).is_some_and(|m| m <= 1))
     };
     ensure!(
-        woke.len() == 3 && woke.iter().all(|&(name, n)| still(name, n)),
-        "the still desktop woke: task switches in {IDLE_SECONDS} s {woke:?}, the compositor's main \
-         thread woke {main_woke} times, watchdog pinged \
-         meanwhile: {pinged}; {lines:?}"
+        woke.len() == watched.len() && woke.iter().all(|&(name, n)| still(name, n)),
+        "the still {what} woke: task switches in {IDLE_SECONDS} s {woke:?}; {lines:?}"
     );
+    let pings: Vec<&str> = watched
+        .iter()
+        .map(|w| w.name)
+        .filter(|name| pinged(name))
+        .collect();
     say!(
-        "  ok: still, the compositor, the shell and the terminal did not wake in {IDLE_SECONDS} s{}",
-        if pinged {
-            " but for the compositor's watchdog ping, once"
+        "  ok: the still {what}: {} did not wake in {IDLE_SECONDS} s{}",
+        names.replace(' ', ", "),
+        if pings.is_empty() {
+            String::new()
         } else {
-            ""
+            format!(" but for the watchdog ping of {}, once", pings.join(", "))
         }
     );
     Ok(())
