@@ -500,7 +500,7 @@ impl Backdrop {
         surface: &WlSurface,
         at: Point<i32, Logical>,
         pose: Pose,
-    ) -> Option<(Glass, Vec<Shadow>)> {
+    ) -> Option<(Vec<Glass>, Vec<Shadow>)> {
         let (state, drawn) = self.drawn(surface, at, pose);
         let drawn = drawn?;
         // An app's glass stays on its surface.
@@ -512,7 +512,14 @@ impl Backdrop {
             )
         });
         let ids = (drawn.id, drawn.commit, drawn.shadows);
-        self.glass_of(surface, &state, own, ids, at, pose)
+        let (glass, shadows) = self.glass_of(surface, &state, own, ids, at, pose)?;
+        // Moving with its dialog, it reads as one (`reads`).
+        let parts = if pose.is_still() {
+            glass.split(crate::scale::pixels(LIVE_MARGIN, self.scale))
+        } else {
+            vec![glass]
+        };
+        Some((parts, shadows))
     }
 
     /// What is left of `surface`'s glass at `at` once its surface goes (a
@@ -614,7 +621,7 @@ impl Backdrop {
             shows: state.material,
             texture: Some(self.picture.clone()),
             covers: Rectangle::from_size(self.size),
-            live: Some(Behind::Panel(surface.clone())),
+            live: Some(Behind::Panel(surface.clone(), 0)),
             region: None,
             reads,
             blur: None,
@@ -678,7 +685,8 @@ impl Backdrop {
 /// snap to.
 #[derive(Clone, PartialEq)]
 pub enum Behind {
-    Panel(WlSurface),
+    /// A panel's glass, the part of it (`Glass::split`).
+    Panel(WlSurface, usize),
     Plate,
     SnapPreview,
 }
@@ -840,6 +848,44 @@ impl Glass {
     pub fn faded(mut self, opacity: f32) -> Glass {
         self.opacity = opacity;
         self
+    }
+
+    /// Split into parts whose live regions – the pieces and `margin` around
+    /// – do not overlap, each blurred on its own, as macOS blurs each
+    /// NSVisualEffectView and Windows each acrylic brush: the lock screen's
+    /// field and its power button in the corner were blurred as the
+    /// rectangle around both, 3.7 times what they need (audit of 21.12.).
+    /// Live glass of a panel only; in the order of their first pieces.
+    pub fn split(self, margin: i32) -> Vec<Glass> {
+        let Some(Behind::Panel(surface, _)) = self.live.clone() else {
+            return vec![self];
+        };
+        let parts = parts(&self.pieces, margin);
+        if parts.len() < 2 {
+            return vec![self];
+        }
+        parts
+            .into_iter()
+            .enumerate()
+            .filter_map(|(k, part)| {
+                let pieces: Vec<Piece> = part.iter().map(|&i| self.pieces[i]).collect();
+                let bounds = pieces.iter().map(|p| p.rect).reduce(|a, b| a.merge(b))?;
+                Some(Glass {
+                    id: if k == 0 { self.id.clone() } else { Id::new() },
+                    commit: self.commit,
+                    pieces,
+                    bounds,
+                    shows: self.shows,
+                    texture: self.texture.clone(),
+                    covers: self.covers,
+                    live: Some(Behind::Panel(surface.clone(), k)),
+                    region: None,
+                    reads: None,
+                    blur: None,
+                    opacity: self.opacity,
+                })
+            })
+            .collect()
     }
 
     /// The frame blurs what lies behind it again.
@@ -1074,7 +1120,7 @@ impl LiveGlass {
     /// so a client cannot pile up blur with surfaces it keeps.
     pub fn wanted(&self, plated: bool, shown: &[Behind]) -> bool {
         match &self.behind {
-            Behind::Panel(surface) => {
+            Behind::Panel(surface, _) => {
                 surface.is_alive()
                     && (shown.contains(&self.behind)
                         || !with_states(surface, |states| {
@@ -1174,6 +1220,45 @@ impl LiveGlass {
     }
 }
 
+/// Which of `pieces` go together (their indices): those whose rects, grown
+/// by `margin` on each side, overlap – directly or through others.
+fn parts(pieces: &[Piece], margin: i32) -> Vec<Vec<usize>> {
+    let grown = |r: Rectangle<i32, Physical>| {
+        Rectangle::<i32, Physical>::new(
+            (r.loc.x - margin, r.loc.y - margin).into(),
+            (r.size.w + 2 * margin, r.size.h + 2 * margin).into(),
+        )
+    };
+    let mut part: Vec<usize> = (0..pieces.len()).collect();
+    let root = |part: &[usize], mut i: usize| {
+        while part[i] != i {
+            i = part[i];
+        }
+        i
+    };
+    for a in 0..pieces.len() {
+        for b in a + 1..pieces.len() {
+            if grown(pieces[a].rect).overlaps(grown(pieces[b].rect)) {
+                let (ra, rb) = (root(&part, a), root(&part, b));
+                part[ra.max(rb)] = ra.min(rb);
+            }
+        }
+    }
+    let mut parts: Vec<Vec<usize>> = Vec::new();
+    let mut roots: Vec<usize> = Vec::new();
+    for i in 0..pieces.len() {
+        let r = root(&part, i);
+        match roots.iter().position(|&x| x == r) {
+            Some(k) => parts[k].push(i),
+            None => {
+                roots.push(r);
+                parts.push(vec![i]);
+            }
+        }
+    }
+    parts
+}
+
 /// A blurred region may grow to this many times the area the glass needs:
 /// a shake (±10 pt) or a short slide stays within, a panel dragged across
 /// the screen does not, and is blurred where it is.
@@ -1251,6 +1336,29 @@ mod tests {
         assert_eq!(last.map(|r| r.size.w), Some(516));
         assert_eq!(blurred_region(last, needed(1000), true), needed(1000));
         assert_eq!(blurred_region(last, needed(400), false), needed(400));
+    }
+
+    /// The lock screen's glass: the profile and the field together, the
+    /// power button in the corner apart; at 2560×1440, its margin 64 px.
+    #[test]
+    fn glass_far_apart_is_blurred_apart() {
+        let piece = |x, y, w, h| Piece {
+            rect: Rectangle::new((x, y).into(), (w, h).into()),
+            radius: 0.0,
+            rim: [0.0; 4],
+            edge: 0.0,
+            opacity: 1.0,
+        };
+        let profile = piece(1180, 1180, 200, 60);
+        let field = piece(1140, 1250, 280, 40);
+        let power = piece(2496, 1376, 40, 40);
+        assert_eq!(
+            parts(&[profile, power, field], 64),
+            vec![vec![0, 2], vec![1]]
+        );
+        // Their margins touching, they are blurred as one.
+        let near = piece(1420 + 2 * 64 - 1, 1250, 40, 40);
+        assert_eq!(parts(&[field, near], 64), vec![vec![0, 1]]);
     }
 
     /// The table gives what decoding each pixel's colours gave, scrim and all.

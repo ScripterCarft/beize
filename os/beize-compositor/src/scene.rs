@@ -499,12 +499,12 @@ fn surface_with_glass(
                 .map(|s| Element::Moved(crate::animation::Posed::new(s, &pose))),
         );
     }
-    if let Some((glass, shadows)) = backdrop.and_then(|b| b.glass(surface, at, pose)) {
+    if let Some((parts, shadows)) = backdrop.and_then(|b| b.glass(surface, at, pose)) {
         // Its shadows in front of it, so they are not part of what it shows
         // (live glass blurs what was drawn behind it): they fall only outside
         // it (`draw_shadow`).
         elements.extend(shadows.into_iter().map(Element::Shadow));
-        elements.push(Element::Glass(glass));
+        elements.extend(parts.into_iter().map(Element::Glass));
     }
 }
 
