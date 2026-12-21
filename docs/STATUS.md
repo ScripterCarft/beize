@@ -7,10 +7,11 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (19.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter Messbau **0.5.145** (19.12.).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter Messbau **0.5.146** (21.12.).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
-  (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1).
+  (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
+  und die Sperre mit echtem Schlafen (0036 §1.5, 0.5.146: 11 grün, gesperrt 35 ms vor dem Schlaf).
 - **Gemessen mit 0.5.145:** Start 29,0 s (Firmware 18,1, Loader 0,6, Kernel 1,1, initrd 4,1,
   System 5,2); Greeter sichtbar 8,8 s nach dem Kernel, er wartet auf nouveau; Passwort → Desktop
   1,08 s; Abmelden → Greeter 0,78 s; kein Neueinrasten des Monitors.
@@ -24,9 +25,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes 1.2: Der neue Greeter (Richtung A, freigegeben 20.12.) wartet auf den Blick des Besitzers auf Hardware**
-(`docs/anmeldung-auftrag.md`).
-Er wartet nicht auf die Abnahme des Testsystems; die läuft nebenher, wenn der Besitzer den PC nicht braucht.
+**Als Nächstes:** die Reste von Greeter und Sperre (1.3), dann Fingerabdruck und Startbild.
 
 0. **Überblick** (Besitzer 20.12., eigener Chat; nach dem Entwurf der Anmeldung): einmal das Ganze
    ansehen statt einzelner Fehler. Nur lesen und messen, nichts umbauen. Ergebnis, zusammen höchstens
@@ -53,9 +52,14 @@ Er wartet nicht auf die Abnahme des Testsystems; die läuft nebenher, wenn der B
       Ausschalten und Neustarten auffindbar, ohne zu stören; Platz für Mitteilungen. An- und Abmelden
       mit einem Übergang, der Gewicht hat, und beim Abmelden ein Zeichen, dass der Klick ankam.
       Vorbilder `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg`.
-   3. Greeter und Sperre stehen (ADR 0036 §1.5). Offen: Abnahme auf dem PC des Besitzers (auch echtes
-      Schlafen und Aufwachen), der Rückweg, wenn die Sperre immer wieder abstürzt, Aus/Neustart an der
-      Sperre (dort mit Rückfrage), „gesperrt starten“. Danach
+   3. Greeter und Sperre stehen, vom Besitzer auf Hardware abgenommen (21.12.; Uhr danach von 196 auf
+      168 pt bei 1440). Offen:
+      - **Der Zeiger springt beim Anmelden** in die Ecke oben links: Greeter und Desktop sind zwei
+        Compositoren, der neue beginnt bei (0, 0). macOS lässt ihn, wo er war. Dazu muss der Greeter seine
+        Stelle über beize-login weitergeben; die Tests setzen (0, 0) voraus (`POINTER_SIZE`, `park`).
+      - Beim Wackeln der Sperre kamen auf dem PC 98 von 203 Bildern zu spät (GPU, ein Mal; danach 0–17).
+      - Der Rückweg, wenn die Sperre immer wieder abstürzt; Aus/Neustart an der Sperre (mit Rückfrage);
+        „gesperrt starten“. Danach
       Fingerabdruck/Schlüssel und Passwort neu setzen mit dem Recovery-Key (§8). Keine automatische
       Anmeldung. Dazu: ein `beize-login-ui`, das erst nach „bereit“ hängt, beendet heute nichts.
    4. Startbild, Bild beim Herunterfahren, weiche Übergänge vom stehenden Bild: keine Logs mehr, sobald

@@ -14,9 +14,10 @@ use crate::accounts::Account;
 use crate::time;
 
 const INK: Color = Color::rgb(0xffffff);
-/// The time's size, a share of the screen's height, on the grid: 196 at
-/// 1440, 148 at 1080; the date's from it; where the date begins.
-const CLOCK: f32 = 0.136;
+/// The time's size, a share of the screen's height, on the grid: 168 at
+/// 1440, 124 at 1080 – macOS' share was too large on the owner's 27-inch
+/// screen (hardware test 21.12.); the date's from it; where the date begins.
+const CLOCK: f32 = 0.116;
 const DATE: f32 = 0.184;
 const DATE_SMALLEST: f32 = 20.0;
 const TIME_TOP: f32 = 0.092;
