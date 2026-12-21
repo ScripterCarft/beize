@@ -359,7 +359,7 @@ fn thumbnail(
 /// (with a `backdrop`; the menu bar's gives way to the `plate`), and on an
 /// overlay the windows' pictures it asked for (of `numbered`). Dialogs as
 /// they move at `at`, and in front of all those closed (`animations`). In
-/// pixels of a screen of `scale`.
+/// pixels of a screen of `scale`. `locked`, the lock screen's alone.
 #[allow(clippy::too_many_arguments)]
 pub fn panels(
     renderer: &mut VkRenderer,
@@ -371,10 +371,12 @@ pub fn panels(
     decorations: &mut Decorations,
     animations: &mut Animations,
     at: Duration,
+    locked: bool,
 ) -> Vec<PanelFrame> {
     let mut drawn: Vec<PanelFrame> = animations
         .dialogs_closing(backdrop.as_deref_mut(), at)
         .into_iter()
+        .filter(|_| !locked)
         .map(|(place, elements)| PanelFrame {
             place,
             upper: true,
@@ -385,6 +387,9 @@ pub fn panels(
     let map = layer_map_for_output(output);
     // The map lists them back to front.
     for panel in map.layers().rev() {
+        if locked && !crate::lock::is_locks(panel.wl_surface()) {
+            continue;
+        }
         let Some(place) = map.layer_geometry(panel) else {
             continue;
         };

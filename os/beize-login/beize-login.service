@@ -14,7 +14,7 @@ Requires=beize-login-control.socket beize-login-session.socket
 After=beize-login-control.socket beize-login-session.socket
 # The greeter's conversations with PAM: only where the greeter can be, so
 # not in the start without the desktop.
-Wants=beize-login-auth.socket
+Wants=beize-login-auth.socket beize-unlock.socket
 # The greeter waits while a GPU starts, as the device service says: once
 # udev has its start's events (systemd-udev-trigger), an empty queue means
 # every driver that comes has come (main.rs, `gpus_turn`).

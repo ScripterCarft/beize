@@ -48,6 +48,15 @@ pub fn persons() -> Vec<Account> {
     found.into_iter().map(|(_, account)| account).collect()
 }
 
+/// The account this runs as: the one the lock screen unlocks.
+pub fn own() -> Vec<Account> {
+    // SAFETY: getuid always succeeds.
+    let name = beize_login::name_of(unsafe { libc::getuid() });
+    let mut own = persons();
+    own.retain(|account| Some(&account.name) == name.as_ref());
+    own
+}
+
 fn account(name: String, gecos: &str) -> Account {
     let full = gecos.split(',').next().unwrap_or("").trim();
     let shown = if full.is_empty() {

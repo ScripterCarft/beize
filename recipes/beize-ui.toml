@@ -42,6 +42,9 @@ install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-logi
   "$PKG/usr/lib/beize/beize-login-ui"
 install -D -m 644 "$REPO/os/beize-login-ui/beize-login-ui.service" \
   "$PKG/usr/lib/systemd/user/beize-login-ui.service"
+# The same program as the lock screen, in a person's session.
+install -D -m 644 "$REPO/os/beize-login-ui/beize-lock.service" \
+  "$PKG/usr/lib/systemd/user/beize-lock.service"
 install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-terminal" \
   "$PKG/usr/lib/beize/beize-terminal"
 # Its desktop file: the compositor, the dock and the terminal start a
@@ -70,6 +73,7 @@ image = [
   "usr/lib/systemd/user/beize-shell.service",
   "usr/lib/beize/beize-login-ui",
   "usr/lib/systemd/user/beize-login-ui.service",
+  "usr/lib/systemd/user/beize-lock.service",
   "usr/lib/beize/beize-terminal",
   "usr/share/applications/beize-terminal.desktop",
 ]

@@ -1,0 +1,13 @@
+[Unit]
+Description=Beize's lock screen: its conversation with PAM
+Documentation=file:/usr/lib/beize/beize-login-auth
+
+[Socket]
+ListenStream=/run/beize-login/unlock
+DirectoryMode=0755
+# Everyone, each for their own account (SO_PEERCRED).
+SocketMode=0666
+Accept=yes
+# One try at a time per user: several at once would all pass pam_faillock's
+# look at the count before the first is counted.
+MaxConnectionsPerSource=1

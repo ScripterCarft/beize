@@ -70,6 +70,8 @@ pub struct Shown<'a> {
     pub caps_lock: bool,
     pub keyboard: &'a str,
     pub online: bool,
+    /// The power button: at the greeter, where nobody has work to lose.
+    pub power: bool,
     pub power_open: bool,
     pub appearance: Appearance,
 }
@@ -222,21 +224,23 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
         );
         scene.fade_since(from, shown.open);
     }
-    let button = power((w, h));
-    glass
-        .shapes
-        .push(GlassShape::new(button, button.w / 2.0, true));
-    if shown.power_open {
-        scene.rounded(button, button.w / 2.0, palette.fill_chosen);
+    if shown.power {
+        let button = power((w, h));
+        glass
+            .shapes
+            .push(GlassShape::new(button, button.w / 2.0, true));
+        if shown.power_open {
+            scene.rounded(button, button.w / 2.0, palette.fill_chosen);
+        }
+        let inset = (POWER - SYMBOL as f32) / 2.0;
+        scene.symbol(
+            "power",
+            button.x + inset,
+            button.y + inset,
+            SYMBOL,
+            palette.ink,
+        );
     }
-    let inset = (POWER - SYMBOL as f32) / 2.0;
-    scene.symbol(
-        "power",
-        button.x + inset,
-        button.y + inset,
-        SYMBOL,
-        palette.ink,
-    );
     (scene, glass)
 }
 

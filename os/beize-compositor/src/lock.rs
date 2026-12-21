@@ -1,0 +1,172 @@
+//! The session locked (ADR 0036 §1.5): at once, before the lock screen is
+//! there, only the background shows, and nothing of the desktop is seen,
+//! gets a key or feels the pointer until the lock screen says the password
+//! was right. That is a cover of the program in `beize-lock.service`, known
+//! by its unit as the shell is (`trust`): what draws the greeter draws it.
+//! Gone without unlocking, it is started again and the session stays
+//! locked.
+//!
+//! Everything that gives out the keyboard goes through `set_keyboard`;
+//! what lies under the pointer is asked in `surface_under`, `window_under`
+//! and `edge_under`, which know no window while locked.
+
+use beize_systemd::login::Lock;
+use smithay::reexports::calloop::{LoopHandle, channel};
+use smithay::reexports::wayland_server::Resource;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::SERIAL_COUNTER;
+use smithay::wayland::shell::xdg::PopupSurface;
+use tracing::{info, warn};
+
+use crate::state::{ClientState, State};
+
+/// Whether `surface` is the lock screen's.
+pub fn is_locks(surface: &WlSurface) -> bool {
+    surface
+        .client()
+        .and_then(|c| c.get_data::<ClientState>().map(|d| d.lock))
+        .unwrap_or(false)
+}
+
+/// Locks when logind says so: before sleep, and for `loginctl
+/// lock-session`.
+pub fn follow_logind(handle: &LoopHandle<'static, State>) {
+    let Ok(session) = std::env::var("XDG_SESSION_ID") else {
+        return;
+    };
+    if crate::login::greeter() {
+        return;
+    }
+    let (says, said) = channel::channel();
+    let heard = handle.insert_source(said, |event, _, state| {
+        if let channel::Event::Msg(word) = event {
+            state.lock();
+            if let Lock::BeforeSleep(held) = word {
+                state.sleep_waits = Some(held);
+                // At once if nothing is to be drawn.
+                state.sleep_may_come();
+            }
+        }
+    });
+    if let Err(e) = heard {
+        warn!("logind's word to lock: {}", e.error);
+        return;
+    }
+    let follows = std::thread::Builder::new()
+        .name("logind".into())
+        .spawn(move || {
+            if let Err(e) =
+                beize_systemd::login::follow_locks(&session, |word| says.send(word).is_ok())
+            {
+                warn!("logind's word to lock is not heard: {e}");
+            }
+        });
+    if let Err(e) = follows {
+        warn!("logind's word to lock: {e}");
+    }
+}
+
+impl State {
+    /// The computer may sleep once the screen shows the lock: what it
+    /// shows as it wakes is what it showed last.
+    pub fn sleep_may_come(&mut self) {
+        let to_come = self.on_screen() && self.redraw;
+        if !to_come && self.sleep_waits.take().is_some() {
+            info!("locked before sleep");
+        }
+    }
+
+    /// Super+L, the Beize menu, the screen gone off.
+    pub fn lock(&mut self) {
+        if self.locked || crate::login::greeter() {
+            return;
+        }
+        info!("locked");
+        self.switcher_end();
+        // A menu, a drag: whatever holds the pointer or the keyboard.
+        if let Some(mut grab) = self.popup_grab.take() {
+            grab.ungrab(smithay::desktop::PopupUngrabStrategy::All);
+            self.let_go_of(&grab);
+        }
+        if let Some(pointer) = self.seat.get_pointer()
+            && pointer.is_grabbed()
+        {
+            pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), self.time_msec());
+        }
+        self.set_snap_preview(None);
+        self.locked = true;
+        // Of the lock before, on its way out (`start_lock` ends it).
+        self.lock_surface = None;
+        self.set_keyboard(None);
+        crate::input::refresh_pointer(self);
+        crate::apps::start_lock();
+        self.changed();
+    }
+
+    /// The lock screen says the password was right: the desktop is back,
+    /// its panels land.
+    pub fn unlock(&mut self) {
+        if !std::mem::take(&mut self.locked) {
+            return;
+        }
+        info!("unlocked");
+        let back = self.overlay_keyboard.clone().or_else(|| {
+            self.active_window()
+                .and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()))
+        });
+        self.set_keyboard(back);
+        let about = crate::animation::centre(self.screen_area(), self.scale());
+        self.animations.arrive(about);
+        crate::input::refresh_pointer(self);
+        self.changed();
+    }
+
+    /// The keyboard goes to `surface` – locked, to the lock screen
+    /// whatever was asked.
+    pub fn set_keyboard(&mut self, surface: Option<WlSurface>) {
+        let to = if self.locked {
+            self.lock_surface.clone()
+        } else {
+            surface
+        };
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(self, to, SERIAL_COUNTER.next_serial());
+    }
+
+    /// Whether a menu from `root` may hold the pointer and the keyboard:
+    /// locked, the lock screen's alone. One that may not is dismissed.
+    pub fn may_grab(&self, root: &WlSurface, menu: &PopupSurface) -> bool {
+        let may = !self.locked || is_locks(root);
+        if !may {
+            menu.send_popup_done();
+        }
+        may
+    }
+
+    /// `surface` is gone; whether it was the lock screen's. Still locked,
+    /// systemd starts it again (its unit's Restart=).
+    pub fn lock_surface_gone(&mut self, surface: &WlSurface) -> bool {
+        let was = self.lock_surface.take_if(|s| s == surface).is_some();
+        if was && self.locked {
+            info!("the lock screen went without unlocking");
+        }
+        was
+    }
+
+    /// Unlocked and passed by, the lock screen may end: it hears that its
+    /// surface is closed.
+    pub fn lock_screen_leaves(&mut self) {
+        if self.locked || self.lock_surface.is_none() || self.animations.cover_moves() {
+            return;
+        }
+        let (Some(surface), Some(output)) = (self.lock_surface.take(), &self.output) else {
+            return;
+        };
+        let map = smithay::desktop::layer_map_for_output(output);
+        if let Some(layer) =
+            map.layer_for_surface(&surface, smithay::desktop::WindowSurfaceType::TOPLEVEL)
+        {
+            layer.layer_surface().send_close();
+        }
+    }
+}

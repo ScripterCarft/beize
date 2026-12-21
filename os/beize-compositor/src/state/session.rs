@@ -350,7 +350,8 @@ impl State {
     /// the desktop while its Dock starts again. Kept, they no longer
     /// change: their glass stays as it was.
     pub fn keep_panels(&mut self) {
-        if self.kept.is_some() || self.panels_last.is_empty() {
+        // Locked, the last frame showed none of its panels.
+        if self.locked || self.kept.is_some() || self.panels_last.is_empty() {
             return;
         }
         let area = self.window_area();

@@ -12,6 +12,7 @@ pub(super) fn beize_menu_entries() -> Vec<Entry> {
         Entry::item("Restart…"),
         Entry::item("Shut Down…"),
         Entry::Separator,
+        Entry::item("Lock Screen"),
         Entry::item(format!("Log Out {}…", user_name())),
     ]
 }
@@ -22,7 +23,8 @@ pub(super) fn command_at(i: usize) -> Option<Command> {
         0 => Some(Command::Power(Power::Sleep)),
         1 => Some(Command::Power(Power::Restart)),
         2 => Some(Command::Power(Power::ShutDown)),
-        4 => Some(Command::LogOut),
+        4 => Some(Command::Lock),
+        5 => Some(Command::LogOut),
         _ => None,
     }
 }
@@ -32,6 +34,7 @@ pub(super) fn confirmation(command: Command) -> Dialog {
     let (title, action) = match command {
         Command::Power(Power::Restart) => ("Restart this computer?", "Restart"),
         Command::Power(_) => ("Shut down this computer?", "Shut Down"),
+        Command::Lock => ("Lock the screen?", "Lock"),
         Command::LogOut => ("Log out?", "Log Out"),
     };
     Dialog::new(title, "Unsaved work may be lost.", action)
@@ -243,6 +246,8 @@ pub(super) fn choose(command: Option<Command>) {
     on_the_side(move || {
         let done = match command {
             Command::Power(power) => login::power(power),
+            // The compositor's (`App::lock`).
+            Command::Lock => Ok(()),
             Command::LogOut => login::log_out(),
         };
         if let Err(e) = done {

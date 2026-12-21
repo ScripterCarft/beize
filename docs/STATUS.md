@@ -44,8 +44,8 @@ Er wartet nicht auf die Abnahme des Testsystems; die läuft nebenher, wenn der B
      Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
    - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
-   1. Vor dem Bau der Sperre Architektur 5 mit dem Besitzer klären: das Passwort erreicht kein PAM-Sitzungsmodul
-      (Schlüsselbund für Brave, 1Password).
+   1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
+      (ADR 0036 §1.5). Gebaut wird er mit den Apps (4); bis dahin erreicht das Passwort kein PAM-Sitzungsmodul.
    2. Design-Agent für Greeter und Sperre, der Besitzer gibt frei. **Wünsche (17. und 19.12.):** Es
       fehlt Gewicht; eine echte Komposition statt „alles steht überall“. Oben die Leiste des Desktops,
       nur Anzeige: Netz, Tastatur-Kürzel mit Symbol (nur hier), später Akku. Uhr und Datum groß, Tage
@@ -53,7 +53,9 @@ Er wartet nicht auf die Abnahme des Testsystems; die läuft nebenher, wenn der B
       Ausschalten und Neustarten auffindbar, ohne zu stören; Platz für Mitteilungen. An- und Abmelden
       mit einem Übergang, der Gewicht hat, und beim Abmelden ein Zeichen, dass der Klick ankam.
       Vorbilder `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg`.
-   3. Neuer Greeter, dann die Sperre (sofort, „gesperrt starten“, derselbe PAM-Weg); danach
+   3. Greeter und Sperre stehen (ADR 0036 §1.5). Offen: Abnahme auf dem PC des Besitzers (auch echtes
+      Schlafen und Aufwachen), der Rückweg, wenn die Sperre immer wieder abstürzt, Aus/Neustart an der
+      Sperre (dort mit Rückfrage), „gesperrt starten“. Danach
       Fingerabdruck/Schlüssel und Passwort neu setzen mit dem Recovery-Key (§8). Keine automatische
       Anmeldung. Dazu: ein `beize-login-ui`, das erst nach „bereit“ hängt, beendet heute nichts.
    4. Startbild, Bild beim Herunterfahren, weiche Übergänge vom stehenden Bild: keine Logs mehr, sobald
@@ -197,7 +199,6 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - **Upstream senden:** Stand je Patch und Bericht in `docs/upstream.md`.
 - **Messbau** am PC, wenn er ansteht (oben). **Windows:** `nvlddmkm` 153 nach Messbauten zählen
   (`docs/hardware.md`); 0 seit 30.10. 22:23.
-- **Entscheiden:** Architektur 5 (Schlüsselbund, 1.1).
 - Bilder, die ihm gefallen, in `D:\beize-ref\` sammeln.
 
 ## Entscheidungen, die nur hier stehen

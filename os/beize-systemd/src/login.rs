@@ -10,9 +10,10 @@
 //! upstream prepared (`~/upstream/systemd-logind-display`).
 
 use std::ffi::{c_char, c_int};
+use std::os::fd::OwnedFd;
 use std::ptr;
 
-use super::bus::{Bus, Value};
+use super::bus::{Bus, Event, Value};
 use super::{errno, take};
 
 const LOGIN: &str = "org.freedesktop.login1";
@@ -70,6 +71,70 @@ pub fn can(what: Power) -> Result<String, String> {
         .and_then(Value::as_str)
         .map(str::to_owned)
         .ok_or_else(|| "no answer".into())
+}
+
+/// What logind says to a session that can lock itself.
+pub enum Lock {
+    /// `loginctl lock-session`.
+    Asked,
+    /// The computer sleeps once this is dropped, or after logind's
+    /// `InhibitDelayMaxSec=`.
+    BeforeSleep(OwnedFd),
+}
+
+/// Tells `lock` when logind wants `session` locked, until it says no
+/// more or the bus is gone: for a thread of its own. Between two sleeps it
+/// holds logind's delay, as GNOME's shell does (`Inhibit`). logind's
+/// `Unlock` is not heard: any program of the user may send it.
+pub fn follow_locks(session: &str, mut lock: impl FnMut(Lock) -> bool) -> Result<(), String> {
+    let mut bus = Bus::system()?;
+    let manager = (LOGIN, LOGIN_PATH, LOGIN_MANAGER);
+    let path = bus.call(
+        LOGIN,
+        LOGIN_PATH,
+        LOGIN_MANAGER,
+        "GetSession",
+        &[Value::str(session)],
+    )?;
+    let path = path.first().and_then(Value::as_str).ok_or("no path")?;
+    let of_session = Some("org.freedesktop.login1.Session");
+    bus.match_signal(Some(LOGIN), Some(path), of_session, Some("Lock"))?;
+    bus.match_signal(
+        Some(LOGIN),
+        Some(LOGIN_PATH),
+        Some(LOGIN_MANAGER),
+        Some("PrepareForSleep"),
+    )?;
+    let delay = |bus: &Bus| {
+        let args = ["sleep", "Beize", "Locks the screen", "delay"].map(Value::str);
+        bus.call_for_fd(manager, "Inhibit", &args)
+            .inspect_err(|e| tracing::warn!("sleep will not wait for the lock: {e}"))
+            .ok()
+    };
+    let mut held = delay(&bus);
+    loop {
+        for event in bus.process()? {
+            let Event::Signal(signal) = event else {
+                continue;
+            };
+            let on = match signal.member.as_str() {
+                "Lock" => lock(Lock::Asked),
+                "PrepareForSleep" if signal.args.first().and_then(Value::as_bool) == Some(true) => {
+                    held.take().is_none_or(|held| lock(Lock::BeforeSleep(held)))
+                }
+                // Awake again.
+                "PrepareForSleep" => {
+                    held = delay(&bus);
+                    true
+                }
+                _ => true,
+            };
+            if !on {
+                return Ok(());
+            }
+        }
+        bus.wait()?;
+    }
 }
 
 /// Ends the desktop's session, as macOS' "Log Out": logind stops its

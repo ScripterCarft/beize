@@ -6,7 +6,7 @@
 use std::os::fd::BorrowedFd;
 use std::path::Path;
 
-use beize_login::{GREETER_SOCKET, LOGIN, MAX_MESSAGE};
+use beize_login::{GREETER_SOCKET, LOGIN, MAX_MESSAGE, UNLOCK_SOCKET};
 use beize_varlink::json::{self, Json};
 use beize_varlink::{Replies, call_message};
 use tracing::warn;
@@ -26,6 +26,8 @@ pub enum Heard {
     Opening,
     /// The desktop shows.
     SignedIn,
+    /// The lock screen's end: the password was right.
+    Unlocked,
     Wrong {
         notes: Vec<String>,
     },
@@ -42,6 +44,10 @@ pub enum Heard {
 
 #[derive(Default)]
 pub struct Talk {
+    /// The lock screen's: for the account this runs as, on one connection
+    /// for all tries – another is refused while PAM still counts the one
+    /// before (beize-unlock.socket).
+    unlock: bool,
     replies: Option<Replies>,
     /// The password typed before PAM asked for it: sent once it asks.
     pending: Option<Zeroizing<String>>,
@@ -54,6 +60,14 @@ pub struct Talk {
 }
 
 impl Talk {
+    /// The lock screen's.
+    pub fn unlocking() -> Talk {
+        Talk {
+            unlock: true,
+            ..Talk::default()
+        }
+    }
+
     pub fn fd(&self) -> Option<BorrowedFd<'_>> {
         self.replies.as_ref().map(Replies::fd)
     }
@@ -66,10 +80,21 @@ impl Talk {
     /// question.
     pub fn begin(&mut self, name: &str, answer: Zeroizing<String>) -> Result<(), String> {
         self.cancel();
-        let call = call_message(LOGIN, "Begin", &format!("\"name\":{}", json::string(name)));
-        let replies = Replies::send(Path::new(GREETER_SOCKET), call.expose(), MAX_MESSAGE)
-            .map_err(|e| format!("{GREETER_SOCKET}: {e}"))?;
-        self.replies = Some(replies);
+        let (socket, params) = if self.unlock {
+            (UNLOCK_SOCKET, String::new())
+        } else {
+            (GREETER_SOCKET, format!("\"name\":{}", json::string(name)))
+        };
+        let call = call_message(LOGIN, "Begin", &params);
+        match &mut self.replies {
+            Some(replies) => replies.call(call.expose()),
+            None => Replies::send(Path::new(socket), call.expose(), MAX_MESSAGE)
+                .map(|replies| self.replies = Some(replies)),
+        }
+        .map_err(|e| {
+            self.replies = None;
+            format!("{socket}: {e}")
+        })?;
         self.pending = Some(answer);
         Ok(())
     }
@@ -84,9 +109,12 @@ impl Talk {
         replies.call(call.expose()).map_err(|e| e.to_string())
     }
 
-    /// The conversation ends: closing the connection ends its process.
+    /// The conversation ends: closing the connection ends its process; the
+    /// lock screen's ends with the next `begin`.
     pub fn cancel(&mut self) {
-        self.replies = None;
+        if !self.unlock {
+            self.replies = None;
+        }
         self.pending = None;
         self.asking = false;
         self.unseen.clear();
@@ -102,6 +130,7 @@ impl Talk {
             Ok(taken) => taken,
             Err(e) => {
                 warn!("beize-login-auth: {e}");
+                self.replies = None;
                 self.cancel();
                 return vec![Heard::Failed {
                     reason: e.to_string(),
@@ -184,6 +213,7 @@ fn parse(message: &str) -> Result<Heard, String> {
         }),
         Some("opening") => Ok(Heard::Opening),
         Some("signedIn") => Ok(Heard::SignedIn),
+        Some("unlocked") => Ok(Heard::Unlocked),
         other => Err(format!("an answer it does not know: {other:?}")),
     }
 }
@@ -253,6 +283,10 @@ mod tests {
         assert_eq!(
             parse(r#"{"parameters":{"state":"opening"},"continues":true}"#),
             Ok(Heard::Opening)
+        );
+        assert_eq!(
+            parse(r#"{"parameters":{"state":"unlocked","notes":[]}}"#),
+            Ok(Heard::Unlocked)
         );
         assert_eq!(
             parse(r#"{"parameters":{"state":"signedIn","notes":[]}}"#),

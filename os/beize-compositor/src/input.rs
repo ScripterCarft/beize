@@ -84,6 +84,8 @@ enum Action {
     Switcher(SwitcherKey),
     Volume(VolumeKey),
     Media(MediaKey),
+    /// Super+L, as Windows and GNOME.
+    Lock,
 }
 
 fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
@@ -125,11 +127,15 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
                 state.taken_keys.insert(code);
                 return FilterResult::Intercept(switcher_key(sym).map(Action::Switcher));
             }
+            // Locked, only the volume; the VT keys stay held back.
+            let locked = state.locked;
             match action(
                 modifiers,
                 keysym.modified_sym(),
                 keysym.raw_latin_sym_or_raw_current_sym(),
-            ) {
+            )
+            .filter(|a| !locked || matches!(a, Action::VtKey | Action::Volume(_)))
+            {
                 Some(action) => {
                     state.taken_keys.insert(code);
                     FilterResult::Intercept(Some(action))
@@ -155,6 +161,7 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
         Some(Action::BeizeMenu) if state.overlay_keyboard.is_none() => state.tell_beize_menu(),
         Some(Action::BeizeMenu) => {}
         Some(Action::Screenshot) => state.screenshot(),
+        Some(Action::Lock) => state.lock(),
         // Not past a dialog with the keyboard: to what lies behind it.
         Some(Action::Close) if state.overlay_keyboard.is_none() => {
             if let Some(toplevel) = state.active_window().as_ref().and_then(|w| w.toplevel()) {
@@ -248,6 +255,7 @@ fn action(modifiers: &ModifiersState, sym: Keysym, latin: Option<Keysym>) -> Opt
         Some(Keysym::t) if only_ctrl_alt => Some(Action::OpenTerminal),
         Some(Keysym::f) if only_super => Some(Action::ToggleFullscreen),
         Some(Keysym::r) if only_super => Some(Action::BeizeMenu),
+        Some(Keysym::l) if only_super => Some(Action::Lock),
         Some(Keysym::_3) if super_shift => Some(Action::Screenshot),
         _ if sym == Keysym::Print && none => Some(Action::Screenshot),
         _ => None,
@@ -486,6 +494,10 @@ mod tests {
             Some(Action::BeizeMenu)
         );
         assert_eq!(action(&ctrl_alt, Keysym::r, Some(Keysym::r)), None);
+        assert_eq!(
+            action(&logo, Keysym::l, Some(Keysym::l)),
+            Some(Action::Lock)
+        );
         // Super+Shift+3: Shift makes § of the key on a German layout, # on
         // a US one; the key's own level is 3 on both.
         let super_shift = ModifiersState {

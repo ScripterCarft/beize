@@ -10,9 +10,9 @@ impl State {
         at: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let panels = |layers: &[Layer]| {
-            self.output
-                .as_ref()
-                .and_then(|output| crate::layers::surface_under(output, layers, at, |_, _| true))
+            self.output.as_ref().and_then(|output| {
+                crate::layers::surface_under(output, layers, at, |_, _| !self.locked)
+            })
         };
         self.panel_surface_under(at)
             .or_else(|| self.window_surface_under(at))
@@ -25,8 +25,9 @@ impl State {
         at: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let output = self.output.as_ref()?;
-        crate::layers::surface_under(output, &[Layer::Overlay, Layer::Top], at, |layer, place| {
-            layer == Layer::Overlay || self.panel_shown(place)
+        crate::layers::surface_under(output, &[Layer::Overlay, Layer::Top], at, |panel, place| {
+            crate::lock::is_locks(panel.wl_surface()) == self.locked
+                && (panel.layer() == Layer::Overlay || self.panel_shown(place))
         })
     }
 
@@ -82,8 +83,7 @@ impl State {
             self.active_window()
                 .and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()))
         });
-        let keyboard = self.keyboard.clone();
-        keyboard.set_focus(self, active, SERIAL_COUNTER.next_serial());
+        self.set_keyboard(active);
     }
 
     /// Lets go of the pointer and keyboard that a menu's `grab` holds, now:
@@ -202,8 +202,7 @@ impl State {
                 toplevel.send_pending_configure();
             }
         }
-        let keyboard = self.keyboard.clone();
-        keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
+        self.set_keyboard(surface);
         self.refresh_listing();
         self.changed();
     }

@@ -757,6 +757,9 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
              screen was off already"
         );
         say!("  the fade was over before the key came: the VM hung; once more");
+        // Off, it locked.
+        lock_screen_shows(shell, &since, fades)?;
+        unlock(shell, qmp, &since, fades)?;
         wait_for_panels(machine)?;
     };
     // The screen went off in each try but the last.
@@ -828,9 +831,14 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         OFF_DRAWING.as_secs()
     );
 
-    // A key turns it on, with the desktop as it was.
+    // A key turns it on, locked; the password brings the desktop as it was.
     keys(qmp, &["shift"])?;
     said("input: the screen is on again", offs + 1, DEADLINE)?;
+    // It locked as it went off.
+    said("locked", offs + 1, DEADLINE)?;
+    lock_screen_shows(shell, &since, offs + 1)?;
+    unlock(shell, qmp, &since, offs + 1)?;
+    said("animation: desktop arrived", offs + 2, DEADLINE)?;
     wait_for_panels(machine)?;
     let state = dpms(shell)?;
     ensure!(
@@ -851,7 +859,7 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         unexpected.is_empty(),
         "the compositor warned: {unexpected:?}"
     );
-    say!("  ok: a key turned the screen on with the desktop as it was");
+    say!("  ok: a key turned the screen on, locked; the password brought the desktop as it was");
     prepared_first(shell, true)?;
     Ok(())
 }

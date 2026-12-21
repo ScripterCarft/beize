@@ -70,7 +70,7 @@ Gemessen (0.5.145): Kernel bis Anmeldebild 8,8 s, es wartet auf nouveau; Passwor
 bis Anmeldebild 0,78 s. Am meisten liegt im Start (STATUS 1.5). Dem Übergang beim Anmelden darf die Gestaltung
 keine Wartezeit hinzufügen: Er läuft, während der Desktop ohnehin startet.
 
-## Nicht vorher nötig
+## Entschieden für die Sperre
 
-Architektur 5 (das Passwort erreicht kein PAM-Sitzungsmodul, also keinen Schlüsselbund für Brave und 1Password)
-muss vor dem Bau der Sperre mit dem Besitzer geklärt sein, nicht vor dem Entwurf.
+Der Schlüsselbund (Brave, 1Password) geht mit dem Passwort der Anmeldung auf und bleibt gesperrt offen (Besitzer
+21.12., ADR 0036 §1.5). Gebaut wird er mit den Apps, die Sperre wartet nicht darauf.

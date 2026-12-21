@@ -29,6 +29,7 @@
 # beize-session and sees /home and /run/user read-only (its manager's socket).
 "beize-login.service" = 1.3
 "beize-login-auth@.service" = 1.5
+"beize-unlock@.service" = 1.5
 "beize-greeter.service" = 1.1
 
 [user-exposure]
@@ -41,6 +42,7 @@
 # The greeter's screen (ADR 0036), sandboxed like the shell, in the
 # greeter's service manager only.
 "beize-login-ui.service" = 0.7
+"beize-lock.service" = 0.7
 # Sound (ADR 0035), as their units come: what every app talks to (PipeWire's
 # and the PulseAudio protocol's sockets) and the session manager.
 "pipewire.service" = 7.4

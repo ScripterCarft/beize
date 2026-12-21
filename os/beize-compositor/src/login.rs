@@ -39,6 +39,9 @@ pub fn shell_unit() -> &'static str {
     }
 }
 
+/// The unit whose client is trusted as the lock screen (`lock`).
+pub const LOCK_UNIT: &str = "beize-lock.service";
+
 /// The greeter's screen is drawn (`screen_ready`).
 static SCREEN_READY: AtomicBool = AtomicBool::new(false);
 

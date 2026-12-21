@@ -447,9 +447,12 @@ impl GlobalDispatch<BeizeShellV1, ()> for State {
         state.shell_windows.instances.push(instance);
     }
 
-    /// Only the shell (`trust`); other clients do not see the global.
+    /// Only the shell and the lock screen (`trust`); other clients do not see
+    /// the global.
     fn can_view(client: Client, _: &()) -> bool {
-        client.get_data::<ClientState>().is_some_and(|c| c.shell)
+        client
+            .get_data::<ClientState>()
+            .is_some_and(ClientState::beizes)
     }
 }
 
@@ -518,6 +521,16 @@ impl Dispatch<BeizeShellV1, ()> for State {
                 let rect = Rectangle::new((x, y).into(), (width, height).into());
                 crate::genie::set_pending(&surface, |icons| icons.0.push((app_id, rect)));
             }
+            beize_shell_v1::Request::Lock => state.lock(),
+            // The lock screen's word alone.
+            beize_shell_v1::Request::Unlock => {
+                if client.get_data::<ClientState>().is_some_and(|c| c.lock) {
+                    state.unlock();
+                }
+            }
+            // The shell's panels, not the lock screen.
+            beize_shell_v1::Request::Ready
+                if client.get_data::<ClientState>().is_some_and(|c| c.lock) => {}
             beize_shell_v1::Request::Ready => {
                 if let Some(data) = client.get_data::<ClientState>() {
                     data.ready.store(true, std::sync::atomic::Ordering::Relaxed);

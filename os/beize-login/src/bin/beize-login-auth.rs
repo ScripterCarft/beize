@@ -1,8 +1,12 @@
-//! `beize-login-auth` – the greeter's conversation with PAM (ADR 0036
-//! §1.2), one process per connection (beize-login-auth.socket,
-//! Accept=yes): systemd passes the connection as stdin. Only the greeter
-//! (and root) may connect; the socket's mode says so and the kernel
-//! confirms it (SO_PEERCRED).
+//! `beize-login-auth` – a conversation with PAM (ADR 0036 §1.2), one
+//! process per connection (Accept=yes): systemd passes the connection as
+//! stdin, and the kernel says who is at its other end (SO_PEERCRED).
+//!
+//! At the greeter (beize-login-auth.socket) only the greeter and root may
+//! ask, for any person's account. To unlock (`beize-login-auth unlock`,
+//! beize-unlock.socket) every person may ask, for their own account alone:
+//! it is the caller's, never one the request names. The end is then
+//! `unlocked`, and no session opens.
 //!
 //! `Begin(name)` starts PAM for an account and gives its first question,
 //! `Answer(text)` answers one, until PAM allows the account or not.
@@ -22,7 +26,8 @@ use std::time::Duration;
 
 use beize_login::pam::{Conversation, Denial, Step};
 use beize_login::{
-    CONTROL, CONTROL_SOCKET, GREETER_USER, LOGIN, MAX_MESSAGE, PAM_LOGIN, is_person, uid_of,
+    CONTROL, CONTROL_SOCKET, GREETER_USER, LOGIN, MAX_MESSAGE, PAM_LOGIN, PAM_UNLOCK, is_person,
+    name_of, uid_of,
 };
 use beize_varlink::json::{self, Json};
 use beize_varlink::{Secret, call_message, read_message, write_message};
@@ -31,22 +36,42 @@ use beize_varlink::{Secret, call_message, read_message, write_message};
 /// does (pam_faildelay): the greeter is no faster way to try names.
 const NOT_A_PERSON_DELAY: Duration = Duration::from_secs(2);
 
+/// Who asks, and so what for.
+enum Caller {
+    /// The greeter: signs in the account it names.
+    Greeter,
+    /// A person: unlocks their own session.
+    Person(String),
+}
+
+/// The caller of `uid`, if it may ask here.
+fn caller(uid: u32, unlock: bool) -> Option<Caller> {
+    if unlock {
+        return name_of(uid)
+            .filter(|name| is_person(name))
+            .map(Caller::Person);
+    }
+    (uid == 0 || Some(uid) == uid_of(GREETER_USER)).then_some(Caller::Greeter)
+}
+
 fn main() -> ExitCode {
     // SAFETY: systemd passes the accepted connection as stdin
     // (StandardInput=socket); nothing else uses fd 0.
     let mut stream = unsafe { UnixStream::from_raw_fd(0) };
-    match beize_varlink::peer_uid(&stream) {
-        Ok(0) => {}
-        Ok(uid) if Some(uid) == uid_of(GREETER_USER) => {}
-        Ok(uid) => {
-            eprintln!("beize-login-auth: uid {uid} is not the greeter");
-            return ExitCode::FAILURE;
-        }
+    let unlock = std::env::args_os().nth(1).is_some_and(|a| a == "unlock");
+    let caller = match beize_varlink::peer_uid(&stream) {
+        Ok(uid) => match caller(uid, unlock) {
+            Some(caller) => caller,
+            None => {
+                eprintln!("beize-login-auth: uid {uid} may not ask here");
+                return ExitCode::FAILURE;
+            }
+        },
         Err(e) => {
             eprintln!("beize-login-auth: who is calling? {e}");
             return ExitCode::FAILURE;
         }
-    }
+    };
     let mut talk: Option<(Conversation, String)> = None;
     loop {
         let request = match read_message(&mut stream, MAX_MESSAGE) {
@@ -57,7 +82,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        let reply = handle(&mut stream, &mut talk, request.expose());
+        let reply = handle(&mut stream, &caller, &mut talk, request.expose());
         if write_message(&mut stream, reply.expose()).is_err() {
             return ExitCode::FAILURE;
         }
@@ -66,6 +91,7 @@ fn main() -> ExitCode {
 
 fn handle(
     stream: &mut UnixStream,
+    caller: &Caller,
     talk: &mut Option<(Conversation, String)>,
     request: &str,
 ) -> Secret {
@@ -73,23 +99,24 @@ fn handle(
         return error("org.varlink.service.InvalidParameter", "", &[]);
     };
     let object = request.object();
-    let Some(params) = object.object("parameters") else {
-        return error("org.varlink.service.InvalidParameter", "parameters", &[]);
-    };
+    // Without any, a call may leave them out (varlinkctl does).
+    let params = object.object("parameters");
     match beize_varlink::method(object, LOGIN) {
         Some("Begin") => {
             *talk = None;
-            let Some(name) = params.str("name") else {
-                return error("org.varlink.service.InvalidParameter", "name", &[]);
+            let (service, name) = match (caller, params.and_then(|p| p.str("name"))) {
+                (Caller::Greeter, Some(name)) => (PAM_LOGIN, name),
+                (Caller::Person(own), None) => (PAM_UNLOCK, own.as_str()),
+                _ => return error("org.varlink.service.InvalidParameter", "name", &[]),
             };
             if !is_person(name) {
                 thread::sleep(NOT_A_PERSON_DELAY);
                 return denied(Denial::Wrong, &[]);
             }
-            match Conversation::begin(PAM_LOGIN, name) {
+            match Conversation::begin(service, name) {
                 Ok((conversation, step)) => {
                     *talk = Some((conversation, name.to_owned()));
-                    after(stream, talk, step)
+                    after(stream, caller, talk, step)
                 }
                 Err(e) => {
                     eprintln!("beize-login-auth: {e}");
@@ -101,11 +128,11 @@ fn handle(
             let Some((conversation, _)) = talk.as_mut() else {
                 return error(&format!("{LOGIN}.NoConversation"), "Begin first", &[]);
             };
-            let Some(text) = params.str("text") else {
+            let Some(text) = params.and_then(|p| p.str("text")) else {
                 return error("org.varlink.service.InvalidParameter", "text", &[]);
             };
             let step = conversation.answer(Secret::new(text.to_owned()));
-            after(stream, talk, step)
+            after(stream, caller, talk, step)
         }
         Some("Cancel") => {
             *talk = None;
@@ -120,7 +147,12 @@ fn handle(
 const OPENING: &str = r#"{"parameters":{"state":"opening"},"continues":true}"#;
 
 /// The reply to a step of PAM's; at its end, the session.
-fn after(stream: &mut UnixStream, talk: &mut Option<(Conversation, String)>, step: Step) -> Secret {
+fn after(
+    stream: &mut UnixStream,
+    caller: &Caller,
+    talk: &mut Option<(Conversation, String)>,
+    step: Step,
+) -> Secret {
     match step {
         Step::Ask {
             secret,
@@ -143,6 +175,17 @@ fn after(stream: &mut UnixStream, talk: &mut Option<(Conversation, String)>, ste
                         Denial::Failed(format!("{name} is no person's account")),
                         &notes,
                     )
+                }
+                Ok(name) if let Caller::Person(own) = caller => {
+                    if name != *own {
+                        eprintln!("beize-login-auth: PAM allowed {name}, not {own}, who asked");
+                        return denied(Denial::Failed("another account".into()), &notes);
+                    }
+                    eprintln!("beize-login-auth: {name} may unlock");
+                    Secret::new(format!(
+                        "{{\"parameters\":{{\"state\":\"unlocked\",\"notes\":{}}}}}",
+                        strings(&notes)
+                    ))
                 }
                 Ok(name) => {
                     // A greeter gone meanwhile hears the end no more either.

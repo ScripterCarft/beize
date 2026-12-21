@@ -185,6 +185,19 @@
       <arg name="here" type="uint" summary="0: it goes, else it comes"/>
     </request>
 
+    <request name="lock">
+      <description summary="lock the session">
+        The desktop goes behind the lock screen (ADR 0036 §1.5) at once.
+      </description>
+    </request>
+
+    <request name="unlock">
+      <description summary="the password was right">
+        The desktop is back. Heard from the lock screen only, which the
+        compositor knows by its unit.
+      </description>
+    </request>
+
     <request name="clear_thumbnails">
       <description summary="no windows' pictures on a surface">
         None of the pictures asked for before (beize_window_v1.show_thumbnail)

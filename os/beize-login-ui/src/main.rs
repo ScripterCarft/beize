@@ -20,6 +20,12 @@
 //! asking – nobody is signed in to lose anything. logind decides (polkit:
 //! the active local session may); with someone else signed in it would ask
 //! for a password, which the greeter does not, and says so.
+//!
+//! `beize-login-ui lock` is the lock screen (ADR 0036 §1.5): the same screen
+//! in a person's session, for their own account and without the power
+//! button. It asks `beize-login-auth` on the socket for everyone and tells
+//! the compositor when the password was right, which locked before this
+//! came and stays locked without it.
 
 mod accounts;
 mod keyboard;
@@ -68,7 +74,8 @@ unsafe extern "C" {
 
 fn main() -> ExitCode {
     beize_ui::log::init("BEIZE_LOGIN_UI_LOG");
-    match run() {
+    let lock = std::env::args_os().nth(1).is_some_and(|a| a == "lock");
+    match run(lock) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!("{e}");
@@ -79,6 +86,8 @@ fn main() -> ExitCode {
 
 /// What the screen shows.
 struct Greeter {
+    /// The lock screen, not the greeter.
+    lock: bool,
     accounts: Vec<accounts::Account>,
     chosen: usize,
     field: Field,
@@ -113,28 +122,38 @@ struct Greeter {
     online: bool,
 }
 
-fn run() -> Result<(), String> {
+fn run(lock: bool) -> Result<(), String> {
+    let who = if lock { "lock" } else { "greeter" };
     let mut app = App::connect().map_err(|e| e.to_string())?;
     // As the shell's: the compositor shows the screen once this one is
     // drawn (ADR 0028 §6), in one piece.
     app.watch_desktop().map_err(|e| e.to_string())?;
-    let window = app.cover("greeter").map_err(|e| e.to_string())?;
-    let accounts = accounts::persons();
+    let window = app.cover(who).map_err(|e| e.to_string())?;
+    let accounts = if lock {
+        accounts::own()
+    } else {
+        accounts::persons()
+    };
     if accounts.is_empty() {
         warn!("no person's account: nothing to sign in to");
     }
-    info!("greeter: {} accounts", accounts.len());
+    info!("{who}: {} accounts", accounts.len());
     if let Some(first) = accounts.first() {
-        info!("greeter: asks for {}", first.name);
+        info!("{who}: asks for {}", first.name);
     }
     let mut greeter = Greeter {
+        lock,
         accounts,
         chosen: 0,
         field: Field::password(),
         note: None,
         waiting: false,
         done: false,
-        talk: Talk::default(),
+        talk: if lock {
+            Talk::unlocking()
+        } else {
+            Talk::default()
+        },
         redraw: false,
         pointer: None,
         size: (0.0, 0.0),
@@ -183,7 +202,13 @@ fn run() -> Result<(), String> {
         }
         let events = dispatched.take(window);
         if events.closed {
-            return Ok(());
+            // The lock screen without unlocking: a failure, systemd starts
+            // it again.
+            return if lock && !greeter.done {
+                Err("closed while locked".into())
+            } else {
+                Ok(())
+            };
         }
         greeter.redraw |= events.configured;
         for mut input in events.input {
@@ -209,6 +234,9 @@ fn run() -> Result<(), String> {
         if greeter.here == greeter.done {
             greeter.here = !greeter.done;
             app.show_cover(window, greeter.here);
+            if lock && greeter.done {
+                app.unlock();
+            }
         }
         if greeter.redraw && app.ready(window) {
             greeter.redraw = false;
@@ -225,6 +253,11 @@ fn run() -> Result<(), String> {
 }
 
 impl Greeter {
+    /// Which screen it is, for the journal.
+    fn who(&self) -> &'static str {
+        if self.lock { "lock" } else { "greeter" }
+    }
+
     fn input(&mut self, app: &mut App, window: WindowId, input: &Input) {
         let key = match input {
             Input::Key(key) => key,
@@ -302,7 +335,7 @@ impl Greeter {
                     return;
                 };
                 let on = |r: Rect| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
-                if on(look::power(self.size)) {
+                if !self.lock && on(look::power(self.size)) {
                     self.open_menu(app, window);
                 } else if !self.waiting {
                     let n = self.accounts.len();
@@ -422,7 +455,11 @@ impl Greeter {
         // None found at the start (NSS not answering yet, an account made
         // since): looked for again, not a dead field.
         if self.accounts.is_empty() {
-            self.accounts = accounts::persons();
+            self.accounts = if self.lock {
+                accounts::own()
+            } else {
+                accounts::persons()
+            };
             self.chosen = 0;
             self.redraw = true;
             info!(
@@ -466,12 +503,16 @@ impl Greeter {
             // The cover goes while the desktop starts (`here`).
             Heard::Opening => self.done = true,
             Heard::SignedIn => info!("greeter: signed in"),
+            Heard::Unlocked => {
+                info!("lock: the password was right");
+                self.done = true;
+            }
             Heard::Wrong { notes } => {
                 let said = shown(notes);
                 // PAM's notes say nothing secret (pam_faillock's lock).
                 match &said {
-                    Some(note) => info!("greeter: wrong password; {note}"),
-                    None => info!("greeter: wrong password"),
+                    Some(note) => info!("{}: wrong password; {note}", self.who()),
+                    None => info!("{}: wrong password", self.who()),
                 }
                 self.wrong.jump(1.0);
                 self.wrong.to(0.0, CALM, self.since.elapsed());
@@ -487,8 +528,8 @@ impl Greeter {
                 self.failed(note);
             }
             Heard::Failed { reason } => {
-                warn!("greeter: {reason}");
-                self.failed("Beize couldn't sign you in.");
+                warn!("{}: {reason}", self.who());
+                self.failed("Beize can't check the password right now.");
             }
             Heard::SessionFailed { reason } => {
                 warn!("greeter: the desktop did not start: {reason}");
@@ -530,6 +571,7 @@ impl Greeter {
             caps_lock: app.modifiers().caps_lock,
             keyboard: &self.keyboard,
             online: self.online,
+            power: !self.lock,
             power_open: self.menu.is_some(),
             appearance: app.appearance(),
         };

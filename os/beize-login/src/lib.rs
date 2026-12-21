@@ -7,7 +7,8 @@
 //!   session ends;
 //! - `beize-login-auth`, one process per request of the greeter: the
 //!   conversation with PAM ([`pam`]); once it allows an account, it asks
-//!   the supervisor to open its session.
+//!   the supervisor to open its session. The lock screen asks the same
+//!   program, for its own account only.
 //!
 //! All of it over Varlink, in /run/beize-login, which only root may write: a
 //! socket there is the supervisor's, whoever connects to it.
@@ -18,6 +19,10 @@ pub mod pam;
 /// root:beize-greeter; one `beize-login-auth` per connection.
 pub const GREETER_SOCKET: &str = "/run/beize-login/greeter";
 pub const LOGIN: &str = "io.beize.Login";
+
+/// The same for the lock screen, 0666: whoever asks, asks for their own
+/// account; one connection at a time per user.
+pub const UNLOCK_SOCKET: &str = "/run/beize-login/unlock";
 
 /// `beize-login-auth` asks the supervisor to open a session here. Root only.
 pub const CONTROL_SOCKET: &str = "/run/beize-login/control";
@@ -34,6 +39,8 @@ pub const SESSION: &str = "io.beize.Session";
 /// The PAM service that checks a password at the greeter
 /// (/usr/lib/pam.d/beize-login).
 pub const PAM_LOGIN: &str = "beize-login";
+/// And at the lock screen (/usr/lib/pam.d/beize-unlock).
+pub const PAM_UNLOCK: &str = "beize-unlock";
 
 /// The system user the greeter runs as.
 pub const GREETER_USER: &str = "beize-greeter";
@@ -67,6 +74,13 @@ unsafe extern "C" {
         len: usize,
         result: *mut *mut Passwd,
     ) -> std::ffi::c_int;
+    fn getpwuid_r(
+        uid: u32,
+        pwd: *mut Passwd,
+        buf: *mut std::ffi::c_char,
+        len: usize,
+        result: *mut *mut Passwd,
+    ) -> std::ffi::c_int;
 }
 
 /// The user ID of the account `name` (NSS: /etc/passwd and the user
@@ -91,9 +105,37 @@ pub fn uid_of(name: &str) -> Option<u32> {
     (r == 0 && !result.is_null()).then_some(pwd.uid)
 }
 
+/// The name of the account with the user ID `uid`, if there is one.
+pub fn name_of(uid: u32) -> Option<String> {
+    let mut buf = vec![0 as std::ffi::c_char; 16 * 1024];
+    // SAFETY: zeroed out structure for getpwuid_r to fill.
+    let mut pwd: Passwd = unsafe { std::mem::zeroed() };
+    let mut result = std::ptr::null_mut();
+    // SAFETY: a buffer of the given length, valid out pointers; reentrant.
+    let r = unsafe { getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut result) };
+    if r != 0 || result.is_null() || pwd.name.is_null() {
+        return None;
+    }
+    // SAFETY: found, the name is a NUL-ended string in `buf`.
+    let name = unsafe { std::ffi::CStr::from_ptr(pwd.name) };
+    name.to_str().ok().map(str::to_owned)
+}
+
 /// Whether `name` is a person's account: one that may sign in at the
 /// greeter, not root or a system user.
 pub fn is_person(name: &str) -> bool {
     beize_accounts::is_name(name)
         && uid_of(name).is_some_and(|uid| (FIRST_PERSON_UID..=LAST_PERSON_UID).contains(&uid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_and_ids_lead_to_each_other() {
+        assert_eq!(name_of(0).as_deref(), Some("root"));
+        assert_eq!(uid_of("root"), Some(0));
+        assert!(!is_person("root"));
+    }
 }

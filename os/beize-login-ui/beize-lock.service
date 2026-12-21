@@ -1,0 +1,52 @@
+[Unit]
+Description=Beize's lock screen
+Documentation=file:/usr/lib/beize/beize-login-ui
+# The compositor starts it as it locks (ADR 0036 §1.5) and knows it by this
+# unit's cgroup in session.slice (os/beize-compositor/src/trust.rs).
+PartOf=beize-session.target
+BindsTo=beize-compositor.service
+After=beize-compositor.service
+# Never given up: the session stays locked without it.
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+TimeoutStartSec=60
+TimeoutStartFailureMode=abort
+TimeoutAbortSec=5
+ExecStart=/usr/lib/beize/beize-login-ui lock
+# Straight back after a crash, later each time it crashes again.
+Restart=on-failure
+RestartSec=100ms
+RestartSteps=5
+RestartMaxDelaySec=4
+# Sandboxed as beize-login-ui.service, which says why.
+Slice=session.slice
+ProtectSystem=strict
+ProtectHome=read-only
+CacheDirectory=beize-login-ui
+Environment=MESA_SHADER_CACHE_DIR=%C/beize-login-ui
+PrivateTmp=yes
+PrivateUsers=self
+PrivateNetwork=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+KeyringMode=private
+UMask=0077

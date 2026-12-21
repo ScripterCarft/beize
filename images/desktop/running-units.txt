@@ -4,14 +4,14 @@
 beize-compositor-check.service
 
 # Beize's login (ADR 0036): the supervisor and its sockets, the greeter's
-# socket, and the greeter – a login of its own user, with that user's
+# and the lock screen's sockets, and the greeter – a login of its own user, with that user's
 # service manager and the TPM's measurement of the login (systemd's NvPCR
 # "login"). It takes VT 1 from the console's login (§7). Its user's three
 # units are for the smoke test, which knows them by its name; systemd calls
 # them by its UID, so boot-health finds nothing of them to judge. What it
 # judges is beize-login.service: started only once the greeter shows.
 beize-login.service beize-login-control.socket beize-login-session.socket
-beize-login-auth.socket beize-greeter.service
+beize-login-auth.socket beize-unlock.socket beize-greeter.service
 user@beize-greeter.service user-runtime-dir@beize-greeter.service
 systemd-pcrlogin@beize-greeter.service
 !getty@tty1.service

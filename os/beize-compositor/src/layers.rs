@@ -23,7 +23,7 @@ use smithay::desktop::{LayerSurface, WindowSurfaceType, layer_map_for_output};
 use smithay::output::Output;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface};
-use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
+use smithay::utils::{Logical, Point, Rectangle};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::wlr_layer::{
     Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler,
@@ -66,6 +66,7 @@ impl WlrLayerShellHandler for State {
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
         let gone = surface.wl_surface();
+        let locks = self.lock_surface_gone(gone);
         if self.overlay_keyboard.as_ref() == Some(gone) {
             self.overlay_keyboard = None;
             let active = self.active_window();
@@ -76,7 +77,7 @@ impl WlrLayerShellHandler for State {
         };
         // The shell failed: its connection is gone before its objects
         // (wayland-backend), its panels stay until a new one is ready.
-        if self.display.get_client(surface.wl_surface().id()).is_err() {
+        if !locks && self.display.get_client(surface.wl_surface().id()).is_err() {
             self.keep_panels();
         }
         // A dialog goes as its picture, while its buffer is there.
@@ -272,9 +273,15 @@ impl State {
     /// The overlay `surface` has the keyboard. Under a menu's grab, it gets it
     /// when the grab ends (`popup_grab_ended`).
     pub fn give_overlay_keyboard(&mut self, surface: WlSurface) {
-        self.overlay_keyboard = Some(surface.clone());
-        let keyboard = self.keyboard.clone();
-        keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
+        if !crate::lock::is_locks(&surface) {
+            self.overlay_keyboard = Some(surface.clone());
+        } else if self.locked {
+            self.lock_surface = Some(surface.clone());
+        } else {
+            // On its way out.
+            return;
+        }
+        self.set_keyboard(Some(surface));
     }
 
     /// A press at `at` on an overlay that takes the keyboard gives it back.
@@ -391,19 +398,19 @@ pub fn place_of(state: &State, surface: &WlSurface) -> Option<Rectangle<i32, Log
 }
 
 /// The panel surface under `at` on `layers`, front to back, and where that
-/// surface lies; only panels `shown` on their layer at their place. A panel's popups – the
+/// surface lies; only panels `shown` at their place. A panel's popups – the
 /// shell's menus – reach beyond its place and lie in front of it.
 pub fn surface_under(
     output: &Output,
     layers: &[Layer],
     at: Point<f64, Logical>,
-    shown: impl Fn(Layer, Rectangle<i32, Logical>) -> bool,
+    shown: impl Fn(&LayerSurface, Rectangle<i32, Logical>) -> bool,
 ) -> Option<(WlSurface, Point<f64, Logical>)> {
     let map = layer_map_for_output(output);
     layers.iter().find_map(|&layer| {
         map.layers_on(layer).rev().find_map(|panel| {
             let place = map.layer_geometry(panel)?;
-            if !shown(layer, place) {
+            if !shown(panel, place) {
                 return None;
             }
             let within = at - place.loc.to_f64();

@@ -22,10 +22,11 @@ for program in beize-login beize-login-auth; do
     "$PKG/usr/lib/beize/$program"
 done
 for unit in beize-login.service beize-login-control.socket beize-login-session.socket \
-    beize-login-auth.socket beize-login-auth@.service beize-greeter.service; do
+    beize-login-auth.socket beize-login-auth@.service beize-unlock.socket beize-unlock@.service \
+    beize-greeter.service; do
   install -D -m 644 "$REPO/os/beize-login/$unit" "$PKG/usr/lib/systemd/system/$unit"
 done
-for stack in beize-login beize-session beize-greeter; do
+for stack in beize-login beize-unlock beize-session beize-greeter; do
   install -D -m 644 "$REPO/os/beize-login/pam/$stack" "$PKG/usr/lib/pam.d/$stack"
 done
 install -D -m 644 "$REPO/os/beize-login/beize-login.sysusers" "$PKG/usr/lib/sysusers.d/beize-login.conf"
@@ -47,8 +48,11 @@ image = [
   "usr/lib/systemd/system/beize-login-session.socket",
   "usr/lib/systemd/system/beize-login-auth.socket",
   "usr/lib/systemd/system/beize-login-auth@.service",
+  "usr/lib/systemd/system/beize-unlock.socket",
+  "usr/lib/systemd/system/beize-unlock@.service",
   "usr/lib/systemd/system/beize-greeter.service",
   "usr/lib/pam.d/beize-login",
+  "usr/lib/pam.d/beize-unlock",
   "usr/lib/pam.d/beize-session",
   "usr/lib/pam.d/beize-greeter",
   "usr/lib/sysusers.d/beize-login.conf",

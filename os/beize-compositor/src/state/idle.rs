@@ -119,6 +119,8 @@ impl State {
             Err(e) => warn!("{e:#}; nothing is drawn until input comes"),
         }
         self.idle.sleep();
+        // As macOS and GNOME: who comes back to a dark screen signs in.
+        self.lock();
     }
 
     /// The idle inhibitors (`idle`): those of surfaces gone are dropped; one

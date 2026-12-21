@@ -278,8 +278,8 @@ pub struct Backdrop {
     scrim: TextureBuffer<VkTexture>,
     /// The scrim's height in pixels.
     scrim_height: i32,
-    /// The greeter's shade, in the greeter only.
-    shade: Option<TextureBuffer<VkTexture>>,
+    /// The shade behind a cover: the greeter's, the lock screen's.
+    shade: TextureBuffer<VkTexture>,
     /// The glass below the menu bar over a fullscreen window (`plate`)
     /// until `LiveGlass` first gives it what lies behind: drawn again when
     /// its place changes.
@@ -306,9 +306,7 @@ impl Backdrop {
         let strip = Rectangle::from_size((buffer.w, strip_height.min(buffer.h)).into());
         let measuring = Some(renderer.copy_texture(&wallpaper, strip, Fourcc::Abgr8888)?);
         let scrim = column(renderer, scrim_height, scrim_alpha)?;
-        let shade = crate::login::greeter()
-            .then(|| column(renderer, SHADE_ROWS, |y, h| shade_alpha(y, h, appearance)))
-            .transpose()?;
+        let shade = column(renderer, SHADE_ROWS, |y, h| shade_alpha(y, h, appearance))?;
         // Opaque: nothing below it is drawn.
         let opaque = Some(vec![Rectangle::from_size(buffer)]);
         let picture = wallpaper.clone();
@@ -482,17 +480,16 @@ impl Backdrop {
         )
     }
 
-    /// The greeter's shade at `alpha`, over all of the background; none in
-    /// a desktop.
-    pub fn shade(&self, alpha: f32) -> Option<TextureRenderElement<VkTexture>> {
-        Some(TextureRenderElement::from_texture_buffer(
+    /// The shade at `alpha`, over all of the background.
+    pub fn shade(&self, alpha: f32) -> TextureRenderElement<VkTexture> {
+        TextureRenderElement::from_texture_buffer(
             Point::from((0.0, 0.0)),
-            self.shade.as_ref()?,
+            &self.shade,
             Some(alpha),
             Some(Rectangle::from_size((1.0, f64::from(SHADE_ROWS)).into())),
             Some(self.logical),
             Kind::Unspecified,
-        ))
+        )
     }
 
     /// The glass below `surface`, a panel or a popup of one at `at`, if it

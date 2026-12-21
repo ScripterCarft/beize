@@ -371,6 +371,11 @@ impl Manager {
         self.call_path("StartUnit", &[Value::str(unit), Value::str("replace")])
     }
 
+    /// As `start`, a new process also where one still ends.
+    pub fn restart(&self, unit: &str) -> Result<CString, String> {
+        self.call_path("RestartUnit", &[Value::str(unit), Value::str("replace")])
+    }
+
     /// Clears every unit's failed state and start limit (ResetFailed).
     pub fn reset_failed(&self) -> Result<(), String> {
         self.call("ResetFailed", &[]).map(drop)

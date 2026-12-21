@@ -160,7 +160,7 @@ impl Animations {
         self.arrival = None;
     }
 
-    pub(super) fn cover_moves(&self) -> bool {
+    pub fn cover_moves(&self) -> bool {
         self.cover.as_ref().is_some_and(|c| c.moving) || self.arrival.is_some()
     }
 }

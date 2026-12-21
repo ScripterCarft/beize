@@ -20,7 +20,7 @@
 use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
-use std::os::fd::{BorrowedFd, RawFd};
+use std::os::fd::{BorrowedFd, OwnedFd, RawFd};
 use std::ptr;
 use std::time::Duration;
 
@@ -585,7 +585,7 @@ unsafe fn read_one(m: *mut c_void, kind: u8, contents: Option<&CStr>) -> Result<
                 _ => return Err(format!("a malformed {}", char::from(kind))),
             }
         }
-        // File descriptors ('h'): nothing Beize talks to sends them yet.
+        // File descriptors ('h'): `Bus::call_for_fd`.
         other => return Err(format!("values of type {} are not read", char::from(other))),
     })
 }
@@ -625,6 +625,23 @@ unsafe fn call_within(
     wait: Wait,
 ) -> Result<Vec<Value>, Error> {
     // SAFETY: as the caller promises.
+    let reply = unsafe { reply_within(bus, to, member, args, wait) }?;
+    // SAFETY: a sealed reply, read from its start.
+    unsafe { read_all(reply.0) }.map_err(Error::local)
+}
+
+/// The reply itself to `call_within`.
+///
+/// # Safety
+/// As `call`.
+unsafe fn reply_within(
+    bus: *mut c_void,
+    to: (&str, &str, &str),
+    member: &str,
+    args: &[Value],
+    wait: Wait,
+) -> Result<Message, Error> {
+    // SAFETY: as the caller promises.
     let message = unsafe { method_call(bus, to, member, args) }.map_err(Error::local)?;
     let mut error = BusError {
         name: ptr::null(),
@@ -645,9 +662,7 @@ unsafe fn call_within(
             message: failure(r, &mut error),
         });
     }
-    let reply = Message(reply);
-    // SAFETY: a sealed reply, read from its start.
-    unsafe { read_all(reply.0) }.map_err(Error::local)
+    Ok(Message(reply))
 }
 
 /// A method call to `(destination, path, interface)` with `args`.
@@ -952,6 +967,30 @@ impl Bus {
     ) -> Result<Vec<Value>, Error> {
         // SAFETY: an open bus of this thread.
         unsafe { call(self.bus, (destination, path, interface), member, args) }
+    }
+
+    /// As `call`, for a reply that is one file descriptor: the caller's own.
+    pub fn call_for_fd(
+        &self,
+        to: (&str, &str, &str),
+        member: &str,
+        args: &[Value],
+    ) -> Result<OwnedFd, Error> {
+        // SAFETY: an open bus of this thread.
+        let reply = unsafe { reply_within(self.bus, to, member, args, Wait::Default) }?;
+        let mut fd: c_int = -1;
+        // SAFETY: a sealed reply, read from its start; an 'h' is an int.
+        let r = unsafe { sd_bus_message_read_basic(reply.0, b'h' as c_char, (&raw mut fd).cast()) };
+        if r <= 0 {
+            return Err(Error::local(format!(
+                "no descriptor: {}",
+                errno(r.min(-74))
+            )));
+        }
+        // SAFETY: open as long as the reply, which outlives this.
+        unsafe { BorrowedFd::borrow_raw(fd) }
+            .try_clone_to_owned()
+            .map_err(|e| Error::local(e.to_string()))
     }
 
     /// Calls `member` without waiting: the reply comes as an

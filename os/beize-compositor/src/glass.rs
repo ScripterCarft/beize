@@ -83,9 +83,11 @@ impl State {
     }
 }
 
-/// Whether `client` is an app, not the shell (`trust`).
+/// Whether `client` is an app, not the shell or the lock screen (`trust`).
 fn is_app(client: &Client) -> bool {
-    !client.get_data::<ClientState>().is_some_and(|c| c.shell)
+    !client
+        .get_data::<ClientState>()
+        .is_some_and(ClientState::beizes)
 }
 
 impl GlobalDispatch<BeizeGlassManagerV1, ()> for State {

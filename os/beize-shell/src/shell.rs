@@ -915,6 +915,10 @@ impl Shell {
         app.flush().map_err(|e| e.to_string())?;
         match chosen {
             Some(Command::Power(Power::Sleep)) => choose(chosen),
+            Some(Command::Lock) => {
+                info!("Beize menu: Lock");
+                app.lock();
+            }
             Some(command) => {
                 let dialog = confirmation(command);
                 info!("asking: {command:?}");

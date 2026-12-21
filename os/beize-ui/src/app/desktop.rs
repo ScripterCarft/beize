@@ -248,6 +248,21 @@ impl App {
         }
     }
 
+    /// Locks the session: the lock screen comes (ADR 0036 §1.5).
+    pub fn lock(&mut self) {
+        if let Some(desktop) = &self.state.desktop {
+            desktop.lock();
+        }
+    }
+
+    /// Unlocks it; the compositor hears this from the lock screen only,
+    /// and closes its cover once that has gone.
+    pub fn unlock(&mut self) {
+        if let Some(desktop) = &self.state.desktop {
+            desktop.unlock();
+        }
+    }
+
     /// Tells the compositor the shell's panels are drawn, so the desktop
     /// appears in one piece (ADR 0028 §6): once, after the first draw of
     /// each (`watch_desktop`).

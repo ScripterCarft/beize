@@ -63,12 +63,29 @@ const _: () = assert!(size_of::<PidfdInfo>() == 64);
 const PIDFD_INFO_CGROUPID: u64 = 1 << 2;
 const PIDFD_GET_INFO: rustix::ioctl::Opcode = opcode::read_write::<PidfdInfo>(0xff, 11);
 
-/// Whether the client at the other end of `stream` is the shell. Any doubt
-/// (no shell running, an answer missing) says no.
-pub fn is_shell(stream: &UnixStream) -> Result<bool> {
+/// What a client is to the compositor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Program {
+    #[default]
+    App,
+    Shell,
+    /// The lock screen (`lock`).
+    Lock,
+}
+
+/// The program at the other end of `stream`. Any doubt (the unit not
+/// running, an answer missing) says an app.
+pub fn program(stream: &UnixStream) -> Result<Program> {
     let peer = cgroup_of(&peer_pidfd(stream)?)?;
-    let shell = std::fs::metadata(shell_cgroup()?);
-    Ok(shell.is_ok_and(|shell| shell.ino() == peer))
+    let slice = slice()?;
+    let is = |unit: &str| std::fs::metadata(slice.join(unit)).is_ok_and(|m| m.ino() == peer);
+    Ok(if is(crate::login::shell_unit()) {
+        Program::Shell
+    } else if is(crate::login::LOCK_UNIT) {
+        Program::Lock
+    } else {
+        Program::App
+    })
 }
 
 /// The process that connected, as a pidfd.
@@ -118,9 +135,9 @@ fn cgroup_of(pidfd: &OwnedFd) -> Result<u64> {
     Ok(info.cgroupid)
 }
 
-/// The shell's cgroup directory: the compositor's own, with the shell's
-/// unit in place of its own.
-fn shell_cgroup() -> Result<PathBuf> {
+/// The slice the compositor runs in, with the shell's and the lock
+/// screen's units next to its own: its cgroup directory.
+fn slice() -> Result<PathBuf> {
     let own = std::fs::read_to_string("/proc/self/cgroup").context("/proc/self/cgroup")?;
     // cgroup v2 only: one line, "0::/path".
     let path = own
@@ -130,9 +147,7 @@ fn shell_cgroup() -> Result<PathBuf> {
     let slice = std::path::Path::new(path)
         .parent()
         .context("the compositor's cgroup has no parent")?;
-    Ok(PathBuf::from("/sys/fs/cgroup")
-        .join(slice.strip_prefix("/").unwrap_or(slice))
-        .join(crate::login::shell_unit()))
+    Ok(PathBuf::from("/sys/fs/cgroup").join(slice.strip_prefix("/").unwrap_or(slice)))
 }
 
 #[cfg(test)]

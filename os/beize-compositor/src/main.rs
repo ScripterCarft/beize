@@ -40,6 +40,7 @@ mod idle;
 mod input;
 mod keyboard;
 mod layers;
+mod lock;
 mod log;
 mod login;
 mod opening;
@@ -218,6 +219,7 @@ fn run() -> Result<()> {
         session,
         libinput,
     )?;
+    lock::follow_logind(&handle);
     handle
         .insert_source(
             Generic::new(display, Interest::READ, Mode::Level),

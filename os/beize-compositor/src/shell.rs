@@ -153,6 +153,9 @@ impl XdgShellHandler for State {
             surface.send_popup_done();
             return;
         };
+        if !self.may_grab(&root, &surface) {
+            return;
+        }
         // An app's menu answers input it got itself, named by that event's
         // serial, or opens from its menu already grabbing (a submenu), as
         // Mutter's `meta_wayland_seat_can_popup`. Having the keyboard is not
@@ -160,7 +163,7 @@ impl XdgShellHandler for State {
         // shell's may follow a press long past (from menu to menu in the bar).
         let shell = root
             .client()
-            .and_then(|c| c.get_data::<ClientState>().map(|d| d.shell))
+            .and_then(|c| c.get_data::<ClientState>().map(ClientState::beizes))
             .unwrap_or(false);
         let client = root.client().map(|c| c.id());
         let answers = [&self.last_key, &self.last_release, &self.last_button]
@@ -263,7 +266,7 @@ impl State {
             .is_some_and(|(under, menu)| {
                 let shell = under
                     .client()
-                    .and_then(|c| c.get_data::<ClientState>().map(|d| d.shell))
+                    .and_then(|c| c.get_data::<ClientState>().map(ClientState::beizes))
                     .unwrap_or(false);
                 under.client() == menu.client()
                     && (shell || self.popups.find_popup(under).is_some())

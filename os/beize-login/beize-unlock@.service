@@ -1,0 +1,36 @@
+[Unit]
+Description=Beize's lock screen: one conversation with PAM
+Documentation=file:/usr/lib/beize/beize-login-auth
+
+[Service]
+# Sandboxed as beize-login-auth@.service, which says why.
+ExecStart=/usr/lib/beize/beize-login-auth unlock
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+ReadWritePaths=/run/faillock
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_CHOWN
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallFilter=@chown
+SystemCallErrorNumber=EPERM
+UMask=0007

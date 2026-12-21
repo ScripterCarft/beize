@@ -94,6 +94,7 @@ impl Open {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Command {
     Power(Power),
+    Lock,
     LogOut,
 }
 

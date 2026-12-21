@@ -214,7 +214,7 @@ nicht als gut und geht zurück; ein Rechner ohne Monitor startet gut.
 | Socket | Rechte | Wer ruft | Wer antwortet |
 | --- | --- | --- | --- |
 | `greeter` | 0660 `root:beize-greeter`, `Accept=yes` | der Greeter | `beize-login-auth@`: das Gespräch mit PAM |
-| `unlock` | 0666, `Accept=yes`, `MaxConnectionsPerSource=1` | jeder Benutzer, nur für sich (`SO_PEERCRED`) | `beize-unlock@`: PAM für das eigene Konto |
+| `unlock` | 0666, `Accept=yes`, `MaxConnectionsPerSource=1` | jeder Benutzer, nur für sich (`SO_PEERCRED`) | `beize-unlock@`: PAM für das eigene Konto, dasselbe Programm (`beize-login-auth unlock`) |
 | `session` | 0666 | Compositor und Einstellungen eines Benutzers | der Aufseher: Abmelden, Rückweg der Sperre, Anzeige und Hintergrund |
 | `login-control` | 0600 root | `beize-login-auth@` | der Aufseher: „Konto X ist geprüft, Sitzung öffnen“ |
 
@@ -424,28 +424,33 @@ Im Benutzermanager des Greeters laufen:
 
 #### 1.5 Sperre: `beize-lock`
 
-`beize-lock` ist ein eigener kleiner Prozess in der Sitzung, wie `loginwindow` neben dem Dock.
-Er zeigt dieselbe Ansicht wie der Greeter, aus demselben Code (`beize-login-ui` als Bibliothek).
+`beize-lock.service` ist ein eigener Prozess in der Sitzung, wie `loginwindow` neben dem Dock: dasselbe
+Programm wie der Greeter (`beize-login-ui lock`), nur für das eigene Konto und ohne Ein-/Aus-Knopf.
 
-- **Der Compositor startet ihn selbst** über `WAYLAND_SOCKET`, wie KWin kscreenlocker, und zeigt
-  `ext-session-lock-v1` nur diesem Client (Smithays Filter, `session_lock/mod.rs:79-91`). Kein
-  anderes Programm kann sperren oder sich als Sperre ausgeben.
-- **Stirbt er, bleibt gesperrt.** Der Compositor zeigt Schwarz und startet ihn neu, mit wachsender
-  Pause (0, 1, 2, 4 s). Nach dem Entsperren endet er ordentlich und wird nicht neu gestartet.
-- **Rückweg nach fünf Abstürzen in Folge** (die Richtung geht vom Compositor zum Aufseher):
-  1. Der Compositor hält beim Sperren eine Verbindung zu `/run/beize/session`. Dort darf nur root
-     einen Socket anlegen, echt ist der Partner also durch den Pfad.
-  2. Er bittet um den Rückweg. Der Aufseher zeigt den Greeter auf VT 1 zum Entsperren dieses
-     Kontos, wie GDM.
-  3. Mit dem richtigen Passwort schaltet der Aufseher zurück und meldet „entsperrt“ über dieselbe
-     Verbindung.
-  - So bleibt nie nur Schwarz.
+- **Gesperrt ist der Compositor, nicht das Programm** (`lock.rs`): Super+L, „Lock Screen“ im Beize-Menü, der
+  Bildschirm, der ohne Eingabe ausgeht, logind (unten). Ab da zeigt er nur den Hintergrund, bis die Sperre
+  da ist, und nur ihr gibt er Tasten und Zeiger.
+- **Eine Unit statt eines Kindes** (geändert 21.12.; vorher `WAYLAND_SOCKET` und `ext-session-lock-v1`):
+  Ein Kind liefe in der Sandbox des Compositors. Der erkennt die Sperre an der cgroup ihrer Unit, wie die
+  Shell, und nur von ihr nimmt er „entsperrt“ an (`beize_shell_v1.unlock`). So nimmt sie dieselbe Fläche, dasselbe Glas
+  und dieselbe Ankunft wie der Greeter; `ext-session-lock-v1` kennt nichts davon. Kein anderes Programm
+  kann sich als Sperre ausgeben. Fremde Sperrprogramme gibt es bei Beize nicht.
+- **Stirbt sie, bleibt gesperrt.** systemd startet sie neu, mit wachsender Pause (0,1 bis 4 s), ohne aufzugeben.
+  Nach dem Entsperren schließt der Compositor ihre Fläche, und sie endet.
+- **Rückweg nach fünf Abstürzen in Folge** (offen): der Greeter auf VT 1 zum Entsperren dieses Kontos, wie
+  GDM. Bis dahin bleibt dann der Hintergrund ohne Feld.
 - **Das Passwort prüft `beize-unlock@`** über `/run/beize/unlock`:
   - Nur für das eigene Konto nach `SO_PEERCRED`. Der Stapel `beize-unlock` hat `auth` und
     `account`, ein gesperrtes oder abgelaufenes Konto entsperrt also nicht.
   - Jeder Prozess des Benutzers kann diese Frage stellen. Er rät dadurch nicht schneller als an der
     Anmeldung (§1.2): eine Verbindung je UID, 2 s je Versuch, Sperre nach fünf.
-- **logind:** `Lock` (auch `loginctl lock-session`) sperrt. Auf `Unlock` hört der Compositor
+- **Der Schlüsselbund bleibt offen** (Besitzer 21.12., wie macOS): Das Passwort der Anmeldung schließt
+  ihn einmal auf, er schließt sich mit dem Abmelden. Die Sperre braucht das Passwort also nur zum
+  Prüfen und gibt es nicht weiter; später genügt ihr ein Fingerabdruck (§8). Der Preis: Der Schlüssel
+  liegt auch gesperrt im Arbeitsspeicher. Den Schlüsselbund und den Weg des Passworts von
+  `beize-login-auth@` in die Sitzung baut die Stufe mit den Apps (Brave, 1Password).
+- **logind:** `Lock` (auch `loginctl lock-session`) sperrt, ebenso der Schlaf: Er wartet (`Inhibit`, `delay`), bis
+  der Bildschirm die Sperre zeigt, höchstens so lange, wie logind es zulässt. Auf `Unlock` hört der Compositor
   nicht, denn das darf jeder Prozess des Benutzers schicken (`logind-session-dbus.c:273-287`).
 - **Gesperrt heißt:**
   - Nur die Flächen der Sperre sind zu sehen. Fenster, Popups, Overlays, Cursor der Clients und
@@ -631,9 +636,9 @@ Ebenen, wiederhergestellte Konsole über `drm.debug`), nicht `screendump`.
 ## Konsequenzen
 
 - Neu sind `beize-splash`, `beize-login` (Aufseher, `beize-login-auth@`, `beize-unlock@`),
-  `beize-login-ui` (Greeter und Bibliothek für die Sperre), `beize-lock` und der Systembenutzer
+  `beize-login-ui` (Greeter und, als `beize-lock.service`, die Sperre) und der Systembenutzer
   `beize-greeter`.
-- Der Compositor bekommt dazu: den Anmeldemodus, `ext-session-lock-v1`, den Start der Sperre, die
+- Der Compositor bekommt dazu: den Anmeldemodus, das Sperren (§1.5), die
   Übernahme des Modus und das Abmelden mit erst umschalten, dann enden.
 - Kernel: `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y`.
 - `beize-session` startet nicht mehr aus der Konsole. ADR 0027 §6 „Start“ wird ersetzt, sobald

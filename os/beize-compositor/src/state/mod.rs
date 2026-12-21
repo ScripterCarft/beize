@@ -113,6 +113,7 @@ use crate::pacing::Parts;
 use crate::render::VkTexture;
 use crate::scene::{self, Element};
 use crate::syncobj::{self, Holds};
+use crate::trust::Program;
 use smithay::backend::renderer::element::texture::TextureBuffer;
 
 mod clipboard;
@@ -197,6 +198,12 @@ pub struct State {
     pub switcher: Option<crate::switcher::Switcher>,
     /// The overlay with the keyboard (`layers`).
     pub overlay_keyboard: Option<WlSurface>,
+    /// The session is locked (`lock`), and the lock screen's surface, which
+    /// outlives that by its going.
+    pub locked: bool,
+    pub lock_surface: Option<WlSurface>,
+    /// Sleep waits for the lock to show (`State::sleep_may_come`).
+    pub sleep_waits: Option<std::os::fd::OwnedFd>,
     /// Back in front after another session (a VT switch): beize-login
     /// hears so once the next frame shows (ADR 0036 §1.4).
     pub shown_again: bool,
@@ -268,7 +275,7 @@ pub struct State {
     cursor: Cursor,
     clock: Clock<Monotonic>,
     /// Something on the screen may have changed.
-    redraw: bool,
+    pub redraw: bool,
     /// When the first change since the last frame arrived (`Pacing`).
     changed_at: Option<Duration>,
     /// Draws at the deadline of the next vblank.
@@ -328,11 +335,20 @@ pub struct ClientState {
     pub compositor: CompositorClientState,
     /// The client is Beize's shell (`trust`): it may draw panels.
     pub shell: bool,
+    /// Or its lock screen (`lock`), which may too.
+    pub lock: bool,
     /// The shell said its panels are drawn (`beize_shell_v1.ready`).
     pub ready: AtomicBool,
     /// Where the shell's end is told, with whether it was ready
     /// (`State::shell_ended`).
     ended: Option<Sender<bool>>,
+}
+
+impl ClientState {
+    /// The shell or the lock screen: Beize's own surfaces, not an app's.
+    pub fn beizes(&self) -> bool {
+        self.shell || self.lock
+    }
 }
 
 impl State {
@@ -386,7 +402,9 @@ impl State {
             _xdg_decoration: XdgDecorationState::new::<State>(&display),
             // Other clients do not even see the global.
             layer_shell: WlrLayerShellState::new_with_filter::<State, _>(&display, |client| {
-                client.get_data::<ClientState>().is_some_and(|c| c.shell)
+                client
+                    .get_data::<ClientState>()
+                    .is_some_and(ClientState::beizes)
             }),
             _outputs: OutputManagerState::new_with_xdg_output::<State>(&display),
             data_device: DataDeviceState::new::<State>(&display),
@@ -424,6 +442,9 @@ impl State {
             taken_buttons: Vec::new(),
             switcher: None,
             overlay_keyboard: None,
+            locked: false,
+            lock_surface: None,
+            sleep_waits: None,
             shown_again: false,
             last_key: None,
             last_release: None,
@@ -577,15 +598,21 @@ struct Kept {
 /// Inserts a client that connected to the socket, knowing whether it is
 /// the shell (`trust`).
 pub fn insert_client(state: &mut State, stream: std::os::unix::net::UnixStream) {
-    let shell = crate::trust::is_shell(&stream).unwrap_or_else(|e| {
-        warn!("whether a client is the shell: {e}");
-        false
+    let program = crate::trust::program(&stream).unwrap_or_else(|e| {
+        warn!("which program a client is: {e}");
+        Program::App
     });
+    let shell = program == Program::Shell;
+    let lock = program == Program::Lock;
     if shell {
         info!("the shell connected");
     }
+    if lock {
+        info!("the lock screen connected");
+    }
     let data = ClientState {
         shell,
+        lock,
         ended: shell.then(|| state.shell_ended.clone()),
         ..ClientState::default()
     };
@@ -594,11 +621,11 @@ pub fn insert_client(state: &mut State, stream: std::os::unix::net::UnixStream) 
     }
 }
 
-/// Whether `surface` is the shell's.
+/// Whether `surface` is the shell's or the lock screen's.
 fn is_shells(surface: Option<&WlSurface>) -> bool {
     surface
         .and_then(|surface| surface.client())
-        .and_then(|c| c.get_data::<ClientState>().map(|d| d.shell))
+        .and_then(|c| c.get_data::<ClientState>().map(ClientState::beizes))
         .unwrap_or(false)
 }
 

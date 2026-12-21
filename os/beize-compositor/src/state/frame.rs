@@ -206,6 +206,7 @@ impl State {
         if self.reveal() {
             crate::input::refresh_pointer(self);
         }
+        let locked = self.locked;
         let hide_upper = self.fullscreen_in_front();
         let revealed = self.revealed;
         // Over a fullscreen window, in front or behind, the menu bar lies on
@@ -216,7 +217,7 @@ impl State {
             .any(crate::windows::fullscreen)
             .then(|| self.band(Side::Top))
             .flatten()
-            .filter(|_| !hide_upper || revealed == Some(Side::Top));
+            .filter(|_| !locked && (!hide_upper || revealed == Some(Side::Top)));
         // The windows the switcher's overlay may show pictures of.
         let thumbnailed = if self.switcher.as_ref().is_some_and(|s| s.shown) {
             self.numbered_windows()
@@ -364,7 +365,7 @@ impl State {
         }
         // The panels as the shell drew them, or those kept of a shell that
         // failed; lent to this frame and taken back after it.
-        if self.kept.is_none() {
+        if locked || self.kept.is_none() {
             self.panels_last = scene::panels(
                 gpu.renderer(),
                 output,
@@ -375,11 +376,12 @@ impl State {
                 &mut self.decorations,
                 &mut self.animations,
                 shown_at,
+                locked,
             );
         }
         let source = match &mut self.kept {
-            Some(kept) => &mut kept.panels,
-            None => &mut self.panels_last,
+            Some(kept) if !locked => &mut kept.panels,
+            _ => &mut self.panels_last,
         };
         let shown = |panel: &scene::PanelFrame| {
             panel.overlay
@@ -409,23 +411,30 @@ impl State {
                 .faded(preview_shown);
             Some(Element::Glass(glass))
         });
-        scene::windows(
-            gpu.renderer(),
-            &self.space,
-            &mut self.decorations,
-            area,
-            scale,
-            preview,
-            self.backdrop.as_mut(),
-            &mut self.animations,
-            shown_at,
-            &mut offscreen,
-            &mut elements,
-        );
+        if !locked {
+            scene::windows(
+                gpu.renderer(),
+                &self.space,
+                &mut self.decorations,
+                area,
+                scale,
+                preview,
+                self.backdrop.as_mut(),
+                &mut self.animations,
+                shown_at,
+                &mut offscreen,
+                &mut elements,
+            );
+        }
         let lower = scene::lend(source, false, shown, &mut elements);
         if let Some(backdrop) = &self.backdrop {
-            let dark = backdrop.shade(covered);
-            elements.push(Element::Wallpaper(dark.unwrap_or_else(|| backdrop.scrim())));
+            // Behind a cover, the greeter's or the lock screen's.
+            if covered > 0.0 {
+                elements.push(Element::Wallpaper(backdrop.shade(covered)));
+            }
+            if !locked && !crate::login::greeter() {
+                elements.push(Element::Wallpaper(backdrop.scrim()));
+            }
             elements.push(Element::Wallpaper(backdrop.wallpaper(nearer)));
         }
         let scene_done: Duration = self.clock.now().into();
@@ -541,6 +550,7 @@ impl State {
         {
             gpu.pacing_notable();
         }
+        self.lock_screen_leaves();
     }
 
     /// A frame that was still being drawn when `render` ended is finished
@@ -761,7 +771,7 @@ impl State {
     /// session's. Until 19.12. a session in the background let no commit go
     /// that waited for the last one to show: an app with Mesa's FIFO mode
     /// stood still, events and all, until one switched back.
-    fn on_screen(&self) -> bool {
+    pub fn on_screen(&self) -> bool {
         self.session.is_active() && self.gpu.as_ref().is_some_and(Gpu::shows)
     }
 
@@ -1050,6 +1060,7 @@ impl State {
             return;
         };
         let time = time.unwrap_or_else(|| self.clock.now().into());
+        self.sleep_may_come();
         let shows = self.on_screen();
         let Turn {
             callbacks,

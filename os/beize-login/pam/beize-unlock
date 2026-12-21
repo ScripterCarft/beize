@@ -1,0 +1,11 @@
+# The password at Beize's lock screen (ADR 0036 §1.5), asked by
+# `beize-login-auth unlock`: as at the greeter, the same delay, the same
+# count of wrong ones. Without pam_nologin: the session is there already,
+# and who sits at it gets back in while the system goes down.
+auth      include     beize-login
+
+account   required    pam_faillock.so
+account   include     system-auth
+
+password  required    pam_deny.so
+session   required    pam_deny.so

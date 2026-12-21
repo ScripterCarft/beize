@@ -272,6 +272,16 @@ impl Desktop {
         self.shell.grows(surface);
     }
 
+    /// Locks the session (`beize_shell_v1.lock`).
+    pub(crate) fn lock(&self) {
+        self.shell.lock();
+    }
+
+    /// The password was right (`beize_shell_v1.unlock`).
+    pub(crate) fn unlock(&self) {
+        self.shell.unlock();
+    }
+
     /// The cover on `surface` comes or goes (`beize_shell_v1.cover`).
     pub(crate) fn cover(&self, surface: &WlSurface, here: bool) {
         self.shell.cover(surface, u32::from(here));

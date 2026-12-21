@@ -413,7 +413,7 @@ impl State {
     /// strip, a panel over all. None for a maximized or fullscreen window,
     /// which does not resize.
     pub fn edge_under(&self, at: Point<f64, Logical>) -> Option<(Window, ResizeEdge)> {
-        if self.panel_under(at) {
+        if self.locked || self.panel_under(at) {
             return None;
         }
         for window in self.space.elements().rev() {
