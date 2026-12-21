@@ -25,7 +25,10 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes:** die Reste von Greeter und Sperre (1.3), dann Fingerabdruck und Startbild.
+**Als Nächstes:** die Reste von Greeter und Sperre (1.3), dann ein Agent über ganz Beize: was auf GPU und
+CPU lastet, so weit herunter wie möglich, ohne sichtbaren Verlust (Besitzer 21.12.; Maßstab auch UHD-Grafik
+von 2018; er darf unverhältnismäßige Effekte benennen; Funde dem Besitzer vorlegen). Erst danach ein
+gemeinsamer Messbau für alles. Dann Fingerabdruck und Startbild.
 
 0. **Überblick** (Besitzer 20.12., eigener Chat; nach dem Entwurf der Anmeldung): einmal das Ganze
    ansehen statt einzelner Fehler. Nur lesen und messen, nichts umbauen. Ergebnis, zusammen höchstens
@@ -54,10 +57,18 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
       Vorbilder `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg`.
    3. Greeter und Sperre stehen, vom Besitzer auf Hardware abgenommen (21.12.; Uhr danach von 196 auf
       168 pt bei 1440). Offen:
-      - **Der Zeiger springt beim Anmelden** in die Ecke oben links: Greeter und Desktop sind zwei
-        Compositoren, der neue beginnt bei (0, 0). macOS lässt ihn, wo er war. Dazu muss der Greeter seine
-        Stelle über beize-login weitergeben; die Tests setzen (0, 0) voraus (`POINTER_SIZE`, `park`).
-      - Beim Wackeln der Sperre kamen auf dem PC 98 von 203 Bildern zu spät (GPU, ein Mal; danach 0–17).
+      - Der Zeiger beginnt in jedem Compositor (Greeter, Desktop) in der Mitte des Bildschirms, wie bei
+        GNOME und KDE; keine Übergabe (Besitzer 21.12.). Auf dem PC ansehen.
+      - **Späte Bilder beim Wackeln der Sperre** (0.5.146, 98 von 203, GPU): Die Unschärfe unter dem Glas
+        kostete 3,05 ms je Bild; dieselbe Arbeit beim zweiten Wackeln 0,22 ms, beim Aufsperren 0,19 ms.
+        Nicht die Menge, die GPU war zu der Zeit ~14-mal langsamer (auch der Übergang davor: Unschärfe bis
+        3,1 ms). Verdacht: Takt der GPU (GSP regelt ihn, nouveau zeigt ihn nicht). Erst messen, dann sparen
+        (sonst verdeckt das Sparen den Takt). Messbau: Wackeln sofort, nach 5 s, nach 60 s Ruhe und nach dem
+        Aufwachen, je die Zeilen `pacing:` (GPU, blur); hängt es an der Ruhezeit, ist es der Takt.
+        Unabhängig davon (Besitzer 21.12.: flüssig auch auf UHD-Grafik von 2018, ohne sichtbaren Verlust):
+        Glas, das sich nur über stillem Hintergrund verschiebt (Wackeln, Dialoge), rechnet heute je Bild neu
+        unscharf (`LiveGlass::update`, `self.region != Some(region)`). Einmal mit Rand für den Weg rechnen,
+        dann verschoben lesen: gleiches Bild, fast keine Arbeit. Vorher und nachher `blur` im Pacing-Log.
       - Der Rückweg, wenn die Sperre immer wieder abstürzt; Aus/Neustart an der Sperre (mit Rückfrage);
         „gesperrt starten“. Danach
       Fingerabdruck/Schlüssel und Passwort neu setzen mit dem Recovery-Key (§8). Keine automatische

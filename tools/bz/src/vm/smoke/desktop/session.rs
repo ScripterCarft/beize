@@ -165,6 +165,8 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
         "  ok: the shell runs sandboxed, the compositor knows it, its menu bar shows the time, \
          its dock floats along the bottom with round corners"
     );
+    pointer_starts_in_the_middle(machine, qmp)?;
+    say!("  ok: the pointer started in the middle of the screen, as GNOME's and KDE's do");
     // In one piece: the desktop showed once the shell said its panels were
     // drawn, not without them after the wait (a warning, which fails).
     let shown = wait_for_compositor_line(
@@ -186,6 +188,39 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
     say!("  ok: the service manager took every setting of the session's units");
 
     Ok(())
+}
+
+/// The desktop's compositor started the pointer in the middle of the screen
+/// (it moved last while there was none): it shows there, and is gone from
+/// there once parked in the corner, where the tests keep it from now on.
+fn pointer_starts_in_the_middle(machine: &Machine, qmp: &Path) -> Result<()> {
+    let screen = screen_size(machine)?;
+    let read = |name: &str| -> Result<Image> {
+        let file = machine.screens.join(format!("{name}.ppm"));
+        screendump(qmp, &file)?;
+        Image::read_ppm(&fs::read(&file)?)
+    };
+    let with = read("pointer-start")?;
+    park(qmp, screen)?;
+    let (x, y) = (screen.0 / 2, screen.1 / 2);
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let without = read("pointer-parked")?;
+        let went = (y - POINTER_SIZE..y + POINTER_SIZE).any(|y| {
+            (x - POINTER_SIZE..x + POINTER_SIZE).any(|x| with.pixel(x, y) != without.pixel(x, y))
+        });
+        if went {
+            return Ok(());
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "no pointer in the middle of the screen when the desktop showed: the compositor \
+             did not start it there (the screens are in the logs as pointer-start and \
+             pointer-parked)"
+        );
+        // The frame without the pointer has not come yet.
+        pause::look_again(Duration::from_millis(300));
+    }
 }
 
 /// A screenshot equals the screen; Ctrl+Alt+T opens terminals, the typed

@@ -178,6 +178,11 @@ impl State {
     /// nothing to see.
     pub(super) fn first_screen(&mut self, info: &Info) -> Result<()> {
         self.offer_output(info);
+        self.pointer = crate::input::start(self.screen_area());
+        info!(
+            "the pointer starts at {}, {}",
+            self.pointer.x, self.pointer.y
+        );
         // Black at once sets the mode: the monitor locks on to it while the
         // shell starts and the next frames draw the background behind the
         // black.

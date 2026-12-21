@@ -306,6 +306,19 @@ pub(crate) fn on_screen(
     )))
 }
 
+/// Where the pointer starts: in the middle of the screen, on a whole pixel,
+/// as GNOME (mutter's `init_pointer_position`, the primary monitor's middle)
+/// and KDE (KWin's `PointerInputRedirection::init`) start it. Each
+/// compositor starts it there – the greeter's and the desktop's – and none
+/// hands its place on: a pointer in the corner is hard to find, one in the
+/// middle is where the eye already is.
+pub(crate) fn start(area: Rectangle<i32, Logical>) -> Point<f64, Logical> {
+    Point::from((
+        f64::from(area.loc.x + area.size.w / 2),
+        f64::from(area.loc.y + area.size.h / 2),
+    ))
+}
+
 fn move_to(state: &mut State, to: Point<f64, Logical>, time: u32) {
     let Some(to) = on_screen(state.screen_area().to_f64(), to) else {
         return;
@@ -444,6 +457,15 @@ mod tests {
             on_screen(screen, (500.0, -5.0).into()),
             Some((99.0, 0.0).into())
         );
+    }
+
+    #[test]
+    fn the_pointer_starts_in_the_middle() {
+        let screen = Rectangle::new((0, 0).into(), (2048, 1152).into());
+        assert_eq!(start(screen), (1024.0, 576.0).into());
+        // An odd size: on a whole pixel, which is on the screen.
+        let screen = Rectangle::new((0, 0).into(), (1365, 767).into());
+        assert_eq!(start(screen), (682.0, 383.0).into());
     }
 
     fn held(ctrl: bool, alt: bool, shift: bool) -> ModifiersState {

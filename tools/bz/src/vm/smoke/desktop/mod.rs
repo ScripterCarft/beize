@@ -133,8 +133,9 @@ const QUADRANTS: [[u8; 3]; 4] = [[208, 48, 48], [48, 176, 64], [48, 80, 208], [2
 const CHANNEL_TOLERANCE: u8 = 2;
 
 /// The pointer: drawn into the image in the VM (ADR 0027 §8), 24×24 at
-/// most, in the screen's top left corner – the compositor starts it at
-/// (0, 0), and the test puts it back there after each drag (`park`). That
+/// most, in the screen's top left corner – the compositor starts it in the
+/// middle, the test parks it in the corner once the desktop shows and puts
+/// it back there after each drag (`park`). That
 /// is on the menu bar: windows are compared without exception, down to one
 /// changed character.
 const POINTER_SIZE: usize = 24;
