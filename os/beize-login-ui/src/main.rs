@@ -22,10 +22,11 @@
 //! for a password, which the greeter does not, and says so.
 //!
 //! `beize-login-ui lock` is the lock screen (ADR 0036 §1.5): the same screen
-//! in a person's session, for their own account and without the power
-//! button. It asks `beize-login-auth` on the socket for everyone and tells
-//! the compositor when the password was right, which locked before this
-//! came and stays locked without it.
+//! in a person's session, for their own account; its power button's
+//! Restart… and Shut Down… ask first, for the session's apps end with
+//! them. It asks `beize-login-auth` on the socket for everyone and tells the
+//! compositor when the password was right, which locked before this came
+//! and stays locked without it.
 
 mod accounts;
 mod keyboard;
@@ -38,10 +39,11 @@ use std::time::{Duration, Instant};
 
 use beize_systemd::login::{self, Power};
 use beize_systemd::network;
+use beize_ui::dialog::{self, Dialog};
 use beize_ui::field::{Edit, Field};
 use beize_ui::input::{Button, Input, KeyState, Keysym, Pointer};
 use beize_ui::menu::{Entry, Menu, Outcome};
-use beize_ui::{Align, App, Events, Glass, Motion, Popup, Rect, Spring, Watch, WindowId};
+use beize_ui::{Align, App, Events, Glass, Motion, Overlay, Popup, Rect, Spring, Watch, WindowId};
 use tracing::{info, warn};
 use zeroize::Zeroizing;
 
@@ -115,6 +117,9 @@ struct Greeter {
     /// The power button's menu, while it shows.
     menu: Option<(WindowId, Menu)>,
     redraw_menu: bool,
+    /// Locked, what the menu chose asks first (`confirm`).
+    asking: Option<(WindowId, Dialog, Power)>,
+    redraw_asking: bool,
     /// The compositor was asked to show the cover.
     here: bool,
     keyboard: String,
@@ -166,6 +171,8 @@ fn run(lock: bool) -> Result<(), String> {
         since: Instant::now(),
         menu: None,
         redraw_menu: false,
+        asking: None,
+        redraw_asking: false,
         here: false,
         keyboard: keyboard::short(),
         network: network::Watch::new(),
@@ -199,6 +206,10 @@ fn run(lock: bool) -> Result<(), String> {
         if let Some((id, _)) = greeter.menu {
             let events = dispatched.take(id);
             greeter.menu_events(&mut app, &events);
+        }
+        if let Some((id, ..)) = greeter.asking {
+            let events = dispatched.take(id);
+            greeter.dialog_events(&mut app, &events);
         }
         let events = dispatched.take(window);
         if events.closed {
@@ -249,6 +260,7 @@ fn run(lock: bool) -> Result<(), String> {
             }
         }
         greeter.draw_menu(&mut app)?;
+        greeter.draw_dialog(&mut app)?;
     }
 }
 
@@ -335,7 +347,7 @@ impl Greeter {
                     return;
                 };
                 let on = |r: Rect| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
-                if !self.lock && on(look::power(self.size)) {
+                if on(look::power(self.size)) {
                     self.open_menu(app, window);
                 } else if !self.waiting {
                     let n = self.accounts.len();
@@ -357,7 +369,16 @@ impl Greeter {
         let menu = Menu::new(
             POWER
                 .iter()
-                .map(|(_, symbol, title)| Entry::item(*title).symbol(symbol))
+                .map(|(_, symbol, title)| {
+                    // Locked, each asks first (`confirm`), as macOS' menu
+                    // entries that do say with their dots.
+                    let title = if self.lock {
+                        format!("{title}…")
+                    } else {
+                        (*title).to_owned()
+                    };
+                    Entry::item(title).symbol(symbol)
+                })
                 .collect(),
         );
         let popup = Popup {
@@ -368,7 +389,7 @@ impl Greeter {
         };
         match app.popup(window, &popup) {
             Ok(id) => {
-                info!("greeter: power menu open");
+                info!("{}: power menu open", self.who());
                 info!("menu rows: {}", menu.places_said(popup.size.0));
                 self.menu = Some((id, menu));
                 self.redraw = true;
@@ -403,8 +424,10 @@ impl Greeter {
             self.menu = None;
             self.redraw = true;
         }
-        if let Some(what) = chosen {
-            self.power(what);
+        match chosen {
+            Some(what) if self.lock => self.confirm(app, what),
+            Some(what) => self.power(what),
+            None => {}
         }
     }
 
@@ -422,12 +445,84 @@ impl Greeter {
         app.draw(*id, &scene).map_err(|e| e.to_string())
     }
 
+    /// Locked, Restart or Shut Down asks first, with the words of the Beize
+    /// menu's confirmation: unlike at the greeter, this session's apps
+    /// would end with it, unsaved (the owner asked for it).
+    fn confirm(&mut self, app: &mut App, what: Power) {
+        let (title, action) = match what {
+            Power::Restart => ("Restart this computer?", "Restart"),
+            _ => ("Shut down this computer?", "Shut Down"),
+        };
+        let dialog = Dialog::new(title, "Unsaved work may be lost.", action);
+        let overlay = Overlay {
+            namespace: "confirmation",
+            size: dialog.size(app.text()),
+            keyboard: true,
+            right: None,
+        };
+        match app.overlay(&overlay) {
+            Ok(id) => {
+                info!("lock: asks: {what:?}");
+                app.mark_dialog(id);
+                self.asking = Some((id, dialog, what));
+                self.redraw_asking = false;
+            }
+            Err(e) => warn!("lock: asking before {what:?}: {e}"),
+        }
+    }
+
+    /// The confirmation's answer.
+    fn dialog_events(&mut self, app: &mut App, events: &Events) {
+        let Some((id, dialog, what)) = &mut self.asking else {
+            return;
+        };
+        let (id, what) = (*id, *what);
+        self.redraw_asking |= events.configured;
+        let mut answer = events.closed.then_some(false);
+        let size = app.size(id);
+        for input in &events.input {
+            match dialog.input(input, size) {
+                // No field in it.
+                dialog::Outcome::None | dialog::Outcome::Paste => {}
+                dialog::Outcome::Changed => self.redraw_asking = true,
+                dialog::Outcome::Confirmed => answer = Some(true),
+                dialog::Outcome::Cancelled => answer = Some(false),
+            }
+        }
+        let Some(answer) = answer else {
+            return;
+        };
+        info!(
+            "lock: asked: {what:?}, {}",
+            if answer { "yes" } else { "no" }
+        );
+        app.close(id);
+        self.asking = None;
+        if answer {
+            self.power(what);
+        }
+    }
+
+    fn draw_dialog(&mut self, app: &mut App) -> Result<(), String> {
+        let Some((id, dialog, _)) = &self.asking else {
+            return Ok(());
+        };
+        if !self.redraw_asking || !app.ready(*id) {
+            return Ok(());
+        }
+        self.redraw_asking = false;
+        let (size, appearance) = (app.size(*id), app.appearance());
+        app.set_glass(*id, Some(Dialog::glass(size)));
+        let scene = dialog.draw(app.text(), size, appearance);
+        app.draw(*id, &scene).map_err(|e| e.to_string())
+    }
+
     /// Restart or Shut Down, now. Refused (someone else is signed in,
     /// polkit would ask), the note says so.
     fn power(&mut self, what: Power) {
-        info!("greeter: {what:?}");
+        info!("{}: {what:?}", self.who());
         if let Err(e) = login::power(what) {
-            warn!("greeter: {what:?}: {e}");
+            warn!("{}: {what:?}: {e}", self.who());
             // The password typed so far stays.
             self.refuse(match what {
                 Power::Restart => "Beize can't restart right now.",
@@ -571,7 +666,7 @@ impl Greeter {
             caps_lock: app.modifiers().caps_lock,
             keyboard: &self.keyboard,
             online: self.online,
-            power: !self.lock,
+            power: true,
             power_open: self.menu.is_some(),
             appearance: app.appearance(),
         };

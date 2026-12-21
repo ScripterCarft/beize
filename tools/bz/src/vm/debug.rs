@@ -342,6 +342,18 @@ impl Shell {
         self.session.power_off_within(grace)
     }
 
+    /// Does `then`, which ends the machine from outside it (a click, a key)
+    /// while the user stays signed in – the lock screen's Shut Down…, which
+    /// is the user's own; returns whether it did within `grace`.
+    pub(super) fn off_after(
+        self,
+        then: impl FnOnce() -> Result<()>,
+        grace: Duration,
+    ) -> Result<bool> {
+        then()?;
+        self.session.power_off_within(grace)
+    }
+
     /// Powers the machine off cleanly, so everything written reaches the disk.
     pub(super) fn power_off(self) -> Result<()> {
         // `exec`: see `debug`.

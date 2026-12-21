@@ -69,7 +69,7 @@ gemeinsamer Messbau für alles. Dann Startbild und schneller Start (1.4, 1.5), d
         Glas, das sich nur über stillem Hintergrund verschiebt (Wackeln, Dialoge), rechnet heute je Bild neu
         unscharf (`LiveGlass::update`, `self.region != Some(region)`). Einmal mit Rand für den Weg rechnen,
         dann verschoben lesen: gleiches Bild, fast keine Arbeit. Vorher und nachher `blur` im Pacing-Log.
-      - Aus/Neustart an der Sperre (mit Rückfrage); „gesperrt starten“. Danach
+      - „gesperrt starten“. Danach
       Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung. Dazu: ein `beize-login-ui`, das erst nach „bereit“ hängt, beendet heute nichts.

@@ -71,7 +71,7 @@ pub struct Shown<'a> {
     pub caps_lock: bool,
     pub keyboard: &'a str,
     pub online: bool,
-    /// The power button: at the greeter, where nobody has work to lose.
+    /// The power button: at the greeter, and locked (asking first there).
     pub power: bool,
     pub power_open: bool,
     pub appearance: Appearance,

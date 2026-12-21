@@ -142,11 +142,14 @@ impl State {
         self.changed();
     }
 
-    /// The keyboard goes to `surface` – locked, to the lock screen
-    /// whatever was asked.
+    /// The keyboard goes to `surface` – locked, to the lock screen: to one
+    /// of its own surfaces that asked (its confirmation to restart), else
+    /// to its screen, whatever was asked.
     pub fn set_keyboard(&mut self, surface: Option<WlSurface>) {
         let to = if self.locked {
-            self.lock_surface.clone()
+            surface
+                .filter(is_locks)
+                .or_else(|| self.lock_surface.clone())
         } else {
             surface
         };

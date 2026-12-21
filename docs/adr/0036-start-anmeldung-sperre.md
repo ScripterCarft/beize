@@ -425,7 +425,8 @@ Im Benutzermanager des Greeters laufen:
 #### 1.5 Sperre: `beize-lock`
 
 `beize-lock.service` ist ein eigener Prozess in der Sitzung, wie `loginwindow` neben dem Dock: dasselbe
-Programm wie der Greeter (`beize-login-ui lock`), nur für das eigene Konto und ohne Ein-/Aus-Knopf.
+Programm wie der Greeter (`beize-login-ui lock`), nur für das eigene Konto. Sein Ein-/Aus-Knopf fragt erst (Wunsch des
+Besitzers), mit den Worten des Beize-Menüs: Anders als am Greeter enden hier die Apps der Sitzung.
 
 - **Gesperrt ist der Compositor, nicht das Programm** (`lock.rs`): Super+L, „Lock Screen“ im Beize-Menü, der
   Bildschirm, der ohne Eingabe ausgeht, logind (unten). Ab da zeigt er nur den Hintergrund, bis die Sperre
@@ -523,7 +524,7 @@ Hardware ab.
 | Konten auflisten (Name, Bild, Hintergrund, zuletzt angemeldet) | `beize-greeter` (liest die Ablage) | nein |
 | Anmelden (`Begin`/`Answer`) | `beize-greeter` über `greeter` | Passwort des Kontos; 2 s je Fehler, 1 min nach fünf |
 | Zu einer bestehenden Sitzung schalten | `beize-greeter` | Passwort des Kontos |
-| Neustart, Ausschalten vom Greeter | `beize-greeter` über logind | nein. Die Vorgaben von logind erlauben der aktiven Sitzung am Platz das auch, wenn andere angemeldet sind (`reboot-multiple-sessions`: `allow_active=yes`); Beize übernimmt sie. |
+| Neustart, Ausschalten vom Greeter oder von der Sperre | `beize-greeter` bzw. `beize-lock` über logind | an der Sperre ja (Rückfrage, keine Anmeldung: die eigene Sitzung). Am Greeter nein. Die Vorgaben von logind erlauben der aktiven Sitzung am Platz das auch, wenn andere angemeldet sind (`reboot-multiple-sessions`: `allow_active=yes`); Beize übernimmt sie. |
 | Entsperren (`Unlock`) | Benutzer, nur für sich | Passwort; dieselben Pausen |
 | Entsperren mit Fingerabdruck oder Schlüssel (§8) | Benutzer, nur für sich, nicht nach dem Einschalten | der Finger oder Schlüssel; dieselben Pausen |
 | Passwort neu setzen (§8) | `beize-greeter` über `greeter` | Recovery-Key; dieselben Pausen |

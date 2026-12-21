@@ -185,7 +185,7 @@ impl Scenario {
                 "The desktop's windows move, snap, switch and draw as they should, and it rests when nothing happens"
             }
             DesktopSession => {
-                "The greeter refuses wrong passwords and locks after five; its login starts the desktop, signing out brings it back; the screen goes off"
+                "The greeter refuses wrong passwords and locks after five; its login starts the desktop, signing out brings it back; the screen goes off; locked, Shut Down asks first"
             }
             DesktopCrash => {
                 "A desktop, greeter or lock screen that crashes or hangs leads back to the greeter, or to the console's login"

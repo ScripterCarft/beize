@@ -505,7 +505,9 @@ pub(super) fn desktop_session(paths: &Paths, installed: &Installed) -> Result<()
     phases.done("screen off");
     journal.passed = true;
     drop(journal);
-    shell.stop()?;
+    // Shut Down at the lock screen ends the run.
+    lock_shuts_down(shell, &machine, &qmp)?;
+    phases.done("Shut Down at the lock screen");
     remove_screens(&machine.screens)?;
     machine.remove()
 }

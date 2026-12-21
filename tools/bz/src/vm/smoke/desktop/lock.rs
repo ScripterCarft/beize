@@ -282,3 +282,81 @@ pub(super) fn lock_breaks(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     Ok(())
 }
+
+/// Locked, the power button's Shut Down… asks first: Escape keeps the
+/// session locked and the machine on; asked again, Return powers it off.
+/// The button lies 40 from the right and the bottom (`look::power`), its
+/// menu above it, which says where its rows are – as at the greeter.
+pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Result<()> {
+    let lines = shell.capture(&format!("echo BEIZE-SINCE-$({JOURNAL_HERE})"))?;
+    let since = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-SINCE-"))
+        .with_context(|| format!("no time to look from: {lines:?}"))?
+        .to_owned();
+    let said = |line: &str, count: usize| said_since(&shell, &since, line, count, SCREEN_TIMEOUT);
+    // What the lock screen said since then, `count` times.
+    let lock_said = |line: &str, count: usize| -> Result<()> {
+        let lines = shell.capture(&format!(
+            "for i in $(seq 150); do n=$(journalctl --user -q -o cat -t beize-login-ui \
+             --after-cursor='{since}' | grep -cx '{line}' || true); [ \"$n\" -ge {count} ] \
+             && break; sleep 0.2; [ $i -lt 150 ]; done; echo BEIZE-SAID $n"
+        ))?;
+        ensure!(
+            lines.iter().any(|l| l == &format!("BEIZE-SAID {count}")),
+            "the lock screen did not say \"{line}\" {count} times: {lines:?}"
+        );
+        Ok(())
+    };
+    let (w, h) = screen_size(machine)?;
+    let (right, bottom) = (i32::try_from(w)?, i32::try_from(h)?);
+    keys(qmp, &["meta_l+l"])?;
+    said("locked", 1)?;
+    lock_screen_shows(&shell, &since, 1)?;
+    let shut_down = || -> Result<(i32, i32)> {
+        click(qmp, (w, h), (right - 40, bottom - 40), 1)?;
+        let lines = shell.capture(&format!(
+            "said() {{ journalctl --user -q -o cat -t beize-login-ui --after-cursor='{since}' \
+             | grep -o 'menu rows: Restart… .*'; }}; \
+             for i in $(seq 150); do said > /dev/null && break; sleep 0.2; \
+             [ $i -lt 150 ]; done; said | tail -n 1"
+        ))?;
+        // "menu rows: Restart… 50,21 | Shut Down… 50,51": the second row as
+        // far above the button as the first lies below the menu's top.
+        let inset: i32 = lines
+            .iter()
+            .find_map(|l| {
+                l.split_once("Restart… ")?
+                    .1
+                    .split_once(" | ")?
+                    .0
+                    .split_once(',')
+            })
+            .and_then(|(_, y)| y.parse().ok())
+            .with_context(|| format!("locked, the power button opened no menu: {lines:?}"))?;
+        Ok((right - 60, bottom - 60 - inset))
+    };
+    let at = shut_down()?;
+    click(qmp, (w, h), at, 1)?;
+    lock_said("lock: asks: ShutDown", 1)?;
+    keys(qmp, &["esc"])?;
+    lock_said("lock: asked: ShutDown, no", 1)?;
+    ensure!(
+        said("unlocked", 0)? == 0,
+        "cancelling Shut Down… unlocked the session"
+    );
+    let at = shut_down()?;
+    click(qmp, (w, h), at, 1)?;
+    lock_said("lock: asks: ShutDown", 2)?;
+    let off = shell.off_after(|| keys(qmp, &["ret"]), POWER_OFF_TIMEOUT)?;
+    ensure!(
+        off,
+        "locked, Shut Down… confirmed should have powered the machine off within {}s",
+        POWER_OFF_TIMEOUT.as_secs()
+    );
+    say!(
+        "  ok: locked, Shut Down… asked first: Escape kept the session locked, Return powered \
+         the machine off"
+    );
+    Ok(())
+}
