@@ -52,8 +52,14 @@ UHD-Grafik von 2018, ohne sichtbaren Verlust). Kein Effekt ist unverhältnismä�
    - F2: bewegtes Glas rechnet je Bild neu unscharf (oben, Wackeln); vorher `changed_in` um Deckkraft und
      Ausschnitt ergänzen. F3: Glas aus verstreuten Teilen wird über das umschließende Rechteck gerechnet
      (Sperre 3,7-mal zu groß). F4: die Abdunklung als eigene Vollbild-Schicht. F5: kein Direct Scanout.
-   - Reihenfolge: Fläche in MP ins Pacing-Log, F2+F3, F1 (Szenen-Diff, Present Regions), F4. Ziel des
-     Besitzers: überraschend schnell, nicht nur ausreichend.
+   - Gebaut: Fläche in MP im Pacing-Log; Sperre im Leerlauf geprüft; F2 (bewegtes Glas liest den letzten
+     Blur); F3 (Glas getrennt). Offen: F1, F4, dann Ebenen.
+   - **Maßstab (Besitzer 21.12.):** nicht „so gut wie andere“, sondern das physikalische Minimum. Eine
+     Animation kostet nur ihre bewegte Fläche (GPU-ms je MP nahe der Bandbreite der Karte; Dialog
+     600×400 auf UHD 620 ≈ 0,1 ms); was auf eine Hardware-Ebene passt, kommt dorthin und kostet keine
+     GPU (wie der Zeiger; Vorbild Core Animation, ChromeOS). Aussehen bleibt Pixel für Pixel gleich,
+     jeder Schritt mit Messung vorher und nachher. Wer Animationen abschalten würde, soll an ihnen
+     nichts merken.
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
