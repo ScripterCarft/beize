@@ -252,7 +252,12 @@ pub(super) fn lock_breaks(shell: &Shell, qmp: &Path) -> Result<()> {
     said("locked", 1)?;
     for failure in 1..=5 {
         lock_screen_shows(shell, &since, failure)?;
-        shell.capture("pkill -KILL -u $(id -u) -xf '/usr/lib/beize/beize-login-ui lock'")?;
+        // The first hangs, which its watchdog ends (WatchdogSec=); the
+        // others crash.
+        let signal = if failure == 1 { "STOP" } else { "KILL" };
+        shell.capture(&format!(
+            "pkill -{signal} -u $(id -u) -xf '/usr/lib/beize/beize-login-ui lock'"
+        ))?;
         said("the lock screen went without unlocking", failure)?;
     }
     said(
@@ -277,8 +282,8 @@ pub(super) fn lock_breaks(shell: &Shell, qmp: &Path) -> Result<()> {
         "the greeter still runs behind the unlocked desktop: {lines:?}"
     );
     say!(
-        "  ok: a lock screen that failed five times in a row brought the greeter, whose password \
-         unlocked the session and brought its desktop back"
+        "  ok: a lock screen that hung, ended by its watchdog, and then crashed, five times in a \
+         row, brought the greeter, whose password unlocked the session and brought its desktop back"
     );
     Ok(())
 }

@@ -33,6 +33,7 @@ mod keyboard;
 mod look;
 mod talk;
 mod time;
+mod watchdog;
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -179,6 +180,7 @@ fn run(lock: bool) -> Result<(), String> {
         online: false,
     };
     let mut shown = false;
+    let mut watchdog = watchdog::Watchdog::new();
     loop {
         // What is ready is named by its place in the list.
         let (files, answer) = greeter.network.fds();
@@ -191,9 +193,11 @@ fn run(lock: bool) -> Result<(), String> {
             .collect();
         let minute = time::until_next_minute();
         let wait = greeter.network.timeout().map_or(minute, |t| t.min(minute));
+        let wait = watchdog.wait(wait);
         let mut dispatched = app
             .dispatch(Some(wait), &watches)
             .map_err(|e| e.to_string())?;
+        watchdog.beat();
         let is_ready = |which: usize| {
             let before = places[..which].iter().filter(|there| **there).count();
             places[which] && dispatched.ready.contains(&before)

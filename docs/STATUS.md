@@ -25,10 +25,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes:** die Reste von Greeter und Sperre (1.3), dann ein Agent über ganz Beize: was auf GPU und
-CPU lastet, so weit herunter wie möglich, ohne sichtbaren Verlust (Besitzer 21.12.; Maßstab auch UHD-Grafik
-von 2018; er darf unverhältnismäßige Effekte benennen; Funde dem Besitzer vorlegen). Erst danach ein
-gemeinsamer Messbau für alles. Dann Startbild und schneller Start (1.4, 1.5), danach ein zweiter Messbau.
+**Als Nächstes:** der Besitzer entscheidet über die Funde zur Last (unten), dann ein gemeinsamer Messbau
+für alles. Dann Startbild und schneller Start (1.4, 1.5), danach ein zweiter Messbau.
 
 0. **Überblick** (Besitzer 20.12., eigener Chat; nach dem Entwurf der Anmeldung): einmal das Ganze
    ansehen statt einzelner Fehler. Nur lesen und messen, nichts umbauen. Ergebnis, zusammen höchstens
@@ -45,6 +43,17 @@ gemeinsamer Messbau für alles. Dann Startbild und schneller Start (1.4, 1.5), d
      gestaltet, wenn es gebaut wird: Vorbild, Entwurf als Bild, Freigabe, erst dann Code; am Ende
      Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
    - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
+**Last auf GPU und CPU** (Agent 21.12., Bericht `~/scratch/last/bericht.md`; Maßstab des Besitzers: flüssig auch auf
+UHD-Grafik von 2018, ohne sichtbaren Verlust). Kein Effekt ist unverhältnismäßig; teuer ist, wie viel neu gezeichnet wird:
+   - **F0, Voraussetzung:** Intel und AMD laufen heute gar nicht auf der GPU (kein i915/xe/amdgpu im Kernel,
+     Mesa nur `nouveau,swrast`): nur simpledrm und lavapipe. Gehört zu #17, Vorbild Fedora.
+   - F1: Beize UI meldet jedes Bild als ganz geändert (keine `VkPresentRegionsKHR`): Sperre und Greeter
+     zeichnen bei jeder Taste den ganzen Bildschirm, ~2,1 ms im Compositor (gemessen). Vorbild GTK 4.
+   - F2: bewegtes Glas rechnet je Bild neu unscharf (oben, Wackeln); vorher `changed_in` um Deckkraft und
+     Ausschnitt ergänzen. F3: Glas aus verstreuten Teilen wird über das umschließende Rechteck gerechnet
+     (Sperre 3,7-mal zu groß). F4: die Abdunklung als eigene Vollbild-Schicht. F5: kein Direct Scanout.
+   - Reihenfolge des Agenten: Fläche in MP ins Pacing-Log, F2+F3, F1 (Szenen-Diff, Present Regions), F4, F0.
+
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
       (ADR 0036 §1.5). Gebaut wird er mit den Apps (4); bis dahin erreicht das Passwort kein PAM-Sitzungsmodul.
@@ -71,7 +80,7 @@ gemeinsamer Messbau für alles. Dann Startbild und schneller Start (1.4, 1.5), d
         dann verschoben lesen: gleiches Bild, fast keine Arbeit. Vorher und nachher `blur` im Pacing-Log.
       - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
-      Anmeldung. Dazu: ein `beize-login-ui`, das erst nach „bereit“ hängt, beendet heute nichts.
+      Anmeldung.
    4. Startbild, Bild beim Herunterfahren, weiche Übergänge vom stehenden Bild: keine Logs mehr, sobald
       die Firmware das Bild abgibt (heute vor der Anmeldung sichtbar, beim Anmelden ~0,5 s schwarz).
    5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd, Greeter-Manager vorab,

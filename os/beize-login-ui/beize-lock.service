@@ -14,6 +14,10 @@ Type=notify
 TimeoutStartSec=60
 TimeoutStartFailureMode=abort
 TimeoutAbortSec=5
+# A screen that hangs once shown is ended and comes back (src/watchdog.rs):
+# its loop says it runs every 10 s; 20 s of silence is a hang, as the
+# compositor's.
+WatchdogSec=20
 ExecStart=/usr/lib/beize/beize-login-ui lock
 # Straight back after a crash, later each time it crashes again.
 Restart=on-failure
