@@ -28,7 +28,7 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
 **Als Nächstes:** die Reste von Greeter und Sperre (1.3), dann ein Agent über ganz Beize: was auf GPU und
 CPU lastet, so weit herunter wie möglich, ohne sichtbaren Verlust (Besitzer 21.12.; Maßstab auch UHD-Grafik
 von 2018; er darf unverhältnismäßige Effekte benennen; Funde dem Besitzer vorlegen). Erst danach ein
-gemeinsamer Messbau für alles. Dann Fingerabdruck und Startbild.
+gemeinsamer Messbau für alles. Dann Startbild und schneller Start (1.4, 1.5), danach ein zweiter Messbau.
 
 0. **Überblick** (Besitzer 20.12., eigener Chat; nach dem Entwurf der Anmeldung): einmal das Ganze
    ansehen statt einzelner Fehler. Nur lesen und messen, nichts umbauen. Ergebnis, zusammen höchstens
@@ -71,7 +71,8 @@ gemeinsamer Messbau für alles. Dann Fingerabdruck und Startbild.
         dann verschoben lesen: gleiches Bild, fast keine Arbeit. Vorher und nachher `blur` im Pacing-Log.
       - Der Rückweg, wenn die Sperre immer wieder abstürzt; Aus/Neustart an der Sperre (mit Rückfrage);
         „gesperrt starten“. Danach
-      Fingerabdruck/Schlüssel und Passwort neu setzen mit dem Recovery-Key (§8). Keine automatische
+      Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
+      wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung. Dazu: ein `beize-login-ui`, das erst nach „bereit“ hängt, beendet heute nichts.
    4. Startbild, Bild beim Herunterfahren, weiche Übergänge vom stehenden Bild: keine Logs mehr, sobald
       die Firmware das Bild abgibt (heute vor der Anmeldung sichtbar, beim Anmelden ~0,5 s schwarz).
