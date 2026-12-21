@@ -45,14 +45,15 @@ für alles. Dann Startbild und schneller Start (1.4, 1.5), danach ein zweiter Me
    - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
 **Last auf GPU und CPU** (Agent 21.12., Bericht `~/scratch/last/bericht.md`; Maßstab des Besitzers: flüssig auch auf
 UHD-Grafik von 2018, ohne sichtbaren Verlust). Kein Effekt ist unverhältnismäßig; teuer ist, wie viel neu gezeichnet wird:
-   - **F0, Voraussetzung:** Intel und AMD laufen heute gar nicht auf der GPU (kein i915/xe/amdgpu im Kernel,
-     Mesa nur `nouveau,swrast`): nur simpledrm und lavapipe. Gehört zu #17, Vorbild Fedora.
+   - F0: Intel und AMD laufen noch nicht auf der GPU (nur nouveau). Absicht des Besitzers: die übrigen
+     Treiber kommen mit dem Release (#17); bis dahin misst die NVIDIA mit niedrigem Takt die schwache GPU.
    - F1: Beize UI meldet jedes Bild als ganz geändert (keine `VkPresentRegionsKHR`): Sperre und Greeter
      zeichnen bei jeder Taste den ganzen Bildschirm, ~2,1 ms im Compositor (gemessen). Vorbild GTK 4.
    - F2: bewegtes Glas rechnet je Bild neu unscharf (oben, Wackeln); vorher `changed_in` um Deckkraft und
      Ausschnitt ergänzen. F3: Glas aus verstreuten Teilen wird über das umschließende Rechteck gerechnet
      (Sperre 3,7-mal zu groß). F4: die Abdunklung als eigene Vollbild-Schicht. F5: kein Direct Scanout.
-   - Reihenfolge des Agenten: Fläche in MP ins Pacing-Log, F2+F3, F1 (Szenen-Diff, Present Regions), F4, F0.
+   - Reihenfolge: Fläche in MP ins Pacing-Log, F2+F3, F1 (Szenen-Diff, Present Regions), F4. Ziel des
+     Besitzers: überraschend schnell, nicht nur ausreichend.
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
