@@ -1009,6 +1009,11 @@ struct Seen {
     id: Id,
     commit: CommitCounter,
     geometry: Rectangle<i32, Physical>,
+    /// What Smithay's damage tracker compares too: an element that only
+    /// fades or shows another part of its buffer (a zoom) changes nothing
+    /// else.
+    alpha: f32,
+    src: Rectangle<f64, smithay::utils::Buffer>,
 }
 
 /// Live glass (ADR 0028 §6): what lies behind a panel or the menu bar over
@@ -1029,6 +1034,10 @@ pub struct LiveGlass {
     look: Option<(Appearance, glass::Material, u64)>,
     /// What lay behind it in the region at the last frame, back to front.
     seen: Vec<Seen>,
+    /// Where its pieces lay, and how much of each showed, at the last
+    /// frame: moved within a kept region, they are drawn again though the
+    /// blur stays.
+    pieces: Vec<(Rectangle<i32, Physical>, u32)>,
     blur: Arc<Mutex<LiveBlur>>,
     id: Id,
     commit: CommitCounter,
@@ -1042,6 +1051,7 @@ impl LiveGlass {
             region: None,
             look: None,
             seen: Vec::new(),
+            pieces: Vec::new(),
             blur: Arc::new(Mutex::new(LiveBlur {
                 how: Appearance::Light.material(glass::Material::Thin),
                 chain: Vec::new(),
@@ -1096,30 +1106,52 @@ impl LiveGlass {
             (s.loc.x - margin, s.loc.y - margin).into(),
             (s.size.w + 2 * margin, s.size.h + 2 * margin).into(),
         );
-        let region = around
+        let needed = around
             .intersection(Rectangle::from_size(screen))
             .context("live glass off the screen")?;
-        let seen: Vec<Seen> = behind
-            .iter()
-            .rev()
-            .filter(|e| e.geometry(scale).overlaps(region))
-            .map(|e| Seen {
-                id: e.id().clone(),
-                commit: e.current_commit(),
-                geometry: e.geometry(scale),
-            })
-            .collect();
-        let changed = changed_in(&self.seen, &seen, behind, region, scale);
-        self.seen = seen;
+        let seen_in = |region: Rectangle<i32, Physical>| -> Vec<Seen> {
+            behind
+                .iter()
+                .rev()
+                .filter(|e| e.geometry(scale).overlaps(region))
+                .map(|e| Seen {
+                    id: e.id().clone(),
+                    commit: e.current_commit(),
+                    geometry: e.geometry(scale),
+                    alpha: e.alpha(),
+                    src: e.src(),
+                })
+                .collect()
+        };
         let blur = self.blur.clone();
         let mut blur = blur
             .lock()
             .map_err(|_| error("live glass's blur poisoned"))?;
         let look = (appearance, glass.shows, scale.x.to_bits());
-        let again =
-            changed || !blur.drawn || self.region != Some(region) || self.look != Some(look);
+        let fresh = !blur.drawn || self.look != Some(look);
+        let mut region = blurred_region(self.region, needed, fresh);
+        let mut seen = seen_in(region);
+        let mut again = fresh || self.region != Some(region);
+        if !again && changed_in(&self.seen, &seen, behind, region, scale) {
+            again = true;
+            // Blurred again anyway: only as far as the glass needs.
+            if region != needed {
+                region = needed;
+                seen = seen_in(region);
+            }
+        }
+        self.seen = seen;
         self.region = Some(region);
         self.look = Some(look);
+        let pieces: Vec<_> = glass
+            .pieces
+            .iter()
+            .map(|p| (p.rect, (p.opacity * glass.opacity).to_bits()))
+            .collect();
+        if pieces != self.pieces && !again {
+            self.commit.increment();
+        }
+        self.pieces = pieces;
         if again {
             blur.how = appearance.material(glass.shows);
             blur.how.offset = crate::scale::length(blur.how.offset, scale);
@@ -1142,6 +1174,32 @@ impl LiveGlass {
     }
 }
 
+/// A blurred region may grow to this many times the area the glass needs:
+/// a shake (±10 pt) or a short slide stays within, a panel dragged across
+/// the screen does not, and is blurred where it is.
+const GROWTH: i64 = 2;
+
+/// Where live glass is blurred this frame: `needed`, the glass and its
+/// margin, or the `last` region, which still holds what lies behind if
+/// nothing there changed (`LiveGlass::update` checks). Glass that moves
+/// within the last region reads the last blur, as Windows' Mica and
+/// Hyprland's blur read one blurred picture; leaving it, the region grows
+/// to take both in, so a shake is blurred a few times, not once a frame.
+/// `fresh` (no blur yet, another look): only what is needed.
+fn blurred_region(
+    last: Option<Rectangle<i32, Physical>>,
+    needed: Rectangle<i32, Physical>,
+    fresh: bool,
+) -> Rectangle<i32, Physical> {
+    let area = |r: Rectangle<i32, Physical>| i64::from(r.size.w) * i64::from(r.size.h);
+    match last {
+        Some(last) if !fresh && area(last.merge(needed)) <= GROWTH * area(needed) => {
+            last.merge(needed)
+        }
+        _ => needed,
+    }
+}
+
 /// Whether what lies behind live glass in `region` changed from `before`
 /// to `now` (back to front, of `behind`, front to back): an element came,
 /// went, moved or changed order, or one changed within the region.
@@ -1153,10 +1211,9 @@ fn changed_in<E: Element>(
     scale: Scale<f64>,
 ) -> bool {
     if before.len() != now.len()
-        || before
-            .iter()
-            .zip(now)
-            .any(|(b, n)| b.id != n.id || b.geometry != n.geometry)
+        || before.iter().zip(now).any(|(b, n)| {
+            b.id != n.id || b.geometry != n.geometry || b.alpha != n.alpha || b.src != n.src
+        })
     {
         return true;
     }
@@ -1173,6 +1230,28 @@ fn changed_in<E: Element>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A shake of ±10 px, back and forth three times, blurs as the region
+    /// first takes in both ends – twice – and then reads that blur; a fresh
+    /// blur and glass moved far away take only what they need.
+    #[test]
+    fn a_shake_reads_one_blur() {
+        let needed = |x: i32| Rectangle::<i32, Physical>::new((x, 500).into(), (496, 416).into());
+        let mut last = None;
+        let mut blurs = 0;
+        for x in [1000, 1010, 990, 1010, 990, 1010, 990, 1000] {
+            let region = blurred_region(last, needed(x), last.is_none());
+            assert!(region.contains_rect(needed(x)));
+            if last != Some(region) {
+                blurs += 1;
+            }
+            last = Some(region);
+        }
+        assert_eq!(blurs, 3, "the first blur and two growths");
+        assert_eq!(last.map(|r| r.size.w), Some(516));
+        assert_eq!(blurred_region(last, needed(1000), true), needed(1000));
+        assert_eq!(blurred_region(last, needed(400), false), needed(400));
+    }
 
     /// The table gives what decoding each pixel's colours gave, scrim and all.
     #[test]
