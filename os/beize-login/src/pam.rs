@@ -11,8 +11,10 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr;
 use std::sync::OnceLock;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use beize_varlink::{Secret, wipe};
 
@@ -37,6 +39,21 @@ const PAM_USER: c_int = 2;
 
 /// An empty password never passes, whatever a module would allow.
 const PAM_DISALLOW_NULL_AUTHTOK: c_int = 1;
+
+/// How long one step of PAM's may take: a module that hangs (a network
+/// account's server gone) ends the conversation instead of the greeter
+/// waiting for good. OpenSSH's LoginGraceTime, 120 s by default.
+const STEP_LIMIT: Duration = Duration::from_secs(120);
+
+/// A conversation of this process hangs in PAM (`hangs`).
+static HANGS: AtomicBool = AtomicBool::new(false);
+
+/// Whether a conversation of this process hangs in a PAM module, even one
+/// gone already: its thread is still stuck, and only ending the process
+/// ends it.
+pub fn hangs() -> bool {
+    HANGS.load(Ordering::Relaxed)
+}
 
 const RTLD_NOW: c_int = 2;
 const LIBPAM: &CStr = c"libpam.so.0";
@@ -198,6 +215,10 @@ pub struct Conversation {
     answers: Option<Sender<Option<Secret>>>,
     steps: Receiver<Step>,
     thread: Option<JoinHandle<()>>,
+    /// How long a step may take (`STEP_LIMIT`).
+    limit: Duration,
+    /// PAM did not answer within it: its thread hangs in a module.
+    hung: bool,
 }
 
 impl Conversation {
@@ -217,6 +238,8 @@ impl Conversation {
             answers: Some(answers),
             steps,
             thread: Some(thread),
+            limit: STEP_LIMIT,
+            hung: false,
         };
         let first = conversation.next();
         Ok((conversation, first))
@@ -231,8 +254,28 @@ impl Conversation {
         self.next()
     }
 
+    /// PAM hangs (`next`): its thread cannot be ended, only the process
+    /// with it, which the caller then does.
+    pub fn hung(&self) -> bool {
+        self.hung
+    }
+
     fn next(&mut self) -> Step {
-        self.steps.recv().unwrap_or_else(|_| gone())
+        match self.steps.recv_timeout(self.limit) {
+            Ok(step) => step,
+            Err(RecvTimeoutError::Disconnected) => gone(),
+            Err(RecvTimeoutError::Timeout) => {
+                self.hung = true;
+                HANGS.store(true, Ordering::Relaxed);
+                Step::Done {
+                    result: Err(Denial::Failed(format!(
+                        "PAM did not answer within {} s",
+                        self.limit.as_secs()
+                    ))),
+                    notes: Vec::new(),
+                }
+            }
+        }
     }
 }
 
@@ -248,6 +291,10 @@ impl Drop for Conversation {
         // A question waiting for an answer gets none – now and every time
         // a module asks again – and PAM ends.
         drop(self.answers.take());
+        // One that hangs would hang its caller too: it ends with the process.
+        if self.hung {
+            return;
+        }
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -464,5 +511,45 @@ mod tests {
         assert_eq!(verdict(account, PAM_PERM_DENIED), Verdict::NotNow);
         assert_eq!(verdict(account, PAM_ACCT_EXPIRED), Verdict::NotNow);
         assert_eq!(verdict(account, PAM_BUF_ERR), Verdict::Failed);
+    }
+
+    /// A PAM that never answers, stuck in a module: the step ends as PAM
+    /// failing once the limit passed, and the conversation goes without
+    /// waiting for its thread.
+    #[test]
+    fn a_pam_that_hangs_ends_the_conversation() {
+        let (done, finished) = channel();
+        thread::spawn(move || {
+            let (answers, _from_answers) = channel::<Option<Secret>>();
+            let (to_steps, steps) = channel::<Step>();
+            let (release, stuck) = channel::<()>();
+            let pam = thread::spawn(move || {
+                let _asks_nothing = to_steps;
+                let _ = stuck.recv();
+            });
+            let mut conversation = Conversation {
+                answers: Some(answers),
+                steps,
+                thread: Some(pam),
+                limit: Duration::from_millis(50),
+                hung: false,
+            };
+            let step = conversation.next();
+            let hung = conversation.hung();
+            drop(conversation);
+            let _ = done.send((step, hung));
+            drop(release);
+        });
+        let (step, hung) = finished
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the conversation waited for a PAM that hangs");
+        assert!(hung);
+        assert!(matches!(
+            step,
+            Step::Done {
+                result: Err(Denial::Failed(_)),
+                ..
+            }
+        ));
     }
 }

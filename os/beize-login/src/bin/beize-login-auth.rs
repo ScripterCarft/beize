@@ -18,7 +18,9 @@
 //! desktop shows, or why it did not.
 //!
 //! A wrong password costs 2 s and five in a row lock the account for a
-//! minute (pam_faildelay, pam_faillock in /usr/lib/pam.d/beize-login).
+//! minute (pam_faildelay, pam_faillock in /usr/lib/pam.d/beize-login). A
+//! step of PAM's that takes over 120 s – a module that hangs – fails the
+//! conversation and ends this process with the module (`pam::STEP_LIMIT`).
 
 use std::os::fd::FromRawFd;
 use std::os::unix::net::UnixStream;
@@ -86,6 +88,11 @@ fn main() -> ExitCode {
         };
         let reply = handle(&mut stream, &caller, &mut talk, request.expose());
         if write_message(&mut stream, reply.expose()).is_err() {
+            return ExitCode::FAILURE;
+        }
+        // A module that hangs ends with this process, which the caller hears.
+        if beize_login::pam::hangs() {
+            eprintln!("beize-login-auth: PAM hangs: the conversation ends");
             return ExitCode::FAILURE;
         }
     }

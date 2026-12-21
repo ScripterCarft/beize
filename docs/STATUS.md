@@ -69,8 +69,7 @@ gemeinsamer Messbau für alles. Dann Startbild und schneller Start (1.4, 1.5), d
         Glas, das sich nur über stillem Hintergrund verschiebt (Wackeln, Dialoge), rechnet heute je Bild neu
         unscharf (`LiveGlass::update`, `self.region != Some(region)`). Einmal mit Rand für den Weg rechnen,
         dann verschoben lesen: gleiches Bild, fast keine Arbeit. Vorher und nachher `blur` im Pacing-Log.
-      - „gesperrt starten“. Danach
-      Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
+      - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung. Dazu: ein `beize-login-ui`, das erst nach „bereit“ hängt, beendet heute nichts.
    4. Startbild, Bild beim Herunterfahren, weiche Übergänge vom stehenden Bild: keine Logs mehr, sobald
@@ -204,9 +203,8 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
     - iwd 0004: braucht noch den Review-Agenten. In allen Patches der volle Name des Besitzers.
   - 21 Issues einzeln: beheben, begründet schließen oder einer Stufe zuordnen. Anfangen mit #10, #39, #41
     (Eigenheiten der VM), #4, #5, #22; #12, #13, #20, #21 gehören zu Upstream.
-- **Anmeldung, mit 1.3:** `beize-login` ruft systemd und logind synchron auf (bis 25 s je Aufruf); der
-  Greeter braucht eine Grenze, falls ein PAM-Modul hängt (`pam.rs` `next`; ein Dienst je Gespräch,
-  mehr hängt nicht daran).
+- **Anmeldung, mit 1.3:** `beize-login` ruft systemd und logind synchron auf (bis 25 s je Aufruf). Ein hängendes
+  PAM-Modul endet nach 120 s mit seinem Gespräch (`pam::STEP_LIMIT`, nur als Unit-Test geprüft).
 - **Issues:** `gh issue list`. xkeyboard-config bleibt 2.48, bis es ein signiertes Archiv gibt (#20).
 
 ## Beim Besitzer
