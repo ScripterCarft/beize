@@ -438,8 +438,15 @@ Programm wie der Greeter (`beize-login-ui lock`), nur für das eigene Konto und 
   Apps in einer Sandbox können es nicht. Fremde Sperrprogramme gibt es bei Beize nicht.
 - **Stirbt sie, bleibt gesperrt.** systemd startet sie neu, mit wachsender Pause (0,1 bis 4 s), ohne aufzugeben.
   Nach dem Entsperren schließt der Compositor ihre Fläche, und sie endet.
-- **Rückweg nach fünf Abstürzen in Folge** (offen): der Greeter auf VT 1 zum Entsperren dieses Kontos, wie
-  GDM. Bis dahin bleibt dann der Hintergrund ohne Feld.
+- **Rückweg nach fünf Abstürzen in Folge:** Jede Sperre, die sich nach der ersten verbindet, solange gesperrt
+  ist, heißt: Die vorige endete ohne Entsperren. Nach fünf fragt der Compositor `beize-login`
+  (`io.beize.Session.LockBroken`, nur der Compositor des Kontos) und hält die Verbindung offen. Der Greeter
+  kommt nach vorn; meldet sich dort dieses Konto an, antwortet `beize-login` auf dieser Verbindung, der
+  Compositor entsperrt, und der Desktop kommt zurück wie bei jedem schon angemeldeten Konto. Anmelden ist
+  hier Entsperren: dasselbe Passwort, dieselbe Grenze fürs Raten (§1.2). Die Antwort gilt
+  nur für das Sperren, für das gefragt wurde. Vorbild KWin, das nach wiederholten Abstürzen aufgibt (dort
+  mit dem Hinweis, an einer Konsole `loginctl unlock-session` zu tippen). Nicht gezählt wird eine Sperre,
+  die schon vor ihrer Verbindung stirbt; dann bleibt der Hintergrund ohne Feld.
 - **Das Passwort prüft `beize-unlock@`** über `/run/beize/unlock`:
   - Nur für das eigene Konto nach `SO_PEERCRED`. Der Stapel `beize-unlock` hat `auth` und
     `account`, ein gesperrtes oder abgelaufenes Konto entsperrt also nicht.

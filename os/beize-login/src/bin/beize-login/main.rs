@@ -23,8 +23,12 @@
 //!   ends after: the greeter starts on VT 1, comes to the front once it is
 //!   prepared – the desktop stays alive until then –, and once it shows,
 //!   logind ends the session. A session not in front ends at once.
-//! - Compositors say `Prepared` and `Ready` and shells `Logout` on the
-//!   session socket. Only
+//! - A compositor whose lock screen keeps failing asks the greeter to
+//!   unlock (`LockBroken`, ADR 0036 §1.5): the greeter comes to the front,
+//!   and the account signing in there unlocks its session, answered on that
+//!   same connection, held open until then.
+//! - Compositors say `Prepared`, `Ready` and `LockBroken` and shells
+//!   `Logout` on the session socket. Only
 //!   a user's own compositor or shell counts (`peer`); the user it runs as
 //!   comes from the kernel (SO_PEERCRED) in the system's user namespace – not
 //!   in the compositor's, where root would be 65534.
@@ -154,6 +158,9 @@ struct Session {
     phase: Phase,
     /// `beize-login-auth`s waiting until the desktop shows.
     waiting: Vec<UnixStream>,
+    /// Its compositor, whose lock screen keeps failing: it hears once the
+    /// account signed in at the greeter (`lock_broken`).
+    unlocking: Option<UnixStream>,
     /// Its PropertiesChanged come for as long as it is here.
     _following: Match,
 }
@@ -168,6 +175,9 @@ enum Asked {
     NoScreen { uid: u32 },
     /// The user's shell asks to log out.
     Logout { uid: u32 },
+    /// A user's compositor whose lock screen keeps failing asks the
+    /// greeter to unlock; `stream` hears once it did.
+    LockBroken { uid: u32, stream: UnixStream },
 }
 
 /// Fields drop in order: the matches before the bus.
@@ -459,8 +469,17 @@ fn serve(
                         Ok(Asked::Logout { uid })
                     }
                     Some("Logout") => Err(error_message(SESSION, "NotAllowed", "")),
+                    // Answered once the greeter unlocked (`lock_broken`).
+                    Some("LockBroken") if peer::runs_in(&stream, uid, &[peer::COMPOSITOR]) => {
+                        match stream.try_clone() {
+                            Ok(stream) => Ok(Asked::LockBroken { uid, stream }),
+                            Err(_) => Err(error_message(SESSION, "Failed", "")),
+                        }
+                    }
+                    Some("LockBroken") => Err(error_message(SESSION, "NotAllowed", "")),
                     _ => Err(error_message("org.varlink.service", "MethodNotFound", "")),
                 };
+                let later = matches!(what, Ok(Asked::LockBroken { .. }));
                 let reply = match what {
                     Ok(what) => {
                         let _ = asked.send(what);
@@ -469,7 +488,9 @@ fn serve(
                     }
                     Err(error) => error,
                 };
-                let _ = write_message(&mut stream, &reply);
+                if !later {
+                    let _ = write_message(&mut stream, &reply);
+                }
             }
             if let Ok(mut counts) = counts.lock()
                 && let Some(entry) = counts.iter_mut().find(|(u, _)| *u == uid)
@@ -579,6 +600,7 @@ impl Supervisor {
                 vt,
                 phase,
                 waiting: Vec::new(),
+                unlocking: None,
                 _following: following,
             });
         }
@@ -777,6 +799,14 @@ impl Supervisor {
                         return failed(&mut waiting, &format!("{name}'s session is not at logind"));
                     };
                     eprintln!("beize-login: back to {name}'s session {}", found.id);
+                    // Locked with a lock screen that keeps failing: it may
+                    // unlock now, before it is in front again.
+                    if let Some(mut unlocking) = self.sessions[at].unlocking.take() {
+                        match write_message(&mut unlocking, "{\"parameters\":{}}") {
+                            Ok(()) => eprintln!("beize-login: {name}'s session unlocks"),
+                            Err(e) => eprintln!("beize-login: unlocking {name}'s session: {e}"),
+                        }
+                    }
                     match call(
                         &self.bus,
                         LOGIND,
@@ -826,6 +856,7 @@ impl Supervisor {
             vt,
             phase: Phase::Starting,
             waiting: vec![waiting],
+            unlocking: None,
             _following: following,
         });
     }
@@ -906,6 +937,7 @@ impl Supervisor {
                 }
                 Asked::NoScreen { .. } => {}
                 Asked::Logout { uid } => self.log_out(uid),
+                Asked::LockBroken { uid, stream } => self.lock_broken(uid, stream),
             }
         }
     }
@@ -922,32 +954,32 @@ impl Supervisor {
     /// kernel may drop (the VT's owner just went); the greeter's word then
     /// still brings it to the front.
     fn prepared(&mut self, uid: u32) {
-        let vt = if uid == self.greeter_uid {
-            let front = vt::active().ok();
-            if let Some(shown) = self
-                .sessions
-                .iter()
-                .find(|s| s.phase == Phase::Shown && front == Some(s.vt))
-            {
-                eprintln!(
-                    "beize-login: the greeter is prepared; {}'s desktop stays in front",
-                    shown.name
-                );
-                return;
-            }
-            eprintln!("beize-login: the greeter is prepared");
-            vt::GREETER
-        } else {
-            let Some(session) = self
-                .sessions
-                .iter()
-                .find(|s| s.uid == uid && s.phase == Phase::Starting)
-            else {
-                return;
+        let vt =
+            if uid == self.greeter_uid {
+                let front = vt::active().ok();
+                // A desktop whose lock screen keeps failing wants it in front.
+                if let Some(shown) = self.sessions.iter().find(|s| {
+                    s.phase == Phase::Shown && front == Some(s.vt) && s.unlocking.is_none()
+                }) {
+                    eprintln!(
+                        "beize-login: the greeter is prepared; {}'s desktop stays in front",
+                        shown.name
+                    );
+                    return;
+                }
+                eprintln!("beize-login: the greeter is prepared");
+                vt::GREETER
+            } else {
+                let Some(session) = self
+                    .sessions
+                    .iter()
+                    .find(|s| s.uid == uid && s.phase == Phase::Starting)
+                else {
+                    return;
+                };
+                eprintln!("beize-login: {}'s desktop is prepared", session.name);
+                session.vt
             };
-            eprintln!("beize-login: {}'s desktop is prepared", session.name);
-            session.vt
-        };
         if vt::active().is_ok_and(|front| front == vt) {
             return;
         }
@@ -1056,6 +1088,29 @@ impl Supervisor {
         } else {
             self.show_greeter();
         }
+    }
+
+    /// `uid`'s lock screen keeps failing (ADR 0036 §1.5, "Rückweg"): the
+    /// greeter comes to the front, and once the account signs in there with
+    /// its password, its compositor hears that it may unlock and the
+    /// desktop is switched back to, as any session signed in already is
+    /// (`open_session`). Signing in is unlocking: the same password, the same
+    /// PAM and the same limit on guessing.
+    fn lock_broken(&mut self, uid: u32, stream: UnixStream) {
+        let Some(session) = self
+            .sessions
+            .iter_mut()
+            .find(|s| s.uid == uid && s.phase == Phase::Shown)
+        else {
+            // Nothing to unlock: the compositor asks again.
+            return;
+        };
+        eprintln!(
+            "beize-login: {}'s lock screen keeps failing: the greeter unlocks",
+            session.name
+        );
+        session.unlocking = Some(stream);
+        self.show_greeter();
     }
 
     /// Ends `uid`'s desktop session at logind.

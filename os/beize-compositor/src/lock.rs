@@ -21,6 +21,10 @@ use tracing::{info, warn};
 use crate::apps::LockScreen;
 use crate::state::{ClientState, State};
 
+/// How many times in a row the lock screen may end without unlocking
+/// before the greeter unlocks instead (ADR 0036 §1.5).
+const LOCK_FAILURES: u32 = 5;
+
 /// Whether `surface` is the lock screen's.
 pub fn is_locks(surface: &WlSurface) -> bool {
     surface
@@ -109,6 +113,9 @@ impl State {
         }
         self.set_snap_preview(None);
         self.locked = true;
+        self.lock_starts = 0;
+        self.unlock_asked = false;
+        self.lock_period += 1;
         // Of the lock before, on its way out (restarted below).
         self.lock_surface = None;
         self.set_keyboard(None);
@@ -145,6 +152,41 @@ impl State {
         };
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, to, SERIAL_COUNTER.next_serial());
+    }
+
+    /// A lock screen connected. Each one while locked after the first means
+    /// the one before ended without unlocking; after `LOCK_FAILURES` in a
+    /// row the greeter unlocks instead (ADR 0036 §1.5, "Rückweg"), as
+    /// KWin gives up on its locker after repeated crashes – there with a
+    /// note to unlock from a console, here with the greeter's password
+    /// field. The lock screens go on starting meanwhile: one that comes
+    /// back unlocks as well.
+    pub fn lock_screen_connected(&mut self) {
+        if !self.locked {
+            return;
+        }
+        self.lock_starts += 1;
+        let failures = self.lock_starts - 1;
+        if failures < LOCK_FAILURES || self.unlock_asked {
+            return;
+        }
+        warn!("the lock screen failed {failures} times in a row: the greeter unlocks");
+        self.unlock_asked = true;
+        crate::login::ask_greeter_to_unlock(&self.handle, self.lock_period);
+    }
+
+    /// The greeter took this account's password (`ask_greeter_to_unlock`),
+    /// or it could not be asked: the next failure asks again.
+    pub fn greeter_unlocked(&mut self, period: u64, unlocked: bool) {
+        if period != self.lock_period {
+            return;
+        }
+        if unlocked {
+            info!("unlocked by the greeter");
+            self.unlock();
+        } else {
+            self.unlock_asked = false;
+        }
     }
 
     /// Whether a menu from `root` may hold the pointer and the keyboard:

@@ -510,7 +510,7 @@ pub(super) fn desktop_session(paths: &Paths, installed: &Installed) -> Result<()
     machine.remove()
 }
 
-/// What crashes or hangs: the desktop, the greeter, at last the greeter for
+/// What crashes or hangs: the lock screen, the desktop, the greeter, at last the greeter for
 /// good.
 pub(super) fn desktop_crash(paths: &Paths, installed: &Installed) -> Result<()> {
     let mut phases = Phases(Instant::now());
@@ -525,6 +525,8 @@ pub(super) fn desktop_crash(paths: &Paths, installed: &Installed) -> Result<()> 
     phases.done("boot and sign-in");
     reload_keeps_desktop(&shell)?;
     no_warnings(&shell)?;
+    // It warns, rightly: after the check for warnings.
+    lock_breaks(&shell, &qmp)?;
     crash_shows_greeter(&shell)?;
     hang_shows_greeter(&shell, &qmp)?;
     greeter_holds(&shell)?;

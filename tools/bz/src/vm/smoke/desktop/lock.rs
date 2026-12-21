@@ -235,3 +235,50 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     say!("  ok: an app that held the keyboard with a menu lost it to the lock screen");
     Ok(())
 }
+
+/// A lock screen that fails again and again: after five failures in a row
+/// the greeter comes to the front (ADR 0036 §1.5, "Rückweg"); the account's
+/// password there unlocks the session and brings its desktop back. Not
+/// before: the session stays locked until then.
+pub(super) fn lock_breaks(shell: &Shell, qmp: &Path) -> Result<()> {
+    let lines = shell.capture(&format!("echo BEIZE-SINCE-$({JOURNAL_HERE})"))?;
+    let since = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-SINCE-"))
+        .with_context(|| format!("no time to look from: {lines:?}"))?
+        .to_owned();
+    let said = |line: &str, count: usize| said_since(shell, &since, line, count, SCREEN_TIMEOUT);
+    keys(qmp, &["meta_l+l"])?;
+    said("locked", 1)?;
+    for failure in 1..=5 {
+        lock_screen_shows(shell, &since, failure)?;
+        shell.capture("pkill -KILL -u $(id -u) -xf '/usr/lib/beize/beize-login-ui lock'")?;
+        said("the lock screen went without unlocking", failure)?;
+    }
+    said(
+        "the lock screen failed 5 times in a row: the greeter unlocks",
+        1,
+    )?;
+    wait_for_login_status(shell, "the greeter shows")?;
+    ensure!(
+        said("unlocked", 0)? == 0,
+        "the session unlocked before the password was given at the greeter"
+    );
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    said("unlocked by the greeter", 1)?;
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
+    lock_screen_ended(shell)?;
+    let lines = shell.capture(
+        "for i in $(seq 300); do g=$(systemctl is-active beize-greeter.service || true); \
+         [ \"$g\" = inactive ] && break; sleep 0.2; [ $i -lt 300 ]; done; echo BEIZE-GREETER-$g",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-GREETER-inactive"),
+        "the greeter still runs behind the unlocked desktop: {lines:?}"
+    );
+    say!(
+        "  ok: a lock screen that failed five times in a row brought the greeter, whose password \
+         unlocked the session and brought its desktop back"
+    );
+    Ok(())
+}

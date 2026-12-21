@@ -188,7 +188,7 @@ impl Scenario {
                 "The greeter refuses wrong passwords and locks after five; its login starts the desktop, signing out brings it back; the screen goes off"
             }
             DesktopCrash => {
-                "A desktop or greeter that crashes or hangs leads back to the greeter, or to the console's login"
+                "A desktop, greeter or lock screen that crashes or hangs leads back to the greeter, or to the console's login"
             }
             DesktopMenus => {
                 "The shell's menus and dialogs open, act and close as on macOS, polkit's too"

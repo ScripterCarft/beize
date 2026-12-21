@@ -6,13 +6,18 @@
 //! field, not with a background alone; without a screen connected it says
 //! that instead: both are how a start ends well (boot-health).
 
+use std::cell::Cell;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
+use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use smithay::reexports::calloop::{LoopHandle, channel};
 use tracing::{info, warn};
+
+use crate::state::State;
 
 /// beize-login's socket for compositors (`beize_login::SESSION_SOCKET`).
 const SESSION_SOCKET: &str = "/run/beize-login/session";
@@ -89,6 +94,75 @@ pub fn tell_no_screen() {
     if greeter() {
         tell("NoScreen", "no screen is connected");
     }
+}
+
+/// Asks beize-login to unlock this session at the greeter
+/// (`io.beize.Session.LockBroken`, ADR 0036 §1.5): it brings the greeter to
+/// the front and answers once this account's password was given there; the
+/// connection stays open until then. Its answer – or none, beize-login gone
+/// or refusing – reaches the event loop as `greeter_unlocked` for the
+/// locking `period`.
+pub fn ask_greeter_to_unlock(handle: &LoopHandle<'static, State>, period: u64) {
+    let (says, said) = channel::channel::<bool>();
+    let token = Rc::new(Cell::new(None));
+    let own = Rc::clone(&token);
+    let heard = handle.insert_source(said, move |event, _, state| match event {
+        channel::Event::Msg(unlocked) => state.greeter_unlocked(period, unlocked),
+        channel::Event::Closed => {
+            if let Some(token) = own.take() {
+                crate::sources::remove_later(&state.handle, token);
+            }
+        }
+    });
+    match heard {
+        Ok(heard) => token.set(Some(heard)),
+        Err(e) => {
+            warn!("asking the greeter to unlock: {}", e.error);
+            return;
+        }
+    }
+    let spawned = std::thread::Builder::new()
+        .name("unlock".into())
+        .spawn(move || {
+            let unlocked = match greeter_unlocks() {
+                Ok(()) => true,
+                Err(e) => {
+                    warn!("the greeter does not unlock: {e}");
+                    false
+                }
+            };
+            let _ = says.send(unlocked);
+        });
+    if let Err(e) = spawned {
+        warn!("no thread to ask the greeter to unlock: {e}");
+    }
+}
+
+/// `LockBroken`, waiting as long as it takes: a person at the greeter.
+fn greeter_unlocks() -> std::io::Result<()> {
+    let mut stream = UnixStream::connect(SESSION_SOCKET)?;
+    stream.write_all(b"{\"method\":\"io.beize.Session.LockBroken\",\"parameters\":{}}\0")?;
+    let mut reply = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        if std::io::Read::read(&mut stream, &mut byte)? == 0 {
+            return Err(std::io::Error::other("beize-login ended the call"));
+        }
+        if byte[0] == 0 {
+            break;
+        }
+        if reply.len() >= 4096 {
+            return Err(std::io::Error::other("an answer too long"));
+        }
+        reply.push(byte[0]);
+    }
+    let reply = String::from_utf8_lossy(&reply);
+    if reply.contains("\"error\"") {
+        return Err(std::io::Error::other(format!(
+            "beize-login refused: {reply}"
+        )));
+    }
+    Ok(())
 }
 
 /// Calls `method` on beize-login, on a thread of its own: the frame loop

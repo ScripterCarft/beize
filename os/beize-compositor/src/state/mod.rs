@@ -202,6 +202,13 @@ pub struct State {
     /// outlives that by its going.
     pub locked: bool,
     pub lock_surface: Option<WlSurface>,
+    /// The lock screens that connected since it locked, and whether the
+    /// greeter was asked to unlock instead (`lock_screen_connected`), for
+    /// which locking: each counts one up, an answer for an earlier one
+    /// unlocks nothing.
+    pub lock_starts: u32,
+    pub unlock_asked: bool,
+    pub lock_period: u64,
     /// Sleep waits for the lock to show (`State::sleep_may_come`).
     pub sleep_waits: Option<std::os::fd::OwnedFd>,
     /// Back in front after another session (a VT switch): beize-login
@@ -444,6 +451,9 @@ impl State {
             overlay_keyboard: None,
             locked: false,
             lock_surface: None,
+            lock_starts: 0,
+            unlock_asked: false,
+            lock_period: 0,
             sleep_waits: None,
             shown_again: false,
             last_key: None,
@@ -609,6 +619,7 @@ pub fn insert_client(state: &mut State, stream: std::os::unix::net::UnixStream) 
     }
     if lock {
         info!("the lock screen connected");
+        state.lock_screen_connected();
     }
     let data = ClientState {
         shell,
