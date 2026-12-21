@@ -101,6 +101,11 @@ pub struct Parts {
     /// Clients' buffers it read whose writes were still pending: the GPU
     /// waited for the clients' later work first (`frame::implicit_waits`).
     pub pending_writes: usize,
+    /// Pixels the frame changed (its damage), and live glass blurred:
+    /// the GPU's work is per pixel, so its time per megapixel says how fast
+    /// the GPU ran (a clock gone low shows there, not in the quads).
+    pub pixels: usize,
+    pub blurred: usize,
 }
 
 impl Parts {
@@ -165,6 +170,11 @@ struct Run {
     /// Quads and draw calls per frame.
     quads: Vec<f64>,
     draws: Vec<f64>,
+    /// Megapixels changed per frame, blurred in the frames that blurred,
+    /// and the GPU's milliseconds per megapixel changed.
+    changed: Vec<f64>,
+    blurred: Vec<f64>,
+    per_megapixel: Vec<f64>,
     /// Frames that waited for clients' later work (`Parts::pending_writes`).
     waited: u32,
     /// Flip events that repeated the vblank before (`Pacing::event`), and
@@ -258,6 +268,16 @@ impl Pacing {
         }
         run.quads.push(times.parts.quads_drawn as f64);
         run.draws.push(times.parts.draws as f64);
+        let changed = megapixels(times.parts.pixels);
+        run.changed.push(changed);
+        if times.parts.blurred > 0 {
+            run.blurred.push(megapixels(times.parts.blurred));
+        }
+        // Too few pixels say more about the frame's fixed costs than about
+        // the GPU's speed.
+        if let Some(gpu) = gpu.filter(|_| changed >= 0.1) {
+            run.per_megapixel.push(gpu.ms / changed);
+        }
         if times.parts.pending_writes > 0 {
             run.waited += 1;
         }
@@ -368,6 +388,11 @@ impl Pacing {
             sorted(&run.learnt),
         );
         let (quads, draws) = (sorted(&run.quads), sorted(&run.draws));
+        let (changed, blurred, per_megapixel) = (
+            sorted(&run.changed),
+            sorted(&run.blurred),
+            sorted(&run.per_megapixel),
+        );
         let busy = (median(&cpu) + median(&gpu)) / budget * 100.0;
         let parts = run.parts.each_ref().map(|p| sorted(p));
         let parts = Parts::NAMES
@@ -384,8 +409,10 @@ impl Pacing {
              {:.2}, learnt median {:.2}, max {:.2}; drawing (CPU) median {:.2} ms, 99 % \
              {:.2}, max {:.2}; GPU median {:.2} ms, max {:.2}; blur median {:.2} ms, max {:.2}, in {} frames; busy {:.0} % of the {:.2} ms per frame; \
              drawing in parts, median/99 % ms: {parts}; quads median {:.0}, max {:.0}, in \
-             draws median {:.0}, max {:.0}; {} waited for clients' later work; {} flip \
-             events repeated the vblank before",
+             draws median {:.0}, max {:.0}; changed median {:.3} MP, max {:.3}; blurred \
+             median {:.3} MP, max {:.3}; GPU per MP changed median {:.2} ms, max {:.2}, of {} \
+             frames; {} waited for clients' later work; {} flip events repeated the vblank \
+             before",
             run.frames,
             length.as_secs_f64(),
             1000.0 / budget,
@@ -419,6 +446,13 @@ impl Pacing {
             max(&quads),
             median(&draws),
             max(&draws),
+            median(&changed),
+            max(&changed),
+            median(&blurred),
+            max(&blurred),
+            median(&per_megapixel),
+            max(&per_megapixel),
+            per_megapixel.len(),
             run.waited,
             run.repeated,
         ))
@@ -465,14 +499,16 @@ fn late(
     };
     format!(
         "late frame ({who}), ms from its vblank's begin: change {:.2}, planned {:.2}, began \
-         {:.2}, committed {:.2}, ready {:.2}, shown {:.2}; {gpu}; waited for {} client \
-         buffers; {plan}; drawing in parts, ms: {}",
+         {:.2}, committed {:.2}, ready {:.2}, shown {:.2}; {gpu}; changed {:.3} MP, blurred {:.3} MP; \
+         waited for {} client buffers; {plan}; drawing in parts, ms: {}",
         at(times.requested),
         at(times.planned),
         at(times.began),
         at(times.committed),
         at(ready),
         at(shown),
+        megapixels(p.pixels),
+        megapixels(p.blurred),
         p.pending_writes,
         Parts::NAMES
             .iter()
@@ -481,6 +517,10 @@ fn late(
             .collect::<Vec<_>>()
             .join(", "),
     )
+}
+
+fn megapixels(pixels: usize) -> f64 {
+    pixels as f64 / 1_000_000.0
 }
 
 fn ms(d: Duration) -> f64 {
@@ -547,6 +587,45 @@ mod tests {
             Some(gpu),
             None,
             Estimate::default(),
+        );
+    }
+
+    /// The summary says how much the frames changed and blurred, and what a
+    /// megapixel cost the GPU: 2 MP in 0.1 ms is 0.05 ms per MP.
+    #[test]
+    fn the_summary_says_how_many_pixels_and_their_cost() {
+        let mut p = Pacing::new(REFRESH, BLANK);
+        let vblank = REFRESH.as_micros() as u64;
+        for n in 1..=3 {
+            let requested = at(n * vblank - 3000);
+            let times = Times {
+                requested,
+                due: at(n * vblank),
+                planned: requested,
+                began: requested,
+                committed: requested + at(200),
+                lead: Some(at(3000)),
+                aimed: true,
+                parts: Parts {
+                    pixels: 2_000_000,
+                    blurred: if n == 2 { 250_000 } else { 0 },
+                    ..Parts::default()
+                },
+            };
+            let gpu = GpuTime {
+                ms: 0.1,
+                span: None,
+                blur: 0.0,
+            };
+            p.shown(times, at(n * vblank), Some(gpu), None, Estimate::default());
+        }
+        let line = p.summary(&p.run).expect("a summary of 3 frames");
+        assert!(
+            line.contains(
+                "changed median 2.000 MP, max 2.000; blurred median 0.250 MP, max 0.250; GPU \
+                 per MP changed median 0.05 ms, max 0.05, of 3 frames"
+            ),
+            "{line}"
         );
     }
 
@@ -648,6 +727,8 @@ mod tests {
                 quads_drawn: 40,
                 draws: 3,
                 pending_writes: 2,
+                pixels: 120_000,
+                blurred: 30_000,
             },
         };
         let begins = times.due - BLANK;
@@ -668,7 +749,8 @@ mod tests {
             line,
             "late frame (display), ms from its vblank's begin: change -2.54, planned -2.54, \
              began -2.54, committed -2.34, ready -1.14, shown 4.17; on the GPU 0.08 ms, from \
-             -1.34 to -1.26, stalled 1.12; waited for 2 client buffers; planned with a lead \
+             -1.34 to -1.26, stalled 1.12; changed 0.120 MP, blurred 0.030 MP; \
+             waited for 2 client buffers; planned with a lead \
              of 3.00 ms; drawing in parts, \
              ms: scene 0.05, glass 0.02, damage 0.05, quads 0.03, wait 0.01, begin 0.01, \
              record 0.02, sync 0.01, end 0.01, queue 0.02, planes 0.01, commit 0.02"

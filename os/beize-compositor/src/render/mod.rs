@@ -129,6 +129,8 @@ pub struct Spent {
     /// Clients' buffers whose writes were still pending at submission
     /// (`frame::implicit_waits`): the GPU waited for them.
     pub pending_writes: usize,
+    /// Pixels live glass copied and blurred (its regions).
+    pub blurred: usize,
     pub sync: Duration,
     pub queue: Duration,
 }

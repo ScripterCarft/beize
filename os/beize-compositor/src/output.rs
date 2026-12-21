@@ -942,6 +942,14 @@ where
             (result.damage.cloned(), result.sync.export(), result.states)
         };
         let damaged = damage.is_some();
+        // How much of the screen the frame changed: Smithay's tracker gives
+        // its damage as rectangles that do not overlap.
+        parts.pixels = damage.as_ref().map_or(0, |rects| {
+            rects
+                .iter()
+                .map(|r| (r.size.w * r.size.h).max(0) as usize)
+                .sum()
+        });
         let placing: Duration = self.clock.now().into();
         let cursor = match &mut self.cursor {
             Some(plane) => plane.update(cursor)?,
@@ -981,6 +989,7 @@ where
         parts.quads_drawn = spent.quads_drawn;
         parts.draws = spent.draws;
         parts.pending_writes = spent.pending_writes;
+        parts.blurred = spent.blurred;
         parts.planes = placed.saturating_sub(placing);
         parts.damage = placing.saturating_sub(framing).saturating_sub(
             spent.quads

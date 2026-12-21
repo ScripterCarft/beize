@@ -212,6 +212,11 @@ impl VkRenderer {
             );
             self.spent.quads_drawn += frame.quads.len();
             self.spent.draws += draws;
+            self.spent.blurred += frame
+                .inserts
+                .iter()
+                .map(|insert| (insert.region.size.w * insert.region.size.h).max(0) as usize)
+                .sum::<usize>();
             let syncing = Instant::now();
             let pending;
             (waits, pending) = frame::implicit_waits(&d, &self.ext, frame, submission);
