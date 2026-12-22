@@ -590,7 +590,16 @@ impl StuckMachine {
     /// Whether the machine's watchdog restarts it within `grace`, as QEMU
     /// says. QEMU itself cannot end then (`-no-reboot`): it waits for the
     /// disk, too.
-    pub(super) fn watchdog_fires(mut self, grace: Duration) -> Result<bool> {
+    pub(super) fn watchdog_fires(self, grace: Duration) -> Result<bool> {
+        self.says(r#""WATCHDOG""#, grace)
+    }
+
+    /// Whether the machine restarts by itself within `grace`, as QEMU says.
+    pub(super) fn restarts(self, grace: Duration) -> Result<bool> {
+        self.says(r#""guest-reset""#, grace)
+    }
+
+    fn says(mut self, what: &str, grace: Duration) -> Result<bool> {
         let deadline = Instant::now() + grace;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -599,7 +608,7 @@ impl StuckMachine {
             }
             self.0.commands.set_read_timeout(Some(left))?;
             match self.0.reply() {
-                Ok(event) if event.contains(r#""WATCHDOG""#) => return Ok(true),
+                Ok(event) if event.contains(what) => return Ok(true),
                 Ok(_) => {}
                 // Nothing said until the deadline, or QEMU ended.
                 Err(_) => return Ok(false),

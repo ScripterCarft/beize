@@ -1,6 +1,7 @@
-//! Restarts that hang in the kernel (ADR 0020): on the owner's PC one stood
-//! still with a black screen until the power button was held (15.12. and
-//! 19.12.2026), as the driver of the hardware watchdog had stopped it.
+//! Restarts and sleep that hang in the kernel (ADR 0020): on the owner's PC
+//! a restart stood still with a black screen until the power button was held
+//! (15.12. and 19.12.2026), as the driver of the hardware watchdog had
+//! stopped it; on 22.12. it hung on the way to sleep.
 
 use std::fs;
 use std::time::Duration;
@@ -19,13 +20,19 @@ use crate::vm::run::DEBUG_CONSOLE_CREDENTIALS;
 const RESTARTS: &str = "reboot: Restarting system";
 const PANIC: &str = "Kernel panic";
 
-/// Both ways a restart that hangs ends by itself:
+/// The kernel flushes the disk, which never answers, when its device goes to
+/// sleep or is shut down.
+const FLUSHED: &str = "echo 'temporary write back' | tee /sys/class/scsi_disk/*/cache_type";
+
+/// Both ways a restart that hangs ends by itself, and sleep that hangs:
 ///
 /// - A task that waits for good, once `system-shutdown/beize-hang-ends` has
 ///   run: the kernel panics, its log is there at the next start.
 /// - The kernel waits for a disk that never answers, shutting its devices
 ///   down: the chipset's watchdog restarts the computer – it does so only
 ///   with `watchdog.stop_on_reboot=0`.
+/// - The same disk, its device going to sleep (`CONFIG_DPM_WATCHDOG`): the
+///   kernel panics and says which device it was.
 ///
 /// With shorter times than Beize's, or the test would take minutes.
 pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()> {
@@ -81,14 +88,50 @@ pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()
     );
     say!("  ok: a kernel that hangs on the way down panics, restarts and leaves its log");
 
+    // Only the devices sleep (`pm_test`): that is where it hung. One after
+    // the other, the stick first: beside others QEMU itself waited for the
+    // held flush in 5 of 10 runs, the whole machine with it.
+    let lines = shell.capture(&format!(
+        "{FLUSHED}; cd /proc/sys/kernel; echo BEIZE-SLEEP $(cat dpm_watchdog_timeout_secs) \
+         $(cat /sys/class/scsi_disk/*/cache_type); \
+         echo 5 > dpm_watchdog_timeout_secs; echo devices > /sys/power/pm_test; \
+         echo 0 > /sys/power/pm_async"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-SLEEP 120 write back"),
+        "no watchdog over devices going to sleep, or no disk to flush: {lines:?}"
+    );
+    let stuck = console::stick_disk(&machine.qmp())?;
+    shell.begin("echo mem > /sys/power/state");
+    // 5 s, then `panic=10`.
+    let restarted = stuck.restarts(Duration::from_secs(60))?;
+    drop(shell);
+    ensure!(
+        restarted,
+        "a device that hung going to sleep did not restart the computer"
+    );
+
+    let shell = boot()?;
     let lines = shell.capture(
-        "echo 'temporary write back' | tee /sys/class/scsi_disk/*/cache_type; \
+        "grep -rhoE 'sd [0-9:]+: unrecoverable failure' /var/lib/systemd/pstore | \
+         sort -u | sed 's/^/BEIZE-TRACE /'",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l.starts_with("BEIZE-TRACE sd ")),
+        "the next start has no log naming the device that hung: {lines:?}"
+    );
+    say!(
+        "  ok: a device that hangs going to sleep restarts the computer, which then knows which one"
+    );
+
+    let lines = shell.capture(&format!(
+        "{FLUSHED}; \
          busctl set-property org.freedesktop.systemd1 /org/freedesktop/systemd1 \
          org.freedesktop.systemd1.Manager RebootWatchdogUSec t 20000000; \
          echo BEIZE-WATCHDOG $(journalctl -b -k -o cat | grep -c 'iTCO_wdt.*: initialized') \
          $(ls /dev/watchdog0) $(systemctl show -P RebootWatchdogUSec) \
-         $(cat /sys/class/scsi_disk/*/cache_type)",
-    )?;
+         $(cat /sys/class/scsi_disk/*/cache_type)"
+    ))?;
     ensure!(
         lines
             .iter()
