@@ -4,7 +4,7 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs` (ausgewertete in `archiv/`). Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (19.12.2026)
+## Stand (22.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
   2560×1440 @ 240 Hz). `main` ist 0.6, letzter Messbau **0.5.146** (21.12.).
@@ -25,8 +25,9 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes:** der Besitzer entscheidet über die Funde zur Last (unten), dann ein gemeinsamer Messbau
-für alles. Dann Startbild und schneller Start (1.4, 1.5), danach ein zweiter Messbau.
+**Als Nächstes:** Messbau 1 (unten), und der Besitzer entscheidet über die Funde aus der Prüfung von
+ganz Beize („Last und Größe“, unten). Dann Startbild und schneller Start (1.4, 1.5), danach ein zweiter
+Messbau.
 
 0. **Überblick** (Besitzer 20.12., eigener Chat; nach dem Entwurf der Anmeldung): einmal das Ganze
    ansehen statt einzelner Fehler. Nur lesen und messen, nichts umbauen. Ergebnis, zusammen höchstens
@@ -43,29 +44,36 @@ für alles. Dann Startbild und schneller Start (1.4, 1.5), danach ein zweiter Me
      gestaltet, wenn es gebaut wird: Vorbild, Entwurf als Bild, Freigabe, erst dann Code; am Ende
      Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
    - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
-**Last auf GPU und CPU** (Agent 21.12., Bericht `~/scratch/last/bericht.md`; Maßstab des Besitzers: flüssig auch auf
-UHD-Grafik von 2018, ohne sichtbaren Verlust). Kein Effekt ist unverhältnismäßig; teuer ist, wie viel neu gezeichnet wird:
-   - F0: Intel und AMD laufen noch nicht auf der GPU (nur nouveau). Absicht des Besitzers: die übrigen
-     Treiber kommen mit dem Release (#17); bis dahin misst die NVIDIA mit niedrigem Takt die schwache GPU.
-   - F1: Beize UI meldet jedes Bild als ganz geändert (keine `VkPresentRegionsKHR`): Sperre und Greeter
-     zeichnen bei jeder Taste den ganzen Bildschirm, ~2,1 ms im Compositor (gemessen). Vorbild GTK 4.
-   - F2: bewegtes Glas rechnet je Bild neu unscharf (oben, Wackeln); vorher `changed_in` um Deckkraft und
-     Ausschnitt ergänzen. F3: Glas aus verstreuten Teilen wird über das umschließende Rechteck gerechnet
-     (Sperre 3,7-mal zu groß). F4: die Abdunklung als eigene Vollbild-Schicht. F5: kein Direct Scanout.
-   - Gebaut: Fläche in MP im Pacing-Log; Sperre im Leerlauf geprüft; F2 (bewegtes Glas liest den letzten
-     Blur); F3 (Glas getrennt). Offen: F1, F4, dann Ebenen.
-   - **F1a angefangen, lokaler Zweig `f1a-present-regions` (nicht gepusht, nicht auf main):** Beize UI
-     vergleicht die Quads eines Bildes mit dem letzten (`os/beize-ui/src/damage.rs`, Unit-Tests grün)
-     und sagt die Rechtecke mit `VkPresentRegionsKHR`. Das Gate scheitert damit: das Menü-Szenario
-     („menu shown at“ kommt nie) und das Greeter-Szenario. Ursache offen; Verdacht: das 1×1-Rechteck
-     für „nichts geändert“, ein Present mit Regionen, das auf lavapipes WSI scheitert, oder ein Menü,
-     dessen zweites Bild nichts ändert. Als Erstes ein Lauf mit `-v` und das Journal des Menüs lesen.
+**Last auf GPU und CPU** (Bericht 21.12. `~/scratch/last/bericht.md`; Maßstab des Besitzers: flüssig auch auf
+UHD-Grafik von 2018, ohne sichtbaren Verlust). F1 bis F4 sind gebaut, auf Hardware ungemessen (Messbau 1):
+   - Apps melden (`os/beize-ui/src/damage.rs`) und zeichnen nur, was sich geändert hat: zwei Buchstaben an
+     der Sperre 0,009 statt 1,024 MP im Compositor (VM); ein Buchstabe bei 2560×1440 auf lavapipe 6,9 → 2,1 ms.
+     `beize-ui-test --partial` vergleicht im Gate Pixel für Pixel. `BEIZE_LOGIN_UI_LOG=debug` sagt je Bild
+     Fläche, CPU und GPU.
+   - Die Abdunklung (Sperre, Greeter, Leiste) steckt im Quad des Hintergrunds: ganzes Bild auf lavapipe
+     5,4 → 4,1 ms, in Ruhe kein Pixel anders, unterwegs höchstens eine Stufe (bis 4 Pixel um zwei).
+   - Offen: F5, Hardware-Ebenen (kein Direct Scanout). F0: Intel und AMD laufen noch nicht auf der GPU;
+     Absicht des Besitzers: die Treiber kommen mit dem Release (#17), bis dahin misst die NVIDIA mit
+     niedrigem Takt die schwache GPU.
    - **Maßstab (Besitzer 21.12.):** nicht „so gut wie andere“, sondern das physikalische Minimum. Eine
      Animation kostet nur ihre bewegte Fläche (GPU-ms je MP nahe der Bandbreite der Karte; Dialog
      600×400 auf UHD 620 ≈ 0,1 ms); was auf eine Hardware-Ebene passt, kommt dorthin und kostet keine
      GPU (wie der Zeiger; Vorbild Core Animation, ChromeOS). Aussehen bleibt Pixel für Pixel gleich,
      jeder Schritt mit Messung vorher und nachher. Wer Animationen abschalten würde, soll an ihnen
      nichts merken.
+
+**Last und Größe von ganz Beize** (Agent 22.12., Bericht `~/scratch/last/bericht-ganz.md`; am Code
+nachgesehen, nichts gebaut, der Besitzer entscheidet). Das Image: 207 MiB, davon 96 Firmware, 34 lavapipe
+mit LLVM; ohne Verlust gehen nur wenige MiB.
+   - Start: Das initrd wartet beim Beenden von udevd 2,05 s auf USB (`usb_id`, Zeile 20 in
+     `50-udev-default.rules`); Vorschlag: im initrd ohne diese Zeile. Gewinn gerechnet, nicht probiert.
+   - Anmeldung (1,06 s): Eingabegeräte im Hintergrund vergeblich geöffnet (0,17 s, `main.rs`,
+     `udev_assign_seat`); Vulkan zweimal erzeugt (0,08 s, `gpu.rs`, `preparable` und `vulkan`).
+   - Speicher: `systemd-nsresourced` läuft ungenutzt (6 MB); der Hintergrund der anderen Darstellung
+     bleibt im Grafikspeicher (15 MB, bei 4K 33); jedes Programm lädt auch lavapipe mit LLVM.
+   - Lücke: `CONFIG_BT_INTEL_PCIE` ist aus, Intel-Bluetooth über PCIe geht nicht, die Firmware liegt da.
+   - Kleiner oder später: `beize-compositor-check` bei jedem Start (0,22 s neben nouveau), Bilder ohne
+     Änderung (erst zählen), ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
@@ -85,12 +93,8 @@ UHD-Grafik von 2018, ohne sichtbaren Verlust). Kein Effekt ist unverhältnismä�
         kostete 3,05 ms je Bild; dieselbe Arbeit beim zweiten Wackeln 0,22 ms, beim Aufsperren 0,19 ms.
         Nicht die Menge, die GPU war zu der Zeit ~14-mal langsamer (auch der Übergang davor: Unschärfe bis
         3,1 ms). Verdacht: Takt der GPU (GSP regelt ihn, nouveau zeigt ihn nicht). Erst messen, dann sparen
-        (sonst verdeckt das Sparen den Takt). Messbau: Wackeln sofort, nach 5 s, nach 60 s Ruhe und nach dem
-        Aufwachen, je die Zeilen `pacing:` (GPU, blur); hängt es an der Ruhezeit, ist es der Takt.
-        Unabhängig davon (Besitzer 21.12.: flüssig auch auf UHD-Grafik von 2018, ohne sichtbaren Verlust):
-        Glas, das sich nur über stillem Hintergrund verschiebt (Wackeln, Dialoge), rechnet heute je Bild neu
-        unscharf (`LiveGlass::update`, `self.region != Some(region)`). Einmal mit Rand für den Weg rechnen,
-        dann verschoben lesen: gleiches Bild, fast keine Arbeit. Vorher und nachher `blur` im Pacing-Log.
+        (sonst verdeckt das Sparen den Takt). Messbau 1: Wackeln sofort, nach 5 s, nach 60 s Ruhe und nach dem
+        Aufwachen; hängen die ms je MP an der Ruhezeit, ist es der Takt.
       - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung.
