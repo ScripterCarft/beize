@@ -250,20 +250,22 @@ pub fn veil_over(id: &Id, commit: CommitCounter, size: Size<i32, Physical>, alph
 
 /// The `picture` another session left on a screen of `size` pixels, over
 /// all of it at `alpha`: what the desktop fades in from once there is one
-/// (`Gpu::standing`).
+/// (`Gpu::standing`); `near` of its size, about the centre.
 pub fn standing(
     picture: &TextureBuffer<VkTexture>,
     alpha: f32,
+    near: f64,
     size: Size<i32, Physical>,
     scale: Scale<f64>,
 ) -> TextureRenderElement<VkTexture> {
     let whole = (f64::from(size.w), f64::from(size.h));
+    let cut = (1.0 - near) / 2.0;
     TextureRenderElement::from_texture_buffer(
-        Point::from((0.0, 0.0)),
+        Point::from((whole.0 * cut, whole.1 * cut)),
         picture,
         Some(alpha),
         Some(Rectangle::from_size(whole.into())),
-        Some(size.to_f64().to_logical(scale).to_i32_round()),
+        Some(size.to_f64().upscale(near).to_logical(scale).to_i32_round()),
         Kind::Unspecified,
     )
 }

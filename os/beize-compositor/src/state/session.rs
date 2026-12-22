@@ -18,10 +18,10 @@ impl State {
                 let changed = std::mem::take(&mut self.screens_changed);
                 self.look_at_screens(changed || self.opening != Opening::Prepared);
                 match self.opening {
-                    // Switched to once prepared: it fades in now, and
-                    // beize-login hears once its first frame shows.
+                    // Switched to once prepared: once its first frame shows,
+                    // it fades in and beize-login hears (`first_shown`).
                     Opening::Prepared => {
-                        self.opening = Opening::fading(self.clock.now().into());
+                        self.opening = Opening::Taken;
                         self.shown_again = true;
                         self.take_over();
                     }
@@ -29,7 +29,14 @@ impl State {
                     // beize-login that restarted): black until it is, and
                     // `show_desktop` tells.
                     Opening::Waiting { .. } => {}
-                    _ => self.shown_again = true,
+                    // The desktop of someone already signed in, whom the
+                    // greeter let back in.
+                    _ => {
+                        self.shown_again = true;
+                        if !self.locked() {
+                            self.arrive_after_greeter();
+                        }
+                    }
                 }
             }
             None => self.start(true)?,
@@ -71,10 +78,26 @@ impl State {
             }
             Err(e) => info!("fades in from black: {e}"),
         }
+        self.arrive_after_greeter();
+    }
+
+    /// The desktop comes to the front: its panels land, the background
+    /// settles.
+    fn arrive_after_greeter(&mut self) {
         if !crate::login::greeter() {
             let about = crate::animation::centre(self.screen_area(), self.scale());
-            self.animations.arrive(about);
+            self.animations.arrive_after_greeter(about);
         }
+    }
+
+    /// The first frame since the session is in front shows, at `time`: what
+    /// it began with moves from here on, and the greeter may go.
+    fn first_shown(&mut self, time: Option<Duration>) {
+        if self.opening == Opening::Taken {
+            self.opening = Opening::fading(time.unwrap_or_else(|| self.clock.now().into()));
+        }
+        self.animations.first_shown();
+        crate::login::tell_shown();
     }
 
     /// Another session took the screen and the input devices.
@@ -116,9 +139,8 @@ impl State {
                         .as_mut()
                         .and_then(|gpu| gpu.vblank(crtc, metadata.take()));
                     state.presented(time, sequence);
-                    // Back in front: this frame shows, the greeter may go.
                     if std::mem::take(&mut state.shown_again) {
-                        crate::login::tell_shown();
+                        state.first_shown(time);
                     }
                     // `presented` took the frame that showed.
                     state.release_read();

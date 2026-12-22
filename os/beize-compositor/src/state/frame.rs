@@ -325,7 +325,8 @@ impl State {
             elements.push(match &self.standing {
                 // From the picture that stood before this session's.
                 Some(picture) if veil != Veil::None => {
-                    Element::Standing(scene::standing(picture, alpha, screen, scale))
+                    let near = self.animations.standing(shown_at);
+                    Element::Standing(scene::standing(picture, alpha, near, screen, scale))
                 }
                 _ => scene::veil_over(&self.veil_id, self.veil_commit, screen, alpha),
             });

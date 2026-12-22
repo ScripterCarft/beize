@@ -823,6 +823,9 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         dpms(shell)? == "On",
         "the screen is not on after signing in"
     );
+    // Prepared behind the greeter, as every sign-in on a PC with a GPU: in the
+    // middle there, too (until 0.5.148 in the corner).
+    said("the pointer starts at 640, 400", 1, DEADLINE)?;
     // From the greeter's last picture, not from black; the panels land.
     said("animation: desktop arrived", 1, DEADLINE)?;
     // The greeter went before, as the password was right: told only once the

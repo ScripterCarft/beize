@@ -40,6 +40,10 @@ pub enum Opening {
     /// vorbereiten"): nothing is drawn – the screen is another's – until
     /// beize-login switches to it; then it fades in.
     Prepared,
+    /// In front, its first frame not shown yet: what the session before left
+    /// on the screen, as it is. That frame takes a few refreshes longer than
+    /// the next ones; a fade begun before it shows would jump by them.
+    Taken,
     /// The desktop fades in: the black's opacity.
     Fading(Motion),
     Open,
@@ -66,7 +70,7 @@ impl Opening {
 
     /// Ends a fade at once: no screen shows it.
     pub fn finish(&mut self) {
-        if matches!(self, Opening::Fading(_)) {
+        if matches!(self, Opening::Taken | Opening::Fading(_)) {
             *self = Opening::Open;
         }
     }
@@ -76,6 +80,7 @@ impl Opening {
     pub fn veil(&mut self, now: Duration) -> Veil {
         match self {
             Opening::Waiting { .. } | Opening::Prepared => Veil::Black,
+            Opening::Taken => Veil::Fading(1.0),
             Opening::Fading(black) => {
                 let opacity = black.at(now);
                 if black.moving() {
@@ -120,6 +125,10 @@ mod tests {
         opening.finish();
         assert_eq!(opening, Opening::Open);
         // Waiting is not a fade: it stays.
+        let mut opening = Opening::Taken;
+        assert_eq!(opening.veil(ms(9000)), Veil::Fading(1.0));
+        opening.finish();
+        assert_eq!(opening, Opening::Open);
         let mut opening = Opening::Waiting { shell: true };
         opening.finish();
         assert_eq!(opening, Opening::Waiting { shell: true });

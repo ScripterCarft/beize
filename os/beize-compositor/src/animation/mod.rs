@@ -883,6 +883,38 @@ mod tests {
         );
     }
 
+    /// Signing in: the background stays as the greeter left it, however long
+    /// the first frame takes, then settles without a jump, the greeter's
+    /// picture on it.
+    #[test]
+    fn the_background_settles_from_the_first_frame_shown() {
+        let mut animations = Animations::slower(1.0);
+        animations.arrive_after_greeter(Point::from((640.0, 400.0)));
+        let one = Scale::from(1.0);
+        let (near, _) = animations.background(ms(0));
+        for n in [4, 90, 400] {
+            animations.start(ms(n), ms(4), one);
+            assert_eq!(animations.background(ms(n)).0, near, "moved at {n} ms");
+            assert_eq!(animations.standing(ms(n)), 1.0);
+            animations.end(ms(n));
+            assert!(animations.moving());
+        }
+        animations.first_shown();
+        let mut last = near;
+        for n in (404..4000).step_by(4) {
+            animations.start(ms(n), ms(4), one);
+            let (now, _) = animations.background(ms(n));
+            assert!(now <= last && last - now < 0.001, "{last} to {now} at {n}");
+            if animations.moving() && now > 1.0001 {
+                assert!((animations.standing(ms(n)) - now / near).abs() < 1e-9);
+            }
+            last = now;
+            animations.end(ms(n));
+        }
+        assert_eq!(last, 1.0);
+        assert!(!animations.moving());
+    }
+
     #[test]
     fn nothing_shown_ends_all_at_once() {
         let mut animations = Animations::slower(1.0);

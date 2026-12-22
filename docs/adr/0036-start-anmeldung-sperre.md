@@ -311,7 +311,10 @@ Im Benutzermanager des Greeters laufen:
 1. Das Passwort stimmt; `beize-login-auth` sagt das sofort (`opening`), nicht erst, wenn der
    Desktop steht. Der Greeter geht als Ganzes (`beize_shell_v1.cover`, ADR 0032): Der
    Compositor bewegt ihn, `beize-login-ui` zeichnet dafür nichts neu. Stehen bleibt der
-   Hintergrund des Kontos, denselben zeigt gleich der Desktop.
+   Hintergrund des Kontos, denselben zeigt gleich der Desktop. Er bleibt so nah, wie er hinter dem
+   Greeter war: Erst der Desktop lässt ihn zurück, ab seinem ersten gezeigten Bild
+   (`Opening::Taken`). Beim Wechsel bewegt sich also nichts, was stehen bleiben oder springen könnte
+   (Besitzer 22.12.; vorher bewegte ihn der Greeter, und der Desktop kam mitten hinein).
 2. Der Aufseher öffnet die Sitzung auf VT N. Er setzt VT N in den Grafikmodus (`KD_GRAPHICS`),
    schaltet aber noch nicht um: **erst vorbereiten, dann umschalten** (Gutachten Architektur 2,
    Logik A8). Bis dahin bleibt der Greeter lebendig vorn, nicht eingefroren.

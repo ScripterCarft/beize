@@ -1,7 +1,10 @@
 //! Signing in and out as one motion (ADR 0036 §1.4): the greeter's cover
 //! lands on the background and passes the person as it goes; the desktop's
 //! panels land the same way from a little nearer. The background is nearer
-//! while the cover is there and settles behind the desktop. Nothing is
+//! while the cover is there and settles behind the desktop: signing in, the
+//! greeter leaves it near and the desktop settles it, once its first frame
+//! shows. So nothing moves while the screen changes hands (until 22.12. the
+//! greeter settled it: the picture stood still half way, then jumped). Nothing is
 //! drawn anew for it: surfaces scale and fade as a dialog's do (`Pose`),
 //! the background is read from a smaller part of itself.
 
@@ -15,8 +18,6 @@ const PANELS_NEAR: f64 = 0.08;
 const BACKGROUND_NEAR: f64 = 0.06;
 const COMES: Spring = Spring::new(0.7, 0.0);
 const GOES: Spring = Spring::new(0.45, 0.0);
-/// At rest about when the desktop is prepared (1.08 s after the password,
-/// 0.5.145): the greeter's last picture is then the desktop's background.
 const SETTLES: Spring = Spring::new(1.2, 0.0);
 const ARRIVES: Spring = Spring::new(0.6, 0.0);
 
@@ -36,6 +37,10 @@ pub(super) struct Cover {
 pub(super) struct Arrival {
     about: Point<f64, Physical>,
     landed: Motion,
+    /// How near the background still is, which the greeter left near.
+    near: Motion,
+    /// Waits for the session's first frame to show (`first_shown`).
+    held: bool,
     started: bool,
 }
 
@@ -66,18 +71,49 @@ impl Animations {
         self.arrival = Some(Arrival {
             about,
             landed: Motion::new(0.0, UNSEEN),
+            near: Motion::new(0.0, UNSEEN),
+            held: false,
             started: false,
         });
+    }
+
+    /// As `arrive`, after the greeter: the background settles, too, and all
+    /// of it waits for `first_shown`.
+    pub fn arrive_after_greeter(&mut self, about: Point<f64, Physical>) {
+        self.arrive(about);
+        if let Some(arrival) = &mut self.arrival {
+            arrival.near = Motion::new(1.0, UNSEEN);
+            arrival.held = true;
+        }
+    }
+
+    /// The session's first frame in front shows.
+    pub fn first_shown(&mut self) {
+        if let Some(arrival) = &mut self.arrival {
+            arrival.held = false;
+        }
+    }
+
+    /// The size of the greeter's last picture `at`, to lie on the background
+    /// that settles below it.
+    pub fn standing(&mut self, at: Duration) -> f64 {
+        match &mut self.arrival {
+            Some(a) if a.held || a.near.moving() => {
+                (1.0 + BACKGROUND_NEAR * a.near.at(at)) / (1.0 + BACKGROUND_NEAR)
+            }
+            _ => 1.0,
+        }
     }
 
     /// How much larger than itself the background shows `at`, and how far
     /// the cover is there.
     pub fn background(&mut self, at: Duration) -> (f64, f32) {
-        self.cover.as_mut().map_or((1.0, 0.0), |c| {
-            let near = c.near.at(at).max(0.0);
-            let shown = c.shown.at(at).clamp(0.0, 1.0);
-            (1.0 + BACKGROUND_NEAR * near, shown as f32)
-        })
+        let settles = self.arrival.as_mut().map_or(0.0, |a| a.near.at(at));
+        let (near, shown) = self.cover.as_mut().map_or((0.0, 0.0), |c| {
+            (c.near.at(at), c.shown.at(at).clamp(0.0, 1.0))
+        });
+        let near = near.max(settles).max(0.0);
+        (1.0 + BACKGROUND_NEAR * near, shown as f32)
     }
 
     pub(super) fn cover_pose(
@@ -120,11 +156,14 @@ impl Animations {
                 (0.0, goes)
             };
             cover.shown.to(to, spring, from);
-            cover.near.to(to, settles, from);
+            // The desktop settles it, or a cover that comes again finds it.
+            let near = if crate::login::greeter() { 1.0 } else { to };
+            cover.near.to(near, settles, from);
         }
-        if let Some(arrival) = self.arrival.as_mut().filter(|a| !a.started) {
+        if let Some(arrival) = self.arrival.as_mut().filter(|a| !a.started && !a.held) {
             arrival.started = true;
             arrival.landed.to(1.0, arrives, from);
+            arrival.near.to(0.0, settles, from);
         }
     }
 
@@ -139,7 +178,8 @@ impl Animations {
         }
         let landed = self.arrival.as_mut().is_some_and(|a| {
             a.landed.at(at);
-            a.started && !a.landed.moving()
+            a.near.at(at);
+            a.started && !a.landed.moving() && !a.near.moving()
         });
         if landed {
             info!("animation: desktop arrived");
@@ -154,7 +194,9 @@ impl Animations {
             let to = if cover.here { 1.0 } else { 0.0 };
             cover.started = true;
             cover.shown.jump(to);
-            cover.near.jump(to);
+            cover
+                .near
+                .jump(if crate::login::greeter() { 1.0 } else { to });
             cover.say();
         }
         self.arrival = None;
