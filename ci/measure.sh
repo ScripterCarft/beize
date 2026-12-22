@@ -39,9 +39,12 @@ start)
         && fail "measure/desktop-$version exists already"
     if [ ! -d "$mess" ]; then
         # With the build as it is here, or everything would be built from nothing.
-        echo "$mess: a clone of this folder, with its build ($(du -sh build | cut -f 1))"
+        echo "$mess: a clone of this folder, with its build"
         git clone -q "$here" "$mess"
-        cp -r build "$mess/build"
+        mkdir "$mess/build"
+        find build -mindepth 1 -maxdepth 1 ! -name buildroot -exec cp -a -t "$mess/build" {} +
+        # The build's own system belongs to other users and never changes.
+        ln -s "$here/build/buildroot" "$mess/build/buildroot"
         git -C "$mess" config core.hooksPath "$(git config core.hooksPath)"
     fi
     cd "$mess"
