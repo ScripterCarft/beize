@@ -358,14 +358,15 @@ fn retrain(
 }
 
 impl Gpu {
-    /// A new Vulkan device for the one the GPU dropped; the next `scan`
-    /// takes the screen anew.
+    /// A new Vulkan device for the one the GPU dropped; the screen stays on
+    /// (`Output::new_renderer`), the caller draws.
     pub fn recover(&mut self) -> Result<()> {
         let card = self.node.dev_id();
         let devices = devices(|d| draws_on(d, card))?;
         let (renderer, images) = vulkan(&self.drm, self.node, &devices)?;
-        // Its images are the old device's.
-        self.screen = None;
+        if let Some(screen) = &mut self.screen {
+            each!(screen, o => o.new_renderer());
+        }
         self.renderer = renderer;
         if let Some(wake) = &self.wake {
             self.renderer.wait_aside(wake.clone());

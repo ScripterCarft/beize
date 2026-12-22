@@ -190,7 +190,7 @@ impl State {
         if let Some(shown) = self.presenting.take() {
             self.never_shown(shown);
         }
-        self.rescan();
+        self.changed();
         info!("drawing goes on, on a new Vulkan device");
     }
 

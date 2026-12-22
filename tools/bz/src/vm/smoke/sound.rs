@@ -331,7 +331,9 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     say!("  ok: without Bluetooth and Wi-Fi hardware, neither bluetoothd nor iwd runs");
 
     // The GPU drops the compositor's device as the desktop comes up: it
-    // goes on drawing on a new one, as all that follows shows.
+    // goes on drawing on a new one, as all that follows shows, and the
+    // screen stays on: no mode is set, which made a real monitor dark for
+    // seconds (0.5.147).
     shell.capture("systemctl --user set-environment BEIZE_LOSE_DEVICE=30")?;
     sign_in_at_greeter(shell, qmp)?;
     draw_until_lost(shell, qmp)?;
@@ -344,7 +346,19 @@ fn check(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         matches!(&lines[..], [one] if one.contains("the GPU dropped the device")),
         "with a new device one frame should have failed, no more: {lines:?}"
     );
-    say!("  ok: the GPU dropped the compositor's device, and the desktop goes on on a new one");
+    let lines = shell.capture(
+        "journalctl --user -b -u beize-compositor.service -o cat \
+         | sed -n '/the GPU dropped the Vulkan device/,$p' | grep -E '^mode: |^screen ' \
+         | sed 's/^/BEIZE-MODE /' || true",
+    )?;
+    ensure!(
+        lines.is_empty(),
+        "with a new device the screen should have stayed on as it was: {lines:?}"
+    );
+    say!(
+        "  ok: the GPU dropped the compositor's device, and the desktop goes on on a new one, \
+         the screen on all the time"
+    );
     let said = devices_said(shell, &[])?;
     ensure!(
         said == [

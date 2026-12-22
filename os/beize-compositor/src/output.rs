@@ -1301,6 +1301,22 @@ where
         Ok(true)
     }
 
+    /// A new renderer draws from now on: the screen's buffers are imported
+    /// into it anew. The screen itself stays as it is, on and showing its
+    /// last frame until the next, which needs no modeset; taken anew it went
+    /// dark for seconds (0.5.147 on hardware).
+    pub fn new_renderer(&mut self) {
+        self.swapchain.reset_buffers();
+        self.drawing = None;
+        self.planned = None;
+        if let Some(pending) = &mut self.pending {
+            // Its times are the old device's, which no one can ask any more.
+            pending.submission = u64::MAX;
+            pending.learn = false;
+        }
+        self.damage = self.tracker();
+    }
+
     /// Another session took the screen (logind).
     pub fn pause(&mut self) {
         self.pacing.pause();
