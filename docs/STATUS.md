@@ -139,16 +139,18 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
     Schlafen gehen durch dieselbe Funktion (`nouveau_do_suspend`: erst Bild aus, dann Karte), und zwei Neustarts hingen
     schon davor (15. und 19.12., unten); laut Besitzer kam es auch sonst vor. Kein Fix nach `kernel/patches/`, bis das
     geklärt ist, und vorerst nicht schlafen legen.
-  - **Nächster Messbau, der Besitzer dabei:** `CONFIG_DPM_WATCHDOG` (hängt ein Gerät beim Schlafen oder Aufwachen, schreibt
-    er den Stack nach pstore, dann Neustart); `/sys/power/pm_test` = `devices` viele Male (legt nur die Geräte schlafen, wacht
+  - Seit dem 22.12. endet so ein Hänger von selbst und nennt das Gerät (`CONFIG_DPM_WATCHDOG`, 120 s, ADR 0020; Smoke
+    `hanging-restart`).
+  - **Nächster Messbau, der Besitzer dabei:** `/sys/power/pm_test` = `devices` viele Male (legt nur die Geräte schlafen, wacht
     nach 5 s selbst auf), ohne und mit Fix; erst danach ein echter Schlaf. Jeder Schritt vorher auf der Platte.
 - **Vom Besitzer gesehen (0.5.148):**
   - Der Zeiger beginnt im Desktop oben links. Ursache belegt: `input::start` steht nur in `first_screen`; ein im
     Hintergrund vorbereiteter Desktop kommt dort nicht vorbei (im Journal nennt nur der Greeter seinen Platz). Die VM
-    bereitet nie vor, darum war der Test grün. Behoben; der Test dafür fehlt noch (`/dev/udmabuf` in der VM freigeben,
-    dann bereitet auch sie vor).
-  - Beim Anmelden ruckelt das zoomende Hintergrundbild einmal. Belegt mit 0.5.147: erstes Bild vorn 46 ms zu spät,
-    davon `scene` 40,5 ms. Womit die vergehen, ist offen.
+    bereitet nie vor, darum war der Test grün. Behoben; geprüft bei der zweiten Anmeldung
+    (`screen_goes_off`), die auch die VM vorbereitet.
+  - Beim Anmelden fror das zoomende Hintergrundbild kurz ein und sprang. Belegt: Der Greeter ließ es in 1,2 s zurück, der
+    Desktop übernahm schon nach 0,6 bis 0,75 s, stand 110 bis 170 ms und begann ohne Zoom. Behoben (Besitzer 22.12.: Der
+    Zoom darf mit dem Desktop beginnen): Es bleibt nah stehen, bis das erste Bild des Desktops da ist. Am PC ansehen.
   - Beim Abmelde-Dialog vielleicht ein kurzes Flackern oben und unten. Ursache offen.
 - **Messbau 2** misst die Funde aus „Last und Größe von ganz Beize“. Passwort → Desktop mindestens fünfmal je Bau
   am selben Tag, sonst verdeckt die Schwankung den Gewinn.
