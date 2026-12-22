@@ -34,7 +34,7 @@ Seine Hardware (Journal von 0.5.136, ASUS ROG Strix Z790-F Gaming WiFi):
 | HDMI/DP-Ton der RTX 3070 Ti | `10de:228b` | `snd-hda-intel`, HDMI-Codec |
 | Intel-HDA | `8086:7a50` | `snd-hda-intel` |
 | WLAN | Intel AX211, CNVi (`8086:7a70`) | `iwlwifi` (MVM) |
-| Bluetooth | AX211, intern per USB | `btusb` + `btintel` |
+| Bluetooth | AX211, intern per USB (neuere Laptops per PCIe: `btintel_pcie`, nie erprobt) | `btusb` + `btintel` |
 
 Vorbilder: **Fedora, GNOME, KDE und Ubuntu** nutzen PipeWire mit WirePlumber für Ton und
 **BlueZ** für Bluetooth; einen zweiten ernsthaften Weg gibt es unter Linux nicht. Für WLAN
