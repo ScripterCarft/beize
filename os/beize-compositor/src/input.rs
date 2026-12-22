@@ -128,7 +128,7 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
                 return FilterResult::Intercept(switcher_key(sym).map(Action::Switcher));
             }
             // Locked, only the volume and Super+L; the VT keys stay held back.
-            let locked = state.locked;
+            let locked = state.locked();
             match action(
                 modifiers,
                 keysym.modified_sym(),

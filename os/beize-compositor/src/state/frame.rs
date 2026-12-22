@@ -206,7 +206,7 @@ impl State {
         if self.reveal() {
             crate::input::refresh_pointer(self);
         }
-        let locked = self.locked;
+        let locked = self.locked();
         let hide_upper = self.fullscreen_in_front();
         let revealed = self.revealed;
         // Over a fullscreen window, in front or behind, the menu bar lies on

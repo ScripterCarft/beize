@@ -447,7 +447,10 @@ Besitzers), mit den Worten des Beize-Menüs: Anders als am Greeter enden hier di
   Benutzer ohne Sandbox startet, könnte sich in diese cgroup setzen (wie bei der Shell, `trust.rs`);
   Apps in einer Sandbox können es nicht. Fremde Sperrprogramme gibt es bei Beize nicht.
 - **Stirbt sie, bleibt gesperrt.** systemd startet sie neu, mit wachsender Pause (0,1 bis 4 s), ohne aufzugeben.
-  Nach dem Entsperren schließt der Compositor ihre Fläche, und sie endet.
+  Nach dem Entsperren beendet der Compositor ihre Unit, sobald ihr Bild vorbei ist.
+- **Was entschieden wird, steht für sich** (`lock/logic.rs`, 22.12., wie in §1.2): welches Programm gerade die Sperre ist,
+  welche Fläche die Tastatur hat, wessen Wort entsperrt. Eine Sperre von davor, die noch lebt, ist keine mehr;
+  Aufträge an systemd gehen der Reihe nach hinaus. Ein Test geht jede Reihenfolge durch.
 - **Rückweg nach fünf Abstürzen in Folge:** Jede Sperre, die sich nach der ersten verbindet, solange gesperrt
   ist, heißt: Die vorige endete ohne Entsperren. Nach fünf fragt der Compositor `beize-login`
   (`io.beize.Session.LockBroken`, nur der Compositor des Kontos) und hält die Verbindung offen. Der Greeter

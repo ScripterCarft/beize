@@ -11,7 +11,7 @@ impl State {
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let panels = |layers: &[Layer]| {
             self.output.as_ref().and_then(|output| {
-                crate::layers::surface_under(output, layers, at, |_, _| !self.locked)
+                crate::layers::surface_under(output, layers, at, |_, _| !self.locked())
             })
         };
         self.panel_surface_under(at)
@@ -26,7 +26,7 @@ impl State {
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let output = self.output.as_ref()?;
         crate::layers::surface_under(output, &[Layer::Overlay, Layer::Top], at, |panel, place| {
-            crate::lock::is_locks(panel.wl_surface()) == self.locked
+            crate::lock::is_locks(panel.wl_surface()) == self.locked()
                 && (panel.layer() == Layer::Overlay || self.panel_shown(place))
         })
     }

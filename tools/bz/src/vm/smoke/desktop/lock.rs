@@ -253,7 +253,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     );
 
     // One that starts while not locked, as after a crash on its way out,
-    // does not stay over the desktop.
+    // is stopped as it connects, before it shows.
     lock_screen_ended(shell)?;
     shell.capture("systemctl --user start beize-lock.service || true")?;
     said("a lock screen came while not locked: stopped", 1)?;
@@ -288,7 +288,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     held_says("asked")?;
     keys(qmp, &["meta_l+l"])?;
     said("locked", 5)?;
-    lock_screen_shows(shell, &since, 8)?;
+    lock_screen_shows(shell, &since, 7)?;
     button(qmp, size, middle, false)?;
     let before = held("key")?;
     keys(qmp, &["b", "esc"])?;

@@ -4,26 +4,36 @@
 //! was right. That is a cover of the program in `beize-lock.service`, known
 //! by its unit as the shell is (`trust`): what draws the greeter draws it.
 //! Gone without unlocking, it is started again and the session stays
-//! locked.
+//! locked. What is decided is in `logic`, what it does to the screen here.
 //!
 //! Everything that gives out the keyboard goes through `set_keyboard`;
 //! what lies under the pointer is asked in `surface_under`, `window_under`
 //! and `edge_under`, which know no window while locked.
 
-use beize_systemd::login::Lock;
+use beize_systemd::login::Lock as Word;
 use smithay::reexports::calloop::{LoopHandle, channel};
 use smithay::reexports::wayland_server::Resource;
+use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::SERIAL_COUNTER;
 use smithay::wayland::shell::xdg::PopupSurface;
 use tracing::{info, warn};
 
-use crate::apps::LockScreen;
+pub use self::logic::Do;
 use crate::state::{ClientState, State};
 
 /// How many times in a row the lock screen may end without unlocking
 /// before the greeter unlocks instead (ADR 0036 §1.5).
 const LOCK_FAILURES: u32 = 5;
+
+mod logic;
+
+pub type Lock = logic::Lock<WlSurface, ClientId>;
+
+/// Not locked.
+pub fn unlocked() -> Lock {
+    Lock::new(LOCK_FAILURES)
+}
 
 /// Whether `surface` is the lock screen's.
 pub fn is_locks(surface: &WlSurface) -> bool {
@@ -46,7 +56,7 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
     let heard = handle.insert_source(said, |event, _, state| {
         if let channel::Event::Msg(word) = event {
             state.lock();
-            if let Lock::BeforeSleep(held) = word {
+            if let Word::BeforeSleep(held) = word {
                 state.sleep_waits = Some(held);
                 // At once if nothing is to be drawn.
                 state.sleep_may_come();
@@ -89,10 +99,9 @@ impl State {
         if crate::login::greeter() {
             return;
         }
-        if self.locked {
-            if self.lock_surface.is_none() {
-                crate::apps::lock_screen(LockScreen::Start);
-            }
+        if self.locked() {
+            let what = self.lock.lock();
+            self.lock_does(what);
             return;
         }
         info!("locked");
@@ -112,26 +121,39 @@ impl State {
             keyboard.unset_grab(self);
         }
         self.set_snap_preview(None);
-        self.locked = true;
-        self.lock_starts = 0;
-        self.unlock_asked = false;
-        self.lock_period += 1;
-        // Of the lock before, on its way out (restarted below).
-        self.lock_surface = None;
-        self.lock_dialog = None;
+        let what = self.lock.lock();
+        self.lock_does(what);
         self.set_keyboard(None);
         crate::input::refresh_pointer(self);
-        crate::apps::lock_screen(LockScreen::Anew);
         self.changed();
     }
 
-    /// The lock screen says the password was right: the desktop is back,
-    /// its panels land.
-    pub fn unlock(&mut self) {
-        if !std::mem::take(&mut self.locked) {
-            return;
+    pub fn locked(&self) -> bool {
+        self.lock.locked()
+    }
+
+    /// Does what the lock decided.
+    fn lock_does(&self, what: Option<Do>) {
+        match what {
+            Some(Do::AskGreeter(period)) => {
+                warn!("the lock screen failed {LOCK_FAILURES} times in a row: the greeter unlocks");
+                crate::login::ask_greeter_to_unlock(&self.handle, period);
+            }
+            Some(job) => crate::apps::lock_screen(job),
+            None => {}
         }
-        info!("unlocked");
+    }
+
+    /// `client`, a lock screen, says the password was right.
+    pub fn unlock(&mut self, client: &ClientId) {
+        if self.lock.unlock(client) {
+            info!("unlocked");
+            self.desktop_back();
+        }
+    }
+
+    /// Unlocked: the desktop is back, its panels land.
+    fn desktop_back(&mut self) {
         let back = self.overlay_keyboard.clone().or_else(|| {
             self.active_window()
                 .and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()))
@@ -146,10 +168,8 @@ impl State {
     /// The keyboard goes to `surface` – locked, to the lock screen, whatever
     /// was asked: to its dialog while one is open, else to its cover.
     pub fn set_keyboard(&mut self, surface: Option<WlSurface>) {
-        let to = if self.locked {
-            self.lock_dialog
-                .clone()
-                .or_else(|| self.lock_surface.clone())
+        let to = if self.locked() {
+            self.lock.keyboard().cloned()
         } else {
             surface
         };
@@ -157,55 +177,40 @@ impl State {
         keyboard.set_focus(self, to, SERIAL_COUNTER.next_serial());
     }
 
-    /// The lock screen's `surface` takes the keyboard: its first is its
-    /// cover, any other lies over that, its dialog (Shut Down… asks first).
+    /// The lock screen's `surface` asks for the keyboard.
     pub fn lock_screen_takes_keyboard(&mut self, surface: &WlSurface) {
-        match &self.lock_surface {
-            None => self.lock_surface = Some(surface.clone()),
-            Some(cover) if cover == surface => {}
-            Some(_) => self.lock_dialog = Some(surface.clone()),
+        if let Some(client) = surface.client() {
+            self.lock.takes_keyboard(&client.id(), surface.clone());
         }
     }
 
-    /// A lock screen connected. Each one while locked after the first means
-    /// the one before ended without unlocking; after `LOCK_FAILURES` in a
-    /// row the greeter unlocks instead (ADR 0036 §1.5, "Rückweg"), as
-    /// KWin gives up on its locker after repeated crashes – there with a
-    /// note to unlock from a console, here with the greeter's password
-    /// field. The lock screens go on starting meanwhile: one that comes
-    /// back unlocks as well.
-    pub fn lock_screen_connected(&mut self) {
-        if !self.locked {
-            return;
+    /// A lock screen connected. After `LOCK_FAILURES` that ended in a row
+    /// without unlocking, the greeter unlocks instead (ADR 0036 §1.5,
+    /// "Rückweg"), as KWin gives up on its locker after repeated crashes –
+    /// there with a note to unlock from a console, here with the greeter's
+    /// password field. The lock screens go on starting meanwhile: one that
+    /// comes back unlocks as well.
+    pub fn lock_screen_connected(&mut self, client: ClientId) {
+        let what = self.lock.connected(client);
+        if what == Some(Do::Stop) {
+            info!("a lock screen came while not locked: stopped");
         }
-        self.lock_starts += 1;
-        let failures = self.lock_starts - 1;
-        if failures < LOCK_FAILURES || self.unlock_asked {
-            return;
-        }
-        warn!("the lock screen failed {failures} times in a row: the greeter unlocks");
-        self.unlock_asked = true;
-        crate::login::ask_greeter_to_unlock(&self.handle, self.lock_period);
+        self.lock_does(what);
     }
 
     /// The greeter took this account's password (`ask_greeter_to_unlock`),
-    /// or it could not be asked: the next failure asks again.
+    /// or it could not be asked.
     pub fn greeter_unlocked(&mut self, period: u64, unlocked: bool) {
-        if period != self.lock_period {
-            return;
-        }
-        if unlocked {
+        if self.lock.greeter_said(period, unlocked) {
             info!("unlocked by the greeter");
-            self.unlock();
-        } else {
-            self.unlock_asked = false;
+            self.desktop_back();
         }
     }
 
     /// Whether a menu from `root` may hold the pointer and the keyboard:
     /// locked, the lock screen's alone. One that may not is dismissed.
     pub fn may_grab(&self, root: &WlSurface, menu: &PopupSurface) -> bool {
-        let may = !self.locked || is_locks(root);
+        let may = !self.locked() || is_locks(root);
         if !may {
             menu.send_popup_done();
         }
@@ -216,38 +221,26 @@ impl State {
     /// locked, systemd starts it again (its unit's Restart=). After its
     /// dialog the cover has the keyboard back.
     pub fn lock_surface_gone(&mut self, surface: &WlSurface) -> bool {
-        if self.lock_dialog.take_if(|s| s == surface).is_some() {
-            self.set_keyboard(None);
-        }
-        let was = self.lock_surface.take_if(|s| s == surface).is_some();
-        if was && self.locked {
-            info!("the lock screen went without unlocking");
+        let before = self.lock.keyboard().cloned();
+        let was = self.lock.gone(surface);
+        if self.locked() {
+            if was {
+                info!("the lock screen went without unlocking");
+            }
+            if self.lock.keyboard() != before.as_ref() {
+                self.set_keyboard(None);
+            }
         }
         was
     }
 
-    /// A lock screen came to a session that is not locked – crashed as it
-    /// left, systemd started it again –: it goes, or it would lie over the
-    /// desktop.
-    pub fn lock_screen_unasked(&mut self) {
-        info!("a lock screen came while not locked: stopped");
-        crate::apps::lock_screen(LockScreen::Stop);
-    }
-
-    /// Unlocked and passed by, the lock screen may end: it hears that its
-    /// surface is closed.
+    /// Unlocked and passed by, the lock screen ends – also one that systemd
+    /// is starting again: it would lie over the desktop.
     pub fn lock_screen_leaves(&mut self) {
-        if self.locked || self.lock_surface.is_none() || self.animations.cover_moves() {
+        if self.locked() || self.animations.cover_moves() {
             return;
         }
-        let (Some(surface), Some(output)) = (self.lock_surface.take(), &self.output) else {
-            return;
-        };
-        let map = smithay::desktop::layer_map_for_output(output);
-        if let Some(layer) =
-            map.layer_for_surface(&surface, smithay::desktop::WindowSurfaceType::TOPLEVEL)
-        {
-            layer.layer_surface().send_close();
-        }
+        let what = self.lock.passed();
+        self.lock_does(what);
     }
 }

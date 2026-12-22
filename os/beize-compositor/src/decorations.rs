@@ -139,7 +139,7 @@ pub enum Hit {
 impl State {
     /// The topmost window under `at`, and whether its content or its bar.
     pub fn window_under(&self, at: Point<f64, Logical>) -> Option<(Window, Hit)> {
-        if self.locked {
+        if self.locked() {
             return None;
         }
         self.space

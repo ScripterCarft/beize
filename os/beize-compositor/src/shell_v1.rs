@@ -525,7 +525,7 @@ impl Dispatch<BeizeShellV1, ()> for State {
             // The lock screen's word alone.
             beize_shell_v1::Request::Unlock => {
                 if client.get_data::<ClientState>().is_some_and(|c| c.lock) {
-                    state.unlock();
+                    state.unlock(&client.id());
                 }
             }
             // The shell's panels, not the lock screen.

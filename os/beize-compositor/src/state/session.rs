@@ -379,7 +379,7 @@ impl State {
     /// change: their glass stays as it was.
     pub fn keep_panels(&mut self) {
         // Locked, the last frame showed none of its panels.
-        if self.locked || self.kept.is_some() || self.panels_last.is_empty() {
+        if self.locked() || self.kept.is_some() || self.panels_last.is_empty() {
             return;
         }
         let area = self.window_area();
