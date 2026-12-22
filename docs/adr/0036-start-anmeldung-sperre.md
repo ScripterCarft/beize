@@ -141,6 +141,15 @@ Zugriff auf `/dev/tty*` und die DRM-Karten) kann:
 - VTs vorbereiten und umschalten,
 - Sitzungen bei logind beobachten.
 
+Er hat immer genau ein Ziel: den Greeter oder den Desktop eines Kontos. Nach allem, was er hört,
+arbeitet er darauf hin (`logic.rs`, `settle`): starten, was gebraucht wird, umschalten, sobald es
+bereit ist, beenden, was dahinter liegt, sobald es zu sehen ist. Eine Meldung ändert nur, was er weiß;
+sie bringt nie selbst etwas nach vorn, denn bis sie ankommt, kann das Nächste schon geschehen sein.
+Die Entscheidungen berühren den Rechner nicht selbst (`computer.rs` tut es). Darum geht ein Test jede
+Reihenfolge durch, in der sich zwei Leute an- und abmelden und Desktops, Greeter und der Aufseher
+selbst abstürzen, bis zu drei Dinge auf einmal: Nie bleibt ein toter Bildschirm, nie wartet eine
+Anmeldung für immer.
+
 Jede Sitzung ist bei ihm in einem von drei Zuständen: sie startet, sie ist zu sehen, oder sie endet
 (Abmelden). Ein Neustart oder Halt des Aufsehers verliert davon nichts, die Sitzungen laufen weiter:
 Er findet sie an ihren Units, wo jede war an einer Marke in `/run/beize-login/sessions`
