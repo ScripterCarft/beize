@@ -118,6 +118,7 @@ impl State {
         self.lock_period += 1;
         // Of the lock before, on its way out (restarted below).
         self.lock_surface = None;
+        self.lock_dialog = None;
         self.set_keyboard(None);
         crate::input::refresh_pointer(self);
         crate::apps::lock_screen(LockScreen::Anew);
@@ -142,19 +143,28 @@ impl State {
         self.changed();
     }
 
-    /// The keyboard goes to `surface` – locked, to the lock screen: to one
-    /// of its own surfaces that asked (its confirmation to restart), else
-    /// to its screen, whatever was asked.
+    /// The keyboard goes to `surface` – locked, to the lock screen, whatever
+    /// was asked: to its dialog while one is open, else to its cover.
     pub fn set_keyboard(&mut self, surface: Option<WlSurface>) {
         let to = if self.locked {
-            surface
-                .filter(is_locks)
+            self.lock_dialog
+                .clone()
                 .or_else(|| self.lock_surface.clone())
         } else {
             surface
         };
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, to, SERIAL_COUNTER.next_serial());
+    }
+
+    /// The lock screen's `surface` takes the keyboard: its first is its
+    /// cover, any other lies over that, its dialog (Shut Down… asks first).
+    pub fn lock_screen_takes_keyboard(&mut self, surface: &WlSurface) {
+        match &self.lock_surface {
+            None => self.lock_surface = Some(surface.clone()),
+            Some(cover) if cover == surface => {}
+            Some(_) => self.lock_dialog = Some(surface.clone()),
+        }
     }
 
     /// A lock screen connected. Each one while locked after the first means
@@ -202,9 +212,13 @@ impl State {
         may
     }
 
-    /// `surface` is gone; whether it was the lock screen's. Still locked,
-    /// systemd starts it again (its unit's Restart=).
+    /// `surface` is gone; whether it was the lock screen's cover. Still
+    /// locked, systemd starts it again (its unit's Restart=). After its
+    /// dialog the cover has the keyboard back.
     pub fn lock_surface_gone(&mut self, surface: &WlSurface) -> bool {
+        if self.lock_dialog.take_if(|s| s == surface).is_some() {
+            self.set_keyboard(None);
+        }
         let was = self.lock_surface.take_if(|s| s == surface).is_some();
         if was && self.locked {
             info!("the lock screen went without unlocking");

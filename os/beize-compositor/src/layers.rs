@@ -123,7 +123,7 @@ pub fn committed(state: &mut State, surface: &WlSurface) {
     let Some(output) = state.output.clone() else {
         return;
     };
-    let zone_changed = {
+    let (zone_changed, new) = {
         let mut map = layer_map_for_output(&output);
         if map
             .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
@@ -151,10 +151,13 @@ pub fn committed(state: &mut State, surface: &WlSurface) {
         {
             layer.layer_surface().send_configure();
         }
-        map.non_exclusive_zone() != before
+        (map.non_exclusive_zone() != before, !initial_sent)
     };
     if zone_changed {
         state.arrange_windows();
+    }
+    if new && takes_keyboard(&output, surface) {
+        state.give_overlay_keyboard(surface.clone());
     }
     panel_shown(&output, surface);
     overlay_opened(state, &output, surface);
@@ -230,19 +233,23 @@ fn panel_shown(output: &Output, surface: &WlSurface) {
 /// Marks an overlay that showed, so its first showing counts once.
 struct Opened;
 
-/// An overlay's first showing: one that takes the keyboard has it, and the
-/// pointer is over it now, so a click goes to it and not to what it hides.
+/// Whether `surface` is an overlay that takes the keyboard. It has it as
+/// soon as its client asked for it, before its first picture: a key right
+/// after the click that opened a dialog is meant for the dialog, not for
+/// what lies behind it (22.12.: Escape after the lock screen's "Shut Down…"
+/// was lost). As macOS, where such a key waits for the new key window.
+fn takes_keyboard(output: &Output, surface: &WlSurface) -> bool {
+    layer_map_for_output(output)
+        .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+        .is_some_and(|l| l.layer() == Layer::Overlay && l.can_receive_keyboard_focus())
+}
+
+/// An overlay's first showing: the pointer is over it now, so a click goes
+/// to it and not to what it hides.
 fn overlay_opened(state: &mut State, output: &Output, surface: &WlSurface) {
-    let (overlay, takes) = {
-        let map = layer_map_for_output(output);
-        match map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL) {
-            Some(layer) => (
-                layer.layer() == Layer::Overlay,
-                layer.can_receive_keyboard_focus(),
-            ),
-            None => (false, false),
-        }
-    };
+    let overlay = layer_map_for_output(output)
+        .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+        .is_some_and(|l| l.layer() == Layer::Overlay);
     let shows = with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false);
     if !overlay || !shows {
         return;
@@ -261,8 +268,6 @@ fn overlay_opened(state: &mut State, output: &Output, surface: &WlSurface) {
         }
         if crate::lock::is_locks(surface) && !state.locked {
             state.lock_screen_unasked();
-        } else if takes {
-            state.give_overlay_keyboard(surface.clone());
         }
         crate::input::refresh_pointer(state);
     }
@@ -291,7 +296,7 @@ impl State {
         if !crate::lock::is_locks(&surface) {
             self.overlay_keyboard = Some(surface.clone());
         } else if self.locked {
-            self.lock_surface = Some(surface.clone());
+            self.lock_screen_takes_keyboard(&surface);
         } else {
             // On its way out.
             return;

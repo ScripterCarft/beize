@@ -373,7 +373,11 @@ pub(super) fn lock_breaks(shell: &Shell, qmp: &Path) -> Result<()> {
 }
 
 /// Locked, the power button's Shut Down… asks first: Escape keeps the
-/// session locked and the machine on; asked again, Return powers it off.
+/// session locked and the machine on, and the password typed right after it,
+/// without a click, unlocks (until 22.12. the compositor took the dialog for
+/// the lock screen: gone with it, no key reached anything). Locked and asked
+/// again, Return powers it off. Both keys come as soon as the dialog is asked
+/// for, before its first picture.
 /// The button lies 40 from the right and the bottom (`look::power`), its
 /// menu above it, which says where its rows are – as at the greeter.
 pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Result<()> {
@@ -402,12 +406,13 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
     keys(qmp, &["meta_l+l"])?;
     said("locked", 1)?;
     lock_screen_shows(&shell, &since, 1)?;
-    let shut_down = || -> Result<(i32, i32)> {
+    // The menu's place, the `count`th time it opens.
+    let shut_down = |count: usize| -> Result<(i32, i32)> {
         click(qmp, (w, h), (right - 40, bottom - 40), 1)?;
         let lines = shell.capture(&format!(
             "said() {{ journalctl --user -q -o cat -t beize-login-ui --after-cursor='{since}' \
              | grep -o 'menu rows: Restart… .*'; }}; \
-             for i in $(seq 150); do said > /dev/null && break; sleep 0.2; \
+             for i in $(seq 150); do [ $(said | wc -l) -ge {count} ] && break; sleep 0.2; \
              [ $i -lt 150 ]; done; said | tail -n 1"
         ))?;
         // "menu rows: Restart… 50,21 | Shut Down… 50,51": the second row as
@@ -425,7 +430,7 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
             .with_context(|| format!("locked, the power button opened no menu: {lines:?}"))?;
         Ok((right - 60, bottom - 60 - inset))
     };
-    let at = shut_down()?;
+    let at = shut_down(1)?;
     click(qmp, (w, h), at, 1)?;
     lock_said("lock: asks: ShutDown", 1)?;
     keys(qmp, &["esc"])?;
@@ -434,7 +439,16 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
         said("unlocked", 0)? == 0,
         "cancelling Shut Down… unlocked the session"
     );
-    let at = shut_down()?;
+    ensure!(
+        said("the lock screen went without unlocking", 0)? == 0,
+        "the lock screen's dialog closed, and the compositor took it for the lock screen"
+    );
+    unlock(&shell, qmp, &since, 1)?;
+    lock_screen_ended(&shell)?;
+    keys(qmp, &["meta_l+l"])?;
+    said("locked", 2)?;
+    lock_screen_shows(&shell, &since, 2)?;
+    let at = shut_down(2)?;
     click(qmp, (w, h), at, 1)?;
     lock_said("lock: asks: ShutDown", 2)?;
     let off = shell.off_after(|| keys(qmp, &["ret"]), POWER_OFF_TIMEOUT)?;
@@ -444,8 +458,8 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
         POWER_OFF_TIMEOUT.as_secs()
     );
     say!(
-        "  ok: locked, Shut Down… asked first: Escape kept the session locked, Return powered \
-         the machine off"
+        "  ok: locked, Shut Down… asked first: Escape kept the session locked, the password \
+         after it unlocked without a click, and locked again, Return powered the machine off"
     );
     Ok(())
 }

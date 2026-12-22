@@ -203,10 +203,11 @@ pub struct State {
     pub switcher: Option<crate::switcher::Switcher>,
     /// The overlay with the keyboard (`layers`).
     pub overlay_keyboard: Option<WlSurface>,
-    /// The session is locked (`lock`), and the lock screen's surface, which
-    /// outlives that by its going.
+    /// The session is locked (`lock`), and the lock screen's cover, which
+    /// outlives that by its going, with the dialog open over it.
     pub locked: bool,
     pub lock_surface: Option<WlSurface>,
+    pub lock_dialog: Option<WlSurface>,
     /// The lock screens that connected since it locked, and whether the
     /// greeter was asked to unlock instead (`lock_screen_connected`), for
     /// which locking: each counts one up, an answer for an earlier one
@@ -456,6 +457,7 @@ impl State {
             overlay_keyboard: None,
             locked: false,
             lock_surface: None,
+            lock_dialog: None,
             lock_starts: 0,
             unlock_asked: false,
             lock_period: 0,
