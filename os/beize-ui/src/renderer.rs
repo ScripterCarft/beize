@@ -65,6 +65,16 @@ pub(crate) struct Kept<'a> {
     pub image: usize,
 }
 
+/// A scene's quads, their glyphs and images placed in the atlases
+/// (`Renderer::place`).
+pub(crate) struct Placed<'a> {
+    pub quads: Vec<Quad>,
+    blend: &'a [bool],
+    /// The atlases'.
+    pub generation: u64,
+    took: std::time::Duration,
+}
+
 /// Where a translucent window's scene is drawn first: premultiplied linear
 /// light at 16 bits, so a faint edge keeps its steps.
 pub(crate) const VIA_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
@@ -259,22 +269,9 @@ impl Renderer {
         }
     }
 
-    /// Draws `scene` into `target` (`window`'s frame after `next`), after
-    /// `wait` at the colour output, signalling `signal` when done: whole,
-    /// or with `kept` what its image lacks. Returns the submission and what
-    /// changed against the last frame (none: all). After an error the
-    /// history is no longer true: the window starts over with new images.
-    pub(crate) fn draw(
-        &mut self,
-        window: Option<WindowId>,
-        scene: &Scene,
-        target: &Target,
-        kept: Option<Kept<'_>>,
-        wait: Option<vk::Semaphore>,
-        signal: Option<vk::Semaphore>,
-    ) -> Result<(u64, Option<Vec<Area>>)> {
-        let i = self.frame(window)?;
-        self.next(window)?;
+    /// `scene` as quads for a target of `scale`, to `draw` or, when the
+    /// window shows these already (`History::shows`), not.
+    pub(crate) fn place<'a>(&mut self, scene: &'a Scene, scale: f32) -> Result<Placed<'a>> {
         let began = std::time::Instant::now();
         let atlases = Atlases {
             coverage: if scene.has_glyphs() {
@@ -288,16 +285,39 @@ impl Renderer {
                 None
             },
         };
-        let scene_quads = scene
-            .quads(&mut self.glyphs, atlases, target.scale)
+        let quads = scene
+            .quads(&mut self.glyphs, atlases, scale)
             .context("the scene's glyphs and images do not fit into the atlases")?;
+        Ok(Placed {
+            quads,
+            blend: scene.blend(),
+            generation: self.glyphs.generation(),
+            took: began.elapsed(),
+        })
+    }
+
+    /// Draws `scene` into `target` (`window`'s frame after `next`), after
+    /// `wait` at the colour output, signalling `signal` when done: whole,
+    /// or with `kept` what its image lacks. Returns the submission and what
+    /// changed against the last frame (none: all). After an error the
+    /// history is no longer true: the window starts over with new images.
+    pub(crate) fn draw(
+        &mut self,
+        window: Option<WindowId>,
+        scene: &Placed<'_>,
+        target: &Target,
+        kept: Option<Kept<'_>>,
+        wait: Option<vk::Semaphore>,
+        signal: Option<vk::Semaphore>,
+    ) -> Result<(u64, Option<Vec<Area>>)> {
+        let i = self.frame(window)?;
+        self.next(window)?;
+        let began = std::time::Instant::now();
+        let scene_quads = &scene.quads;
         let frame = match kept {
-            Some(kept) => kept.history.next(
-                &scene_quads,
-                self.glyphs.generation(),
-                kept.image,
-                target.size,
-            ),
+            Some(kept) => kept
+                .history
+                .next(scene_quads, scene.generation, kept.image, target.size),
             None => Frame::WHOLE,
         };
         // The scene goes into `via`, which every frame draws: it lacks only
@@ -307,9 +327,9 @@ impl Renderer {
             Some(_) => &frame.changed,
             None => &frame.stale,
         };
-        let (drawn, cuts) = damage::cuts(&scene_quads, into.as_deref(), target.size);
+        let (drawn, cuts) = damage::cuts(scene_quads, into.as_deref(), target.size);
         let mut quads: Vec<Quad> = drawn.iter().map(|&i| scene_quads[i]).collect();
-        let mut blend: Vec<bool> = drawn.iter().map(|&i| scene.blend()[i]).collect();
+        let mut blend: Vec<bool> = drawn.iter().map(|&i| scene.blend[i]).collect();
         let (mut via_cuts, mut target_cuts) = (Vec::new(), cuts);
         if let Some(via) = target.via {
             let (w, h) = (target.size.0 as f32, target.size.1 as f32);
@@ -467,7 +487,7 @@ impl Renderer {
             coverage.len() + colour.len(),
             pixels(&target_cuts) as f64 / 1e6,
             f64::from(target.size.0) * f64::from(target.size.1) / 1e6,
-            began.elapsed().as_secs_f64() * 1000.0,
+            (scene.took + began.elapsed()).as_secs_f64() * 1000.0,
         );
         match target.after {
             After::Present => barriers(

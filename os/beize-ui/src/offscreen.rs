@@ -144,7 +144,10 @@ impl Offscreen {
             .history
             .as_mut()
             .map(|history| Kept { history, image: at });
-        let (submission, _) = self.renderer.draw(None, scene, &target, kept, None, None)?;
+        let placed = self.renderer.place(scene, target.scale)?;
+        let (submission, _) = self
+            .renderer
+            .draw(None, &placed, &target, kept, None, None)?;
         self.renderer.gpu.shared.wait(submission)?;
         Ok(())
     }

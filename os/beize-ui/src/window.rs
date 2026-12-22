@@ -468,6 +468,17 @@ impl Window {
         surface: &Surface,
         qh: &QueueHandle<State>,
     ) -> Result<bool> {
+        let scale = surface.scale as f32 / SCALE_ONE as f32;
+        let placed = renderer.place(scene, scale)?;
+        let shows = |s: &Swapchain| s.history.shows(&placed.quads, placed.generation);
+        if self.swapchain.as_ref().is_some_and(shows) {
+            // Nothing for the GPU to draw or the compositor to put together;
+            // the app still hears when the next frame is due.
+            debug!("the frame looks as the last: not drawn");
+            ask_for_next(surface, qh);
+            surface.wl.commit();
+            return Ok(true);
+        }
         let acquired = renderer.next(Some(self.id))?;
         let format = self.format();
         let swapchain = self.swapchain.as_mut().context("no swapchain")?;
@@ -492,7 +503,7 @@ impl Window {
             view: swapchain.views[index],
             format,
             size: swapchain.size,
-            scale: surface.scale as f32 / SCALE_ONE as f32,
+            scale,
             after: After::Present,
             via: swapchain.via.as_ref(),
         };
@@ -503,7 +514,7 @@ impl Window {
         };
         let drawing = renderer.draw(
             Some(self.id),
-            scene,
+            &placed,
             &target,
             Some(kept),
             Some(acquired),
@@ -512,7 +523,8 @@ impl Window {
         // Not drawn: what the images hold is not what the history says.
         self.stale |= drawing.is_err();
         let (_, changed) = drawing?;
-        // Nothing changed is one pixel: no rectangles would say all.
+        // Nothing changed (a quad off the window did) is one pixel: no
+        // rectangles would say all.
         let rectangles: Vec<vk::RectLayerKHR> = match &changed {
             Some(areas) if areas.is_empty() => vec![vk::RectLayerKHR {
                 offset: vk::Offset2D { x: 0, y: 0 },
@@ -548,12 +560,7 @@ impl Window {
         if renderer.gpu.incremental && changed.is_some() {
             present = present.push_next(&mut said);
         }
-        // With the present's commit: the compositor's answer that it showed
-        // the frame makes the window ready for the next (`App::ready`).
-        let frame = surface.frames.get();
-        surface.frames.set(frame.wrapping_add(1));
-        surface.wl.frame(qh, (surface.id, frame));
-        surface.on_its_way.set(Some(frame));
+        ask_for_next(surface, qh);
         let gpu = &renderer.gpu;
         // SAFETY: the image was acquired above and is drawn when `drawn`
         // is signalled.
@@ -800,4 +807,13 @@ fn toggle_maximized(toplevel: &XdgToplevel, maximized: bool) {
     } else {
         toplevel.set_maximized();
     }
+}
+
+/// With the commit that follows: the compositor's answer that it showed the
+/// frame makes the window ready for the next (`App::ready`).
+fn ask_for_next(surface: &Surface, qh: &QueueHandle<State>) {
+    let frame = surface.frames.get();
+    surface.frames.set(frame.wrapping_add(1));
+    surface.wl.frame(qh, (surface.id, frame));
+    surface.on_its_way.set(Some(frame));
 }

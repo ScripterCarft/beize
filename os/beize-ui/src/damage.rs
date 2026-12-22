@@ -76,6 +76,14 @@ impl History {
         }
     }
 
+    /// The last frame drew these very `quads`, placed in the atlases of the
+    /// same `generation`: the next one would look the same.
+    pub fn shows(&self, quads: &[Quad], generation: u64) -> bool {
+        self.last
+            .as_ref()
+            .is_some_and(|last| last.generation == generation && last.quads == quads)
+    }
+
     /// The next frame, of `quads` placed in the atlases of `generation`,
     /// goes into `image` of `size` pixels. It must be drawn then: the
     /// history counts it.

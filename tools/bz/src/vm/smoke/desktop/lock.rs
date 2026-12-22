@@ -62,6 +62,8 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
          for i in $(seq 300); do journalctl --user -t beize-testclient-lock -o cat \
          | grep -q '^configure ' && break; sleep 0.2; [ $i -lt 300 ]; done",
     )?;
+    // The lock screen says each frame (`spared`, below).
+    shell.capture("systemctl --user set-environment BEIZE_LOGIN_UI_LOG=debug")?;
     keys(qmp, &["meta_l+l"])?;
     said("locked", 1)?;
     lock_screen_shows(shell, &since, 1)?;
@@ -106,6 +108,24 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     ensure!(
         lines.iter().any(|l| l == "BEIZE-WRONG 1"),
         "the lock screen did not refuse a wrong password once: {lines:?}"
+    );
+    // Its points stand still between two steps while PAM thinks: such a
+    // frame is not drawn, but the next one is still asked for.
+    let count = |what: &str| -> Result<u32> {
+        let lines = shell.capture(&format!(
+            "journalctl --user -b -q -o cat -t beize-login-ui | grep -c '{what}' || true"
+        ))?;
+        lines
+            .iter()
+            .rev()
+            .find_map(|l| l.trim().parse().ok())
+            .with_context(|| format!("no count of {what:?}: {lines:?}"))
+    };
+    let (spared, idle) = (count("not drawn$")?, count(" 0.000 MP of ")?);
+    shell.capture("systemctl --user unset-environment BEIZE_LOGIN_UI_LOG")?;
+    ensure!(
+        spared > 0 && idle == 0,
+        "the lock screen drew {idle} frames that changed nothing and spared {spared}"
     );
     // A letter changes the field, not the screen (Beize UI's `damage`): the
     // compositor drew all of it for one dot, 2 ms on the owner's GPU.
@@ -157,7 +177,8 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     say!(
         "  ok: Super+L locked at once, no window and no key of the desktop came through; a wrong \
          password and a crash left it locked, the right password brought the desktop back; a \
-         letter there changed {most:.3} MP of the screen's {all:.3}"
+         letter there changed {most:.3} MP of the screen's {all:.3}, {spared} frames that changed \
+         nothing were not drawn"
     );
 
     // logind's word.
