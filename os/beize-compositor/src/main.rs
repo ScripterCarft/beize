@@ -194,12 +194,9 @@ fn run() -> Result<()> {
     let (session, session_events) =
         LibSeatSession::new().context("the logind session (libseat)")?;
 
-    let mut libinput =
+    let libinput =
         Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
     say_lost_input(&libinput);
-    libinput
-        .udev_assign_seat(&session.seat())
-        .map_err(|()| error("libinput: no seat"))?;
     handle
         .insert_source(
             LibinputInputBackend::new(libinput.clone()),
@@ -282,9 +279,8 @@ fn run() -> Result<()> {
     } else {
         // Not in front – a sign-in: beize-login switches once the desktop
         // is prepared (ADR 0036 §1.4). The input devices are the session's
-        // in front until then.
+        // in front until then: `activate` takes them.
         info!("the session is not in front: preparing");
-        state.libinput.suspend();
         state.start(false)?;
     }
     event_loop

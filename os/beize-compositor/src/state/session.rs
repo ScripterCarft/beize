@@ -7,15 +7,16 @@ use super::*;
 impl State {
     /// The session became active: the screen, taken the first time.
     pub fn activate(&mut self) -> Result<()> {
-        if self.libinput.resume().is_err() {
-            warn!("libinput could not take the input devices");
-        }
+        self.take_input()?;
         match &mut self.gpu {
             Some(gpu) => {
                 gpu.resume()?;
                 // The screens may have changed meanwhile; prepared in the
-                // background, the screen is taken only now.
-                self.rescan();
+                // background, the screen is taken only now. What it was
+                // prepared for is a moment old: the screens are asked again
+                // (36 ms on the owner's PC) only if udev told of a change.
+                let changed = std::mem::take(&mut self.screens_changed);
+                self.look_at_screens(changed || self.opening != Opening::Prepared);
                 match self.opening {
                     // Switched to once prepared: it fades in now, and
                     // beize-login hears once its first frame shows.
@@ -37,6 +38,22 @@ impl State {
         self.input_came();
         self.redraw = true;
         self.schedule_render();
+        Ok(())
+    }
+
+    /// Takes the seat's input devices. The first time libinput hears of the
+    /// seat: told while another session is in front, it would ask logind for
+    /// each device, be refused, and ask again here (0.17 s of a sign-in on
+    /// the owner's PC).
+    fn take_input(&mut self) -> Result<()> {
+        if !self.seated {
+            self.libinput
+                .udev_assign_seat(&self.session.seat())
+                .map_err(|()| error("libinput: no seat"))?;
+            self.seated = true;
+        } else if self.libinput.resume().is_err() {
+            warn!("libinput could not take the input devices");
+        }
         Ok(())
     }
 
@@ -230,14 +247,20 @@ impl State {
     /// A screen that went leaves the windows as they are and clients hear
     /// "frame done" as hidden ones do; one that came is drawn in full.
     pub(super) fn rescan(&mut self) {
-        if !self.session.is_active() {
+        if self.session.is_active() {
+            self.look_at_screens(true);
+        } else {
             // `activate` looks.
-            return;
+            self.screens_changed = true;
         }
+    }
+
+    /// Looks at the GPU's screens anew (`Gpu::scan`).
+    fn look_at_screens(&mut self, probe: bool) {
         let Some(gpu) = &mut self.gpu else {
             return;
         };
-        match gpu.scan(true) {
+        match gpu.scan(probe) {
             Ok(Change::None) => {}
             Ok(Change::Gone) => {
                 info!("no screen: windows keep their places until one comes");

@@ -474,7 +474,8 @@ Titelleiste und Anordnung: ADR 0028.
      im Image (libstdc++, ADR 0023).
    - **lavapipe** mit LLVM 23.1.3 als JIT: nur x86, ein `libLLVM.so` nur mit den Komponenten,
      die Mesa verlangt (77 MB), kein clang; `/usr` +34 MiB. Bau ~30 min auf dem Runner, nur
-     bei neuem LLVM oder Buildroot. LLVMs C++ braucht bis 1,5 GiB je Compiler (das Rezept
+     bei neuem LLVM oder Buildroot. Geladen wird er nur, wo keine GPU zeichnet
+     (`beize_vulkan::loader`): 1,7 MB RAM je Programm und 6 ms je Start weniger (22.12.). LLVMs C++ braucht bis 1,5 GiB je Compiler (das Rezept
      begrenzt die Jobs nach dem Speicher); CMake braucht `CMAKE_ASM_FLAGS` für das
      CET-Kennzeichen.
 2. **Compositor-Gerüst** nach Abschnitt 6–8. ✓ 22.10. (Hardware-Test 0.5.97).

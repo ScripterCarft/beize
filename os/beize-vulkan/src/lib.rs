@@ -10,6 +10,7 @@ pub mod buffer;
 pub mod device;
 pub mod error;
 pub mod image;
+pub mod loader;
 pub mod memory;
 pub mod pipeline;
 

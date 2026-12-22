@@ -146,6 +146,11 @@ pub struct State {
     signal: LoopSignal,
     pub session: LibSeatSession,
     pub libinput: Libinput,
+    /// libinput knows the seat (`take_input`).
+    seated: bool,
+    /// The GPU's screens changed while another session was in front
+    /// (`rescan`): `activate` asks them.
+    screens_changed: bool,
 
     compositor: CompositorState,
     shm: ShmState,
@@ -517,6 +522,8 @@ impl State {
             signal,
             session,
             libinput,
+            seated: false,
+            screens_changed: false,
         })
     }
 

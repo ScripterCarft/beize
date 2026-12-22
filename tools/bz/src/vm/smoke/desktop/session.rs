@@ -985,7 +985,8 @@ fn prepared_first(shell: &Shell, signing_in: bool) -> Result<()> {
          | grep -E 'beize-login: (.*s desktop|the greeter) is prepared|logs out$|s desktop shows$' \
          | sed 's/^/BEIZE-LOGIN /'; \
          journalctl --user -b -q -o short-monotonic -u beize-compositor.service --invocation=0 \
-         | grep -E 'session (active|paused)$|not in front: preparing|prepared: beize-login|: mode: ' \
+         | grep -E 'session (active|paused)$|not in front: preparing|prepared: beize-login|: mode: \
+         |not using input device' \
          | sed 's/^/BEIZE-COMPOSITOR /'",
     )?;
     // "[   45.015148] host ident[pid]: text": the seconds and the text.
@@ -1032,9 +1033,16 @@ fn prepared_first(shell: &Shell, signing_in: bool) -> Result<()> {
             "signing in, the desktop's session became active before it was prepared (preparing \
              {preparing}, prepared {ready}, told {prepared}, active {active}): {lines:?}"
         );
+        // logind gives the input devices to the session in front alone:
+        // asked behind, it refuses each, 0.17 s on the owner's PC.
+        let refused = first(&compositor, "not using input device");
+        ensure!(
+            refused.is_none(),
+            "signing in, the desktop asked for input devices it cannot have yet: {lines:?}"
+        );
         say!(
-            "  ok: signing in, the desktop prepared behind the greeter in {:.0} ms; switched to, \
-             it showed {:.0} ms later",
+            "  ok: signing in, the desktop prepared behind the greeter in {:.0} ms, asking for no \
+             input device; switched to, it showed {:.0} ms later",
             (ready - preparing) * 1000.0,
             (shows - active) * 1000.0
         );

@@ -158,7 +158,12 @@ pub fn open(
             path.display()
         );
     }
-    if !take && !preparable(&path)? {
+    let card = rustix::fs::stat(&path)
+        .map_err(|e| error(format!("{}: {e}", path.display())))?
+        .st_rdev;
+    // Listed once: it starts every Vulkan driver.
+    let devices = devices(|d| draws_on(d, card))?;
+    if !take && !preparable(card, &devices) {
         return Ok(None);
     }
     let (drm, events) = device(session, &path)?;
@@ -166,7 +171,7 @@ pub fn open(
         return Err(error("the GPU has no atomic KMS (ADR 0027 §6)"));
     }
     let node = DrmNode::from_dev_id(drm.device_id()).context("DRM node")?;
-    let (renderer, images) = vulkan(&drm, node)?;
+    let (renderer, images) = vulkan(&drm, node, &devices)?;
     let mut gpu = Gpu {
         screen: None,
         renderer,
@@ -191,16 +196,18 @@ pub fn open(
     Ok(Some((gpu, info, events)))
 }
 
-/// Whether the GPU at `path` can be drawn with while the session is not in
-/// front. Its own Vulkan driver can: the render node is everyone's (udev,
-/// MODE 0666). lavapipe needs /dev/udmabuf to share its images, and logind
-/// lets only the session in front open that (uaccess): created behind, it
-/// would offer clients no dmabufs at all, for good. Then the GPU is taken
-/// once in front, as without preparing.
-fn preparable(path: &Path) -> Result<bool> {
-    let card = rustix::fs::stat(path)
-        .map_err(|e| error(format!("{}: {e}", path.display())))?
-        .st_rdev;
+/// The devices Vulkan can draw with; each keeps their instance. lavapipe is
+/// among them, and loaded, only if none of the GPUs is `wanted`.
+fn devices(wanted: impl Fn(&PhysicalDevice) -> bool) -> Result<Vec<PhysicalDevice>> {
+    // Without a GPU's driver that is an error, not an empty list.
+    let gpus = || list().ok().filter(|all| all.iter().any(&wanted));
+    match beize_vulkan::loader::without_lavapipe(gpus) {
+        Some(gpus) => Ok(gpus),
+        None => list(),
+    }
+}
+
+fn list() -> Result<Vec<PhysicalDevice>> {
     let instance = Instance::new(
         Version::VERSION_1_3,
         Some(AppInfo {
@@ -209,15 +216,29 @@ fn preparable(path: &Path) -> Result<bool> {
         }),
     )
     .context("Vulkan")?;
-    let own = PhysicalDevice::enumerate(&instance)
+    Ok(PhysicalDevice::enumerate(&instance)
         .context("Vulkan devices")?
-        .any(|d| d.primary_node().ok().flatten().map(|n| n.dev_id()) == Some(card));
-    Ok(own
+        .collect())
+}
+
+/// Whether `device` is the GPU of the DRM card with the number `card`.
+fn draws_on(device: &PhysicalDevice, card: rustix::fs::Dev) -> bool {
+    device.primary_node().ok().flatten().map(|n| n.dev_id()) == Some(card)
+}
+
+/// Whether the GPU `card` can be drawn with while the session is not in
+/// front. Its own Vulkan driver can: the render node is everyone's (udev,
+/// MODE 0666). lavapipe needs /dev/udmabuf to share its images, and logind
+/// lets only the session in front open that (uaccess): created behind, it
+/// would offer clients no dmabufs at all, for good. Then the GPU is taken
+/// once in front, as without preparing.
+fn preparable(card: rustix::fs::Dev, devices: &[PhysicalDevice]) -> bool {
+    devices.iter().any(|d| draws_on(d, card))
         || rustix::fs::access(
             "/dev/udmabuf",
             rustix::fs::Access::READ_OK | rustix::fs::Access::WRITE_OK,
         )
-        .is_ok())
+        .is_ok()
 }
 
 /// Of the connectors, the screen to show: a laptop's own (eDP) first, else
@@ -255,20 +276,11 @@ fn device(session: &mut LibSeatSession, path: &Path) -> Result<(DrmDevice, DrmDe
 /// lavapipe. What gnome-session-check-accelerated asks before a session. The
 /// screen stays out of it: a start without a monitor is a good start.
 pub fn check() -> Result<()> {
-    let instance = Instance::new(
-        Version::VERSION_1_3,
-        Some(AppInfo {
-            name: "beize-compositor".into(),
-            version: Version::from_raw(vk::make_api_version(0, 0, 1, 0)),
-        }),
-    )
-    .context("Vulkan")?;
-    let devices: Vec<PhysicalDevice> = PhysicalDevice::enumerate(&instance)
-        .context("Vulkan devices")?
-        .collect();
+    let gpu = |d: &PhysicalDevice| d.ty() != vk::PhysicalDeviceType::CPU;
+    let devices = devices(gpu)?;
     let device = devices
         .iter()
-        .find(|d| d.ty() != vk::PhysicalDeviceType::CPU)
+        .find(|d| gpu(d))
         .or_else(|| devices.first())
         .context("no Vulkan driver, and no lavapipe")?;
     VkRenderer::new(device)?;
@@ -277,18 +289,11 @@ pub fn check() -> Result<()> {
 }
 
 /// The Vulkan device for the GPU: its own driver, or lavapipe.
-fn vulkan(drm: &DrmDevice, node: DrmNode) -> Result<(VkRenderer, Images)> {
-    let instance = Instance::new(
-        Version::VERSION_1_3,
-        Some(AppInfo {
-            name: "beize-compositor".into(),
-            version: Version::from_raw(vk::make_api_version(0, 0, 1, 0)),
-        }),
-    )
-    .context("Vulkan")?;
-    let devices: Vec<PhysicalDevice> = PhysicalDevice::enumerate(&instance)
-        .context("Vulkan devices")?
-        .collect();
+fn vulkan(
+    drm: &DrmDevice,
+    node: DrmNode,
+    devices: &[PhysicalDevice],
+) -> Result<(VkRenderer, Images)> {
     if let Some(phd) = devices
         .iter()
         .find(|d| d.primary_node().ok().flatten() == Some(node))
@@ -353,7 +358,9 @@ impl Gpu {
     /// A new Vulkan device for the one the GPU dropped; the next `scan`
     /// takes the screen anew.
     pub fn recover(&mut self) -> Result<()> {
-        let (renderer, images) = vulkan(&self.drm, self.node)?;
+        let card = self.node.dev_id();
+        let devices = devices(|d| draws_on(d, card))?;
+        let (renderer, images) = vulkan(&self.drm, self.node, &devices)?;
         // Its images are the old device's.
         self.screen = None;
         self.renderer = renderer;

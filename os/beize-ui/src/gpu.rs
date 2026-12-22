@@ -64,16 +64,22 @@ impl Gpu {
         let info = vk::InstanceCreateInfo::default()
             .application_info(&app)
             .enabled_extension_names(&extensions);
-        // SAFETY: the info lives until the call returns; the instance is
-        // destroyed by `Instance`.
-        let raw = unsafe { entry.create_instance(&info, None) }.context("creating Vulkan")?;
-        let instance = Arc::new(Instance {
-            surface: ash::khr::surface::Instance::new(&entry, &raw),
-            wayland: ash::khr::wayland_surface::Instance::new(&entry, &raw),
-            instance: raw,
-            _entry: entry,
-        });
-        let (physical, name) = choose(&instance, display)?;
+        let create = || -> Result<_> {
+            // SAFETY: the info lives until the call returns; the instance is
+            // destroyed by `Instance`.
+            let raw = unsafe { entry.create_instance(&info, None) }.context("creating Vulkan")?;
+            let instance = Arc::new(Instance {
+                surface: ash::khr::surface::Instance::new(&entry, &raw),
+                wayland: ash::khr::wayland_surface::Instance::new(&entry, &raw),
+                instance: raw,
+                _entry: entry.clone(),
+            });
+            let (physical, name) = choose(&instance, display)?;
+            Ok((instance, physical, name))
+        };
+        // lavapipe only where no GPU can show on this display.
+        let (instance, physical, name) =
+            beize_vulkan::loader::without_lavapipe(create).or_else(|_| create())?;
         let device_extensions = Extensions {
             required: &[ash::khr::swapchain::NAME],
             optional: &[ash::khr::incremental_present::NAME],
