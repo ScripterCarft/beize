@@ -90,3 +90,13 @@ markieren, das macht der Besitzer – Claude erinnert daran mit der Fassung; all
 | systemd run0 verliert die letzte Ausgabe (`ptyfwd.c` `drained()`) | `systemd-ptyfwd-drain/ERKLAERUNG.md` | ptyfwd und run0 auf main stark umgebaut (ptybroker, 20.–23.11.): erst prüfen, ob es dort noch auftritt |
 | sbsigntools: `sbvarsign` datiert Signaturen einen Monat zu früh | `sbsigntools-month/` | an die Liste sbsigntools (James Bottomley) |
 | Smithay: 4 Berichte (drm-master-Warnung unter logind, Mode-Blob 0, Cursor-Hotspot virtueller Treiber, Blob-Warnung auf abgeschaltetem CRTC) | `smithay/ISSUES.md` | Alle vier noch in master 46643d2; als Issues einreichen |
+
+**Aus dem Review, vor dem Senden zu erledigen** (jeder Punkt erst am Quelltext zu prüfen):
+- BlueZ 0005 (sdpd): fertig, nur Wortlaut.
+- Kernel 0006: die andere Reihenfolge (Abbruch fertig, dann Connection Complete, `conn` schon weg)
+  lässt die Verbindung weiter stehen; nur trennen bei `conn->abort_reason` und gültigem Handle;
+  dieselbe Regel für LE und SCO bauen oder begründen; `Fixes: 16e3b6429159`; neu aus bluetooth-next;
+  Tests in mgmt-tester.
+- BlueZ 0004 (Emulator): `match_acl_remote()` trifft auch LE-Verbindungen; `bool bredr` in
+  `struct btdev_conn`; Beschreibung und Spec-Stelle (Vol 1 Part F 2.11) berichtigen; Tests.
+- iwd 0004: braucht noch den Review-Agenten. In allen Patches der volle Name des Besitzers.

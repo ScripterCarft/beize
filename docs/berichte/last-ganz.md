@@ -250,3 +250,17 @@ Den Desktop in Ruhe gibt es in keinem Log. Das ist die wichtigste Lücke. Bitte 
 4. Fund 4, am besten zusammen mit F0. Danach Fund 8.
 5. Funde 6 und 7.
 6. Fund 9 erst nach dem Zählen. Fund 10 bei Gelegenheit. Fund 11 nur, wenn der Besitzer es will.
+
+## 10. Nach dem Bau (nach 0.5.147, auf Hardware ungemessen)
+
+- Start: Das initrd wartet nicht mehr auf USB (`without` in `images/initrd.toml`); VM mit 21 USB-Geräten:
+  udevd endet in 11 statt 1.880 ms, Greeter nach 5,2 statt 7,2 s. Auf dem PC gemessen waren es 2,05 s.
+- Anmeldung: Eingabegeräte erst mit der Sitzung vorn (0,17 s), Vulkan einmal (0,08 s), Bildschirme nur neu
+  gefragt, wenn udev etwas meldet (bis 0,04 s). Messbau 2: Passwort → Desktop, vorher 1,06 s; die Quirks von
+  libinput (~11 ms) laden jetzt nach dem Umschalten.
+- Speicher: lavapipe mit LLVM nur ohne GPU (1,7 MB und 6 ms je Programm), `systemd-nsresourced` aus (6 MB).
+- Beize UI zeichnet kein Bild, das aussieht wie das letzte (117 von 834 im Greeter).
+- `CONFIG_BT_INTEL_PCIE` ist an, nie erprobt.
+- Verworfen: der zweite Hintergrund im Grafikspeicher bleibt (ohne ihn zwei späte Bilder beim Wechsel
+  hell/dunkel, `0737df3`); `beize-compositor-check` bleibt bei jedem Start (Teil des Rückfalls, läuft neben
+  nouveau); gconv bleibt. Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).

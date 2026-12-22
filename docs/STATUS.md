@@ -13,12 +13,10 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
   und die Sperre mit echtem Schlafen (0036 §1.5, 0.5.146: 11 grün, gesperrt 35 ms vor dem Schlaf).
-- **Gemessen mit 0.5.147** (22.12.: 10 grün, 1 rot): ab dem Kernel 10,1 s (Kernel 1,1, initrd 4,0, System 4,9),
-  Greeter sichtbar nach 8,5 s (0.5.146: 8,5 bis 8,8), er wartet auf nouveau. Davor Firmware 18 bis 27 s, je nach
-  Zeit im F8-Menü, Loader 0,6. Passwort → Desktop 1,28 s; am selben Tag mit 0.5.146 1,22 s, davor 0,98 bis
-  1,08 s: Es schwankt um 0,3 s, Ursache offen; ein einzelner Lauf belegt hier keinen Gewinn. Rot: der
-  Grafikfehler nach dem Aufwachen (unten).
-- **Bauen, Prüfen, CI** (Rettungsplan, Dezember 2026): Zahlen, Regeln und was bewusst nicht gebaut
+- **Gemessen mit 0.5.147** (22.12.: 10 grün, 1 rot): ab dem Kernel 10,1 s (Kernel 1,1, initrd 4,0, System 4,9), Greeter
+  nach 8,5 s, er wartet auf nouveau. Davor Firmware 18 bis 27 s, je nach Zeit im F8-Menü. Passwort → Desktop
+  1,28 s, schwankt um 0,3 s (0.5.146: 1,22 s am selben Tag, davor 0,98 bis 1,08 s): ein einzelner Lauf belegt keinen Gewinn.
+- **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
 - **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren (C3).
@@ -28,7 +26,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes:** Startbild und schneller Start (1.4, 1.5), danach Messbau 2 (unten).
+**Als Nächstes:** Messbau 2 misst der Besitzer (0.5.148, unten). Daneben: Sperre und Bildschirm-aus wie `beize-login`
+(1.6), dann Startbild und schneller Start (1.4, 1.5).
 
 0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
    - **Tests:** Entscheidungen prüft man ohne VM, in jeder Reihenfolge (belegt an `beize-login`, 1.6). Offen: ob das
@@ -39,37 +38,16 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
      Freigabe, erst dann Code; am Ende Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
    - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
 
-**Last auf GPU und CPU** (Bericht 21.12. `docs/berichte/last-gpu.md`; Maßstab des Besitzers: flüssig auch auf
-UHD-Grafik von 2018, ohne sichtbaren Verlust). F1 bis F4 sind gebaut und auf Hardware gemessen (0.5.147), keine Reste im Bild:
-   - Apps melden (`os/beize-ui/src/damage.rs`) und zeichnen nur, was sich geändert hat: ein Buchstabe an
-     der Sperre 0,017 statt 1,024 MP im Compositor (VM; das Wackeln 0,111); ein Buchstabe bei 2560×1440 auf lavapipe 6,9 → 2,1 ms.
-     `beize-ui-test --partial` vergleicht im Gate Pixel für Pixel. `BEIZE_LOGIN_UI_LOG=debug` sagt je Bild
-     Fläche, CPU und GPU.
-   - Die Abdunklung (Sperre, Greeter, Leiste) steckt im Quad des Hintergrunds: ganzes Bild auf lavapipe
-     5,4 → 4,1 ms, in Ruhe kein Pixel anders, unterwegs höchstens eine Stufe (bis 4 Pixel um zwei).
-   - Offen: F5, Hardware-Ebenen (kein Direct Scanout). F0: Intel und AMD laufen noch nicht auf der GPU;
-     Absicht des Besitzers: die Treiber kommen mit dem Release (#17), bis dahin misst die NVIDIA mit
-     niedrigem Takt die schwache GPU.
-   - **Maßstab (Besitzer 21.12.):** nicht „so gut wie andere“, sondern das physikalische Minimum. Eine
-     Animation kostet nur ihre bewegte Fläche (GPU-ms je MP nahe der Bandbreite der Karte; Dialog
-     600×400 auf UHD 620 ≈ 0,1 ms); was auf eine Hardware-Ebene passt, kommt dorthin und kostet keine
-     GPU (wie der Zeiger; Vorbild Core Animation, ChromeOS). Aussehen bleibt Pixel für Pixel gleich,
-     jeder Schritt mit Messung vorher und nachher. Wer Animationen abschalten würde, soll an ihnen
-     nichts merken.
-
-**Last und Größe von ganz Beize** (Bericht 22.12. `docs/berichte/last-ganz.md`). Gebaut nach 0.5.147, auf
-Hardware ungemessen (Messbau 2):
-   - Start: Das initrd wartet nicht mehr auf USB (`without` in `images/initrd.toml`); VM mit 21 USB-Geräten:
-     udevd endet in 11 statt 1.880 ms, Greeter nach 5,2 statt 7,2 s. Auf dem PC gemessen waren es 2,05 s.
-   - Anmeldung: Eingabegeräte erst mit der Sitzung vorn (0,17 s), Vulkan einmal (0,08 s), Bildschirme nur neu
-     gefragt, wenn udev etwas meldet (bis 0,04 s). Messbau 2: Passwort → Desktop, vorher 1,06 s; die Quirks von
-     libinput (~11 ms) laden jetzt nach dem Umschalten.
-   - Speicher: lavapipe mit LLVM nur ohne GPU (1,7 MB und 6 ms je Programm), `systemd-nsresourced` aus (6 MB).
-   - Beize UI zeichnet kein Bild, das aussieht wie das letzte (117 von 834 im Greeter).
-   - `CONFIG_BT_INTEL_PCIE` ist an, nie erprobt.
-   - Verworfen: der zweite Hintergrund im Grafikspeicher bleibt (ohne ihn zwei späte Bilder beim Wechsel
-     hell/dunkel, `0737df3`); `beize-compositor-check` bleibt bei jedem Start (Teil des Rückfalls, läuft neben
-     nouveau); gconv bleibt. Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
+**Maßstab für Last (Besitzer 21.12.):** nicht „so gut wie andere“, sondern das physikalische Minimum; flüssig auch auf
+UHD-Grafik von 2018. Eine Animation kostet nur ihre bewegte Fläche (GPU-ms je MP nahe der Bandbreite der Karte;
+Dialog 600×400 auf UHD 620 ≈ 0,1 ms); was auf eine Hardware-Ebene passt, kommt dorthin und kostet keine GPU (wie der
+Zeiger; Vorbild Core Animation, ChromeOS). Aussehen bleibt Pixel für Pixel gleich, jeder Schritt mit Messung vorher und
+nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
+   - F1 bis F4 sind gebaut und auf Hardware gemessen (`docs/berichte/last-gpu.md`). Offen: F5, Hardware-Ebenen (kein
+     Direct Scanout). F0: Intel und AMD laufen noch nicht auf der GPU; Absicht des Besitzers: die Treiber kommen mit dem
+     Release (#17), bis dahin misst die NVIDIA mit niedrigem Takt die schwache GPU.
+   - Start, Anmeldung und Speicher (`docs/berichte/last-ganz.md`): gebaut nach 0.5.147, auf Hardware misst es Messbau 2.
+     Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
@@ -85,9 +63,6 @@ Hardware ungemessen (Messbau 2):
       168 pt bei 1440). Offen:
       - Der Zeiger beginnt in jedem Compositor (Greeter, Desktop) in der Mitte des Bildschirms, wie bei
         GNOME und KDE; keine Übergabe (Besitzer 21.12.). Auf dem PC ansehen.
-      - Späte Bilder beim Wackeln der Sperre: weg. 0 von 1.178 (0.5.146: 98 von 203), GPU im Median 0,05 ms je
-        Bild. Die ms je MP hängen nicht an der Ruhezeit davor (1,08 / 0,75 / 0,96 / 1,00 nach 54 / 4 / 57 / 21 s):
-        den Takt als Ursache belegt das nicht.
       - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung.
@@ -150,8 +125,8 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   - **Offen: der MMU-Fehler** (Art 0x0a, `UNSUPPORTED_APERTURE`) 90 ms nach dem Aufwachen, 1 von 2 Schlafläufen.
     Verdacht: Speicher am falschen Ort; Messbau 2 klärt es. Beim Lesen gefunden: `nouveau_bo_move` schreibt die
     Seitentabellen um, bevor es auf laufende GPU-Arbeit wartet. Ob das der Fehler ist, ist nicht belegt.
-  - Zwei Patches (erst warten, dann zurückholen; vom Review-Agenten geprüft, seine Einwände eingebaut) und der
-    Messcode liegen in `~/scratch/nvfix`, Zweig `v2` (übersetzt, nie gelaufen): beide im Betrieb abschaltbar
+  - Zwei Patches (erst warten, dann zurückholen; vom Review-Agenten geprüft, seine Einwände eingebaut) und der Messcode
+    liegen in `~/beize-mess/kernel/measure`, übersetzt, auf der Karte nie gelaufen. Im Betrieb abschaltbar
     (`vram_back`), Auslagern ohne Schlaf (`evict_vram`), und nach einem Fehler sagt nouveau, welcher Speicher an der
     Adresse liegt. Der Test schläft zehnmal je Einstellung von selbst.
   - Behoben: Nach einem verlorenen Grafikgerät bleibt der Bildschirm an (vorher sekundenlang schwarz).
@@ -228,15 +203,6 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
     vor `&&` oder einer Pipe. Am besten, wenn die Stellen ohnehin angefasst werden.
   - Echte Grafikkarte in der VM: In WSL ist `renderD128` nur ein Ersatzgerät (`faux_driver`), und dem QEMU
     des Buildroots fehlen die GL-Module. Es bleibt beim Prozessor.
-  - Upstream-Patches, Befunde eines Review-Agenten, jeder erst am Quelltext zu prüfen (`docs/upstream.md`):
-    - BlueZ 0005 (sdpd): fertig, nur Wortlaut.
-    - Kernel 0006: die andere Reihenfolge (Abbruch fertig, dann Connection Complete, `conn` schon weg)
-      lässt die Verbindung weiter stehen; nur trennen bei `conn->abort_reason` und gültigem Handle;
-      dieselbe Regel für LE und SCO bauen oder begründen; `Fixes: 16e3b6429159`; neu aus bluetooth-next;
-      Tests in mgmt-tester.
-    - BlueZ 0004 (Emulator): `match_acl_remote()` trifft auch LE-Verbindungen; `bool bredr` in
-      `struct btdev_conn`; Beschreibung und Spec-Stelle (Vol 1 Part F 2.11) berichtigen; Tests.
-    - iwd 0004: braucht noch den Review-Agenten. In allen Patches der volle Name des Besitzers.
   - 21 Issues einzeln: beheben, begründet schließen oder einer Stufe zuordnen. Anfangen mit #10, #39, #41
     (Eigenheiten der VM), #4, #5, #22; #12, #13, #20, #21 gehören zu Upstream.
 - **Anmeldung, mit 1.3:** `beize-login` ruft systemd und logind synchron auf (bis 25 s je Aufruf). Ein hängendes

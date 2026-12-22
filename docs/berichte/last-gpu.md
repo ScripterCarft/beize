@@ -295,3 +295,15 @@ Was Last kostet, ist der **Umfang des Neuzeichnens** (F1–F4), nicht ein Effekt
    - F0 steht hier zuletzt, weil es eigene Hardware braucht. Es ist aber die Voraussetzung, dass Beize
      auf einem solchen Laptop überhaupt auf der GPU läuft.
    - Direct Scanout (F5) kommt mit den Apps (Stufe 4).
+
+## Nach dem Bau (F1 bis F4, 0.5.147)
+
+- Apps melden (`os/beize-ui/src/damage.rs`) und zeichnen nur, was sich geändert hat: ein Buchstabe an
+  der Sperre 0,017 statt 1,024 MP im Compositor (VM; das Wackeln 0,111); ein Buchstabe bei 2560×1440 auf lavapipe 6,9 → 2,1 ms.
+  `beize-ui-test --partial` vergleicht im Gate Pixel für Pixel. `BEIZE_LOGIN_UI_LOG=debug` sagt je Bild
+  Fläche, CPU und GPU.
+- Die Abdunklung (Sperre, Greeter, Leiste) steckt im Quad des Hintergrunds: ganzes Bild auf lavapipe
+  5,4 → 4,1 ms, in Ruhe kein Pixel anders, unterwegs höchstens eine Stufe (bis 4 Pixel um zwei).
+- Späte Bilder beim Wackeln der Sperre: weg. 0 von 1.178 (0.5.146: 98 von 203), GPU im Median 0,05 ms je
+  Bild. Die ms je MP hängen nicht an der Ruhezeit davor (1,08 / 0,75 / 0,96 / 1,00 nach 54 / 4 / 57 / 21 s):
+  den Takt als Ursache belegt das nicht.
