@@ -645,7 +645,9 @@ pub(super) fn signed_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> R
     // Signing out, from the Beize menu with its confirmation: beize-login
     // brings the greeter to the front first, then logind ends the session
     // (ADR 0036 §1.4); beize-session stops the desktop and, last of all,
-    // takes the environment back: waited for that, the rest is done too.
+    // takes the environment back. The apps may take longer: a terminal goes
+    // with its shell, and graphical-session.target after them (22.12.: 0.7 s
+    // after the compositor on a busy host).
     // Before, the desktop is what shows – the greeter's line below is news.
     // lavapipe prepares behind only with /dev/udmabuf, which logind gives
     // the session in front alone (`gpu::preparable`): the first sign-in
@@ -761,8 +763,9 @@ fn sign_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<Vec<Str
     let lines = shell.capture(
         "for i in $(seq 300); do systemctl --user show-environment | grep -q '^XDG_SESSION_ID=' \
          || break; sleep 0.2; [ $i -lt 300 ]; done; \
-         systemctl --user is-active beize-session.target beize-compositor.service \
-         beize-shell.service graphical-session.target || true; \
+         u='beize-session.target beize-compositor.service beize-shell.service graphical-session.target'; \
+         for i in $(seq 300); do s=$(systemctl --user is-active $u || true); \
+         [ \"$(echo \"$s\" | sort -u)\" = inactive ] && break; sleep 0.2; [ $i -lt 300 ]; done; echo \"$s\"; \
          systemctl --user show-environment",
     )?;
     Ok(lines)
