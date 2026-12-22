@@ -183,6 +183,7 @@ impl State {
     fn prepare_screen(&mut self, info: &Info) -> Result<()> {
         info!("preparing in the background: the screen is taken once beize-login switches");
         self.offer_output(info);
+        self.pointer_starts();
         self.wait_for_shell()?;
         crate::notify_ready();
         Ok(())
@@ -195,11 +196,7 @@ impl State {
     /// nothing to see.
     pub(super) fn first_screen(&mut self, info: &Info) -> Result<()> {
         self.offer_output(info);
-        self.pointer = crate::input::start(self.screen_area());
-        info!(
-            "the pointer starts at {}, {}",
-            self.pointer.x, self.pointer.y
-        );
+        self.pointer_starts();
         // Black at once sets the mode: the monitor locks on to it while the
         // shell starts and the next frames draw the background behind the
         // black.
@@ -214,6 +211,16 @@ impl State {
         self.watch_flip();
         crate::notify_ready();
         Ok(())
+    }
+
+    /// The first screen is known, in front or behind (until 22.12. only in
+    /// front: a desktop prepared behind began in the corner).
+    fn pointer_starts(&mut self) {
+        self.pointer = crate::input::start(self.screen_area());
+        info!(
+            "the pointer starts at {}, {}",
+            self.pointer.x, self.pointer.y
+        );
     }
 
     /// The desktop shows once the shell is ready, at most SHELL_WAIT from
