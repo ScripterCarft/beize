@@ -81,9 +81,11 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: n
 - **Das Gate fährt immer alles.** Eine Auswahl nach geänderten Pfaden ist durchgerechnet (19.12., 322
   Commits): im Median nicht schneller, weil das längste betroffene Szenario die Dauer bestimmt; und
   Zufallsfehler zeigen sich nur, wenn alles läuft.
-- **Kein Compositor-Test ohne VM** (gemessen 19.12.): Bauen 45 s, Installation und Anmeldung 47 s, die
+- **Das echte Bild prüft nur die VM** (gemessen 19.12.): Bauen 45 s, Installation und Anmeldung 47 s, die
   Bildprüfung selbst 8,5 s. Ohne VM fehlt ein Bildschirm (WSLs Kernel hat kein `vkms`); ein nachgebauter
   prüfte den Nachbau, nicht den Weg über KMS, in dem die Fehler lagen. Dafür gibt es `--part`.
+  **Entscheidungen** (wer ist vorn, wer hat die Tastatur, was folgt auf einen Absturz) gehören getrennt vom Rechner
+  und werden ohne VM in jeder Reihenfolge geprüft: Vorbild `os/beize-login/src/bin/beize-login/logic/walk.rs`.
 - **Keine Messung am alten Stand:** `smoke`, `run`, `debug` und `gate` bauen immer zuerst. Das Gate
   merkt sich den Stand vom Anfang; was sich währenddessen ändert, lehnt der Push-Haken ab. Nur
   `bz debug --machine smoke-…` zeigt einen alten Stand, und sagt es.

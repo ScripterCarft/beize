@@ -7,7 +7,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (22.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter Messbau **0.5.147** (22.12.).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.147** (22.12.); **0.5.148** (Messbau 2)
+  liegt auf dem Stick.
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
@@ -29,21 +30,15 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
 
 **Als Nächstes:** Startbild und schneller Start (1.4, 1.5), danach Messbau 2 (unten).
 
-0. **Überblick** (Besitzer 20.12., eigener Chat; nach dem Entwurf der Anmeldung): einmal das Ganze
-   ansehen statt einzelner Fehler. Nur lesen und messen, nichts umbauen. Ergebnis, zusammen höchstens
-   drei Seiten: eine Karte (Teile, Techniken, Sprachen, was doppelt oder angehängt ist), ein fester Weg
-   für neue Funktionen von der Idee bis zur Hardware, und höchstens drei Umbauten mit Zielzahl, Risiko
-   und Rückweg; die gibt der Besitzer frei. Zu beantworten:
-   - **Tests:** Fenster, Menüs und Animationen im Programm selbst prüfen, mit künstlicher Uhr, statt in
-     der VM in echter Zeit? Eine feste Schnittstelle (was liegt wo, auch für Screenreader) statt
-     Logtexten? Was bleibt der VM, was misst echte Hardware von allein? Am 19.12. verworfen ist nur, den
-     Weg auf den Bildschirm ohne VM zu prüfen (`docs/werkbank.md`); ob das auch für Logik und Uhr gilt,
-     ist offen und wird gemessen, nicht vermutet.
-   - **Gestaltung:** Warum greifen die Regeln nicht? Der Greeter wurde nach Funktion gebaut, die
-     Gestaltung auf Phase D verschoben; der Besitzer findet ihn hässlich. Vorschlag: Sichtbares wird
-     gestaltet, wenn es gebaut wird: Vorbild, Entwurf als Bild, Freigabe, erst dann Code; am Ende
-     Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
+0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
+   - **Tests:** Entscheidungen prüft man ohne VM, in jeder Reihenfolge (belegt an `beize-login`, 1.6). Offen: ob das
+     auch Menüs und Animationen trägt, mit künstlicher Uhr, und eine feste Schnittstelle (was liegt wo, auch für
+     Screenreader) statt Logtexten.
+   - **Gestaltung:** Der Greeter wurde nach Funktion gebaut, die Gestaltung auf Phase D verschoben; der Besitzer
+     findet ihn hässlich. Vorschlag: Sichtbares wird gestaltet, wenn es gebaut wird: Vorbild, Entwurf als Bild,
+     Freigabe, erst dann Code; am Ende Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
    - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
+
 **Last auf GPU und CPU** (Bericht 21.12. `docs/berichte/last-gpu.md`; Maßstab des Besitzers: flüssig auch auf
 UHD-Grafik von 2018, ohne sichtbaren Verlust). F1 bis F4 sind gebaut und auf Hardware gemessen (0.5.147), keine Reste im Bild:
    - Apps melden (`os/beize-ui/src/damage.rs`) und zeichnen nur, was sich geändert hat: ein Buchstabe an
@@ -111,7 +106,7 @@ Hardware ungemessen (Messbau 2):
    unabhängige Prüfung (Code und Oberfläche getrennt) und ein schlankeres Image (Größe je Paket).
 3. **Große Schlussprüfung** (Besitzer 19.12.), erst wenn 1 und 2 stehen: Bericht an ihn (was ist messbar
    besser, welche Nachteile), dann Agenten über ganz Beize: Dokumente und ADRs gegen den Code,
-   Architektur gegen die Karte aus 0, Leistung, ob Ursachen behoben oder verdeckt sind, ob zu viel Eigenes da ist.
+   Architektur, Leistung, ob Ursachen behoben oder verdeckt sind, ob zu viel Eigenes da ist.
 4. **Apps installieren** (C3): vorher Optionen mit Abwägung, dann ADR. Kein Store-UI, sondern ein
    verlässliches System: saubere Deinstallation, überwachte Updates, erkannte Lücken. **Nur offizielle
    Quellen der Hersteller.** Seine Apps: Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher,
@@ -223,15 +218,11 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   im Log: nach zehn Läufen nach Modell ordnen, dann das Budget begründen.
 - **Seltenes, nur verfolgen, wenn es wiederkommt** (das Log bleibt in `build/work/logs/failed`): der
   Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.).
-- **Rettungsplan, noch zu tun** (Auftrag `docs/tempo-auftrag.md`, wird nach der Abnahme gelöscht): nur die
-  Abnahme: zehn Gates nacheinander, ein frischer Agent baut Fehler ein und sucht Fallen. Stand 20.12. abends:
-  - Vierte Reihe auf `a688ee1`: acht von zehn (der Besitzer spielte nebenher), beide Rot lagen am Test und
-    sind mit Gegenprobe behoben. BlueZ 0006 ist mit erzwungenem Fall belegt.
-  - Offen: zehn Gates in Folge (`./bz gate --times 10`, etwa 45 min, wenn der Besitzer den PC nicht braucht
-    und kein Chat im Repo arbeitet), der volle Lauf der CI (`gh workflow run ci.yml`), der frische Agent.
 - **Später am Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf). Bis dahin wird am
-  Testsystem nur geändert, was einen Fehler verdeckt oder falsch Alarm schlägt. Zehnerreihen nur, wenn der
-  Besitzer den PC nicht braucht:
+  Testsystem nur geändert, was einen Fehler verdeckt oder falsch Alarm schlägt:
+  - Ein frischer Agent baut Fehler ein und sucht Fallen: altes Abbild, falscher Stand im Bericht, Reste nach einem
+    Abbruch, Tests, die grün sind, ohne etwas geprüft zu haben (so einer am 22.12.: ein Programm, das nicht lief,
+    galt als ruhig). Ohne Gegenprobe: der Stand im roten Bericht, der Hinweis von `bz debug --machine smoke-…`.
   - Leistenmenüs (`menu bar menus:` hat keine Namen) und Fensterknöpfe nach Namen; Rot sagt immer „Beize“
     oder „Testsystem“; Fristen an einer Stelle; eine Regel für `sleep` in Gastbefehlen und für Schritte
     vor `&&` oder einer Pipe. Am besten, wenn die Stellen ohnehin angefasst werden.
