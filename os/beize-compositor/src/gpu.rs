@@ -203,7 +203,10 @@ fn devices(wanted: impl Fn(&PhysicalDevice) -> bool) -> Result<Vec<PhysicalDevic
     let gpus = || list().ok().filter(|all| all.iter().any(&wanted));
     match beize_vulkan::loader::without_lavapipe(gpus) {
         Some(gpus) => Ok(gpus),
-        None => list(),
+        None => {
+            info!("no GPU's driver draws here: lavapipe is loaded, too");
+            list()
+        }
     }
 }
 
