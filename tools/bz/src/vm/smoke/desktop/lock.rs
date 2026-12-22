@@ -264,6 +264,20 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     said("animation: desktop arrived", 5)?;
     shell.capture("systemctl --user stop beize-testclient-held || true")?;
     wait_for_panels(machine)?;
+    // The lock screen sent away above was none of the shell's panels: said
+    // to have failed, the shell's lay twice for ten seconds.
+    let failed = shell.capture(&format!(
+        "journalctl --user -q -o cat -u beize-compositor.service --after-cursor='{since}' \
+         | found '^the shell failed' | sed 's/^/BEIZE-FAILED /'"
+    ))?;
+    let failed: Vec<&String> = failed
+        .iter()
+        .filter(|l| l.starts_with("BEIZE-FAILED "))
+        .collect();
+    ensure!(
+        failed.is_empty(),
+        "the shell ran, the compositor took a lock screen's end for its: {failed:?}"
+    );
     say!("  ok: an app that held the keyboard with a menu lost it to the lock screen");
     Ok(())
 }

@@ -34,6 +34,9 @@ use tracing::{info, warn};
 
 use crate::state::State;
 
+/// On a surface: a panel of the shell's, not the lock screen's.
+struct OfShell;
+
 impl WlrLayerShellHandler for State {
     fn shell_state(&mut self) -> &mut WlrLayerShellState {
         &mut self.layer_shell
@@ -52,6 +55,13 @@ impl WlrLayerShellHandler for State {
             return;
         };
         info!("panel {namespace} ({layer:?})");
+        // Kept with the surface: once its client is gone, nothing else says
+        // whose it was (`layer_destroyed`).
+        if !crate::lock::is_locks(surface.wl_surface()) {
+            with_states(surface.wl_surface(), |states| {
+                states.data_map.insert_if_missing(|| OfShell);
+            });
+        }
         let mut map = layer_map_for_output(&output);
         if let Err(e) = map.map_layer(&LayerSurface::new(surface, namespace)) {
             warn!("a panel: {e}");
@@ -76,8 +86,11 @@ impl WlrLayerShellHandler for State {
             return;
         };
         // The shell failed: its connection is gone before its objects
-        // (wayland-backend), its panels stay until a new one is ready.
-        if !locks && self.display.get_client(surface.wl_surface().id()).is_err() {
+        // (wayland-backend), its panels stay until a new one is ready. Not
+        // for a lock screen, one sent away while not locked either: no new
+        // shell comes for it, its panels lay twice for `SHELL_WAIT`.
+        let shells = with_states(gone, |states| states.data_map.get::<OfShell>().is_some());
+        if shells && !locks && self.display.get_client(gone.id()).is_err() {
             self.keep_panels();
         }
         // A dialog goes as its picture, while its buffer is there.
