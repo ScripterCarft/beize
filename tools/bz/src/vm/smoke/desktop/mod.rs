@@ -1042,15 +1042,20 @@ fn greeter_shuts_down(shell: Shell, machine: &Machine, (w, h): (usize, usize)) -
     screendump(qmp, &machine.screens.join("greeter-field.png"))?;
     // Its glass is light, as the appearance: nothing dark lies over it (the
     // greeter's shade did, 20.12.). Right of its middle, where it is empty.
+    // Still is not there yet: on a busy host the field stood half faded in
+    // for longer than `until_still` looks (22.12.).
+    let glass = |shown: &Image| shown.pixel(w / 2 + 60, h - 118);
+    wait_until_screen(machine, "greeter-field", |shown| {
+        let glass = glass(shown);
+        ensure!(
+            glass.iter().all(|c| *c >= 200),
+            "the password field's glass is not light: {glass:?}"
+        );
+        Ok(())
+    })?;
     let file = machine.screens.join("greeter-field.ppm");
     screendump(qmp, &file)?;
     let shown = Image::read_ppm(&fs::read(&file)?)?;
-    let pixel = ((h - 118) * shown.width + w / 2 + 60) * 3;
-    let glass = &shown.pixels[pixel..pixel + 3];
-    ensure!(
-        glass.iter().all(|c| *c >= 200),
-        "the password field's glass is not light: {glass:?}"
-    );
     // The shade lies over the background (`SHADE`, os/beize-compositor's
     // backdrop.rs): beside everything else, 42 % black near the top, where
     // the middle has 8 %; without it both are as light, within 3 %.
