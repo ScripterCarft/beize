@@ -149,8 +149,10 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
     ihn nie zurück (`nouveau_uvmm_bo_validate` nimmt den Hauptspeicher als gleich gut). Ein Buchstabe im Terminal
     mit 0.5.146: 0,09 ms GPU in jedem Lauf vor dem Schlaf, 0,30 ms in jedem danach. Auch in 7.4-rc5 so.
   - **Offen: der MMU-Fehler** (Art 0x0a, `UNSUPPORTED_APERTURE`) 90 ms nach dem Aufwachen, 1 von 2 Schlafläufen.
-    Verdacht: derselbe ausgelagerte Speicher; Messbau 2 klärt es.
-  - Patch und Messcode liegen in `~/scratch/nvfix` (übersetzt, nie gelaufen): abschaltbar im Betrieb
+    Verdacht: Speicher am falschen Ort; Messbau 2 klärt es. Beim Lesen gefunden: `nouveau_bo_move` schreibt die
+    Seitentabellen um, bevor es auf laufende GPU-Arbeit wartet. Ob das der Fehler ist, ist nicht belegt.
+  - Zwei Patches (erst warten, dann zurückholen; vom Review-Agenten geprüft, seine Einwände eingebaut) und der
+    Messcode liegen in `~/scratch/nvfix`, Zweig `v2` (übersetzt, nie gelaufen): beide im Betrieb abschaltbar
     (`vram_back`), Auslagern ohne Schlaf (`evict_vram`), und nach einem Fehler sagt nouveau, welcher Speicher an der
     Adresse liegt. Der Test schläft zehnmal je Einstellung von selbst.
   - Behoben: Nach einem verlorenen Grafikgerät bleibt der Bildschirm an (vorher sekundenlang schwarz).
