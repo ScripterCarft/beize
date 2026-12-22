@@ -7,14 +7,16 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (22.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter Messbau **0.5.146** (21.12.).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter Messbau **0.5.147** (22.12.).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
   und die Sperre mit echtem Schlafen (0036 §1.5, 0.5.146: 11 grün, gesperrt 35 ms vor dem Schlaf).
-- **Gemessen mit 0.5.145:** Start 29,0 s (Firmware 18,1, Loader 0,6, Kernel 1,1, initrd 4,1,
-  System 5,2); Greeter sichtbar 8,8 s nach dem Kernel, er wartet auf nouveau; Passwort → Desktop
-  1,08 s; Abmelden → Greeter 0,78 s; kein Neueinrasten des Monitors.
+- **Gemessen mit 0.5.147** (22.12.: 10 grün, 1 rot): ab dem Kernel 10,1 s (Kernel 1,1, initrd 4,0, System 4,9),
+  Greeter sichtbar nach 8,5 s (0.5.146: 8,5 bis 8,8), er wartet auf nouveau. Davor Firmware 18 bis 27 s, je nach
+  Zeit im F8-Menü, Loader 0,6. Passwort → Desktop 1,28 s; am selben Tag mit 0.5.146 1,22 s, davor 0,98 bis
+  1,08 s: Es schwankt um 0,3 s, Ursache offen; ein einzelner Lauf belegt hier keinen Gewinn. Rot: der
+  Grafikfehler nach dem Aufwachen (unten).
 - **Bauen, Prüfen, CI** (Rettungsplan, Dezember 2026): Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
@@ -25,8 +27,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes:** Messbau 1 (unten). Dann Startbild und schneller Start (1.4, 1.5), danach ein zweiter
-Messbau.
+**Als Nächstes:** Startbild und schneller Start (1.4, 1.5), danach Messbau 2 (unten).
 
 0. **Überblick** (Besitzer 20.12., eigener Chat; nach dem Entwurf der Anmeldung): einmal das Ganze
    ansehen statt einzelner Fehler. Nur lesen und messen, nichts umbauen. Ergebnis, zusammen höchstens
@@ -44,7 +45,7 @@ Messbau.
      Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
    - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
 **Last auf GPU und CPU** (Bericht 21.12. `~/scratch/last/bericht.md`; Maßstab des Besitzers: flüssig auch auf
-UHD-Grafik von 2018, ohne sichtbaren Verlust). F1 bis F4 sind gebaut, auf Hardware ungemessen (Messbau 1):
+UHD-Grafik von 2018, ohne sichtbaren Verlust). F1 bis F4 sind gebaut und auf Hardware gemessen (0.5.147), keine Reste im Bild:
    - Apps melden (`os/beize-ui/src/damage.rs`) und zeichnen nur, was sich geändert hat: ein Buchstabe an
      der Sperre 0,017 statt 1,024 MP im Compositor (VM; das Wackeln 0,111); ein Buchstabe bei 2560×1440 auf lavapipe 6,9 → 2,1 ms.
      `beize-ui-test --partial` vergleicht im Gate Pixel für Pixel. `BEIZE_LOGIN_UI_LOG=debug` sagt je Bild
@@ -89,12 +90,9 @@ Hardware ungemessen (Messbau 2):
       168 pt bei 1440). Offen:
       - Der Zeiger beginnt in jedem Compositor (Greeter, Desktop) in der Mitte des Bildschirms, wie bei
         GNOME und KDE; keine Übergabe (Besitzer 21.12.). Auf dem PC ansehen.
-      - **Späte Bilder beim Wackeln der Sperre** (0.5.146, 98 von 203, GPU): Die Unschärfe unter dem Glas
-        kostete 3,05 ms je Bild; dieselbe Arbeit beim zweiten Wackeln 0,22 ms, beim Aufsperren 0,19 ms.
-        Nicht die Menge, die GPU war zu der Zeit ~14-mal langsamer (auch der Übergang davor: Unschärfe bis
-        3,1 ms). Verdacht: Takt der GPU (GSP regelt ihn, nouveau zeigt ihn nicht). Erst messen, dann sparen
-        (sonst verdeckt das Sparen den Takt). Messbau 1: Wackeln sofort, nach 5 s, nach 60 s Ruhe und nach dem
-        Aufwachen; hängen die ms je MP an der Ruhezeit, ist es der Takt.
+      - Späte Bilder beim Wackeln der Sperre: weg. 0 von 1.178 (0.5.146: 98 von 203), GPU im Median 0,05 ms je
+        Bild. Die ms je MP hängen nicht an der Ruhezeit davor (1,08 / 0,75 / 0,96 / 1,00 nach 54 / 4 / 57 / 21 s):
+        den Takt als Ursache belegt das nicht.
       - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung.
@@ -146,11 +144,16 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 
 ## Nächster Messbau (Besitzer misst, mit 1.2 oder später)
 
-- **Messbau 1 ist 0.5.147**, Zweig `measure/desktop-0.5.147`. Er misst: Wackeln der Sperre sofort, nach 5 s,
-  nach 60 s Ruhe und nach dem Aufwachen (Takt der GPU); was Sperre und Greeter je Bild kosten; ob beim
-  Tippen, in Menüs und im Terminal Reste stehen bleiben (F1, F4 auf NVK). Weiter in `docs/hardware.md`,
-  Schritt 2: der Besitzer ruft `./bz release` auf, dann „Release fertig“. Bis dahin bleibt
-  `~/beize` auf dem Zweig.
+- **Grafikfehler nach dem Aufwachen** (0.5.147, 1 von 2 aufgezeichneten Schlafläufen; Logs
+  `~/hw-logs/results-20261222-190936`): 90 ms nach dem Aufwachen, mit dem ersten Bild der Sperre, meldet die GPU
+  einen MMU-Fehler (Art 0x0a, `UNSUPPORTED_APERTURE`), nouveau beendet den Kanal des Compositors. Der nimmt ein
+  neues Vulkan-Gerät und zeichnet weiter; gesperrt bleibt es, aber der Modus wird neu gesetzt und der Monitor
+  kurz schwarz. Die Art spricht für einen kaputten Eintrag in den Seitentabellen, also für das Wiederherstellen in
+  nouveau/GSP statt für ein falsches Bild; nicht bewiesen, auch nicht, ob 0.5.147 daran etwas ändert. Messen:
+  mindestens zehnmal von selbst schlafen und aufwachen (Wecker der RTC), mit 0.5.146 und dem neuen Bau. Getrennt
+  davon: nach einem verlorenen Gerät den Modus behalten.
+- **Messbau 2** misst die Funde aus „Last und Größe von ganz Beize“. Passwort → Desktop mindestens fünfmal je Bau
+  am selben Tag, sonst verdeckt die Schwankung den Gewinn.
 
 - **Hänger beim Neustart** (15.12. und 19.12., 2 von 16 Neustarts auf 7.3.8; Ursache nicht bewiesen,
   Verdacht: `nouveau_drm_shutdown` macht ein volles Suspend; Bericht `~/scratch/haenger/bericht.md`).
