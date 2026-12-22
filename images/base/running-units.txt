@@ -69,8 +69,7 @@ systemd-resolved.service systemd-resolved-monitor.socket systemd-resolved-varlin
 # systemd's defaults for services nothing in Beize uses yet (containers,
 # extensions, updates, local system reports): listening, idle until used.
 # They become part of a feature (M3–M5) or are disabled with a reason.
-systemd-machined.socket systemd-mountfsd.socket systemd-nsresourced.socket
-systemd-nsresourced.service systemd-sysext.socket systemd-storage-block.socket
+systemd-machined.socket systemd-sysext.socket systemd-storage-block.socket
 systemd-storage-fs.socket systemd-sysupdate-notify-bootctl.socket
 systemd-sysupdate-notify-sysext.socket
 systemd-report.socket systemd-report-basic.socket systemd-report-cgroup.socket

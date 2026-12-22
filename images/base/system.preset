@@ -43,3 +43,11 @@ disable systemd-boot-update.service
 # that credential into PCR 12, so the next boot counted as changed and the
 # data stayed locked (found by the update test, ADR 0020).
 disable systemd-sysupdate-notify-pcrlock.socket
+
+# Neither has a user in Beize: they hand out user namespaces and mounts to
+# containers and to units with PrivateUsers=managed. But systemd-nsresourced
+# also answers for its own users, so the first look at the accounts started
+# it, six processes and 6 MB for as long as the computer runs (idle-1,
+# October). Both come back with containers (ADR 0018).
+disable systemd-nsresourced.socket
+disable systemd-mountfsd.socket
