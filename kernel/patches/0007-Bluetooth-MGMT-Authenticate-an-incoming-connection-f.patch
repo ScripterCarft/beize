@@ -1,0 +1,72 @@
+From ff364e86d9f6cc31a83dce59747e24f2de6b39b7 Mon Sep 17 00:00:00 2001
+From: Joe Finzel <joe@sudmix.de>
+Date: Tue, 22 Dec 2026 20:51:33 +0100
+Subject: [PATCH] Bluetooth: MGMT: Authenticate an incoming connection for Pair
+ Device
+
+When MGMT Pair Device arrives while the remote device is connecting by
+itself, hci_connect_acl() returns that connection, in BT_CONNECT2 or
+BT_CONFIG. As such a connection is not outgoing, it is not authenticated
+once it is up, and connect_cfm_cb completes the command: user space is
+told that the device is paired, without any authentication and without a
+link key. In BT_CONFIG the authentication has at least been requested, but
+the command completes before its result is known.
+
+A headset that lost its link key does this: it reconnects in the moment
+user space unpaired it and pairs it anew. bluetoothd then shows it as
+paired, and the next connection fails.
+
+Let connect_cfm_cb complete the command only if the connection is already
+authenticated, as it is for the connections made for the pairing. Else
+start the authentication, as for a connection that was already up, and
+leave the reply to security_cfm_cb and disconn_cfm_cb.
+
+mgmt-tester with a test for each of the two states: without this patch
+both fail, with it all 517 tests pass.
+
+Fixes: e9a416b5ce0c ("Bluetooth: Add mgmt_pair_device command")
+Assisted-by: Claude:claude-opus-5.6
+---
+ net/bluetooth/mgmt.c | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/net/bluetooth/mgmt.c b/net/bluetooth/mgmt.c
+index 24bab42e28e..840278acedb 100644
+--- a/net/bluetooth/mgmt.c
++++ b/net/bluetooth/mgmt.c
+@@ -3841,6 +3841,23 @@ static void pairing_complete_cb(struct hci_conn *conn, u8 status)
+ 	mgmt_pending_free(cmd);
+ }
+ 
++static void bredr_pairing_connect_cb(struct hci_conn *conn, u8 status)
++{
++	BT_DBG("status %u", status);
++
++	/* Only a connection we made for the pairing is authenticated by now. One
++	 * the remote device made, or one made for something else, is merely
++	 * connected: start the authentication, and let security_cfm_cb or
++	 * disconn_cfm_cb complete the command.
++	 */
++	if (!status && !test_bit(HCI_CONN_AUTH, conn->flags) &&
++	    !hci_conn_security(conn, BT_SECURITY_MEDIUM,
++			       HCI_AT_DEDICATED_BONDING, true))
++		return;
++
++	pairing_complete_cb(conn, status);
++}
++
+ static void le_pairing_complete_cb(struct hci_conn *conn, u8 status)
+ {
+ 	struct mgmt_pending_cmd *cmd;
+@@ -3971,7 +3988,7 @@ static int pair_device(struct sock *sk, struct hci_dev *hdev, void *data,
+ 
+ 	/* For LE, just connecting isn't a proof that the pairing finished */
+ 	if (cp->addr.type == BDADDR_BREDR) {
+-		conn->connect_cfm_cb = pairing_complete_cb;
++		conn->connect_cfm_cb = bredr_pairing_connect_cb;
+ 		conn->security_cfm_cb = pairing_complete_cb;
+ 		conn->disconn_cfm_cb = pairing_complete_cb;
+ 	} else {
+-- 
+2.53.0
+
