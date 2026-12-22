@@ -109,27 +109,26 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
         lines.iter().any(|l| l == "BEIZE-WRONG 1"),
         "the lock screen did not refuse a wrong password once: {lines:?}"
     );
-    // Its points stand still between two steps while PAM thinks: such a
-    // frame is not drawn, but the next one is still asked for.
-    let count = |what: &str| -> Result<u32> {
-        let lines = shell.capture(&format!(
-            "journalctl --user -b -q -o cat -t beize-login-ui | grep -c '{what}' || true"
-        ))?;
-        lines
-            .iter()
-            .rev()
-            .find_map(|l| l.trim().parse().ok())
-            .with_context(|| format!("no count of {what:?}: {lines:?}"))
-    };
-    let (spared, idle) = (count("not drawn$")?, count(" 0.000 MP of ")?);
-    shell.capture("systemctl --user unset-environment BEIZE_LOGIN_UI_LOG")?;
-    ensure!(
-        spared > 0 && idle == 0,
-        "the lock screen drew {idle} frames that changed nothing and spared {spared}"
-    );
     // A letter changes the field, not the screen (Beize UI's `damage`): the
     // compositor drew all of it for one dot, 2 ms on the owner's GPU.
-    until_compositor_says(shell, "pacing: .*", || keys(qmp, &["a", "b"]))?;
+    // It sums up only frames that went on for a second: a letter typed and
+    // taken back until it did, once the wrong password's shake has ended.
+    pause::until_still(machine)?;
+    let summed = compositor_mark(shell, "pacing: .*")?;
+    let mut rounds = 0;
+    while !summed.heard()? {
+        ensure!(
+            rounds < 10,
+            "the compositor summed up no frames of letters typed at the lock screen"
+        );
+        rounds += 1;
+        for _ in 0..12 {
+            keys(qmp, &["a", "backspace"])?;
+            pause::look_again(Duration::from_millis(50));
+        }
+        // The run ends a quarter of a second after its last frame.
+        pause::look_again(Duration::from_millis(500));
+    }
     let line = shell
         .capture(
             "journalctl --user -b -q -o cat -u beize-compositor.service | grep '^pacing: ' \
@@ -152,8 +151,8 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
         })
         .with_context(|| format!("no changed area in {line:?}"))?;
     ensure!(
-        most < all / 4.0,
-        "two letters at the lock screen changed {most} MP of the screen's {all}: {line}"
+        most < all / 20.0,
+        "letters at the lock screen changed {most} MP of the screen's {all}: {line}"
     );
     let opened = said("started app-.*", 0)?;
     ensure!(opened == 0, "locked, Ctrl+Alt+T started an app ({opened})");
@@ -174,6 +173,24 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     said("animation: desktop arrived", 1)?;
     wait_for_panels(machine)?;
     lock_screen_ended(shell)?;
+    // Its points stand still between two steps while PAM thinks: such a
+    // frame is not drawn, but the next one is still asked for.
+    let count = |what: &str| -> Result<u32> {
+        let lines = shell.capture(&format!(
+            "journalctl --user -b -q -o cat -t beize-login-ui | grep -c '{what}' || true"
+        ))?;
+        lines
+            .iter()
+            .rev()
+            .find_map(|l| l.trim().parse().ok())
+            .with_context(|| format!("no count of {what:?}: {lines:?}"))
+    };
+    let (spared, idle) = (count("not drawn$")?, count(" 0.000 MP of ")?);
+    shell.capture("systemctl --user unset-environment BEIZE_LOGIN_UI_LOG")?;
+    ensure!(
+        spared > 0 && idle == 0,
+        "the lock screen drew {idle} frames that changed nothing and spared {spared}"
+    );
     say!(
         "  ok: Super+L locked at once, no window and no key of the desktop came through; a wrong \
          password and a crash left it locked, the right password brought the desktop back; a \

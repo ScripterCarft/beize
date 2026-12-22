@@ -237,8 +237,11 @@ fn unexpected_warnings(lines: &[String]) -> Vec<&String> {
         .collect()
 }
 
-const KNOWN_WARNINGS: [&str; 2] = [
+const KNOWN_WARNINGS: [&str; 3] = [
     "Unable to become drm master, assuming unprivileged mode",
+    // The Vulkan loader, asked for the GPUs without lavapipe: the VM has none
+    // (`beize_vulkan::loader`).
+    "setup_loader_term_phys_devs:  Failed to detect any valid GPUs in the current config ty=\"general\"",
     "Failed to destroy old mode property blob: No such file or directory (os error 2)",
 ];
 

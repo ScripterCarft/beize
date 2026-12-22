@@ -91,6 +91,12 @@ impl<'a> Mark<'a> {
         })
     }
 
+    /// Whether it was said since the mark was set, without waiting: for what
+    /// a scenario does until it is said.
+    pub(in crate::vm::smoke) fn heard(&self) -> Result<bool> {
+        Ok(said(self.shell, self.unit, &self.grep)? > self.before)
+    }
+
     /// Waits until it was said once more than when the mark was set.
     pub(in crate::vm::smoke) fn again(&self) -> Result<()> {
         self.times(1)
