@@ -25,8 +25,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes:** Messbau 1 (unten), und der Besitzer entscheidet über die Funde aus der Prüfung von
-ganz Beize („Last und Größe“, unten). Dann Startbild und schneller Start (1.4, 1.5), danach ein zweiter
+**Als Nächstes:** Messbau 1 (unten). Dann Startbild und schneller Start (1.4, 1.5), danach ein zweiter
 Messbau.
 
 0. **Überblick** (Besitzer 20.12., eigener Chat; nach dem Entwurf der Anmeldung): einmal das Ganze
@@ -46,8 +45,8 @@ Messbau.
    - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
 **Last auf GPU und CPU** (Bericht 21.12. `~/scratch/last/bericht.md`; Maßstab des Besitzers: flüssig auch auf
 UHD-Grafik von 2018, ohne sichtbaren Verlust). F1 bis F4 sind gebaut, auf Hardware ungemessen (Messbau 1):
-   - Apps melden (`os/beize-ui/src/damage.rs`) und zeichnen nur, was sich geändert hat: zwei Buchstaben an
-     der Sperre 0,111 statt 1,024 MP im Compositor (VM); ein Buchstabe bei 2560×1440 auf lavapipe 6,9 → 2,1 ms.
+   - Apps melden (`os/beize-ui/src/damage.rs`) und zeichnen nur, was sich geändert hat: ein Buchstabe an
+     der Sperre 0,017 statt 1,024 MP im Compositor (VM; das Wackeln 0,111); ein Buchstabe bei 2560×1440 auf lavapipe 6,9 → 2,1 ms.
      `beize-ui-test --partial` vergleicht im Gate Pixel für Pixel. `BEIZE_LOGIN_UI_LOG=debug` sagt je Bild
      Fläche, CPU und GPU.
    - Die Abdunklung (Sperre, Greeter, Leiste) steckt im Quad des Hintergrunds: ganzes Bild auf lavapipe
@@ -62,18 +61,19 @@ UHD-Grafik von 2018, ohne sichtbaren Verlust). F1 bis F4 sind gebaut, auf Hardwa
      jeder Schritt mit Messung vorher und nachher. Wer Animationen abschalten würde, soll an ihnen
      nichts merken.
 
-**Last und Größe von ganz Beize** (Agent 22.12., Bericht `~/scratch/last/bericht-ganz.md`; am Code
-nachgesehen, nichts gebaut, der Besitzer entscheidet). Das Image: 207 MiB, davon 96 Firmware, 34 lavapipe
-mit LLVM; ohne Verlust gehen nur wenige MiB.
-   - Start: Das initrd wartet beim Beenden von udevd 2,05 s auf USB (`usb_id`, Zeile 20 in
-     `50-udev-default.rules`); Vorschlag: im initrd ohne diese Zeile. Gewinn gerechnet, nicht probiert.
-   - Anmeldung (1,06 s): Eingabegeräte im Hintergrund vergeblich geöffnet (0,17 s, `main.rs`,
-     `udev_assign_seat`); Vulkan zweimal erzeugt (0,08 s, `gpu.rs`, `preparable` und `vulkan`).
-   - Speicher: `systemd-nsresourced` läuft ungenutzt (6 MB); der Hintergrund der anderen Darstellung
-     bleibt im Grafikspeicher (15 MB, bei 4K 33); jedes Programm lädt auch lavapipe mit LLVM.
-   - Lücke: `CONFIG_BT_INTEL_PCIE` ist aus, Intel-Bluetooth über PCIe geht nicht, die Firmware liegt da.
-   - Kleiner oder später: `beize-compositor-check` bei jedem Start (0,22 s neben nouveau), Bilder ohne
-     Änderung (erst zählen), ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
+**Last und Größe von ganz Beize** (Bericht 22.12. `~/scratch/last/bericht-ganz.md`). Gebaut nach 0.5.147, auf
+Hardware ungemessen (Messbau 2):
+   - Start: Das initrd wartet nicht mehr auf USB (`without` in `images/initrd.toml`); VM mit 21 USB-Geräten:
+     udevd endet in 11 statt 1.880 ms, Greeter nach 5,2 statt 7,2 s. Auf dem PC gemessen waren es 2,05 s.
+   - Anmeldung: Eingabegeräte erst mit der Sitzung vorn (0,17 s), Vulkan einmal (0,08 s), Bildschirme nur neu
+     gefragt, wenn udev etwas meldet (bis 0,04 s). Messbau 2: Passwort → Desktop, vorher 1,06 s; die Quirks von
+     libinput (~11 ms) laden jetzt nach dem Umschalten.
+   - Speicher: lavapipe mit LLVM nur ohne GPU (1,7 MB und 6 ms je Programm), `systemd-nsresourced` aus (6 MB).
+   - Beize UI zeichnet kein Bild, das aussieht wie das letzte (117 von 834 im Greeter).
+   - `CONFIG_BT_INTEL_PCIE` ist an, nie erprobt.
+   - Verworfen: der zweite Hintergrund im Grafikspeicher bleibt (ohne ihn zwei späte Bilder beim Wechsel
+     hell/dunkel, `0737df3`); `beize-compositor-check` bleibt bei jedem Start (Teil des Rückfalls, läuft neben
+     nouveau); gconv bleibt. Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
@@ -160,8 +160,8 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   `/var/lib/systemd/pstore` und das Journal vom 19.12. holen. nouveau erst mit Protokoll ändern.
 - **USB-Hub 1-10.4 steht 4,27 s** (alle USB-Audio-Proben nacheinander unter `register_mutex`): welches
   Gerät (Verdacht ALC4080) und welche Anfrage. Der xHCI-Trace von 0.5.143 ist noch auszuwerten.
-- Wirkung von: RAM-Löschen parallel (0,66 s), iwd ohne feste Sekunde, `udevd`-Stopp 1,7 s (Vorschlag an
-  udev nach Beleg). TPM: „NV index space is exhausted“ in jedem Start, NV-Belegung prüfen.
+- Wirkung von: RAM-Löschen parallel (0,66 s), iwd ohne feste Sekunde, `udevd`-Stopp ohne `usb_id`
+  (Vorschlag an udev nach Beleg). TPM: „NV index space is exhausted“ in jedem Start, NV-Belegung prüfen.
 - AirPods: Lautstärke im Ruhezustand (PipeWire hält sie bis zum Abspielen zurück; nehmen die AirPods
   `Volume` am ruhenden Transport an?), mit verlorenem Schlüssel neu koppeln (Kernel-Patch 0006).
   Weggehen (Ton zurück auf den EDIFIER) erst vor dem Release.

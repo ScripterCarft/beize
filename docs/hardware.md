@@ -174,7 +174,8 @@ weg (0.5.132, 28.11.: Kernel 2,2 s, ab Loader 8,5 s; #11), 1,9 s `mem auto-init`
   eines USB-Hubs liest. Der Kernel nimmt dafür die Gerätesperre, die der Hub hält,
   solange er alle Ports durchzählt. Upstream-Patch
   (Zweig `usb-string-attrs`, `docs/upstream.md`); in der VM
-  mit 8 Hubs à 8 Geräten 2,6 s → 11 ms.
+  mit 8 Hubs à 8 Geräten 2,6 s → 11 ms. Seit 22.12. fragt das initrd gar nicht erst danach
+  (`without` in `images/initrd.toml`), auf Hardware noch ungemessen.
 - 0,9 s `systemd-cryptsetup@root` (TPM-Entsperren auf Intel PTT).
 - 0,7 s `tpm2-setup-early`: Initialisieren der NvPCRs, ~0,2 s je NvPCR, upstream
   bewusst vor dem Entsperren. `hardware`, `verity` und `cryptsetup` sind angelegt,
