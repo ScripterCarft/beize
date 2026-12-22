@@ -280,6 +280,22 @@ impl Dispatch<WlKeyboard, ()> for State {
     }
 }
 
+/// The serial of a button's press; none for its release: a menu, a move, a
+/// drag answer the press, as GTK names it and Mutter wants it
+/// (`meta_wayland_pointer_can_popup`: the grab's serial, the press's). An
+/// app that was busy hears press and release at once: naming the release,
+/// its menu was dismissed before it showed (22.12.).
+fn press(event: &wl_pointer::Event) -> Option<u32> {
+    match event {
+        wl_pointer::Event::Button {
+            serial,
+            state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+            ..
+        } => Some(*serial),
+        _ => None,
+    }
+}
+
 impl Dispatch<WlPointer, ()> for State {
     fn event(
         state: &mut State,
@@ -289,8 +305,8 @@ impl Dispatch<WlPointer, ()> for State {
         _: &Connection,
         _: &QueueHandle<State>,
     ) {
-        if let wl_pointer::Event::Button { serial, .. } = &event {
-            state.serial = *serial;
+        if let Some(serial) = press(&event) {
+            state.serial = serial;
         }
         if let wl_pointer::Event::Enter {
             surface, serial, ..
@@ -357,5 +373,29 @@ impl Dispatch<WpFractionalScaleV1, WindowId> for State {
         if let Some(surface) = state.surface_mut(*id) {
             surface.next_scale = Some(scale.max(1));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Press and release read together, the menu names the press.
+    #[test]
+    fn a_menu_answers_the_press_not_the_release() {
+        let button = |serial, state| wl_pointer::Event::Button {
+            serial,
+            time: 0,
+            button: 0x111,
+            state: WEnum::Value(state),
+        };
+        let named = [
+            button(220, wl_pointer::ButtonState::Pressed),
+            button(222, wl_pointer::ButtonState::Released),
+        ]
+        .iter()
+        .filter_map(press)
+        .next_back();
+        assert_eq!(named, Some(220));
     }
 }

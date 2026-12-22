@@ -316,8 +316,8 @@ pub(crate) struct State {
     app_menus: Vec<(WindowId, BeizeAppMenuV1)>,
     /// Glass below the app's windows; none where the compositor lacks it.
     pub(crate) glasses: Option<Glasses>,
-    /// Of the last key press or click: copying names the input it
-    /// answers, a title bar's move the press.
+    /// Of the last key or button press: copying, a menu, a title bar's
+    /// move name the input they answer.
     pub(crate) serial: u32,
     /// The pointer's image by name (cursor-shape-v1); none where the
     /// compositor lacks the protocol.
