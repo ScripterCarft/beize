@@ -144,14 +144,16 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 
 ## Nächster Messbau (Besitzer misst, mit 1.2 oder später)
 
-- **Grafikfehler nach dem Aufwachen** (0.5.147, 1 von 2 aufgezeichneten Schlafläufen; Logs
-  `~/hw-logs/results-20261222-190936`): 90 ms nach dem Aufwachen, mit dem ersten Bild der Sperre, meldet die GPU
-  einen MMU-Fehler (Art 0x0a, `UNSUPPORTED_APERTURE`), nouveau beendet den Kanal des Compositors. Der nimmt ein
-  neues Vulkan-Gerät und zeichnet weiter; gesperrt bleibt es, aber der Modus wird neu gesetzt und der Monitor
-  kurz schwarz. Die Art spricht für einen kaputten Eintrag in den Seitentabellen, also für das Wiederherstellen in
-  nouveau/GSP statt für ein falsches Bild; nicht bewiesen, auch nicht, ob 0.5.147 daran etwas ändert. Messen:
-  mindestens zehnmal von selbst schlafen und aufwachen (Wecker der RTC), mit 0.5.146 und dem neuen Bau. Getrennt
-  davon: nach einem verlorenen Gerät den Modus behalten.
+- **Grafik nach dem Schlafen** (0.5.147, Logs `~/hw-logs/results-20261222-190936`), zwei Befunde:
+  - **Belegt: dreimal langsamer bis zum Neustart.** Vor dem Schlaf lagert nouveau den Grafikspeicher aus und holt
+    ihn nie zurück (`nouveau_uvmm_bo_validate` nimmt den Hauptspeicher als gleich gut). Ein Buchstabe im Terminal
+    mit 0.5.146: 0,09 ms GPU in jedem Lauf vor dem Schlaf, 0,30 ms in jedem danach. Auch in 7.4-rc5 so.
+  - **Offen: der MMU-Fehler** (Art 0x0a, `UNSUPPORTED_APERTURE`) 90 ms nach dem Aufwachen, 1 von 2 Schlafläufen.
+    Verdacht: derselbe ausgelagerte Speicher; Messbau 2 klärt es.
+  - Patch und Messcode liegen in `~/scratch/nvfix` (übersetzt, nie gelaufen): abschaltbar im Betrieb
+    (`vram_back`), Auslagern ohne Schlaf (`evict_vram`), und nach einem Fehler sagt nouveau, welcher Speicher an der
+    Adresse liegt. Der Test schläft zehnmal je Einstellung von selbst.
+  - Behoben: Nach einem verlorenen Grafikgerät bleibt der Bildschirm an (vorher sekundenlang schwarz).
 - **Messbau 2** misst die Funde aus „Last und Größe von ganz Beize“. Passwort → Desktop mindestens fünfmal je Bau
   am selben Tag, sonst verdeckt die Schwankung den Gewinn.
 
@@ -166,7 +168,7 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - Wirkung von: RAM-Löschen parallel (0,66 s), iwd ohne feste Sekunde, `udevd`-Stopp ohne `usb_id`
   (Vorschlag an udev nach Beleg). TPM: „NV index space is exhausted“ in jedem Start, NV-Belegung prüfen.
 - AirPods: Lautstärke im Ruhezustand (PipeWire hält sie bis zum Abspielen zurück; nehmen die AirPods
-  `Volume` am ruhenden Transport an?), mit verlorenem Schlüssel neu koppeln (Kernel-Patch 0006).
+  `Volume` am ruhenden Transport an?), mit verlorenem Schlüssel neu koppeln (Kernel-Patches 0006 und 0007).
   Weggehen (Ton zurück auf den EDIFIER) erst vor dem Release.
 - Kontrollzentrum: Raster und Glas beim Öffnen ansehen, GPU-Zeit mit 0.5.139 vergleichen (Median
   0,15 ms, Blur 0,35 ms); Helligkeit über DDC/CI (QEMU kann es nicht).

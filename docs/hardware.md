@@ -72,8 +72,8 @@ Bluetooth, TPM. Messbau = Zweig `measure/desktop-0.5.<n>`: `main` + `kernel/meas
 
 **A. Vorbereiten**
 
-1. Claude: `ci/measure.sh start 0.5.<n>`, Skript und Messzeilen, `ci/measure.sh finish`.
-2. Du, in WSL, 1Password entsperrt: `cd ~/beize && ./bz release`
+1. Claude: `ci/measure.sh start 0.5.<n>`, Skript und Messzeilen in `~/beize-mess`, dort `ci/measure.sh finish`.
+2. Du, in WSL, 1Password entsperrt: `cd ~/beize-mess && ./bz release`
    Erwartet: `build/out/desktop/release/0.5.<n>/` (6 Dateien). Dann Claude sagen: „Release fertig“.
 3. Claude: `ci/measure.sh stick` kopiert auf den Stick **BEIZE** und vergleicht.
 

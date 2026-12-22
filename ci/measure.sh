@@ -1,22 +1,31 @@
 #!/bin/bash
-# A measurement build for the owner's PC, in three steps (docs/werkbank.md, "Messbau"):
+# A measurement build for the owner's PC, in three steps (docs/werkbank.md, "Messbau").
+# It has a folder of its own, ../beize-mess, a clone with its own build: the
+# work on main goes on beside it, also while it waits for the owner.
 #
-#   ci/measure.sh start 0.5.128   branch measure/desktop-0.5.128 from main, with
-#                                 the last one's hw-test.sh and kernel/measure
-#                                 (less what kernel/patches has now);
-#                                 then edit hw-test.sh (only what this build
+#   ci/measure.sh start 0.5.128   in the main folder: branch
+#                                 measure/desktop-0.5.128 from main in
+#                                 ../beize-mess, with the last one's
+#                                 hw-test.sh and kernel/measure (less what
+#                                 kernel/patches has now); the rest happens
+#                                 there: edit hw-test.sh (only what this build
 #                                 measures, with want and never of
-#                                 ci/hw-verdict.sh) and add MEASURE lines to the code
-#   ci/measure.sh finish          commit, tag, build, the whole smoke test, and
-#                                 the stick's files in build/out/desktop/stick;
-#                                 the owner then runs `./bz release`
-#   ci/measure.sh stick           the release and the stick's files onto D:,
-#                                 compared byte by byte; then back to main
+#                                 ci/hw-verdict.sh) and add MEASURE lines to
+#                                 the code
+#   ci/measure.sh finish          commit, tag (also in the main folder), build,
+#                                 the whole smoke test, and the stick's files
+#                                 in build/out/desktop/stick; the owner then
+#                                 runs `./bz release` there
+#   ci/measure.sh stick           the release and the stick's files onto the
+#                                 stick BEIZE at D:, compared with what the
+#                                 stick itself holds
 #
 # Measurement code never reaches main: it lives on its branch only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+here=$(pwd)
+mess=$(dirname "$here")/beize-mess
 stick_dir=build/out/desktop/stick
 fail() { echo "measure: $*" >&2; exit 1; }
 
@@ -28,6 +37,17 @@ start)
     [ -z "$(git status --porcelain)" ] || fail "main has uncommitted changes"
     git rev-parse -q --verify "refs/tags/measure/desktop-$version" >/dev/null \
         && fail "measure/desktop-$version exists already"
+    if [ ! -d "$mess" ]; then
+        # With the build as it is here, or everything would be built from nothing.
+        echo "$mess: a clone of this folder, with its build ($(du -sh build | cut -f 1))"
+        git clone -q "$here" "$mess"
+        cp -r build "$mess/build"
+        git -C "$mess" config core.hooksPath "$(git config core.hooksPath)"
+    fi
+    cd "$mess"
+    [ -z "$(git status --porcelain)" ] || fail "$mess has uncommitted changes"
+    git fetch -q --tags "$here" main
+    git checkout -q --detach FETCH_HEAD
     last=$(git tag -l 'measure/desktop-*' --sort=-v:refname | head -n 1)
     git checkout -q -b "measure/desktop-$version"
     mkdir -p measure
@@ -54,7 +74,7 @@ END
     fi
     sed -i "s/^pub const OS_VERSION: &str = \".*\";/pub const OS_VERSION: \&str = \"$version\";/" \
         tools/bz/src/layout.rs
-    echo "measure/desktop-$version from $last: edit measure/hw-test.sh (only what this"
+    echo "$mess: measure/desktop-$version from $last: edit measure/hw-test.sh (only what this"
     echo "build measures; looks go into the release message), add MEASURE lines, then"
     echo "ci/measure.sh finish"
     ;;
@@ -70,6 +90,9 @@ finish)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
     git tag -f "measure/desktop-$version" >/dev/null
+    # The main folder keeps every one: the next start takes the last.
+    git -C "$(git config remote.origin.url)" fetch -q "$here" \
+        "+refs/tags/measure/desktop-$version:refs/tags/measure/desktop-$version"
     ./bz build </dev/null
     ./bz smoke </dev/null
     rm -rf "$stick_dir"
@@ -78,7 +101,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
         measure/hw-test.sh ci/hw-verdict.sh "$stick_dir/"
     (cd "$stick_dir" && sha256sum -- * > SHA256SUMS)
     echo "measure/desktop-$version built and smoked; stick files in $stick_dir."
-    echo "The owner: ./bz release (1Password), then 'Release fertig'."
+    echo "The owner: cd $here && ./bz release (1Password), then 'Release fertig'."
     ;;
 stick)
     branch=$(git branch --show-current)
@@ -87,16 +110,27 @@ stick)
     release=build/out/desktop/release/$version
     [ -d "$release" ] || fail "no release $release: the owner runs ./bz release first"
     [ -d "$stick_dir" ] || fail "no stick files: ci/measure.sh finish first"
+    # Never onto another disk that happens to be D:.
+    [ "$(powershell.exe -NoProfile -Command \
+        "'{0} {1}' -f (Get-Partition -DriveLetter D | Get-Disk).BusType, (Get-Volume D).FileSystemLabel" \
+        2>/dev/null | tr -d '\r')" = "USB BEIZE" ] || fail "D: is not the USB stick BEIZE"
     mountpoint -q /mnt/d || sudo -n mount -t drvfs D: /mnt/d || fail "the stick is not at D:"
     mkdir -p "/mnt/d/beize-$version" /mnt/d/beize-test
     cp -r "$release"/. "/mnt/d/beize-$version/"
     cp "$stick_dir"/* /mnt/d/beize-test/
-    for f in "$release"/*; do cmp -s "$f" "/mnt/d/beize-$version/$(basename "$f")" || fail "differs: $f"; done
-    for f in "$stick_dir"/*; do cmp -s "$f" "/mnt/d/beize-test/$(basename "$f")" || fail "differs: $f"; done
     sync
     sudo -n umount /mnt/d
-    git checkout -q main
-    echo "On the stick, compared: D:\\beize-$version and D:\\beize-test. Back on main."
+    # What the stick holds, not what Windows remembers of the writing.
+    held() {
+        powershell.exe -NoProfile -ExecutionPolicy Bypass \
+            -File "$(wslpath -w ci/stick-hashes.ps1)" -Dir "$1" | tr -d '\r' | LC_ALL=C sort
+    }
+    ours() { (cd "$1" && find . -type f -printf '%P\0' | xargs -0 sha256sum) | LC_ALL=C sort; }
+    for pair in "$release|D:\\beize-$version" "$stick_dir|D:\\beize-test"; do
+        differs=$(LC_ALL=C comm -23 <(ours "${pair%|*}") <(held "${pair#*|}"))
+        [ -z "$differs" ] || fail "not on the stick as built, ${pair#*|}: $differs"
+    done
+    echo "On the stick, read back from it: D:\\beize-$version and D:\\beize-test."
     ;;
 *)
     sed -n '2,16p' "$0"
