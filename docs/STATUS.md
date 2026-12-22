@@ -47,7 +47,7 @@ Messbau.
 **Last auf GPU und CPU** (Bericht 21.12. `~/scratch/last/bericht.md`; Maßstab des Besitzers: flüssig auch auf
 UHD-Grafik von 2018, ohne sichtbaren Verlust). F1 bis F4 sind gebaut, auf Hardware ungemessen (Messbau 1):
    - Apps melden (`os/beize-ui/src/damage.rs`) und zeichnen nur, was sich geändert hat: zwei Buchstaben an
-     der Sperre 0,009 statt 1,024 MP im Compositor (VM); ein Buchstabe bei 2560×1440 auf lavapipe 6,9 → 2,1 ms.
+     der Sperre 0,111 statt 1,024 MP im Compositor (VM); ein Buchstabe bei 2560×1440 auf lavapipe 6,9 → 2,1 ms.
      `beize-ui-test --partial` vergleicht im Gate Pixel für Pixel. `BEIZE_LOGIN_UI_LOG=debug` sagt je Bild
      Fläche, CPU und GPU.
    - Die Abdunklung (Sperre, Greeter, Leiste) steckt im Quad des Hintergrunds: ganzes Bild auf lavapipe
@@ -145,6 +145,11 @@ den allgemeinen Pfad `EFI/BOOT/BOOTX64.EFI` („UEFI OS“); der bleibt als Rüc
 den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 
 ## Nächster Messbau (Besitzer misst, mit 1.2 oder später)
+
+- **Messbau 1 ist 0.5.147**, Zweig `measure/desktop-0.5.147`. Er misst: Wackeln der Sperre sofort, nach 5 s,
+  nach 60 s Ruhe und nach dem Aufwachen (Takt der GPU); was Sperre und Greeter je Bild kosten; ob beim
+  Tippen, in Menüs und im Terminal Reste stehen bleiben (F1, F4 auf NVK). Weiter in `docs/hardware.md`,
+  Schritt 2: der Besitzer ruft `./bz release` auf, dann „Release fertig“.
 
 - **Hänger beim Neustart** (15.12. und 19.12., 2 von 16 Neustarts auf 7.3.8; Ursache nicht bewiesen,
   Verdacht: `nouveau_drm_shutdown` macht ein volles Suspend; Bericht `~/scratch/haenger/bericht.md`).
