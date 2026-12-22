@@ -481,7 +481,7 @@ fn desktop_boot(machine: &Machine) -> Result<Shell> {
 }
 
 /// The greeter's login and what ends a session: wrong passwords, signing in
-/// and out, two accounts, the screen that goes off.
+/// and out, two accounts.
 pub(super) fn desktop_session(paths: &Paths, installed: &Installed) -> Result<()> {
     let mut phases = Phases(Instant::now());
     let machine = desktop_machine(paths, installed, "smoke-desktop-session")?;
@@ -496,14 +496,40 @@ pub(super) fn desktop_session(paths: &Paths, installed: &Installed) -> Result<()
     sign_in(&shell, &machine, &qmp)?;
     screenshot_and_terminals(paths, &shell, &machine, &qmp)?;
     phases.done("sign-in");
-    locks(&shell, &machine, &qmp)?;
-    phases.done("lock");
     let screen = screen_size(&machine)?;
     no_warnings(&shell)?;
     signed_out(&shell, &qmp, screen)?;
     phases.done("sign-out");
     again_and_again(&shell, &qmp, screen)?;
     phases.done("again and again");
+    journal.passed = true;
+    drop(journal);
+    shell.stop()?;
+    remove_screens(&machine.screens)?;
+    machine.remove()
+}
+
+/// The lock screen, and the screen that goes off.
+pub(super) fn desktop_lock(paths: &Paths, installed: &Installed) -> Result<()> {
+    let mut phases = Phases(Instant::now());
+    let machine = desktop_machine(paths, installed, "smoke-desktop-lock")?;
+    let shell = desktop_boot(&machine)?;
+    let mut journal = JournalOnFailure {
+        shell: &shell,
+        passed: false,
+    };
+    let qmp = machine.qmp();
+    sign_in(&shell, &machine, &qmp)?;
+    // An app behind the lock screen, still as the rest (`LOCKED`).
+    keys(&qmp, &["ctrl+alt+t"])?;
+    wait_for_terminals(&shell, 1)?;
+    wait_for_shell_line(&shell, |l| l == "dock: beize-terminal running")?;
+    phases.done("boot and sign-in");
+    locks(&shell, &machine, &qmp)?;
+    phases.done("lock");
+    no_warnings(&shell)?;
+    signed_out(&shell, &qmp, screen_size(&machine)?)?;
+    phases.done("sign-out");
     screen_goes_off(&shell, &machine, &qmp)?;
     phases.done("screen off");
     journal.passed = true;

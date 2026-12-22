@@ -80,6 +80,7 @@ enum Scenario {
     BrokenUpdate,
     Desktop,
     DesktopSession,
+    DesktopLock,
     DesktopCrash,
     DesktopMenus,
     GreeterStart,
@@ -102,7 +103,7 @@ use Scenario::*;
 /// update before the broken one, which waits for the release it builds. Those that start from a copy of
 /// the installation only if it passed, and only those that
 /// [`Scenario::applies`] to the variant.
-const AFTER_INSTALL: [Scenario; 28] = [
+const AFTER_INSTALL: [Scenario; 29] = [
     DesktopSession,
     Animations,
     Desktop,
@@ -117,6 +118,7 @@ const AFTER_INSTALL: [Scenario; 28] = [
     InterruptedUpdate,
     GreeterWaits,
     DesktopCrash,
+    DesktopLock,
     GreeterStart,
     OtherTpm,
     Sound,
@@ -185,7 +187,10 @@ impl Scenario {
                 "The desktop's windows move, snap, switch and draw as they should, and it rests when nothing happens"
             }
             DesktopSession => {
-                "The greeter refuses wrong passwords and locks after five; its login starts the desktop, signing out brings it back; the screen goes off; locked, Shut Down asks first"
+                "The greeter refuses wrong passwords and locks after five; its login starts the desktop, signing out brings it back"
+            }
+            DesktopLock => {
+                "Locked, only the password opens the desktop, and Shut Down asks first; the screen goes off without input"
             }
             DesktopCrash => {
                 "A desktop, greeter or lock screen that crashes or hangs leads back to the greeter, or to the console's login"
@@ -237,6 +242,7 @@ impl Scenario {
             self,
             Desktop
                 | DesktopSession
+                | DesktopLock
                 | DesktopCrash
                 | DesktopMenus
                 | GreeterStart
@@ -312,6 +318,7 @@ impl Scenario {
             ),
             Desktop => desktop::desktop(paths, smoke.installed()?, smoke.part),
             DesktopSession => desktop::desktop_session(paths, smoke.installed()?),
+            DesktopLock => desktop::desktop_lock(paths, smoke.installed()?),
             DesktopCrash => desktop::desktop_crash(paths, smoke.installed()?),
             DesktopMenus => desktop::desktop_menus(paths, smoke.installed()?),
             GreeterStart => desktop::greeter_start(paths, smoke.installed()?),
@@ -1012,7 +1019,9 @@ mod tests {
 
     #[test]
     fn what_is_no_share() {
-        for text in ["", "2", "0/4", "5/4", "1/0", "a/4", "1/29"] {
+        // More shares than scenarios: some would run nothing.
+        let too_many = format!("1/{}", AFTER_INSTALL.len() + 1);
+        for text in ["", "2", "0/4", "5/4", "1/0", "a/4", &too_many] {
             assert!(text.parse::<Share>().is_err(), "{text:?}");
         }
     }

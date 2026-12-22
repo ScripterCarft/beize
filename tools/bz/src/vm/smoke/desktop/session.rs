@@ -563,7 +563,8 @@ pub(super) fn still(shell: &Shell, what: &str, watched: &[Watched]) -> Result<()
          here=$({JOURNAL_HERE}); minute=$(date +%H%M); \
          {before}\
          : > /tmp/idle-threads; for n in {names}; do \
-         p=$(pgrep -u $(id -u) -f \"^/usr/lib/beize/$n( |\\$)\" | head -n 1); echo \"$n $p $(c $p)\"; \
+         p=$(pgrep -u $(id -u) -f \"^/usr/lib/beize/$n( |\\$)\" | head -n 1); \
+         [ -n \"$p\" ] || {{ echo \"BEIZE-NOT-RUNNING $n\" >&2; continue; }}; echo \"$n $p $(c $p)\"; \
          for t in /proc/$p/task/*; do echo \"$n ${{t##*/}} $(tr ' ' _ < $t/comm) \
          $(awk '/ctxt_switches/ {{s += $2}} END {{print s}}' $t/status)\" >> /tmp/idle-threads; \
          done; done > /tmp/idle; \
@@ -576,7 +577,8 @@ pub(super) fn still(shell: &Shell, what: &str, watched: &[Watched]) -> Result<()
          while read -r n p s; do echo \"BEIZE-IDLE $n $(( $(c $p) - s ))\"; done < /tmp/idle; \
          {after}\
          while read -r n t name s; do \
-         now=$(awk '/ctxt_switches/ {{s += $2}} END {{print s}}' /proc/*/task/$t/status 2>/dev/null); \
+         now=$(awk '/ctxt_switches/ {{s += $2}} END {{print s}}' /proc/*/task/$t/status 2>/dev/null) \
+         || {{ echo \"BEIZE-WOKE $n $name/$t and ended\"; continue; }}; \
          [ \"${{now:-$s}}\" != \"$s\" ] && echo \"BEIZE-WOKE $n $name/$t $(( ${{now:-$s}} - s ))\"; \
          done < /tmp/idle-threads; \
          journalctl --after-cursor=\"$here\" -o short-monotonic --no-pager -q | sed 's/^/BEIZE-JOURNAL /'; \
@@ -585,6 +587,15 @@ pub(super) fn still(shell: &Shell, what: &str, watched: &[Watched]) -> Result<()
         // before the first.
         settle = RUN_ENDED.as_secs()
     ))?;
+    // One that does not run wakes nothing: no proof of a still desktop.
+    let missing: Vec<&str> = lines
+        .iter()
+        .filter_map(|l| l.strip_prefix("BEIZE-NOT-RUNNING "))
+        .collect();
+    ensure!(
+        missing.is_empty(),
+        "not running while the still {what} was watched: {missing:?}"
+    );
     let woke: Vec<(&str, u64)> = lines
         .iter()
         .filter_map(|l| {
