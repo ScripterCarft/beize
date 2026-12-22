@@ -38,6 +38,9 @@ pub struct Gpu {
     pub swapchain: ash::khr::swapchain::Device,
     pub pipelines: Pipelines,
     pub name: String,
+    /// VK_KHR_incremental_present: a present can say what changed
+    /// (`damage`).
+    pub incremental: bool,
 }
 
 impl Gpu {
@@ -70,7 +73,7 @@ impl Gpu {
         let (physical, name) = choose(&instance, display)?;
         let device_extensions = Extensions {
             required: &[ash::khr::swapchain::NAME],
-            optional: &[],
+            optional: &[ash::khr::incremental_present::NAME],
         };
         // SAFETY: the physical device comes from this instance, which the
         // device keeps.
@@ -103,6 +106,7 @@ impl Gpu {
             swapchain,
             pipelines,
             name,
+            incremental: created.optional.first().copied().unwrap_or(false),
         })
     }
 }

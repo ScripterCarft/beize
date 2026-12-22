@@ -98,6 +98,18 @@ pub struct Renderer {
     glyphs: Glyphs,
     atlas: GpuAtlas,
     colour: GpuAtlas,
+    /// The quads the last `draw` drew, and the atlases' generation they
+    /// were placed in (`Drawn`).
+    drawn: Drawn,
+}
+
+/// What a frame drew: its quads – their glyphs placed in the atlases of
+/// `generation`, which start over when full, so the same quad may show
+/// another glyph after.
+#[derive(Default)]
+pub(crate) struct Drawn {
+    pub quads: Vec<beize_vulkan::pipeline::Quad>,
+    pub generation: u64,
 }
 
 /// An atlas on the GPU, made on first use.
@@ -122,6 +134,7 @@ impl Renderer {
             glyphs: Glyphs::new(),
             atlas: GpuAtlas::new(ATLAS_FORMAT, ATLAS_SIZE),
             colour: GpuAtlas::new(COLOUR_FORMAT, COLOUR_ATLAS_SIZE),
+            drawn: Drawn::default(),
         };
         // From here on, Drop cleans up whatever was made.
         let d = &renderer.gpu.shared.device;
@@ -201,6 +214,11 @@ impl Renderer {
         self.gpu.shared.wait(frame.submission)?;
         self.gpu.shared.collect();
         Ok(frame.acquired)
+    }
+
+    /// What the last `draw` drew.
+    pub(crate) fn take_drawn(&mut self) -> Drawn {
+        std::mem::take(&mut self.drawn)
     }
 
     /// Draws `scene` into `target` (`window`'s frame after `next`), after
@@ -361,6 +379,11 @@ impl Renderer {
             quads.iter().filter(|q| q.flags & MASK != 0).count(),
             coverage.len() + colour.len()
         );
+        quads.truncate(drawn);
+        self.drawn = Drawn {
+            quads,
+            generation: self.glyphs.generation(),
+        };
         match target.after {
             After::Present => barriers(
                 d,

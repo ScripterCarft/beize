@@ -6,6 +6,7 @@
 
 mod app;
 mod clipboard;
+mod damage;
 mod desktop;
 pub mod dialog;
 pub mod field;

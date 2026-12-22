@@ -107,6 +107,34 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
         lines.iter().any(|l| l == "BEIZE-WRONG 1"),
         "the lock screen did not refuse a wrong password once: {lines:?}"
     );
+    // A letter changes the field, not the screen (Beize UI's `damage`): the
+    // compositor drew all of it for one dot, 2 ms on the owner's GPU.
+    until_compositor_says(shell, "pacing: .*", || keys(qmp, &["a", "b"]))?;
+    let line = shell
+        .capture(
+            "journalctl --user -b -q -o cat -u beize-compositor.service | grep '^pacing: ' \
+             | tail -n 1",
+        )?
+        .into_iter()
+        .find(|l| l.starts_with("pacing: "))
+        .context("the compositor said no pacing")?;
+    let (w, h) = screen_size(machine)?;
+    let all = (w * h) as f64 / 1e6;
+    let most: f64 = line
+        .split_once("; changed median ")
+        .and_then(|(_, rest)| {
+            rest.split_once(" MP, max ")?
+                .1
+                .split(';')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .with_context(|| format!("no changed area in {line:?}"))?;
+    ensure!(
+        most < all / 4.0,
+        "two letters at the lock screen changed {most} MP of the screen's {all}: {line}"
+    );
     let opened = said("started app-.*", 0)?;
     ensure!(opened == 0, "locked, Ctrl+Alt+T started an app ({opened})");
 
@@ -128,7 +156,8 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     lock_screen_ended(shell)?;
     say!(
         "  ok: Super+L locked at once, no window and no key of the desktop came through; a wrong \
-         password and a crash left it locked, the right password brought the desktop back"
+         password and a crash left it locked, the right password brought the desktop back; a \
+         letter there changed {most:.3} MP of the screen's {all:.3}"
     );
 
     // logind's word.

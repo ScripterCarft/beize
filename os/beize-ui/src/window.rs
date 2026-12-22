@@ -69,6 +69,8 @@ struct Swapchain {
     drawn: Vec<vk::Semaphore>,
     /// A translucent window's image in linear light (`TRANSLUCENT_FORMAT`).
     via: Option<Sampled>,
+    /// What its last frame drew, to say what the next changed (`damage`).
+    last: Option<crate::renderer::Drawn>,
 }
 
 /// What the window is to the compositor.
@@ -493,15 +495,54 @@ impl Window {
             via: swapchain.via.as_ref(),
         };
         let (handle, drawn) = (swapchain.handle, swapchain.drawn[index]);
+        let size = swapchain.size;
         renderer.draw(Some(self.id), scene, &target, Some(acquired), Some(drawn))?;
+        let now = renderer.take_drawn();
+        // What changed since the last frame; all of it after a new
+        // swapchain, or once the atlases started over.
+        let swapchain = self.swapchain.as_mut().context("no swapchain")?;
+        let changed = swapchain
+            .last
+            .as_ref()
+            .filter(|last| last.generation == now.generation)
+            .and_then(|last| crate::damage::changed(&last.quads, &now.quads, size));
+        swapchain.last = Some(now);
+        // Nothing changed is one pixel: no rectangles would say all.
+        let rectangles: Vec<vk::RectLayerKHR> = match &changed {
+            Some(areas) if areas.is_empty() => vec![vk::RectLayerKHR {
+                offset: vk::Offset2D { x: 0, y: 0 },
+                extent: vk::Extent2D {
+                    width: 1,
+                    height: 1,
+                },
+                layer: 0,
+            }],
+            Some(areas) => areas
+                .iter()
+                .map(|&[x, y, w, h]| vk::RectLayerKHR {
+                    offset: vk::Offset2D { x, y },
+                    extent: vk::Extent2D {
+                        width: w.unsigned_abs(),
+                        height: h.unsigned_abs(),
+                    },
+                    layer: 0,
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        let regions = [vk::PresentRegionKHR::default().rectangles(&rectangles)];
+        let mut said = vk::PresentRegionsKHR::default().regions(&regions);
 
         let swapchains = [handle];
         let indices = [index as u32];
         let wait = [drawn];
-        let present = vk::PresentInfoKHR::default()
+        let mut present = vk::PresentInfoKHR::default()
             .wait_semaphores(&wait)
             .swapchains(&swapchains)
             .image_indices(&indices);
+        if renderer.gpu.incremental && changed.is_some() {
+            present = present.push_next(&mut said);
+        }
         // With the present's commit: the compositor's answer that it showed
         // the frame makes the window ready for the next (`App::ready`).
         let frame = surface.frames.get();
@@ -625,6 +666,7 @@ impl Window {
             views: Vec::new(),
             drawn: Vec::new(),
             via: None,
+            last: None,
         };
         // On failure the half-made swapchain is destroyed like a whole one.
         let filled = (|| -> Result<()> {
