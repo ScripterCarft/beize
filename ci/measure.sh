@@ -45,7 +45,9 @@ start)
         find build -mindepth 1 -maxdepth 1 ! -name buildroot -exec cp -a -t "$mess/build" {} +
         # The build's own system belongs to other users and never changes.
         ln -s "$here/build/buildroot" "$mess/build/buildroot"
-        git -C "$mess" config core.hooksPath "$(git config core.hooksPath)"
+        for key in core.hooksPath user.name user.email; do
+            git -C "$mess" config "$key" "$(git config "$key")"
+        done
     fi
     cd "$mess"
     [ -z "$(git status --porcelain)" ] || fail "$mess has uncommitted changes"
@@ -101,7 +103,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
     rm -rf "$stick_dir"
     mkdir -p "$stick_dir"
     cp build/sysroot/usr/lib/beize/test/{beize-testclient,beize-ui-test,beize-load-test,beize-terminal-sample,beize-media-player,btmon,pacat,pactl} build/sysroot/usr/bin/wpctl \
-        measure/hw-test.sh ci/hw-verdict.sh "$stick_dir/"
+        measure/*.sh ci/hw-verdict.sh "$stick_dir/"
     (cd "$stick_dir" && sha256sum -- * > SHA256SUMS)
     echo "measure/desktop-$version built and smoked; stick files in $stick_dir."
     echo "The owner: cd $here && ./bz release (1Password), then 'Release fertig'."
