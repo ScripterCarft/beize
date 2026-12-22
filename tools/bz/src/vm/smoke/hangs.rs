@@ -4,6 +4,7 @@
 //! stopped it; on 22.12. it hung on the way to sleep.
 
 use std::fs;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Result, ensure};
@@ -14,6 +15,7 @@ use crate::paths::Paths;
 use crate::say;
 use crate::vm::console::{self, Answers};
 use crate::vm::debug::Shell;
+use crate::vm::machine::Machine;
 use crate::vm::run::DEBUG_CONSOLE_CREDENTIALS;
 
 /// What the kernel says when it restarts the computer itself.
@@ -24,32 +26,32 @@ const PANIC: &str = "Kernel panic";
 /// sleep or is shut down.
 const FLUSHED: &str = "echo 'temporary write back' | tee /sys/class/scsi_disk/*/cache_type";
 
-/// Both ways a restart that hangs ends by itself, and sleep that hangs:
+/// The installation with the disk that will not answer.
+fn with_stuck_disk(paths: &Paths, installed: &Installed, name: &str) -> Result<(Machine, PathBuf)> {
+    let mut machine = installed.machine.copy_as(paths, name)?;
+    let disk = paths.variant_work.join(format!("{name}-disk.img"));
+    fs::File::create(&disk)?.set_len(64 * MIB)?;
+    machine.stuck_disk = Some(disk.clone());
+    Ok((machine, disk))
+}
+
+fn boot(machine: &Machine) -> Result<Shell> {
+    Shell::boot(machine, &Answers::none(), &DEBUG_CONSOLE_CREDENTIALS, false)
+}
+
+/// Both ways a restart that hangs ends by itself:
 ///
 /// - A task that waits for good, once `system-shutdown/beize-hang-ends` has
 ///   run: the kernel panics, its log is there at the next start.
 /// - The kernel waits for a disk that never answers, shutting its devices
 ///   down: the chipset's watchdog restarts the computer – it does so only
 ///   with `watchdog.stop_on_reboot=0`.
-/// - The same disk, its device going to sleep (`CONFIG_DPM_WATCHDOG`): the
-///   kernel panics and says which device it was.
 ///
 /// With shorter times than Beize's, or the test would take minutes.
 pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()> {
-    let mut machine = installed.machine.copy_as(paths, "smoke-hanging-restart")?;
-    let disk = paths.variant_work.join("smoke-stuck-disk.img");
-    fs::File::create(&disk)?.set_len(64 * MIB)?;
-    machine.stuck_disk = Some(disk.clone());
-    let boot = || {
-        Shell::boot(
-            &machine,
-            &Answers::none(),
-            &DEBUG_CONSOLE_CREDENTIALS,
-            false,
-        )
-    };
+    let (machine, disk) = with_stuck_disk(paths, installed, "smoke-hanging-restart")?;
 
-    let shell = boot()?;
+    let shell = boot(&machine)?;
     let settings = "cd /proc/sys/kernel && echo BEIZE-HANG $(cat hung_task_timeout_secs \
                     hung_task_panic softlockup_panic)";
     let before = shell.capture(settings)?;
@@ -78,7 +80,7 @@ pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()
         "a task that hung on the way down did not restart the computer (ended: {ended})"
     );
 
-    let shell = boot()?;
+    let shell = boot(&machine)?;
     let lines = shell.capture(
         "grep -rlF 'hung_task: blocked tasks' /var/lib/systemd/pstore | sed 's/^/BEIZE-TRACE /'",
     )?;
@@ -87,42 +89,6 @@ pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()
         "the next start has no log of the kernel that hung: {lines:?}"
     );
     say!("  ok: a kernel that hangs on the way down panics, restarts and leaves its log");
-
-    // Only the devices sleep (`pm_test`): that is where it hung. One after
-    // the other, the stick first: beside others QEMU itself waited for the
-    // held flush in 5 of 10 runs, the whole machine with it.
-    let lines = shell.capture(&format!(
-        "{FLUSHED}; cd /proc/sys/kernel; echo BEIZE-SLEEP $(cat dpm_watchdog_timeout_secs) \
-         $(cat /sys/class/scsi_disk/*/cache_type); \
-         echo 5 > dpm_watchdog_timeout_secs; echo devices > /sys/power/pm_test; \
-         echo 0 > /sys/power/pm_async"
-    ))?;
-    ensure!(
-        lines.iter().any(|l| l == "BEIZE-SLEEP 120 write back"),
-        "no watchdog over devices going to sleep, or no disk to flush: {lines:?}"
-    );
-    let stuck = console::stick_disk(&machine.qmp())?;
-    shell.begin("echo mem > /sys/power/state");
-    // 5 s, then `panic=10`.
-    let restarted = stuck.restarts(Duration::from_secs(60))?;
-    drop(shell);
-    ensure!(
-        restarted,
-        "a device that hung going to sleep did not restart the computer"
-    );
-
-    let shell = boot()?;
-    let lines = shell.capture(
-        "grep -rhoE 'sd [0-9:]+: unrecoverable failure' /var/lib/systemd/pstore | \
-         sort -u | sed 's/^/BEIZE-TRACE /'",
-    )?;
-    ensure!(
-        lines.iter().any(|l| l.starts_with("BEIZE-TRACE sd ")),
-        "the next start has no log naming the device that hung: {lines:?}"
-    );
-    say!(
-        "  ok: a device that hangs going to sleep restarts the computer, which then knows which one"
-    );
 
     let lines = shell.capture(&format!(
         "{FLUSHED}; \
@@ -154,6 +120,51 @@ pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()
         "a restart that hung in the kernel stayed so: the watchdog did not end it"
     );
     say!("  ok: the chipset's watchdog ended a restart that hung while devices were shut down");
+    fs::remove_file(&disk)?;
+    machine.remove()
+}
+
+/// A device that hangs going to sleep ends in a panic that names it
+/// (`CONFIG_DPM_WATCHDOG`): the same disk, after 5 s instead of 120.
+pub(super) fn hanging_sleep(paths: &Paths, installed: &Installed) -> Result<()> {
+    let (machine, disk) = with_stuck_disk(paths, installed, "smoke-hanging-sleep")?;
+    let shell = boot(&machine)?;
+    // Only the devices sleep (`pm_test`): that is where it hung. One after
+    // the other, the stick first: beside others QEMU itself waited for the
+    // held flush in 5 of 10 runs, the whole machine with it.
+    let lines = shell.capture(&format!(
+        "{FLUSHED}; cd /proc/sys/kernel; echo BEIZE-SLEEP $(cat dpm_watchdog_timeout_secs) \
+         $(cat /sys/class/scsi_disk/*/cache_type); \
+         echo 5 > dpm_watchdog_timeout_secs; echo devices > /sys/power/pm_test; \
+         echo 0 > /sys/power/pm_async"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-SLEEP 120 write back"),
+        "no watchdog over devices going to sleep, or no disk to flush: {lines:?}"
+    );
+    let stuck = console::stick_disk(&machine.qmp())?;
+    shell.begin("echo mem > /sys/power/state");
+    // 5 s, then `panic=10`.
+    let restarted = stuck.restarts(Duration::from_secs(60))?;
+    drop(shell);
+    ensure!(
+        restarted,
+        "a device that hung going to sleep did not restart the computer"
+    );
+
+    let shell = boot(&machine)?;
+    let lines = shell.capture(
+        "grep -rhoE 'sd [0-9:]+: unrecoverable failure' /var/lib/systemd/pstore | \
+         sort -u | sed 's/^/BEIZE-TRACE /'",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l.starts_with("BEIZE-TRACE sd ")),
+        "the next start has no log naming the device that hung: {lines:?}"
+    );
+    say!(
+        "  ok: a device that hangs going to sleep restarts the computer, which then knows which one"
+    );
+    drop(shell);
     fs::remove_file(&disk)?;
     machine.remove()
 }

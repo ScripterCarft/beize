@@ -62,6 +62,7 @@ mod updates;
 enum Scenario {
     InterruptedUpdate,
     HangingRestart,
+    HangingSleep,
     KeyNotConfirmed,
     Install,
     ChangedBoot,
@@ -103,7 +104,7 @@ use Scenario::*;
 /// update before the broken one, which waits for the release it builds. Those that start from a copy of
 /// the installation only if it passed, and only those that
 /// [`Scenario::applies`] to the variant.
-const AFTER_INSTALL: [Scenario; 29] = [
+const AFTER_INSTALL: [Scenario; 30] = [
     DesktopSession,
     Animations,
     Desktop,
@@ -115,6 +116,7 @@ const AFTER_INSTALL: [Scenario; 29] = [
     Bluetooth,
     Wifi,
     HangingRestart,
+    HangingSleep,
     InterruptedUpdate,
     GreeterWaits,
     DesktopCrash,
@@ -144,6 +146,9 @@ impl Scenario {
             Install => "Install, first boot (setup, recovery key) and second boot",
             HangingRestart => {
                 "A restart that hangs ends by itself: the kernel panics and leaves its log, or the watchdog ends it"
+            }
+            HangingSleep => {
+                "A device that hangs going to sleep ends in a restart, and the log says which one"
             }
             InterruptedUpdate => "An update cut short by a power failure installs when tried again",
             KeyNotConfirmed => {
@@ -331,6 +336,7 @@ impl Scenario {
             Wifi => sound::wifi(paths, smoke.installed()?),
             Bluetooth => sound::bluetooth(paths, smoke.installed()?, smoke.repeat),
             HangingRestart => hangs::hanging_restart(paths, smoke.installed()?),
+            HangingSleep => hangs::hanging_sleep(paths, smoke.installed()?),
             InterruptedUpdate => {
                 updates::interrupted_update(paths, smoke.installed()?, smoke.next_release()?)
             }

@@ -140,7 +140,7 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
     schon davor (15. und 19.12., unten); laut Besitzer kam es auch sonst vor. Kein Fix nach `kernel/patches/`, bis das
     geklärt ist, und vorerst nicht schlafen legen.
   - Seit dem 22.12. endet so ein Hänger von selbst und nennt das Gerät (`CONFIG_DPM_WATCHDOG`, 120 s, ADR 0020; Smoke
-    `hanging-restart`).
+    `hanging-sleep`).
   - **Nächster Messbau, der Besitzer dabei:** `/sys/power/pm_test` = `devices` viele Male (legt nur die Geräte schlafen, wacht
     nach 5 s selbst auf), ohne und mit Fix; erst danach ein echter Schlaf. Jeder Schritt vorher auf der Platte.
 - **Vom Besitzer gesehen (0.5.148):**

@@ -99,7 +99,7 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
      vorankommt (viel Ungeschriebenes auf einem langsamen Stick); ein Reset darin kostet Daten.
 - **Schlafen, das hängt, endet von selbst** (22.12.; der PC des Besitzers stand mit Licht, ohne Bild und ohne Reaktion,
   bis zum Reset). `CONFIG_DPM_WATCHDOG`: Braucht ein Gerät zum Einschlafen oder Aufwachen länger als 120 s (Vorgabe von
-  upstream), wird das zur Panik. Sie nennt das Gerät, hinterlässt ihr Protokoll wie oben und startet neu. Nicht kürzer: Eine
+  upstream), wird das zur Panik. Sie nennt das Gerät, hinterlässt ihr Protokoll wie oben und startet neu (Smoke `hanging-sleep`). Nicht kürzer: Eine
   langsame Platte darf ihren Puffer noch schreiben. Nicht abgedeckt: Hänger in der Firmware selbst.
 - **Ein kaputtes `/usr` scheitert sofort:** Für `usrhash=` verknüpft systemds
   veritysetup-Generator `/dev/mapper/usr` nicht mit seinem Dienst (anders als für
