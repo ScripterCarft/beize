@@ -16,7 +16,7 @@
 //! merged all rectangles at the end, each hit from the start again: 300 ms
 //! for a frame of the terminal (22.12.).
 
-use beize_vulkan::pipeline::{Quad, STRIP};
+use beize_vulkan::pipeline::{Cut, Quad, STRIP};
 
 /// At most as many rectangles: each is a request to the compositor, and
 /// one more to cut every element by.
@@ -33,9 +33,119 @@ const LOOK: usize = 32;
 /// A rectangle of pixels: x, y, width, height.
 pub(crate) type Area = [i32; 4];
 
+/// What a window's images hold, so a frame draws only what differs: the
+/// quads of the last frame, and for each of the swapchain's images what
+/// changed since it was drawn. Vulkan does not say an image's age, so each
+/// has its own list, as in GTK 4 (`gdkvulkancontext.c`, `regions`); a
+/// presented image keeps its pixels.
+pub(crate) struct History {
+    last: Option<Last>,
+    /// None: all of it, its content undefined.
+    images: Vec<Option<Vec<Area>>>,
+}
+
+struct Last {
+    quads: Vec<Quad>,
+    /// The atlases' the quads' glyphs were placed in: started over, the
+    /// same quad may show another glyph.
+    generation: u64,
+}
+
+/// What a frame draws.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Frame {
+    /// What it changed against the last one; none: all.
+    pub changed: Option<Vec<Area>>,
+    /// What its image lacks, this frame's change included; none: all.
+    pub stale: Option<Vec<Area>>,
+}
+
+impl Frame {
+    /// Drawn whole, on an image of which nothing is known.
+    pub const WHOLE: Frame = Frame {
+        changed: None,
+        stale: None,
+    };
+}
+
+impl History {
+    pub fn new(images: usize) -> History {
+        History {
+            last: None,
+            images: vec![None; images],
+        }
+    }
+
+    /// The next frame, of `quads` placed in the atlases of `generation`,
+    /// goes into `image` of `size` pixels. It must be drawn then: the
+    /// history counts it.
+    pub fn next(
+        &mut self,
+        quads: &[Quad],
+        generation: u64,
+        image: usize,
+        size: (u32, u32),
+    ) -> Frame {
+        let changed = self
+            .last
+            .as_ref()
+            .filter(|last| last.generation == generation)
+            .and_then(|last| changed(&last.quads, quads, size));
+        self.last = Some(Last {
+            quads: quads.to_vec(),
+            generation,
+        });
+        for stale in &mut self.images {
+            match (&changed, stale.as_mut()) {
+                (Some(changed), Some(stale)) => {
+                    changed.iter().for_each(|&area| add(stale, area));
+                }
+                _ => *stale = None,
+            }
+        }
+        let stale = self
+            .images
+            .get_mut(image)
+            .and_then(|stale| stale.replace(Vec::new()));
+        Frame { changed, stale }
+    }
+}
+
+/// `quads` drawn only in `areas` – all of the target of `size` pixels
+/// without –: for each its cut, and which quads the cuts name, by their
+/// places in `quads`. A quad that touches no area is not drawn.
+pub(crate) fn cuts(
+    quads: &[Quad],
+    areas: Option<&[Area]>,
+    size: (u32, u32),
+) -> (Vec<usize>, Vec<Cut>) {
+    let Some(areas) = areas else {
+        let whole = Cut {
+            area: [0, 0, clamp(size.0), clamp(size.1)],
+            quads: 0..quads.len(),
+        };
+        return ((0..quads.len()).collect(), vec![whole]);
+    };
+    let mut drawn = Vec::new();
+    let mut cuts = Vec::with_capacity(areas.len());
+    for &cut in areas {
+        let start = drawn.len();
+        let touching = quads
+            .iter()
+            .enumerate()
+            .filter(|(_, q)| within(area(q), cut).is_some());
+        drawn.extend(touching.map(|(i, _)| i));
+        cuts.push(Cut {
+            area: cut,
+            quads: start..drawn.len(),
+        });
+    }
+    (drawn, cuts)
+}
+
 /// What changed from the quads `before` to `now` on a target of `size`
 /// pixels; none: all of it (a quad that draws outside its rectangle).
-pub(crate) fn changed(before: &[Quad], now: &[Quad], size: (u32, u32)) -> Option<Vec<Area>> {
+fn changed(before: &[Quad], now: &[Quad], size: (u32, u32)) -> Option<Vec<Area>> {
     if before.iter().chain(now).any(|q| q.flags & STRIP != 0) {
         return None;
     }
@@ -234,6 +344,62 @@ mod tests {
         let above = quad(100.0, 100.0, 200.0, 200.0, 0.5);
         let got = changed(&[below, above], &[above, below], SIZE).expect("rectangles");
         assert!(covers(&got, [100, 100, 100, 100]), "{got:?}");
+    }
+
+    /// Each of the swapchain's images lacks what changed since it was drawn
+    /// last, not only what the last frame did.
+    #[test]
+    fn an_image_lacks_all_since_its_last_frame() {
+        let at = |x: f32| {
+            [
+                quad(0.0, 0.0, 2560.0, 1440.0, 1.0),
+                quad(x, 0.0, 10.0, 10.0, 0.5),
+            ]
+        };
+        let mut history = History::new(3);
+        // The first round: nothing is known of the images.
+        for (image, x) in [(0, 0.0), (1, 500.0), (2, 1000.0)] {
+            assert_eq!(history.next(&at(x), 0, image, SIZE).stale, None);
+        }
+        let frame = history.next(&at(1500.0), 0, 0, SIZE);
+        let sorted = |areas: Option<Vec<Area>>| {
+            let mut areas = areas.expect("rectangles");
+            areas.sort();
+            areas
+        };
+        assert_eq!(
+            sorted(frame.changed),
+            [[1000, 0, 10, 10], [1500, 0, 10, 10]]
+        );
+        assert_eq!(
+            sorted(frame.stale),
+            [0, 500, 1000, 1500].map(|x| [x, 0, 10, 10])
+        );
+        // The same scene again: nothing changed, an older image lacks some.
+        let frame = history.next(&at(1500.0), 0, 0, SIZE);
+        assert_eq!((frame.changed, frame.stale), (Some(vec![]), Some(vec![])));
+        assert!(!sorted(history.next(&at(1500.0), 0, 1, SIZE).stale).is_empty());
+        // The atlases started over: all of it, on every image.
+        assert_eq!(history.next(&at(1500.0), 1, 0, SIZE), Frame::WHOLE);
+        assert_eq!(history.next(&at(1500.0), 1, 2, SIZE).stale, None);
+    }
+
+    /// Each cut draws the quads that touch it, in their order.
+    #[test]
+    fn a_cut_draws_only_what_touches_it() {
+        let quads = [
+            quad(0.0, 0.0, 2560.0, 1440.0, 1.0),
+            quad(100.0, 100.0, 10.0, 10.0, 1.0),
+            quad(900.0, 900.0, 10.0, 10.0, 1.0),
+        ];
+        let areas = [[905, 905, 50, 50], [109, 109, 1, 1], [110, 110, 5, 5]];
+        let (drawn, cuts) = cuts(&quads, Some(&areas), SIZE);
+        assert_eq!(drawn, [0, 2, 0, 1, 0]);
+        let named: Vec<_> = cuts.into_iter().map(|c| (c.area, c.quads)).collect();
+        assert_eq!(
+            named,
+            [(areas[0], 0..2), (areas[1], 2..4), (areas[2], 4..5)]
+        );
     }
 
     /// Whether one of `areas` has all of `area`.

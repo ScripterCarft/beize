@@ -10,10 +10,13 @@
 //! it is closed or the program stopped. `--offscreen FILE
 //! [WxH]` draws the sample without a compositor into FILE (PPM, 640x400 by
 //! default): at the screen's size, exactly what the window shows – the
-//! smoke test's reference (os/beize-ui/tests/sample.png).
+//! smoke test's reference (os/beize-ui/tests/sample.png). `--partial`
+//! compares frames drawn in parts with the same drawn whole (`partial`).
 
 use std::process::ExitCode;
 use std::time::Instant;
+
+mod partial;
 
 use beize_ui::{App, Color, Family, Offscreen, Rect, Scene, Style, Text};
 
@@ -56,8 +59,9 @@ fn run() -> Result<(), String> {
                 .ok_or("the size is WIDTHxHEIGHT")?;
             offscreen(file, size)
         }
+        [flag] if flag == "--partial" => partial::compare(),
         [] => window(),
-        _ => Err("usage: beize-ui-test [--offscreen FILE [WxH]]".into()),
+        _ => Err("usage: beize-ui-test [--offscreen FILE [WxH] | --partial]".into()),
     }
 }
 

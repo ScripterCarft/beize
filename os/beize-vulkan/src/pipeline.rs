@@ -151,12 +151,42 @@ pub struct Push {
     pub scale: [f32; 2],
 }
 
+/// Quads drawn in one part of the target alone (`Pipelines::record_cuts`):
+/// what of them lies outside `area` is not drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cut {
+    /// In the target's pixels, not empty: x, y, width, height.
+    pub area: [i32; 4],
+    /// Which of the quads.
+    pub quads: std::ops::Range<usize>,
+}
+
+fn rect([x, y, w, h]: [i32; 4]) -> vk::Rect2D {
+    vk::Rect2D {
+        offset: vk::Offset2D { x, y },
+        extent: vk::Extent2D {
+            width: w.unsigned_abs(),
+            height: h.unsigned_abs(),
+        },
+    }
+}
+
+/// What a target holds where nothing was drawn, for tests (CLEAR): magenta,
+/// which no scene has. Lavapipe keeps the old pixels with DONT_CARE, a tiled
+/// GPU need not: a part not drawn would show on hardware only.
+const UNDEFINED: vk::ClearValue = vk::ClearValue {
+    color: vk::ClearColorValue {
+        float32: [1.0, 0.0, 1.0, 1.0],
+    },
+};
+
 /// Where quads are drawn: a colour attachment of `size` pixels.
 pub struct Attachment {
     pub view: vk::ImageView,
     pub size: (u32, u32),
-    /// Draws over what it holds; otherwise its content is undefined first.
-    pub load: bool,
+    /// LOAD draws over what it holds; with DONT_CARE its content is
+    /// undefined first, with CLEAR `UNDEFINED`.
+    pub load: vk::AttachmentLoadOp,
 }
 
 pub struct Pipelines {
@@ -429,27 +459,87 @@ impl Pipelines {
         strips: &[Strips],
     ) -> usize {
         let (w, h) = target.size;
-        let area = vk::Rect2D {
-            offset: vk::Offset2D { x: 0, y: 0 },
-            extent: vk::Extent2D {
-                width: w,
-                height: h,
-            },
+        let whole = rect([0, 0, w as i32, h as i32]);
+        // SAFETY: the caller's promise.
+        unsafe {
+            self.begin(d, commands, target, whole, quads);
+            d.cmd_set_scissor(commands, 0, &[whole]);
+            let draws = runs(
+                d,
+                commands,
+                [opaque, blend],
+                blending,
+                0..blending.len(),
+                strips,
+            );
+            d.cmd_end_rendering(commands);
+            draws
+        }
+    }
+
+    /// As `record`, without meshes: each of `cuts` draws its quads in its
+    /// area alone, in order. Outside them the target stays as it is (with
+    /// `load`); nothing at all without a cut.
+    ///
+    /// # Safety
+    /// As `record`; each cut lies in the target.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn record_cuts(
+        &self,
+        d: &ash::Device,
+        commands: vk::CommandBuffer,
+        pipelines: [vk::Pipeline; 2],
+        target: &Attachment,
+        quads: u64,
+        blending: &[bool],
+        cuts: &[Cut],
+    ) -> usize {
+        // The render area: what a tiled GPU loads and stores.
+        let Some(around) = cuts.iter().map(|c| c.area).reduce(|a, b| {
+            let (x, y) = (a[0].min(b[0]), a[1].min(b[1]));
+            let right = (a[0] + a[2]).max(b[0] + b[2]);
+            let bottom = (a[1] + a[3]).max(b[1] + b[3]);
+            [x, y, right - x, bottom - y]
+        }) else {
+            return 0;
         };
+        let mut draws = 0;
+        // SAFETY: the caller's promise.
+        unsafe {
+            self.begin(d, commands, target, rect(around), quads);
+            for cut in cuts {
+                d.cmd_set_scissor(commands, 0, &[rect(cut.area)]);
+                draws += runs(d, commands, pipelines, blending, cut.quads.clone(), &[]);
+            }
+            d.cmd_end_rendering(commands);
+        }
+        draws
+    }
+
+    /// Begins rendering into `area` of `target`, the quads at device
+    /// address `quads`; the scissor is the caller's.
+    ///
+    /// # Safety
+    /// As `record`.
+    unsafe fn begin(
+        &self,
+        d: &ash::Device,
+        commands: vk::CommandBuffer,
+        target: &Attachment,
+        area: vk::Rect2D,
+        quads: u64,
+    ) {
+        let (w, h) = target.size;
         let attachments = [vk::RenderingAttachmentInfo::default()
             .image_view(target.view)
             .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-            .load_op(if target.load {
-                vk::AttachmentLoadOp::LOAD
-            } else {
-                vk::AttachmentLoadOp::DONT_CARE
-            })
+            .load_op(target.load)
+            .clear_value(UNDEFINED)
             .store_op(vk::AttachmentStoreOp::STORE)];
         let push = Push {
             quads,
             scale: [2.0 / w as f32, 2.0 / h as f32],
         };
-        let mut draws = 0;
         // SAFETY: the caller's promise; every info lives until its call
         // returns.
         unsafe {
@@ -472,7 +562,6 @@ impl Pipelines {
                     max_depth: 1.0,
                 }],
             );
-            d.cmd_set_scissor(commands, 0, &[area]);
             d.cmd_bind_descriptor_sets(
                 commands,
                 vk::PipelineBindPoint::GRAPHICS,
@@ -491,38 +580,7 @@ impl Pipelines {
                     std::mem::size_of::<Push>(),
                 ),
             );
-            let mut start = 0;
-            let mut meshes = strips.iter().peekable();
-            while start < blending.len() {
-                while meshes.next_if(|s| s.first < start).is_some() {}
-                let mode = blending[start];
-                d.cmd_bind_pipeline(
-                    commands,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    if mode { blend } else { opaque },
-                );
-                // A mesh: its rows as strips of two vertices per column
-                // edge – a quad is the strip of one column.
-                if let Some(mesh) = meshes.next_if(|s| s.first == start) {
-                    let end = (start + mesh.rows.max(1)).min(blending.len());
-                    let vertices = 2 * (mesh.columns.max(1) + 1);
-                    d.cmd_draw(commands, vertices, (end - start) as u32, 0, start as u32);
-                    draws += 1;
-                    start = end;
-                    continue;
-                }
-                let limit = meshes.peek().map_or(blending.len(), |s| s.first);
-                let end = blending[start..limit]
-                    .iter()
-                    .position(|&b| b != mode)
-                    .map_or(limit, |n| start + n);
-                d.cmd_draw(commands, 4, (end - start) as u32, 0, start as u32);
-                draws += 1;
-                start = end;
-            }
-            d.cmd_end_rendering(commands);
         }
-        draws
     }
 
     pub fn destroy(&mut self, d: &ash::Device) {
@@ -558,6 +616,55 @@ unsafe fn module(d: &ash::Device, bytes: &[u8]) -> Result<vk::ShaderModule> {
     // the call returns.
     unsafe { d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None) }
         .context("shader module")
+}
+
+/// Draws the quads `which`, a run of one pipeline each, and one for each
+/// mesh among them; returns how many.
+///
+/// # Safety
+/// As `Pipelines::record`, whose rendering has begun.
+unsafe fn runs(
+    d: &ash::Device,
+    commands: vk::CommandBuffer,
+    [opaque, blend]: [vk::Pipeline; 2],
+    blending: &[bool],
+    which: std::ops::Range<usize>,
+    strips: &[Strips],
+) -> usize {
+    let mut draws = 0;
+    let (mut start, stop) = (which.start, which.end.min(blending.len()));
+    let mut meshes = strips.iter().peekable();
+    // SAFETY: the caller's promise.
+    unsafe {
+        while start < stop {
+            while meshes.next_if(|s| s.first < start).is_some() {}
+            let mode = blending[start];
+            d.cmd_bind_pipeline(
+                commands,
+                vk::PipelineBindPoint::GRAPHICS,
+                if mode { blend } else { opaque },
+            );
+            // A mesh: its rows as strips of two vertices per column
+            // edge – a quad is the strip of one column.
+            if let Some(mesh) = meshes.next_if(|s| s.first == start) {
+                let end = (start + mesh.rows.max(1)).min(stop);
+                let vertices = 2 * (mesh.columns.max(1) + 1);
+                d.cmd_draw(commands, vertices, (end - start) as u32, 0, start as u32);
+                draws += 1;
+                start = end;
+                continue;
+            }
+            let limit = meshes.peek().map_or(stop, |s| s.first.min(stop));
+            let end = blending[start..limit]
+                .iter()
+                .position(|&b| b != mode)
+                .map_or(limit, |n| start + n);
+            d.cmd_draw(commands, 4, (end - start) as u32, 0, start as u32);
+            draws += 1;
+            start = end;
+        }
+    }
+    draws
 }
 
 #[cfg(test)]

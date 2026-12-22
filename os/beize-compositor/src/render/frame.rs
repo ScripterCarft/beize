@@ -666,7 +666,7 @@ pub(super) fn record_passes(
         let attachment = Attachment {
             view,
             size: (size.w as u32, size.h as u32),
-            load: false,
+            load: vk::AttachmentLoadOp::DONT_CARE,
         };
         let pipelines = pipelines[usize::from(pass.backdrop)];
         // SAFETY: the picture is in COLOR_ATTACHMENT_OPTIMAL (above), the
@@ -895,7 +895,11 @@ pub(super) fn record_frame(
                 view: target.view,
                 size: (w, h),
                 // After the first piece, what the frame drew so far stays.
-                load: target.filled || start > 0 || n > 0,
+                load: if target.filled || start > 0 || n > 0 {
+                    vk::AttachmentLoadOp::LOAD
+                } else {
+                    vk::AttachmentLoadOp::DONT_CARE
+                },
             };
             // The meshes' rows in this piece, counted from its start.
             let strips: Vec<Strips> = frame
@@ -1047,7 +1051,7 @@ fn record_canvas(
     let attachment = Attachment {
         view,
         size: (size.w as u32, size.h as u32),
-        load: false,
+        load: vk::AttachmentLoadOp::DONT_CARE,
     };
     // SAFETY: the picture is in COLOR_ATTACHMENT_OPTIMAL (above), the
     // pipelines are its format's; the quads live in this frame's buffer and

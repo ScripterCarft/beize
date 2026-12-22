@@ -20,7 +20,7 @@ mod window;
 
 pub use app::{Align, App, Dispatched, Edge, Events, Overlay, Panel, Popup, Watch, WindowId};
 pub use beize_draw::{
-    AppIcon, Appearance, Cells, Color, Family, IconFiles, Motion, Rect, Scene, Spring, Strip,
+    AppIcon, Appearance, Cap, Cells, Color, Family, IconFiles, Motion, Rect, Scene, Spring, Strip,
     Style, Text, draw, icon, measures, text, tokens,
 };
 pub use desktop::{
@@ -28,6 +28,6 @@ pub use desktop::{
     SwitcherNews, VolumeKey,
 };
 pub use input::{Input, Key, KeyState, Keysym, Modifiers};
-pub use offscreen::Offscreen;
+pub use offscreen::{Offscreen, Way};
 /// The pointer's images by name (cursor-shape-v1, the CSS names).
 pub use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape as CursorShape;

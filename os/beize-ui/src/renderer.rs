@@ -20,10 +20,11 @@ use beize_vulkan::buffer::HostBuffer;
 use beize_vulkan::device::Garbage;
 use beize_vulkan::error::{Context, Result};
 use beize_vulkan::image::{Sampled, own_image};
-use beize_vulkan::pipeline::{Attachment, ENCODE, EXACT, MASK, Quad};
+use beize_vulkan::pipeline::{Attachment, Cut, ENCODE, EXACT, MASK, Quad};
 use tracing::{debug, warn};
 
 use crate::WindowId;
+use crate::damage::{self, Area, Frame, History};
 use crate::gpu::Gpu;
 use beize_draw::glyphs::{ATLAS_SIZE, COLOUR_ATLAS_SIZE, Glyphs};
 use beize_draw::{Atlases, Scene};
@@ -56,9 +57,27 @@ pub(crate) struct Target<'a> {
     pub via: Option<&'a Sampled>,
 }
 
+/// Which of a window's images a frame goes into, and what they hold: only
+/// what differs is drawn (`damage`). The image lies in the layout it was
+/// left in (`After`).
+pub(crate) struct Kept<'a> {
+    pub history: &'a mut History,
+    pub image: usize,
+}
+
 /// Where a translucent window's scene is drawn first: premultiplied linear
 /// light at 16 bits, so a faint edge keeps its steps.
 pub(crate) const VIA_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
+
+impl After {
+    /// The layout it leaves the image in.
+    fn layout(&self) -> vk::ImageLayout {
+        match self {
+            After::Present => vk::ImageLayout::PRESENT_SRC_KHR,
+            After::Read(_) => vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+        }
+    }
+}
 
 /// What becomes of the drawn image.
 pub(crate) enum After {
@@ -77,6 +96,8 @@ struct InFlight {
     staging: Option<HostBuffer>,
     /// The submission that last used it.
     submission: u64,
+    /// When the GPU began and ended it (`Gpu::tick`).
+    times: Option<vk::QueryPool>,
 }
 
 /// A window's frames (`in_flight`), taken in turn.
@@ -95,21 +116,12 @@ pub struct Renderer {
     /// Frames of closed windows.
     spare: Vec<[usize; IN_FLIGHT]>,
     submitted: u64,
+    /// How an image drawn whole begins: DONT_CARE, for tests CLEAR
+    /// (`Attachment::load`).
+    pub(crate) anew: vk::AttachmentLoadOp,
     glyphs: Glyphs,
     atlas: GpuAtlas,
     colour: GpuAtlas,
-    /// The quads the last `draw` drew, and the atlases' generation they
-    /// were placed in (`Drawn`).
-    drawn: Drawn,
-}
-
-/// What a frame drew: its quads – their glyphs placed in the atlases of
-/// `generation`, which start over when full, so the same quad may show
-/// another glyph after.
-#[derive(Default)]
-pub(crate) struct Drawn {
-    pub quads: Vec<beize_vulkan::pipeline::Quad>,
-    pub generation: u64,
 }
 
 /// An atlas on the GPU, made on first use.
@@ -131,10 +143,10 @@ impl Renderer {
             rings: HashMap::new(),
             spare: Vec::new(),
             submitted: 0,
+            anew: vk::AttachmentLoadOp::DONT_CARE,
             glyphs: Glyphs::new(),
             atlas: GpuAtlas::new(ATLAS_FORMAT, ATLAS_SIZE),
             colour: GpuAtlas::new(COLOUR_FORMAT, COLOUR_ATLAS_SIZE),
-            drawn: Drawn::default(),
         };
         // From here on, Drop cleans up whatever was made.
         let d = &renderer.gpu.shared.device;
@@ -196,13 +208,21 @@ impl Renderer {
             let acquired = d
                 .create_semaphore(&vk::SemaphoreCreateInfo::default(), None)
                 .context("semaphore")?;
-            Ok(InFlight {
+            let mut frame = InFlight {
                 commands,
                 acquired,
                 quads: None,
                 staging: None,
                 submission: 0,
-            })
+                times: None,
+            };
+            if self.gpu.tick.is_some() {
+                let info = vk::QueryPoolCreateInfo::default()
+                    .query_type(vk::QueryType::TIMESTAMP)
+                    .query_count(2);
+                frame.times = d.create_query_pool(&info, None).ok();
+            }
+            Ok(frame)
         }
     }
 
@@ -213,27 +233,49 @@ impl Renderer {
         let frame = &self.in_flight[i];
         self.gpu.shared.wait(frame.submission)?;
         self.gpu.shared.collect();
+        self.say_time(frame);
         Ok(frame.acquired)
     }
 
-    /// What the last `draw` drew.
-    pub(crate) fn take_drawn(&mut self) -> Drawn {
-        std::mem::take(&mut self.drawn)
+    /// How long the GPU drew `frame`, which is done.
+    fn say_time(&self, frame: &InFlight) {
+        let (Some(pool), Some(tick)) = (frame.times, self.gpu.tick) else {
+            return;
+        };
+        let mut times = [0_u64; 2];
+        // SAFETY: the pool is this device's; without WAIT the call only
+        // says NOT_READY where nothing was written yet.
+        let read = unsafe {
+            self.gpu.shared.device.get_query_pool_results(
+                pool,
+                0,
+                &mut times,
+                vk::QueryResultFlags::TYPE_64,
+            )
+        };
+        if read.is_ok() && times[1] > times[0] {
+            let ms = (times[1] - times[0]) as f64 * f64::from(tick) / 1e6;
+            debug!("submission {}: {ms:.3} ms on the GPU", frame.submission);
+        }
     }
 
     /// Draws `scene` into `target` (`window`'s frame after `next`), after
-    /// `wait` at the colour output, signalling `signal` when done. Returns
-    /// the submission.
+    /// `wait` at the colour output, signalling `signal` when done: whole,
+    /// or with `kept` what its image lacks. Returns the submission and what
+    /// changed against the last frame (none: all). After an error the
+    /// history is no longer true: the window starts over with new images.
     pub(crate) fn draw(
         &mut self,
         window: Option<WindowId>,
         scene: &Scene,
         target: &Target,
+        kept: Option<Kept<'_>>,
         wait: Option<vk::Semaphore>,
         signal: Option<vk::Semaphore>,
-    ) -> Result<u64> {
+    ) -> Result<(u64, Option<Vec<Area>>)> {
         let i = self.frame(window)?;
         self.next(window)?;
+        let began = std::time::Instant::now();
         let atlases = Atlases {
             coverage: if scene.has_glyphs() {
                 self.atlas.slot(&self.gpu)?
@@ -246,14 +288,32 @@ impl Renderer {
                 None
             },
         };
-        let mut quads = scene
+        let scene_quads = scene
             .quads(&mut self.glyphs, atlases, target.scale)
             .context("the scene's glyphs and images do not fit into the atlases")?;
-        let drawn = quads.len();
+        let frame = match kept {
+            Some(kept) => kept.history.next(
+                &scene_quads,
+                self.glyphs.generation(),
+                kept.image,
+                target.size,
+            ),
+            None => Frame::WHOLE,
+        };
+        // The scene goes into `via`, which every frame draws: it lacks only
+        // what this one changed. Then the last pass, `via` texel for pixel
+        // into what the target lacks. Without `via`, the scene goes there.
+        let into = match target.via {
+            Some(_) => &frame.changed,
+            None => &frame.stale,
+        };
+        let (drawn, cuts) = damage::cuts(&scene_quads, into.as_deref(), target.size);
+        let mut quads: Vec<Quad> = drawn.iter().map(|&i| scene_quads[i]).collect();
+        let mut blend: Vec<bool> = drawn.iter().map(|&i| scene.blend()[i]).collect();
+        let (mut via_cuts, mut target_cuts) = (Vec::new(), cuts);
         if let Some(via) = target.via {
-            // The last pass: `via` texel for pixel into the target.
             let (w, h) = (target.size.0 as f32, target.size.1 as f32);
-            quads.push(Quad {
+            let last = Quad {
                 size: [w, h],
                 uv_x: [w, 0.0],
                 uv_y: [0.0, h],
@@ -262,7 +322,14 @@ impl Renderer {
                 texture: via.slot,
                 flags: EXACT | ENCODE,
                 ..Quad::default()
-            });
+            };
+            let (_, mut cuts) = damage::cuts(&[last], frame.stale.as_deref(), target.size);
+            for cut in &mut cuts {
+                cut.quads = quads.len()..quads.len() + 1;
+            }
+            quads.push(last);
+            blend.push(false);
+            via_cuts = std::mem::replace(&mut target_cuts, cuts);
         }
         let [coverage, colour] = self.stage(i)?;
         let address = self.upload_quads(i, &quads)?;
@@ -286,6 +353,11 @@ impl Renderer {
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )
             .context("recording")?;
+            if let Some(pool) = self.in_flight[i].times {
+                d.cmd_reset_query_pool(commands, pool, 0, 2);
+                let top = vk::PipelineStageFlags2::TOP_OF_PIPE;
+                d.cmd_write_timestamp2(commands, top, pool, 0);
+            }
         }
         if let Some(staging) = &self.in_flight[i].staging {
             self.atlas.copy(d, commands, staging.buffer, &coverage);
@@ -293,14 +365,19 @@ impl Renderer {
         }
         let mut draws = 0;
         if let (Some(via), Some(via_pipelines)) = (target.via, via_pipelines) {
-            // Drawn whole each frame: what it held goes, once the last
-            // frame's last pass has read it.
+            // Once the last frame's last pass has read it; drawn whole, what
+            // it held goes.
+            let load = frame.changed.is_some();
             barriers(
                 d,
                 commands,
                 &[barrier(
                     via.image,
-                    vk::ImageLayout::UNDEFINED,
+                    if load {
+                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+                    } else {
+                        vk::ImageLayout::UNDEFINED
+                    },
                     vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
                     SHADER_READ,
                     COLOR_WRITE,
@@ -310,20 +387,20 @@ impl Renderer {
             let attachment = Attachment {
                 view: via.view,
                 size: target.size,
-                load: false,
+                load: self.load(load),
             };
             // SAFETY: `via` is in COLOR_ATTACHMENT_OPTIMAL (above), the
             // pipelines are its format's; the quad buffer and the atlas
             // live until the submission completes.
             draws += unsafe {
-                self.gpu.pipelines.record(
+                self.gpu.pipelines.record_cuts(
                     d,
                     commands,
                     via_pipelines,
                     &attachment,
                     address,
-                    scene.blend(),
-                    &[],
+                    &blend,
+                    &via_cuts,
                 )
             };
             barriers(
@@ -340,12 +417,17 @@ impl Renderer {
             );
             via.used(submission);
         }
+        let load = frame.stale.is_some();
         barriers(
             d,
             commands,
             &[barrier(
                 target.image,
-                vk::ImageLayout::UNDEFINED,
+                if load {
+                    target.after.layout()
+                } else {
+                    vk::ImageLayout::UNDEFINED
+                },
                 vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
                 UNTOUCHED,
                 COLOR_WRITE,
@@ -355,35 +437,38 @@ impl Renderer {
         let attachment = Attachment {
             view: target.view,
             size: target.size,
-            load: false,
-        };
-        // The scene, or with `via` only its last pass, the quad after it.
-        let (address, blend) = match target.via {
-            Some(_) => (
-                address + (drawn * std::mem::size_of::<Quad>()) as u64,
-                &[false][..],
-            ),
-            None => (address, scene.blend()),
+            load: self.load(load),
         };
         // SAFETY: the target is in COLOR_ATTACHMENT_OPTIMAL (above), the
         // pipelines are its format's; the quad buffer and the atlas live
         // until the submission completes.
         draws += unsafe {
-            self.gpu
-                .pipelines
-                .record(d, commands, pipelines, &attachment, address, blend, &[])
+            self.gpu.pipelines.record_cuts(
+                d,
+                commands,
+                pipelines,
+                &attachment,
+                address,
+                &blend,
+                &target_cuts,
+            )
+        };
+        let pixels = |cuts: &[Cut]| -> i64 {
+            cuts.iter()
+                .map(|c| i64::from(c.area[2]) * i64::from(c.area[3]))
+                .sum()
         };
         debug!(
-            "{} quads ({} glyphs and symbols, {} new) in {draws} draws",
+            "submission {submission}: {} quads of {} ({} glyphs and symbols, {} new) in {draws} \
+             draws, {:.3} MP of {:.3}, {:.2} ms on the CPU",
             quads.len(),
+            scene_quads.len(),
             quads.iter().filter(|q| q.flags & MASK != 0).count(),
-            coverage.len() + colour.len()
+            coverage.len() + colour.len(),
+            pixels(&target_cuts) as f64 / 1e6,
+            f64::from(target.size.0) * f64::from(target.size.1) / 1e6,
+            began.elapsed().as_secs_f64() * 1000.0,
         );
-        quads.truncate(drawn);
-        self.drawn = Drawn {
-            quads,
-            generation: self.glyphs.generation(),
-        };
         match target.after {
             After::Present => barriers(
                 d,
@@ -435,7 +520,14 @@ impl Renderer {
             }
         }
         // SAFETY: as above.
-        unsafe { d.end_command_buffer(commands) }.context("recording")?;
+        unsafe {
+            if let Some(pool) = self.in_flight[i].times {
+                let end = vk::PipelineStageFlags2::ALL_COMMANDS;
+                d.cmd_write_timestamp2(commands, end, pool, 1);
+            }
+            d.end_command_buffer(commands)
+        }
+        .context("recording")?;
 
         let waits: Vec<_> = wait
             .iter()
@@ -475,7 +567,15 @@ impl Renderer {
         if let Some(ring) = self.rings.get_mut(&window) {
             ring.next = (ring.next + 1) % IN_FLIGHT;
         }
-        Ok(submission)
+        Ok((submission, frame.changed))
+    }
+
+    fn load(&self, kept: bool) -> vk::AttachmentLoadOp {
+        if kept {
+            vk::AttachmentLoadOp::LOAD
+        } else {
+            self.anew
+        }
     }
 
     /// The new glyphs' and images' texels in frame `i`'s staging buffer;
@@ -689,6 +789,9 @@ impl Drop for Renderer {
             }
             for frame in self.in_flight.drain(..) {
                 d.destroy_semaphore(frame.acquired, None);
+                if let Some(pool) = frame.times {
+                    d.destroy_query_pool(pool, None);
+                }
                 for buffer in [frame.quads, frame.staging].into_iter().flatten() {
                     d.destroy_buffer(buffer.buffer, None);
                     self.gpu.shared.free(buffer.memory);

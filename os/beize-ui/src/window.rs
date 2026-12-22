@@ -39,23 +39,24 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 };
 
 use crate::app::{Events, SCALE_ONE, State, Surface, WindowId};
+use crate::damage::History;
 use crate::gpu::Gpu;
 use crate::input::{Button, Input, Pointer};
-use crate::renderer::{After, Renderer, Target, VIA_FORMAT};
+use crate::renderer::{After, Kept, Renderer, Target, VIA_FORMAT};
 use beize_draw::Scene;
 use beize_draw::Text;
 use beize_draw::titlebar::{self, Appearance, Press, TitleBar};
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
 
 /// sRGB: the GPU blends in linear light and stores sRGB (`draw`).
-const FORMAT: vk::Format = vk::Format::B8G8R8A8_SRGB;
+pub(crate) const FORMAT: vk::Format = vk::Format::B8G8R8A8_SRGB;
 /// A translucent window's: its scene is drawn in linear light into an image
 /// of its own and written here premultiplied as encoded, as Wayland's
 /// buffers hold it and the compositor blends them (`renderer::Target::via`).
 /// Through an sRGB view the GPU would store encode(colour × alpha): the
 /// edges of white text on nothing came out far too bright – fat, jagged
 /// (the menu bar, hardware test 24.10.).
-const TRANSLUCENT_FORMAT: vk::Format = vk::Format::B8G8R8A8_UNORM;
+pub(crate) const TRANSLUCENT_FORMAT: vk::Format = vk::Format::B8G8R8A8_UNORM;
 /// Until the app prefers another (`prefer_size`), the size it opens in when
 /// the compositor leaves the choice to it.
 const DEFAULT_SIZE: (u32, u32) = (800, 600);
@@ -69,8 +70,8 @@ struct Swapchain {
     drawn: Vec<vk::Semaphore>,
     /// A translucent window's image in linear light (`TRANSLUCENT_FORMAT`).
     via: Option<Sampled>,
-    /// What its last frame drew, to say what the next changed (`damage`).
-    last: Option<crate::renderer::Drawn>,
+    /// What its images hold: a frame draws what changed, and says so.
+    history: History,
 }
 
 /// What the window is to the compositor.
@@ -468,7 +469,8 @@ impl Window {
         qh: &QueueHandle<State>,
     ) -> Result<bool> {
         let acquired = renderer.next(Some(self.id))?;
-        let swapchain = self.swapchain.as_ref().context("no swapchain")?;
+        let format = self.format();
+        let swapchain = self.swapchain.as_mut().context("no swapchain")?;
         let gpu = &renderer.gpu;
         // SAFETY: the swapchain is this device's; the semaphore is
         // unsignalled (its frame's last submission waited on it and is done).
@@ -488,25 +490,28 @@ impl Window {
         let target = Target {
             image: swapchain.images[index],
             view: swapchain.views[index],
-            format: self.format(),
+            format,
             size: swapchain.size,
             scale: surface.scale as f32 / SCALE_ONE as f32,
             after: After::Present,
             via: swapchain.via.as_ref(),
         };
         let (handle, drawn) = (swapchain.handle, swapchain.drawn[index]);
-        let size = swapchain.size;
-        renderer.draw(Some(self.id), scene, &target, Some(acquired), Some(drawn))?;
-        let now = renderer.take_drawn();
-        // What changed since the last frame; all of it after a new
-        // swapchain, or once the atlases started over.
-        let swapchain = self.swapchain.as_mut().context("no swapchain")?;
-        let changed = swapchain
-            .last
-            .as_ref()
-            .filter(|last| last.generation == now.generation)
-            .and_then(|last| crate::damage::changed(&last.quads, &now.quads, size));
-        swapchain.last = Some(now);
+        let kept = Kept {
+            history: &mut swapchain.history,
+            image: index,
+        };
+        let drawing = renderer.draw(
+            Some(self.id),
+            scene,
+            &target,
+            Some(kept),
+            Some(acquired),
+            Some(drawn),
+        );
+        // Not drawn: what the images hold is not what the history says.
+        self.stale |= drawing.is_err();
+        let (_, changed) = drawing?;
         // Nothing changed is one pixel: no rectangles would say all.
         let rectangles: Vec<vk::RectLayerKHR> = match &changed {
             Some(areas) if areas.is_empty() => vec![vk::RectLayerKHR {
@@ -666,13 +671,14 @@ impl Window {
             views: Vec::new(),
             drawn: Vec::new(),
             via: None,
-            last: None,
+            history: History::new(0),
         };
         // On failure the half-made swapchain is destroyed like a whole one.
         let filled = (|| -> Result<()> {
             // SAFETY: the swapchain was just made by this device.
             swapchain.images = unsafe { gpu.swapchain.get_swapchain_images(handle) }
                 .context("the swapchain's images")?;
+            swapchain.history = History::new(swapchain.images.len());
             if self.translucent {
                 let (image, memory) = own_image(
                     &gpu.shared,

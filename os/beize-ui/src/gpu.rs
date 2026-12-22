@@ -41,6 +41,9 @@ pub struct Gpu {
     /// VK_KHR_incremental_present: a present can say what changed
     /// (`damage`).
     pub incremental: bool,
+    /// Nanoseconds per timestamp tick: each frame's time on the GPU is
+    /// said (`Renderer::next`). Only at the log level that says it.
+    pub tick: Option<f32>,
 }
 
 impl Gpu {
@@ -97,6 +100,9 @@ impl Gpu {
         let pipelines = Pipelines::new(&shared.device, shared.max_textures())?;
         let swapchain = ash::khr::swapchain::Device::new(&instance.instance, &shared.device);
         info!("drawing on {name}");
+        let tick = tracing::enabled!(tracing::Level::DEBUG)
+            .then(|| tick(&instance, physical, created.family))
+            .flatten();
         Ok(Gpu {
             instance,
             physical,
@@ -107,6 +113,7 @@ impl Gpu {
             pipelines,
             name,
             incremental: created.optional.first().copied().unwrap_or(false),
+            tick,
         })
     }
 }
@@ -122,6 +129,21 @@ impl Drop for Gpu {
         }
         self.pipelines.destroy(&self.shared.device);
     }
+}
+
+/// How long a tick of queue family `family`'s timestamps is; none if it has
+/// none.
+fn tick(instance: &Instance, physical: vk::PhysicalDevice, family: u32) -> Option<f32> {
+    // SAFETY: plain queries of this instance's physical device.
+    let (families, props) = unsafe {
+        let instance = &instance.instance;
+        (
+            instance.get_physical_device_queue_family_properties(physical),
+            instance.get_physical_device_properties(physical),
+        )
+    };
+    let bits = families.get(family as usize)?.timestamp_valid_bits;
+    (bits > 0).then_some(props.limits.timestamp_period)
 }
 
 /// Whether queue family `family` of `physical` can show on `display`.

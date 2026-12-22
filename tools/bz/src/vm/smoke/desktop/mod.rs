@@ -765,6 +765,17 @@ pub(super) fn desktop(
         l.starts_with("dock: beize-terminal running, ") && l.contains("beize-ui-test running")
     })?;
     say!("  ok: Beize UI's window shows its sample below its title bar as the reference has it");
+    // A window draws only what changed; no pixel may tell.
+    let lines = shell.capture("/run/t/beize-ui-test --partial 2>&1 || true")?;
+    ensure!(
+        lines.iter().any(|l| l == "in parts: the same pixels"),
+        "Beize UI draws something else in parts than whole: {lines:?}"
+    );
+    let letter = lines
+        .iter()
+        .find(|l| l.starts_with("a letter at the lock screen"))
+        .context("no time for a letter")?;
+    say!("  ok: Beize UI's frames drawn in parts are the same, pixel for pixel; {letter}");
 
     shell_restarts(paths, &shell, &machine, &qmp, ui)?;
     // Beize UI's title bar (ADR 0028 §2): dragged, it moves the window by
