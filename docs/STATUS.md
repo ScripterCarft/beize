@@ -149,7 +149,8 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - **Messbau 1 ist 0.5.147**, Zweig `measure/desktop-0.5.147`. Er misst: Wackeln der Sperre sofort, nach 5 s,
   nach 60 s Ruhe und nach dem Aufwachen (Takt der GPU); was Sperre und Greeter je Bild kosten; ob beim
   Tippen, in Menüs und im Terminal Reste stehen bleiben (F1, F4 auf NVK). Weiter in `docs/hardware.md`,
-  Schritt 2: der Besitzer ruft `./bz release` auf, dann „Release fertig“.
+  Schritt 2: der Besitzer ruft `./bz release` auf, dann „Release fertig“. Bis dahin bleibt
+  `~/beize` auf dem Zweig.
 
 - **Hänger beim Neustart** (15.12. und 19.12., 2 von 16 Neustarts auf 7.3.8; Ursache nicht bewiesen,
   Verdacht: `nouveau_drm_shutdown` macht ein volles Suspend; Bericht `~/scratch/haenger/bericht.md`).
@@ -185,11 +186,11 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - **Bluetooth:** „Gerät vergessen“ mit den Einstellungen; eingehendes Koppeln prüft der Smoke nicht;
   kein Akkustand (kein UPower). In BlueZ vergisst `device_bonding_complete` (`device.c:7571`) die
   Anfrage, wenn das Gerät schon gekoppelt ist: nach einem Beleg upstream.
-- **bluetoothd verwirft selten den Musikkanal** zwischen zwei PCs (Gate 20.12., `bluetooth`, einmal in zwanzig;
-  WirePlumber: „Could not find valid non-headset profile“). Nur das doppelte Schließen danach ist behoben
-  (BlueZ 0006). Vermutet war ein zweiter Stream, der den ersten in `setup->stream` überschreibt: in 31
-  Kanälen mit 100 ms Verzögerung nicht eingetreten. Beim nächsten Rot zuerst „Transport channel refused“
-  im Journal lesen.
+- **Bluetooth, zwei PCs richten den Musikkanal gleichzeitig ein** (`bluetooth`, 20.12. und 22.12.; im Test ist ein
+  `bluetoothd` beide Seiten). Belegt am 22.12.: Beide schicken `SET_CONFIGURATION` im Abstand von 0,36 ms, eine lehnt ab
+  („Stream End Point in Use“), die andere bekommt nie eine Antwort („No reply“ nach 4,6 s). Der Fall vom
+  20.12. („Transport channel refused“) ist vermutlich derselbe, nicht belegt. Offen: ob BlueZ antworten
+  müsste (AVDTP nachlesen, dann upstream) oder ob nur der Test die Meldungen kennen soll.
 - **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
   Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
   (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).
