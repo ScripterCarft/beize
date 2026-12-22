@@ -48,7 +48,7 @@ use crate::error::{Context, Error, Result, error};
 use beize_vulkan::buffer::HostBuffer;
 use beize_vulkan::pipeline::{Pipelines, Quad};
 use device::{Caps, Ext, Garbage, Shared};
-pub use frame::VkFrame;
+pub use frame::{Dim, VkFrame};
 pub use sync::{pending, signalled_at};
 pub use target::{Target, VkFramebuffer};
 pub use texture::VkTexture;

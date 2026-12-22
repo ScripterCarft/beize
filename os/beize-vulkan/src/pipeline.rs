@@ -115,6 +115,11 @@ pub const RING: u32 = 262144;
 /// the shader smooths the mesh's edges where it ends, as it does the round
 /// corners.
 pub const STRIP: u32 = 524288;
+/// The compositor's background, darkened where it is drawn instead of by a
+/// layer blended over it: by the alpha of a column of texels stretched over
+/// `clip`'s height – its texture `bottom[0]`, `bottom[1]` of it (0: none) –
+/// and by another over its first `sigma` rows (0: none), `bottom[2]`.
+pub const DIMMED: u32 = 1048576;
 
 /// Rows of a mesh among a run of quads: `rows` quads from `first` on are
 /// `STRIP`s of `columns` columns each, drawn as one instanced draw of

@@ -30,7 +30,9 @@ use crate::error::{Context, Error, Result, error};
 use beize_vulkan::barrier::{
     COLOR_WRITE, NONE, SAME, SHADER_READ, TRANSFER_READ, TRANSFER_WRITE, barrier, barriers,
 };
-use beize_vulkan::pipeline::{Attachment, GLASS, Pipelines, SHADOW, STRIP, Strips, corner_extent};
+use beize_vulkan::pipeline::{
+    Attachment, DIMMED, GLASS, Pipelines, SHADOW, STRIP, Strips, corner_extent,
+};
 
 /// Round corners for what a frame draws (`VkFrame::set_rounding`), in the
 /// framebuffer: the rectangle, the radius, the corners' squares.
@@ -131,6 +133,15 @@ pub(super) struct Insert {
     pub region: Rectangle<i32, Physical>,
     pub copy: VkTexture,
     pub passes: Vec<Pass>,
+}
+
+/// What darkens the background (`VkFrame::draw_background`).
+#[derive(Clone, Debug, Default)]
+pub struct Dim {
+    /// Stretched over all of it, and how much of its black.
+    pub shade: Option<(VkTexture, f32)>,
+    /// Along its top, as many rows as given.
+    pub scrim: Option<(VkTexture, i32)>,
 }
 
 pub struct VkFrame<'frame, 'buffer> {
@@ -348,6 +359,77 @@ impl<'frame, 'buffer> VkFrame<'frame, 'buffer> {
             self.recorded.blend.push(blend);
         }
         self.uses(glass);
+    }
+
+    /// The background (`Backdrop::background`), `src` of `texture` in `dst`,
+    /// cut to its `damage`: opaque, darkened as it is drawn (`DIMMED`) by
+    /// `dim` – each a column whose alpha is the black –, not by layers over
+    /// it, each of which would read and write the whole screen again.
+    pub fn draw_background(
+        &mut self,
+        texture: &VkTexture,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        dim: &Dim,
+    ) {
+        let began = Instant::now();
+        let shared = &self.renderer.shared;
+        let columns = [
+            dim.shade.as_ref().map(|s| &s.0),
+            dim.scrim.as_ref().map(|s| &s.0),
+        ];
+        if [Some(texture)]
+            .iter()
+            .chain(&columns)
+            .flatten()
+            .any(|t| !t.0.gpu.of(shared))
+        {
+            // As `render_texture_from_to`.
+            warn!("a background of another device is not drawn");
+            return;
+        }
+        let mapping = Mapping {
+            src,
+            dst,
+            transform: Transform::Normal,
+        };
+        let height = dim.scrim.as_ref().map_or(0, |s| s.1);
+        let top = Rectangle::new(dst.loc, (dst.size.w, height.min(dst.size.h)).into());
+        let parts: Vec<_> = geometry::absolute(dst, damage).collect();
+        let below = Rectangle::subtract_rects_many(parts.iter().copied(), [top]);
+        let scrimmed = parts.iter().filter_map(|p| p.intersection(top));
+        let slot = |column: Option<&VkTexture>| column.map_or(0.0, |t| t.0.gpu.slot as f32);
+        for (part, rows) in scrimmed
+            .map(|p| (p, height))
+            .chain(below.into_iter().map(|p| (p, 0)))
+        {
+            if part.is_empty() {
+                continue;
+            }
+            let mut quad = geometry::quad(&self.space, part, Some((&mapping, texture.0.size)));
+            quad.color = [1.0; 4];
+            quad.texture = texture.0.gpu.slot;
+            let much = dim.shade.as_ref().map_or(0.0, |s| s.1);
+            if much > 0.0 || rows > 0 {
+                let fb = self.space.framebuffer_rect(dst);
+                quad.flags |= DIMMED;
+                quad.clip = [
+                    fb.loc.x as f32,
+                    fb.loc.y as f32,
+                    fb.size.w as f32,
+                    fb.size.h as f32,
+                ];
+                quad.sigma = rows as f32;
+                quad.bottom = [slot(columns[0]), much, slot(columns[1]), 0.0];
+            }
+            self.recorded.quads.push(quad);
+            self.recorded.blend.push(false);
+        }
+        for used in [Some(texture)].into_iter().chain(columns).flatten() {
+            self.uses(used);
+        }
+        self.renderer.spent.quads += began.elapsed();
     }
 
     /// A mesh of `texture` (ADR 0032, the genie), faded to `alpha`: each

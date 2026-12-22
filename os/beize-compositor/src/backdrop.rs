@@ -19,18 +19,17 @@
 //! shows the bar opaque there).
 
 use crate::error::{Context, Result, error};
-use crate::render::{Material, VkMapping, VkRenderer, VkTexture};
+use crate::render::{Dim, Material, VkMapping, VkRenderer, VkTexture};
 use beize_draw::{measures, tokens};
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
-use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement};
+use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::utils::{
     CommitCounter, OpaqueRegions, with_renderer_surface_state,
 };
 use smithay::backend::renderer::{ExportMem, ImportMem, RendererSuper};
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
+use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size};
 use smithay::wayland::compositor::with_states;
 use std::sync::{Arc, Mutex};
 
@@ -262,24 +261,25 @@ fn decoded(encoded: f32) -> f32 {
 /// The background and its scrim for one screen size, scale and appearance.
 pub struct Backdrop {
     size: Size<i32, Physical>,
-    /// The screen's scale (ADR 0034), and its size in points.
+    /// The screen's scale (ADR 0034).
     scale: Scale<f64>,
-    logical: Size<i32, Logical>,
     appearance: Appearance,
-    wallpaper: TextureBuffer<VkTexture>,
-    /// The same, as the glass reads it.
+    /// The background itself, which the glass reads too.
     picture: VkTexture,
+    id: Id,
+    /// How dark `background` last was: drawn again when that changes.
+    dimmed: (CommitCounter, (f32, bool)),
     tone: Tone,
     /// The strip's luminance once measured (`measure`), for `chosen`.
     luminance: Option<f64>,
     /// The strip behind the menu bar on its way back from the GPU; until
     /// it is (`measure`), `tone` is what the appearance suggests.
     measuring: Option<VkMapping>,
-    scrim: TextureBuffer<VkTexture>,
+    scrim: VkTexture,
     /// The scrim's height in pixels.
     scrim_height: i32,
     /// The shade behind a cover: the greeter's, the lock screen's.
-    shade: TextureBuffer<VkTexture>,
+    shade: VkTexture,
     /// The glass below the menu bar over a fullscreen window (`plate`)
     /// until `LiveGlass` first gives it what lies behind: drawn again when
     /// its place changes.
@@ -300,25 +300,20 @@ impl Backdrop {
         generation: u64,
     ) -> Result<Backdrop> {
         let buffer: Size<i32, Buffer> = (size.w, size.h).into();
-        let wallpaper = renderer.draw_wallpaper(buffer, appearance.index())?;
+        let picture = renderer.draw_wallpaper(buffer, appearance.index())?;
         let scrim_height = crate::scale::pixels(SCRIM_HEIGHT, scale);
         let strip_height = crate::scale::pixels(BAR_STRIP, scale);
         let strip = Rectangle::from_size((buffer.w, strip_height.min(buffer.h)).into());
-        let measuring = Some(renderer.copy_texture(&wallpaper, strip, Fourcc::Abgr8888)?);
+        let measuring = Some(renderer.copy_texture(&picture, strip, Fourcc::Abgr8888)?);
         let scrim = column(renderer, scrim_height, scrim_alpha)?;
         let shade = column(renderer, SHADE_ROWS, |y, h| shade_alpha(y, h, appearance))?;
-        // Opaque: nothing below it is drawn.
-        let opaque = Some(vec![Rectangle::from_size(buffer)]);
-        let picture = wallpaper.clone();
-        let wallpaper =
-            TextureBuffer::from_texture(renderer, wallpaper, 1, Transform::Normal, opaque);
         Ok(Backdrop {
             size,
             scale,
-            logical: size.to_f64().to_logical(scale).to_i32_round(),
             appearance,
-            wallpaper,
             picture,
+            id: Id::new(),
+            dimmed: (CommitCounter::default(), (0.0, false)),
             tone: appearance.tone(),
             luminance: None,
             measuring,
@@ -444,52 +439,34 @@ impl Backdrop {
         false
     }
 
-    /// The background, behind everything, as large as the screen in points:
-    /// its every pixel on one of the screen's, or `nearer` than that, about
-    /// its centre (`Animations::background`).
-    pub fn wallpaper(&self, nearer: f64) -> TextureRenderElement<VkTexture> {
+    /// The background, behind everything: its every pixel on one of the
+    /// screen's, or `nearer` than that, about its centre
+    /// (`Animations::background`); `covered` by the greeter or the lock
+    /// screen, the shade lies over it so far, and on the desktop the
+    /// `scrim` along its top, below the menu bar.
+    pub fn background(&mut self, nearer: f64, covered: f32, scrim: bool) -> Background {
+        let (commit, last) = &mut self.dimmed;
+        if *last != (covered, scrim) {
+            *last = (covered, scrim);
+            commit.increment();
+        }
         let whole = (f64::from(self.size.w), f64::from(self.size.h));
         // What is cut off at each end.
         let part = |length: f64| length * (1.0 - 1.0 / nearer) / 2.0;
-        TextureRenderElement::from_texture_buffer(
-            Point::from((0.0, 0.0)),
-            &self.wallpaper,
-            None,
-            Some(Rectangle::new(
+        Background {
+            id: self.id.clone(),
+            commit: *commit,
+            picture: self.picture.clone(),
+            src: Rectangle::new(
                 (part(whole.0), part(whole.1)).into(),
                 (whole.0 / nearer, whole.1 / nearer).into(),
-            )),
-            Some(self.logical),
-            Kind::Unspecified,
-        )
-    }
-
-    /// The scrim along the top of the background, below the menu bar.
-    pub fn scrim(&self) -> TextureRenderElement<VkTexture> {
-        TextureRenderElement::from_texture_buffer(
-            Point::from((0.0, 0.0)),
-            &self.scrim,
-            None,
-            // Its one column, stretched: without a source Smithay would read
-            // a texture as wide as the screen.
-            Some(Rectangle::from_size(
-                (1.0, f64::from(self.scrim_height)).into(),
-            )),
-            Some((self.logical.w, SCRIM_HEIGHT).into()),
-            Kind::Unspecified,
-        )
-    }
-
-    /// The shade at `alpha`, over all of the background.
-    pub fn shade(&self, alpha: f32) -> TextureRenderElement<VkTexture> {
-        TextureRenderElement::from_texture_buffer(
-            Point::from((0.0, 0.0)),
-            &self.shade,
-            Some(alpha),
-            Some(Rectangle::from_size((1.0, f64::from(SHADE_ROWS)).into())),
-            Some(self.logical),
-            Kind::Unspecified,
-        )
+            ),
+            size: self.size,
+            dim: Dim {
+                shade: (covered > 0.0).then(|| (self.shade.clone(), covered)),
+                scrim: scrim.then(|| (self.scrim.clone(), self.scrim_height)),
+            },
+        }
     }
 
     /// The glass below `surface`, a panel or a popup of one at `at`, if it
@@ -736,20 +713,61 @@ fn column(
     renderer: &mut VkRenderer,
     height: i32,
     alpha: impl Fn(i32, i32) -> f32,
-) -> Result<TextureBuffer<VkTexture>> {
+) -> Result<VkTexture> {
     let height = height.max(1);
     let mut data = Vec::with_capacity(height as usize * 4);
     for y in 0..height {
         data.extend_from_slice(&[0, 0, 0, (alpha(y, height) * 255.0).round() as u8]);
     }
-    let texture = renderer.import_memory(&data, Fourcc::Abgr8888, (1, height).into(), false)?;
-    Ok(TextureBuffer::from_texture(
-        renderer,
-        texture,
-        1,
-        Transform::Normal,
-        None,
-    ))
+    renderer.import_memory(&data, Fourcc::Abgr8888, (1, height).into(), false)
+}
+
+/// The background as a frame shows it (`Backdrop::background`).
+pub struct Background {
+    id: Id,
+    commit: CommitCounter,
+    picture: VkTexture,
+    src: Rectangle<f64, Buffer>,
+    size: Size<i32, Physical>,
+    dim: Dim,
+}
+
+impl Element for Background {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+
+    fn current_commit(&self) -> CommitCounter {
+        self.commit
+    }
+
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        self.src
+    }
+
+    /// In pixels already, at any scale.
+    fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        Rectangle::from_size(self.size)
+    }
+
+    /// Nothing below it is drawn.
+    fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        OpaqueRegions::from_slice(&[self.geometry(scale)])
+    }
+}
+
+impl<R: Effects> RenderElement<R> for Background {
+    fn draw(
+        &self,
+        frame: &mut R::Frame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        _opaque_regions: &[Rectangle<i32, Physical>],
+    ) -> std::result::Result<(), <R as RendererSuper>::Error> {
+        R::draw_background(frame, &self.picture, src, dst, damage, &self.dim);
+        Ok(())
+    }
 }
 
 /// What a glass is drawn for: its shapes, its material, whether they cast

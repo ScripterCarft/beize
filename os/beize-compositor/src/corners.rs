@@ -10,7 +10,7 @@
 //! maximized window has neither, its edges are the screen's.
 
 use crate::render::geometry::Mesh;
-use crate::render::{Material, VkFrame, VkRenderer, VkTexture};
+use crate::render::{Dim, Material, VkFrame, VkRenderer, VkTexture};
 use beize_draw::tokens::{self, Elevation};
 use beize_vulkan::pipeline::CORNER_EXTENT;
 use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};
@@ -92,11 +92,31 @@ pub trait Effects: Renderer<TextureId = VkTexture> {
         chain: &[VkTexture],
         copy: &mut Option<VkTexture>,
     ) -> Result<VkTexture, Self::Error>;
+    /// The background, darkened (`VkFrame::draw_background`).
+    fn draw_background(
+        frame: &mut Self::Frame<'_, '_>,
+        texture: &VkTexture,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        dim: &Dim,
+    );
     /// `texture` bent along `mesh` (the genie, `VkFrame::draw_mesh`).
     fn draw_mesh(frame: &mut Self::Frame<'_, '_>, texture: &VkTexture, mesh: &Mesh, alpha: f32);
 }
 
 impl Effects for VkRenderer {
+    fn draw_background(
+        frame: &mut VkFrame<'_, '_>,
+        texture: &VkTexture,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        dim: &Dim,
+    ) {
+        frame.draw_background(texture, src, dst, damage, dim);
+    }
+
     fn draw_mesh(frame: &mut VkFrame<'_, '_>, texture: &VkTexture, mesh: &Mesh, alpha: f32) {
         frame.draw_mesh(texture, mesh, alpha);
     }

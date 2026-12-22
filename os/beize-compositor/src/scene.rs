@@ -44,7 +44,7 @@ mod element {
     use smithay::render_elements;
 
     use crate::animation::{MeshElement, PictureElement};
-    use crate::backdrop::Glass;
+    use crate::backdrop::{Background, Glass};
     use crate::corners::{Effects, Rounded, Shadow};
 
     render_elements! {
@@ -67,7 +67,8 @@ mod element {
         ThumbnailBar=Rounded<RescaleRenderElement<TextureRenderElement<<R as RendererSuper>::TextureId>>>,
         Shadow=Shadow,
         Glass=Glass,
-        Wallpaper=TextureRenderElement<<R as RendererSuper>::TextureId>,
+        Background=Background,
+        Standing=TextureRenderElement<<R as RendererSuper>::TextureId>,
     }
 }
 pub type Element = element::Element<VkRenderer>;

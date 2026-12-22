@@ -325,7 +325,7 @@ impl State {
             elements.push(match &self.standing {
                 // From the picture that stood before this session's.
                 Some(picture) if veil != Veil::None => {
-                    Element::Wallpaper(scene::standing(picture, alpha, screen, scale))
+                    Element::Standing(scene::standing(picture, alpha, screen, scale))
                 }
                 _ => scene::veil_over(&self.veil_id, self.veil_commit, screen, alpha),
             });
@@ -427,15 +427,11 @@ impl State {
             );
         }
         let lower = scene::lend(source, false, shown, &mut elements);
-        if let Some(backdrop) = &self.backdrop {
-            // Behind a cover, the greeter's or the lock screen's.
-            if covered > 0.0 {
-                elements.push(Element::Wallpaper(backdrop.shade(covered)));
-            }
-            if !locked && !crate::login::greeter() {
-                elements.push(Element::Wallpaper(backdrop.scrim()));
-            }
-            elements.push(Element::Wallpaper(backdrop.wallpaper(nearer)));
+        if let Some(backdrop) = &mut self.backdrop {
+            let scrim = !locked && !crate::login::greeter();
+            elements.push(Element::Background(
+                backdrop.background(nearer, covered, scrim),
+            ));
         }
         let scene_done: Duration = self.clock.now().into();
         // An app's glass goes with the frame that no longer shows it.

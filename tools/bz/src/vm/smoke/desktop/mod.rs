@@ -1022,6 +1022,20 @@ fn greeter_shuts_down(shell: Shell, machine: &Machine, (w, h): (usize, usize)) -
         glass.iter().all(|c| *c >= 200),
         "the password field's glass is not light: {glass:?}"
     );
+    // The shade lies over the background (`SHADE`, os/beize-compositor's
+    // backdrop.rs): beside everything else, 42 % black near the top, where
+    // the middle has 8 %; without it both are as light, within 3 %.
+    let light = |row: usize| {
+        let from = row * shown.width * 3;
+        let beside = &shown.pixels[from + 20 * 3..from + 120 * 3];
+        beside.iter().map(|c| f64::from(*c)).sum::<f64>() / beside.len() as f64
+    };
+    let (top, middle) = (light(h * 3 / 100), light(h * 54 / 100));
+    ensure!(
+        (0.5..0.75).contains(&(top / middle)),
+        "the greeter's background is not shaded as it should be: {top:.0} at the top, \
+         {middle:.0} in the middle"
+    );
     keys(qmp, &["esc"])?;
     let (right, bottom) = (i32::try_from(w)?, i32::try_from(h)?);
     click(qmp, (w, h), (right - 40, bottom - 40), 1)?;

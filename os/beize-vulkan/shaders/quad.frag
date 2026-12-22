@@ -208,6 +208,23 @@ vec4 gradient(float y) {
     return from_encoded(mix(to_encoded(color), to_encoded(bottom), t));
 }
 
+// How much light a row of the background keeps (`DIMMED`).
+float kept(float y) {
+    float keep = 1.0;
+    float t = y - clip.y;
+    if (bottom.y > 0.0) {
+        uint column = nonuniformEXT(uint(bottom.x));
+        keep = 1.0 - bottom.y * textureLod(sampler2D(textures[column], linear),
+                                           vec2(0.5, t / clip.w), 0.0).a;
+    }
+    if (t < rounding.y) {
+        uint column = nonuniformEXT(uint(bottom.z));
+        keep *= 1.0 - textureLod(sampler2D(textures[column], linear),
+                                 vec2(0.5, t / rounding.y), 0.0).a;
+    }
+    return keep;
+}
+
 // Uniform in [0, 1) for a pixel: an integer hash (the "lowbias32" finaliser
 // of Chris Wellons' hash prospector), the same every frame.
 float hash(uvec2 p) {
@@ -328,6 +345,10 @@ void main() {
         sampled = texelFetch(sampler2D(textures[t], linear), ivec2(floor(uv)), 0);
     } else {
         sampled = textureLod(sampler2D(textures[t], linear), uv * texel, 0.0);
+    }
+    if ((flags & DIMMED) != 0u) {
+        result = vec4(sampled.rgb * kept(gl_FragCoord.y), sampled.a);
+        return;
     }
     if ((flags & ENCODE) != 0u) {
         // Premultiplied linear to premultiplied as encoded (`ENCODE`).
