@@ -54,6 +54,12 @@ UHD-Grafik von 2018, ohne sichtbaren Verlust). Kein Effekt ist unverhältnismä�
      (Sperre 3,7-mal zu groß). F4: die Abdunklung als eigene Vollbild-Schicht. F5: kein Direct Scanout.
    - Gebaut: Fläche in MP im Pacing-Log; Sperre im Leerlauf geprüft; F2 (bewegtes Glas liest den letzten
      Blur); F3 (Glas getrennt). Offen: F1, F4, dann Ebenen.
+   - **F1a angefangen, lokaler Zweig `f1a-present-regions` (nicht gepusht, nicht auf main):** Beize UI
+     vergleicht die Quads eines Bildes mit dem letzten (`os/beize-ui/src/damage.rs`, Unit-Tests grün)
+     und sagt die Rechtecke mit `VkPresentRegionsKHR`. Das Gate scheitert damit: das Menü-Szenario
+     („menu shown at“ kommt nie) und das Greeter-Szenario. Ursache offen; Verdacht: das 1×1-Rechteck
+     für „nichts geändert“, ein Present mit Regionen, das auf lavapipes WSI scheitert, oder ein Menü,
+     dessen zweites Bild nichts ändert. Als Erstes ein Lauf mit `-v` und das Journal des Menüs lesen.
    - **Maßstab (Besitzer 21.12.):** nicht „so gut wie andere“, sondern das physikalische Minimum. Eine
      Animation kostet nur ihre bewegte Fläche (GPU-ms je MP nahe der Bandbreite der Karte; Dialog
      600×400 auf UHD 620 ≈ 0,1 ms); was auf eine Hardware-Ebene passt, kommt dorthin und kostet keine
