@@ -88,7 +88,7 @@ finish)
     git add -A
     git commit -q -m "measure/desktop: version $version" -m "Measurement build on main (ci/measure.sh): main, kernel/measure, hw-test.sh and the MEASURE lines of this build.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
     git tag -f "measure/desktop-$version" >/dev/null
     # The main folder keeps every one: the next start takes the last.
     git -C "$(git config remote.origin.url)" fetch -q "$here" \

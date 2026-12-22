@@ -44,7 +44,7 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
      gestaltet, wenn es gebaut wird: Vorbild, Entwurf als Bild, Freigabe, erst dann Code; am Ende
      Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
    - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
-**Last auf GPU und CPU** (Bericht 21.12. `~/scratch/last/bericht.md`; Maßstab des Besitzers: flüssig auch auf
+**Last auf GPU und CPU** (Bericht 21.12. `docs/berichte/last-gpu.md`; Maßstab des Besitzers: flüssig auch auf
 UHD-Grafik von 2018, ohne sichtbaren Verlust). F1 bis F4 sind gebaut und auf Hardware gemessen (0.5.147), keine Reste im Bild:
    - Apps melden (`os/beize-ui/src/damage.rs`) und zeichnen nur, was sich geändert hat: ein Buchstabe an
      der Sperre 0,017 statt 1,024 MP im Compositor (VM; das Wackeln 0,111); ein Buchstabe bei 2560×1440 auf lavapipe 6,9 → 2,1 ms.
@@ -62,7 +62,7 @@ UHD-Grafik von 2018, ohne sichtbaren Verlust). F1 bis F4 sind gebaut und auf Har
      jeder Schritt mit Messung vorher und nachher. Wer Animationen abschalten würde, soll an ihnen
      nichts merken.
 
-**Last und Größe von ganz Beize** (Bericht 22.12. `~/scratch/last/bericht-ganz.md`). Gebaut nach 0.5.147, auf
+**Last und Größe von ganz Beize** (Bericht 22.12. `docs/berichte/last-ganz.md`). Gebaut nach 0.5.147, auf
 Hardware ungemessen (Messbau 2):
    - Start: Das initrd wartet nicht mehr auf USB (`without` in `images/initrd.toml`); VM mit 21 USB-Geräten:
      udevd endet in 11 statt 1.880 ms, Greeter nach 5,2 statt 7,2 s. Auf dem PC gemessen waren es 2,05 s.
@@ -158,7 +158,7 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   am selben Tag, sonst verdeckt die Schwankung den Gewinn.
 
 - **Hänger beim Neustart** (15.12. und 19.12., 2 von 16 Neustarts auf 7.3.8; Ursache nicht bewiesen,
-  Verdacht: `nouveau_drm_shutdown` macht ein volles Suspend; Bericht `~/scratch/haenger/bericht.md`).
+  Verdacht: `nouveau_drm_shutdown` macht ein volles Suspend; Bericht `docs/berichte/haenger.md`).
   Drei Netze sind gebaut (ADR 0020). Messen: echte Wächterfrist (iTCO startet evtl. erst beim zweiten
   Ablauf neu), ob der Timer nach einem guten Neustart weiterläuft (er träfe Windows), mindestens 25
   Neustarts, mit und ohne ST100 (seit 20.12. abgesteckt); beim Hänger die Q-LED ansehen und 10 min warten. Danach
