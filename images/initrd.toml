@@ -59,6 +59,14 @@ rules = [
     "90-image-dissect.rules",
 ]
 dlopen = ["kmod", "blkid"]
+# Lines of these rules left out here; the system has them whole.
+[[functions.devices.without]]
+rule = "50-udev-default.rules"
+line = '''SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", IMPORT{builtin}="usb_id", IMPORT{builtin}="hwdb --subsystem=usb"'''
+why = """usb_id reads the names of each USB device, and the kernel answers for a hub only once it has looked at all \
+its ports: udevd could not stop before, 2.05 s of each start on the owner's PC (0.5.146, 14 devices). Only the rules \
+for printers use what it finds; disks ask for it themselves (60-persistent-storage.rules). The system triggers every \
+device anew."""
 
 [functions.usr]
 why = "/usr: found by its root hash (usrhash=), opened with dm-verity, mounted read-only"

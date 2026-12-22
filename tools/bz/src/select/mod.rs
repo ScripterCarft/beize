@@ -70,6 +70,9 @@ pub struct Function {
     /// udev rules by file name.
     #[serde(default)]
     pub rules: Vec<String>,
+    /// Lines of these rules the initrd goes without.
+    #[serde(default)]
+    pub without: Vec<Without>,
     /// Further files or directories, relative to the root.
     #[serde(default)]
     pub files: Vec<String>,
@@ -79,6 +82,47 @@ pub struct Function {
     /// Units that generators write at boot; units may require them.
     #[serde(default)]
     pub generated: Vec<String>,
+}
+
+/// A line of a udev rule file left out of the initrd's copy.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Without {
+    pub rule: String,
+    pub line: String,
+    pub why: String,
+}
+
+/// Leaves out the lines the functions go `without`, in the initrd's tree at
+/// `root`. A line that is not there exactly once is an error: systemd
+/// changed it, and the reason has to be looked at anew.
+pub fn leave_out(definition: &Definition, root: &Path) -> Result<()> {
+    for (name, function) in &definition.functions {
+        for without in &function.without {
+            let what = format!(
+                "function {name} in {DEFINITION}, without in {}",
+                without.rule
+            );
+            ensure!(!without.why.trim().is_empty(), "{what}: does not say why");
+            ensure!(
+                function.rules.contains(&without.rule),
+                "{what}: not one of its rules"
+            );
+            let path = root.join(RULES_DIR).join(&without.rule);
+            let text = fs::read_to_string(&path).with_context(|| what.clone())?;
+            let kept: Vec<&str> = text.lines().filter(|line| *line != without.line).collect();
+            let found = text.lines().count() - kept.len();
+            ensure!(
+                found == 1,
+                "{what}: the line is there {found} times: {}",
+                without.line
+            );
+            // Not into the file: it may be a hard link of the package's.
+            fs::remove_file(&path)?;
+            fs::write(&path, kept.join("\n") + "\n")?;
+        }
+    }
+    Ok(())
 }
 
 /// The files of the initrd's packages, and Beize's own initrd files.
@@ -519,5 +563,40 @@ mod tests {
         assert!(def.packages.contains(&"systemd".to_owned()));
         assert!(def.functions.values().all(|f| !f.why.is_empty()));
         assert!(def.modules.contains(&"nvme".to_owned()));
+    }
+
+    #[test]
+    fn a_line_left_out_must_be_there_once() {
+        let definition: Definition = toml::from_str(
+            r#"
+            packages = []
+            modules = []
+            [functions.devices]
+            why = "udev"
+            rules = ["50.rules"]
+            [[functions.devices.without]]
+            rule = "50.rules"
+            line = 'B=="b"'
+            why = "slow"
+            "#,
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!("bz-without-{}", std::process::id()));
+        let dir = root.join(RULES_DIR);
+        fs::create_dir_all(&dir).unwrap();
+        let (package, file) = (root.join("package"), dir.join("50.rules"));
+        fs::write(&package, "A\nB==\"b\"\n#B==\"b\"\n").unwrap();
+        fs::hard_link(&package, &file).unwrap();
+        leave_out(&definition, &root).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "A\n#B==\"b\"\n");
+        // The package's own file stays whole.
+        assert!(
+            fs::read_to_string(&package)
+                .unwrap()
+                .contains("\nB==\"b\"\n")
+        );
+        // Gone, as when systemd changes it: said, not passed over.
+        assert!(leave_out(&definition, &root).is_err());
+        fs::remove_dir_all(&root).unwrap();
     }
 }

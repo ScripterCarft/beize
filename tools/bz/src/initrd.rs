@@ -79,6 +79,7 @@ pub fn build(paths: &Paths) -> Result<PathBuf> {
         readelf: elf::readelf(paths),
     };
     tree::copy_files(paths, &select::files(&definition, &pool)?, &root)?;
+    select::leave_out(&definition, &root)?;
 
     // Beize's own files for the initrd (units, drop-ins, scripts).
     util::run(
