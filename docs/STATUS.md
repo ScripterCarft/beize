@@ -101,6 +101,10 @@ Hardware ungemessen (Messbau 2):
    5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd, Greeter-Manager vorab,
       GPU früher (nutzbar erst nach 8,7 s); der Greeter wartet auch auf eine zweite, langsame GPU.
       Danach Messbau und die Checkliste aus ADR 0036 gegen den Code.
+   6. **`beize-login` arbeitet auf ein Ziel hin** (22.12., ADR 0036 §1.2). Vorher entschied jede Meldung für sich;
+      der neue Test fand darin fünf Abläufe mit totem Bildschirm oder einer Anmeldung ohne Ende, alle mit einem
+      Neustart des Aufsehers im falschen Moment. Derselbe Weg (Entscheidungen ohne Rechner, jede Reihenfolge
+      durchgehen) passt als Nächstes auf Sperre und Bildschirm-aus im Compositor, dann auf die Fenster.
 2. **Updates übers Internet** (C4, #15): vor den Apps (Besitzer 20.12.: „die nerven immer sonst“).
    Anforderungen in ADR 0020, „Noch zu bauen“; dazu: Sie nerven nicht. Laden und Vorbereiten im
    Hintergrund, kein erzwungener Neustart, kein Fenster, das unterbricht, kein Wartebildschirm. Danach eine
@@ -196,8 +200,10 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - **Bluetooth, zwei PCs richten den Musikkanal gleichzeitig ein** (`bluetooth`, 20.12. und 22.12.; im Test ist ein
   `bluetoothd` beide Seiten). Belegt am 22.12.: Beide schicken `SET_CONFIGURATION` im Abstand von 0,36 ms, eine lehnt ab
   („Stream End Point in Use“), die andere bekommt nie eine Antwort („No reply“ nach 4,6 s). Der Fall vom
-  20.12. („Transport channel refused“) ist vermutlich derselbe, nicht belegt. Offen: ob BlueZ antworten
-  müsste (AVDTP nachlesen, dann upstream) oder ob nur der Test die Meldungen kennen soll.
+  20.12. („Transport channel refused“) ist vermutlich derselbe, nicht belegt. Gelesen, nicht belegt: Es ist ein
+  Fehler in BlueZ. `a2dp.c` hat je Verbindung ein `setup` für beide Richtungen; die eigene Anfrage überschreibt
+  `setup->stream` der fremden, `auto_config` findet ihn nicht mehr und kehrt ohne Antwort zurück. Nächster Schritt:
+  im Emulator nachstellen (`tools/a2dp-tester` o. ä.), dann je Richtung ein eigenes `setup`.
 - **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
   Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
   (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).
