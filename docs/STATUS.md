@@ -7,8 +7,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (22.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.147** (22.12.); **0.5.148** (Messbau 2)
-  liegt auf dem Stick.
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.148** (22.12., abgebrochen).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
@@ -26,8 +25,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes:** Messbau 2 misst der Besitzer (0.5.148, unten). Daneben: Sperre und Bildschirm-aus wie `beize-login`
-(1.6), dann Startbild und schneller Start (1.4, 1.5).
+**Als Nächstes:** der Hänger beim Schlafen, Neustart und Ausschalten (unten, eigener Messbau). Danach Startbild und schneller Start (1.4, 1.5).
 
 0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
    - **Tests:** Entscheidungen prüft man ohne VM, in jeder Reihenfolge (belegt an `beize-login`, 1.6). Offen: ob das
@@ -74,7 +72,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    6. **`beize-login` arbeitet auf ein Ziel hin** (22.12., ADR 0036 §1.2). Vorher entschied jede Meldung für sich;
       der neue Test fand darin fünf Abläufe mit totem Bildschirm oder einer Anmeldung ohne Ende, alle mit einem
       Neustart des Aufsehers im falschen Moment. Derselbe Weg (Entscheidungen ohne Rechner, jede Reihenfolge
-      durchgehen) passt als Nächstes auf Sperre und Bildschirm-aus im Compositor, dann auf die Fenster.
+      durchgehen) steht seit dem 22.12. auch hinter der Sperre
+      (`os/beize-compositor/src/lock/logic.rs`; Bildschirm-aus war schon so); als Nächstes die Fenster.
 2. **Updates übers Internet** (C4, #15): vor den Apps (Besitzer 20.12.: „die nerven immer sonst“).
    Anforderungen in ADR 0020, „Noch zu bauen“; dazu: Sie nerven nicht. Laden und Vorbereiten im
    Hintergrund, kein erzwungener Neustart, kein Fenster, das unterbricht, kein Wartebildschirm. Danach eine
@@ -130,6 +129,27 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
     (`vram_back`), Auslagern ohne Schlaf (`evict_vram`), und nach einem Fehler sagt nouveau, welcher Speicher an der
     Adresse liegt. Der Test schläft zehnmal je Einstellung von selbst.
   - Behoben: Nach einem verlorenen Grafikgerät bleibt der Bildschirm an (vorher sekundenlang schwarz).
+- **Messbau 2, erster Lauf (22.12., Logs `~/hw-logs/results-20261222-221854`): Hänger beim ersten Schlaf.**
+  - Gemessen: Passwort → Desktop 0,63 bis 0,89 s (fünfmal; 0.5.147: 1,28 s), Greeter nach 6,6 s (8,5 s).
+  - Zehnmal Auslagern ohne Schlaf, mit und ohne Fix: kein Fehler. Ob der Fix die Geschwindigkeit zurückbringt, ist nicht
+    belegt: Die Zeilen im Terminal ergaben kaum Werte „GPU per MP“.
+  - `sleep 1 fix 1`: gesperrt, eingefroren, „Performing sleep operation“, danach nichts mehr. Der Besitzer: Lichter an, erst
+    kein DP-Signal, dann keine Reaktion, nach 4 min Reset. Kein Absturzbericht in pstore. Der Hänger liegt also im
+    Schlafenlegen der Geräte oder im Aufwachen. Der Fix war an, ist aber eher nicht die Ursache: Neustart, Ausschalten und
+    Schlafen gehen durch dieselbe Funktion (`nouveau_do_suspend`: erst Bild aus, dann Karte), und zwei Neustarts hingen
+    schon davor (15. und 19.12., unten); laut Besitzer kam es auch sonst vor. Kein Fix nach `kernel/patches/`, bis das
+    geklärt ist, und vorerst nicht schlafen legen.
+  - **Nächster Messbau, der Besitzer dabei:** `CONFIG_DPM_WATCHDOG` (hängt ein Gerät beim Schlafen oder Aufwachen, schreibt
+    er den Stack nach pstore, dann Neustart); `/sys/power/pm_test` = `devices` viele Male (legt nur die Geräte schlafen, wacht
+    nach 5 s selbst auf), ohne und mit Fix; erst danach ein echter Schlaf. Jeder Schritt vorher auf der Platte.
+- **Vom Besitzer gesehen (0.5.148):**
+  - Der Zeiger beginnt im Desktop oben links. Ursache belegt: `input::start` steht nur in `first_screen`; ein im
+    Hintergrund vorbereiteter Desktop kommt dort nicht vorbei (im Journal nennt nur der Greeter seinen Platz). Die VM
+    bereitet nie vor, darum war der Test grün. Behoben; der Test dafür fehlt noch (`/dev/udmabuf` in der VM freigeben,
+    dann bereitet auch sie vor).
+  - Beim Anmelden ruckelt das zoomende Hintergrundbild einmal. Belegt mit 0.5.147: erstes Bild vorn 46 ms zu spät,
+    davon `scene` 40,5 ms. Womit die vergehen, ist offen.
+  - Beim Abmelde-Dialog vielleicht ein kurzes Flackern oben und unten. Ursache offen.
 - **Messbau 2** misst die Funde aus „Last und Größe von ganz Beize“. Passwort → Desktop mindestens fünfmal je Bau
   am selben Tag, sonst verdeckt die Schwankung den Gewinn.
 
