@@ -117,10 +117,19 @@ const TWO_PCS_CLOSED: (&str, &str) = (
 /// adapter that is up has the address connected from (the kernel's
 /// `l2cap_chan_connect`, `hci_get_route`; gate of 20.12.).
 const SWITCHED_OFF: (&str, &str) = ("btd_service_connect() Hands-Free ", ": No route to host");
+/// Switched off while WirePlumber still makes the headset's node: its
+/// connection is gone by then, and the Bluetooth plugin refuses the node with
+/// ESTALE, which in PipeWire means nothing else for a node (`media-sink.c`,
+/// `media-source.c`: "could not find transport by serial"). WirePlumber goes
+/// on without it (`monitors/bluez/create-node.lua`; 23.12.).
+const NODE_GONE: &str = "pw.resource: can't create node: Stale file handle";
 
 /// Whether `warning` is one of those above: nothing is wrong with Beize.
 fn expected(warning: &str) -> bool {
-    TWO_PCS.iter().any(|said| warning.ends_with(said))
+    TWO_PCS
+        .iter()
+        .chain([&NODE_GONE])
+        .any(|said| warning.ends_with(said))
         || [TWO_PCS_RESET, TWO_PCS_CLOSED, SWITCHED_OFF]
             .iter()
             .any(|(start, end)| warning.contains(start) && warning.ends_with(end))
@@ -1517,5 +1526,12 @@ mod tests {
             "Connection refused"
         )));
         assert!(!expected(&said("a2dp-sink", "No route to host")));
+    }
+
+    #[test]
+    fn only_a_connection_that_is_gone_excuses_a_node() {
+        let said = |why: &str| format!("BEIZE-WARNING pw.resource: can't create node: {why}");
+        assert!(expected(&said("Stale file handle")));
+        assert!(!expected(&said("No such file or directory")));
     }
 }
