@@ -374,7 +374,7 @@ impl Pacing {
     }
 
     fn summary(&self, run: &Run) -> Option<String> {
-        if run.frames < 2 {
+        if run.frames < 2 && !run.notable {
             return None;
         }
         let length = self.last?.saturating_sub(run.first);
@@ -771,6 +771,17 @@ mod tests {
         frame(&mut p, 11, 3000, 200, 0);
         assert_eq!((p.run.late_drawing, p.run.late_display), (0, 0));
         assert_eq!(p.run.frames, 2);
+    }
+
+    #[test]
+    fn an_animations_last_frame_alone_is_summed_up() {
+        // A busy machine's stand splits it from the run before.
+        let mut p = Pacing::new(REFRESH, BLANK);
+        frame(&mut p, 1, 3000, 200, 0);
+        assert_eq!(p.summary(&p.run), None);
+        p.notable();
+        let line = p.summary(&p.run).expect("summed up, however short");
+        assert!(line.starts_with("pacing: 1 frames in 0.00 s"), "{line}");
     }
 
     #[test]
