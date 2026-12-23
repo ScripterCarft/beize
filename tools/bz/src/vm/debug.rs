@@ -260,11 +260,12 @@ impl Shell {
         let echo = format!("; printf '{MARKER}");
         let deadline = Instant::now() + COMMAND_TIMEOUT;
         let mut lines = Vec::new();
+        let mut typing = false;
         while let Some(event) = self.session.next(deadline) {
             let ConsoleEvent::Line(line) = event else {
                 continue;
             };
-            let Some(line) = output_line(&line, &echo) else {
+            let Some(line) = output_line(&line, &echo, &mut typing) else {
                 continue;
             };
             // Glued to the output if that ends without a line break.
@@ -513,13 +514,27 @@ fn failed_steps(lines: Vec<String>) -> (Vec<String>, Vec<String>) {
     (failed, printed)
 }
 
+/// What bash says before its prompt and before a command's output (OSC 133).
+const PROMPT: &str = "\x1b]133;A";
+const OUTPUT: &str = "\x1b]133;C";
+
 /// What a console line says, if it is output: not the echo of the command
-/// typed, which is known by the whole line – the shell redraws a long one
-/// where it wraps (`\r`, cursor up and right, its last characters), and
-/// what follows the last `\r` may be only "?". Otherwise what a terminal
-/// shows: the part after the last `\r`, without escape sequences.
-fn output_line(line: &str, echo: &str) -> Option<String> {
+/// typed. That is known by its end (`echo`), or by where it stands, between
+/// prompt and output (`typing`): the shell redraws a long one where it
+/// wraps, mostly in the same line (`\r`, cursor up and right, its last
+/// characters; what follows the last `\r` may be only "?"), now and then
+/// with a line break (23.12.2026: its first half counted as a failed step).
+/// Otherwise what a terminal shows: the part after the last `\r`, without
+/// escape sequences.
+fn output_line(line: &str, echo: &str, typing: &mut bool) -> Option<String> {
     if strip_ansi(line).contains(echo) {
+        *typing = false;
+        return None;
+    }
+    if line.contains(OUTPUT) {
+        *typing = false;
+    } else if *typing || line.contains(PROMPT) {
+        *typing = true;
         return None;
     }
     Some(strip_ansi(line.rsplit('\r').next().unwrap_or_default()))
@@ -528,6 +543,43 @@ fn output_line(line: &str, echo: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As the console printed it on 23.12.2026, shortened: the shell broke
+    /// the echo at a multiple of its 80 columns.
+    #[test]
+    fn a_command_broken_in_two_is_no_output() {
+        let read = |lines: &[&str]| -> Vec<String> {
+            let mut typing = false;
+            lines
+                .iter()
+                .filter_map(|l| output_line(l, "; printf 'BZ-DEBUG-", &mut typing))
+                .collect()
+        };
+        let prompt = "\x1b[?2004h\x1b]0;\x07\x1b]133;A\x07\x1b[1mbeize\x1b[0m ~ $ ";
+        let output = "\x1b[?2004l\r\x1b]133;C\x07menu rows: 1";
+        let whole =
+            format!("{prompt}trap 'echo \"BZ-FAILED-\"' ERR; said; printf 'BZ-DEBUG-%s' rc$?");
+        let half = format!("{prompt}trap 'echo \"BZ-FAILED-\"' ERR; [ $(s");
+        let rest = "\raid) ]; printf 'BZ-DEBUG-%s' rc$?";
+        let expected = ["menu rows: 1", "BZ-DEBUG-rc0"];
+        assert_eq!(read(&[&whole, output, "BZ-DEBUG-rc0"]), expected);
+        assert_eq!(read(&[&half, rest, output, "BZ-DEBUG-rc0"]), expected);
+        // Broken in its own end.
+        let end = ["\raid; printf 'BZ-DE", "\rBUG-%s' rc$?"];
+        assert_eq!(
+            read(&[&half, end[0], end[1], output, "BZ-DEBUG-rc0"]),
+            expected
+        );
+        // A shell that marks nothing.
+        assert_eq!(
+            read(&[
+                "# said; printf 'BZ-DEBUG-%s' rc$?",
+                "menu rows: 1",
+                "BZ-DEBUG-rc0"
+            ]),
+            expected
+        );
+    }
 
     #[test]
     fn a_question_for_the_password_is_expected() {
@@ -600,13 +652,13 @@ mod tests {
             "journalctl -p warning -o cat; printf '{MARKER}%s\\n' rc$? \r\x1b[A{}\x1b[K?",
             "\x1b[C".repeat(80)
         );
-        assert_eq!(output_line(&redrawn, &echo), None);
+        assert_eq!(output_line(&redrawn, &echo, &mut false), None);
         assert_eq!(
-            output_line("warning one", &echo).as_deref(),
+            output_line("warning one", &echo, &mut false).as_deref(),
             Some("warning one")
         );
         assert_eq!(
-            output_line("half\rwhole", &echo).as_deref(),
+            output_line("half\rwhole", &echo, &mut false).as_deref(),
             Some("whole"),
             "a line redrawn after a carriage return shows its last part"
         );
