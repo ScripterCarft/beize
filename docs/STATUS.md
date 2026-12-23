@@ -25,38 +25,31 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes:** der Hänger beim Schlafen, Neustart und Ausschalten (unten, eigener Messbau).
-Messbau **0.5.149** am PC (23.12., Logs `~/hw-logs/results-20261223-101141`, darin `pstore/`):
-- **Wo es hängt, ist bewiesen.** Neunte Runde Geräteschlaf, `fix 0`: Der GSP bricht alle Kanäle ab (`rc … type:45`), lehnt
-  dann `ALLOC_MEMORY` mit `0x62` (`NV_ERR_RESET_REQUIRED`) ab, das Suspend scheitert (-22). `nouveau_do_suspend` geht nach
-  `fail_display`, und `nouveau_display_resume` wartet ohne Grenze auf ein Fence, das nie kommt (`drm_atomic_helper_wait_for_fences`).
-  Neustart und Ausschalten gehen durch dieselbe Funktion.
-- **Warum der GSP ablehnt, ist offen.** `r570_fbsr_suspend` verwirft das Ergebnis von `r570_fbsr_suspend_channels`, und
-  `-EBUSY` (`TIMEOUT_RETRY`) wird nicht gemeldet. Verdacht: der Umbau von `r570/fbsr.c` in 7.3 (GCOFF, Raw-Compression-Mode;
-  GA104 zählt als `GA100`). Mit 7.2 ist kein Hänger bekannt.
-- **Beweis für einen Fix:** 100 Runden Geräteschlaf (je 4,1 s) und etwa 25 Neustarts ohne Hänger. Netze sind keine Lösung.
-- **Messbau 0.5.150** (23.12., Logs `~/hw-logs/results-20261223-115109-loop`): 306 Runden und 25 Neustarts, der GSP lehnte
-  sechsmal ab (4 Runden, 2 Neustarts), in allen drei Wegen: weder der Umbau in 7.3 noch fehlende Wartezeit. Jedes Mal
-  bricht er nach dem Anhalten der Kanäle alle ab (`type:45`), meist nach gut 1 ms. Danach stürzte der Kernel ab
-  (`r570_dmac_alloc`, NULL): die eigene Korrektur startete Kinder eines Objekts, das selbst nicht mehr startete.
-- **Messbau 0.5.151** (Logs `~/hw-logs/results-20261223-131527-loop`): die Kanäle der Programme zuerst gesperrt, wie NVIDIAs
-  Treiber (`NV2080_CTRL_CMD_FIFO_DISABLE_USERMODE_CHANNELS`; Ergebnis immer 0). **Widerlegt:** 178 Runden, 8 Hänger, jedes
-  Mal dieselbe Spur (`type:45`, dann `0x62`). Auch der Absturz danach blieb (`r570_dmac_alloc`): Der Fix dafür genügt nicht.
-  Die 6 `refused` sind nicht die GPU, sondern USB (unten).
-- **Entscheidung nach dem vereinbarten Maß: Vergleich mit NVIDIAs Treiber**, freigegeben vom Besitzer (nur Messzweig, nie fest
-  eingebaut ohne ihn). Er zeigt auch, ob die Karte selbst schuld ist (Timeouts unter Windows, `docs/hardware.md`).
-  - Quellen: `~/scratch/nvidia-dl` (620.85.02; `run/` ausgepackt, `ogkm/` offene Module). Sie bauen gegen 7.3.8:
-    `make modules SYSSRC=~/scratch/nvbuild/src SYSOUT=~/scratch/nvbuild/obj`, dazu `Module.symvers` aus `linux-obj`.
-  - Zu tun: Module in den Baum vor `kernel::signed_modules` (`bz` signiert, `MODULE_SIG_FORCE`), nouveau sperren,
-    `gsp_ga10x.bin` und `ucodes_ga10x.bin` als Firmware, `nvidia-drm modeset=1`, Geräteknoten `/dev/nvidia*`, ICD auf `libEGL_nvidia.so.0`
-    (exportiert `vk_icd*`, braucht kein X11; ungetestet), Bibliotheken unverändert und mit Lizenz.
-  - Maß: 330 Fälle ohne Hänger, mit `measure/hw-loop.sh` (Weg `8` und `sr_try` gibt es dort nicht: anpassen).
-  - Beim nächsten Test ist das ST100 abgesteckt und der Empfänger der Tastatur direkt am PC (Schritt in die Anleitung).
-- **Agenten auch für den Hänger freigegeben** (Besitzer, 23.12.), wo sie helfen: alles ansehen, auch die Annahmen hier.
-- **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`) nicht nach `main`: keine behebt den Hänger, eine führt zum Absturz.
-- **Noch ohne Ursache:** In 0.5.150 greift die GPU neunmal auf Speicher zu, den es nicht mehr gibt (`mmu fault`, `type:31`,
-  Kanal des Compositors), achtmal davon rund 50 ms nach dem Befehl zum Neustart, also beim Beenden. Beize oder NVK gibt dort
-  vielleicht Speicher frei, den die GPU noch liest.
+**Als Nächstes:** der Hänger beim Schlafen, Neustart und Ausschalten.
+- **Ursache, sehr wahrscheinlich: ein Fehler in nouveau, neu mit 7.3.8, behoben in 7.3.11.** Auf dieser Karte noch nicht gemessen.
+  - Seit 7.3.8 (`0ff40b22`) ist BAR2 wirklich write-combining. Beim Sichern des Grafikspeichers (`r570_fbsr_suspend`) kann die
+    CPU darum über ein Objekt hinaus lesen, in Adressen ohne Speicher. Der GSP nimmt das als schweren Fehler, bricht alle Kanäle ab
+    (`type:45`, eine Folge, nicht die Ursache) und lehnt danach alles ab (`0x62`). Das Suspend scheitert, und nouveau wartet ohne
+    Grenze auf ein Fence.
+  - Belege: der Text des Fixes (`5a2bbd67`, „sparsify bootstrapped BAR2 VMM“), ein Bericht mit derselben Spur auf einer GA107
+    ([lore](https://lore.kernel.org/nouveau/CAN-h+BK7BQqChriPBuq4dwcYq3wiSLLRTTcyuvnLZZT4LjT=Sw@mail.gmail.com/)), NVIDIAs Quelltext
+    (`kern_gmmu_gv100.c:2377`, `alloc_free.c:818`) und die eigenen Logs: 12 von 13 messbaren Abbrüchen liegen am Anfang oder Ende
+    des Sicherns.
+  - 0.5.150 hatte „weder der Umbau in 7.3“ ergeben: Das war zu weit gefasst. Geprüft war nur `fbsr.c`, nie BAR2.
+- **Häufigkeit mit 7.3.8:** 11 von 476 Schlafrunden (2,3 %), dazu 2 bis 3 von 36 Neustarts. Kein Zusammenhang mit Laufzeit, Uhr
+  oder Desktop belegbar. Runde 20.11 in 0.5.151 war USB, nicht die GPU. Auf 7.2 wurde nie geschlafen, nur neu gestartet.
+- **Messbau 0.5.152** (in Arbeit): zuerst nouveau mit 7.3.11 (270 Runden, 41 Neustarts), dann NVIDIAs Treiber 620.85.02 (132 Runden),
+  alles von selbst. Kommt `type:45` wieder, stehen Adresse und Verursacher im Log (`MEASURE pri fault`).
+  - Null Hänger bei nouveau: behoben (bei 2,3 % je Runde wäre das Zufall in 0,2 % der Fälle).
+  - Neustarts vergleichen die Treiber nicht: NVIDIAs Treiber fährt dort herunter, ohne den Grafikspeicher zu sichern.
+  - Beim Test ist das ST100 abgesteckt und der Empfänger der Tastatur direkt am PC.
+- **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
+  statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
+- **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
+  eine führt zum Absturz.
+- **Die GPU greift nach dem Schlafen auf falschen Speicher zu** (`mmu fault`, `type:31`, Compositor): 15 von 36 Starts mit gelungenem Schlaf,
+  0 von 151 ohne, meist 50 bis 72 ms nach dem Befehl zum Neustart. Also derselbe Fehler wie unten („Grafik nach dem Schlafen“,
+  Speicher am falschen Ort), nicht zu früh freigegeben. 7.3.11 behebt ihn nicht erkennbar.
 - **USB, ST100:** Der Empfänger der Tastatur (1-10.4.3, am Hub des ST100) antwortete ab Start 15 nicht mehr (`device descriptor
   read/64`, -110), der Besitzer musste ihn neu einstecken. Windows verzeichnet an denselben Anschlüssen dieses Hubs seit
   August denselben Fehler. Beizes Teil: `hub_event` wartet länger als 20 s, darum scheitert das Einfrieren und **der PC
