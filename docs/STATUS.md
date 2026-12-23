@@ -35,9 +35,17 @@ Messbau **0.5.149** am PC (23.12., Logs `~/hw-logs/results-20261223-101141`, dar
   `-EBUSY` (`TIMEOUT_RETRY`) wird nicht gemeldet. Verdacht: der Umbau von `r570/fbsr.c` in 7.3 (GCOFF, Raw-Compression-Mode;
   GA104 zählt als `GA100`). Mit 7.2 ist kein Hänger bekannt.
 - **Beweis für einen Fix:** 100 Runden Geräteschlaf (je 4,1 s) und etwa 25 Neustarts ohne Hänger. Netze sind keine Lösung.
-- **Ruckeln nach dem Zoom:** 389 Bilder in 1,63 s, 4 spät, also nicht der Takt. Verdacht: `Posed` rundet Leiste und Dock auf
-  ganze Pixel, der Hintergrund gleitet darunter (seit `9a77f12` gleichzeitig; darum fällt auch das Dock von unten kaum auf).
-- **Tastatur** (hinter Hub 1-10.4) kommt 3 s nach dem Greeter, in allen drei Starts.
+- **Messbau 0.5.150** misst das allein (`measure/hw-loop.sh`): drei Korrekturen an nouveau, drei Wege in den Schlaf im
+  Wechsel, eine vorgetäuschte Ablehnung. Hängt nouveau auch damit, kommt zum Vergleich ein Messbau mit NVIDIAs Treiber
+  (620.85.02; die offenen Module bauen gegen 7.3.8).
+- **Ruckeln nach dem Zoom:** Der Mauszeiger lief kurz mit etwa 3 Bildern pro Sekunde (Besitzer), der Takt der Bilder war gut
+  (389 in 1,63 s, 4 spät). Zwei Spuren, unbewiesen: Der neue Compositor meldet alle Eingabegeräte erst 0,53 s nach dem
+  ersten Bild als neu; DDC/CI fragt 0,8 bis 0,9 s danach die Helligkeit ab, über denselben Anschluss. Das Dock von unten fällt kaum
+  noch auf, weil sich der Hintergrund seit `9a77f12` gleichzeitig bewegt.
+- **Tastatur** (Empfänger am Hub 1-10.4, wie das ST100) kommt 3 s nach dem Greeter, in allen drei Starts.
+- **Nach dem Hänger, vom Besitzer freigegeben (23.12.): Agenten durchsuchen ganz Beize** nach Code, der Hänger, Ruckler oder
+  späte Geräte verursachen kann. Sie bekommen Hänger, Mausruckler und Tastatur als Beispiele mit. Falscher Code wird
+  verbessert, auch wenn er nicht als Ursache bewiesen ist.
 Danach Startbild und schneller Start (1.4, 1.5).
 
 0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
