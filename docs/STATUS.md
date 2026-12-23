@@ -38,10 +38,12 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
   - 0.5.150 hatte „weder der Umbau in 7.3“ ergeben: Das war zu weit gefasst. Geprüft war nur `fbsr.c`, nie BAR2.
 - **Häufigkeit mit 7.3.8:** 11 von 476 Schlafrunden (2,3 %), dazu 2 bis 3 von 36 Neustarts. Kein Zusammenhang mit Laufzeit, Uhr
   oder Desktop belegbar. Runde 20.11 in 0.5.151 war USB, nicht die GPU. Auf 7.2 wurde nie geschlafen, nur neu gestartet.
-- **Messbau 0.5.152** (in Arbeit): zuerst nouveau mit 7.3.11 (270 Runden, 41 Neustarts), dann NVIDIAs Treiber 620.85.02 (132 Runden),
+- **Messbau 0.5.152** (gebaut, Smoke grün; wartet auf `./bz release` des Besitzers und den Test, etwa eine Stunde): zuerst nouveau mit 7.3.11 (270 Runden, 41 Neustarts), dann NVIDIAs Treiber 620.85.02 (132 Runden),
   alles von selbst. Kommt `type:45` wieder, stehen Adresse und Verursacher im Log (`MEASURE pri fault`).
   - Null Hänger bei nouveau: behoben (bei 2,3 % je Runde wäre das Zufall in 0,2 % der Fälle).
   - Neustarts vergleichen die Treiber nicht: NVIDIAs Treiber fährt dort herunter, ohne den Grafikspeicher zu sichern.
+  - NVIDIAs Module bauen gegen Beizes Kernel; dass der Compositor mit NVIDIAs Vulkan zeichnet, zeigt erst der PC (sonst bricht
+    der Teil ab und legt `vulkan-nvidia.txt` ab). Ein `blacklist nvidia` allein sperrt nicht: `nvidia-drm` meldet sich selbst.
   - Beim Test ist das ST100 abgesteckt und der Empfänger der Tastatur direkt am PC.
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
