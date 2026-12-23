@@ -45,8 +45,13 @@ Messbau **0.5.149** am PC (23.12., Logs `~/hw-logs/results-20261223-101141`, dar
 - **Auswerten von 0.5.151:** Ergebnisse auf dem Stick in `beize-test/results-…-loop`: `log.txt` (am Ende die Summe), `pstore/`
   (`dmesg.txt` je Absturz), `journal/`. Null Ablehnungen in etwa 330 Fällen: nouveau bleibt; die Patches trennen, Review-Agent,
   `kernel/patches/`. Auch nur eine: Messbau mit NVIDIAs Treiber (Quellen in `~/scratch/nvidia-dl`).
-- **Noch ohne Ursache:** In 0.5.150 verlor der Compositor einmal beim Aufwachen seinen Kanal (`mmu fault`, `type:31`, Start 20).
-  Lehnt der GSP ab, bleibt der Bildschirm wahrscheinlich schwarz: Einen toten GSP startet nouveau nicht neu.
+- **0.5.151 unterbrochen (23.12., 12:31 bis 13:06):** Der Besitzer kam per F8 beim Neustart nach Windows, kein Reset in einer
+  Runde; ein langes `up` im `log.txt` ist diese Pause, kein Hänger. Dabei sah er dreimal USB-Fehler (`device descriptor`
+  -110, `not accepting address 10`, -62), die in den 37 Starts davor nie vorkamen: im Journal das Gerät suchen.
+- **Noch ohne Ursache:** In 0.5.150 greift die GPU neunmal auf Speicher zu, den es nicht mehr gibt (`mmu fault`, `type:31`,
+  Kanal des Compositors), achtmal davon rund 50 ms nach dem Befehl zum Neustart, also beim Beenden. Beize oder NVK gibt dort
+  vielleicht Speicher frei, den die GPU noch liest. Ob das die Ablehnungen beim Neustart mit auslöst, ist offen.
+- Lehnt der GSP ab, bleibt der Bildschirm wahrscheinlich schwarz: Einen toten GSP startet nouveau nicht neu.
 - **Nouveau hat das vereinbarte Maß verfehlt** (kein Hänger). Darum danach der Vergleich mit NVIDIAs Treiber (620.85.02): Die offenen
   Module bauen gegen 7.3.8; als Vulkan-Treiber `libEGL_nvidia.so.0`, das kein X11 braucht (ungetestet).
 - **Ruckeln nach dem Zoom:** Der Mauszeiger lief kurz mit etwa 3 Bildern pro Sekunde (Besitzer), der Takt der Bilder war gut
