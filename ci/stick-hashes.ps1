@@ -1,8 +1,10 @@
-# The SHA-256 of every file below a folder of the stick, as `sha256sum` prints
-# it, read from the stick itself: past Windows' cache, which still holds what
-# was just written and would agree with it whatever the stick kept
-# (`ci/measure.sh stick`).
-param([Parameter(Mandatory)][string]$Dir)
+# The SHA-256 of the files below a folder of the stick that a list names (one
+# relative path a line), as `sha256sum` prints it; one that is missing there is
+# left out. Only these: the results of every test so far lie beside them, many
+# gigabytes. They are read from the stick itself: past Windows' cache, which
+# still holds what was just written and would agree with it whatever the stick
+# kept (`ci/measure.sh stick`).
+param([Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$List)
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System;
@@ -47,7 +49,9 @@ public static class Unbuffered {
 }
 '@
 $root = (Get-Item $Dir).FullName.TrimEnd('\') + '\'
-foreach ($file in Get-ChildItem $Dir -File -Recurse) {
-    '{0}  {1}' -f [Unbuffered]::Sha256($file.FullName),
-        ($file.FullName.Substring($root.Length) -replace '\\', '/')
+foreach ($name in [IO.File]::ReadAllLines($List)) {
+    $file = $root + ($name -replace '/', '\')
+    if (Test-Path -LiteralPath $file -PathType Leaf) {
+        '{0}  {1}' -f [Unbuffered]::Sha256($file), $name
+    }
 }

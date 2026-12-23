@@ -119,22 +119,29 @@ stick)
     [ "$(powershell.exe -NoProfile -Command \
         "'{0} {1}' -f (Get-Partition -DriveLetter D | Get-Disk).BusType, (Get-Volume D).FileSystemLabel" \
         2>/dev/null | tr -d '\r')" = "USB BEIZE" ] || fail "D: is not the USB stick BEIZE"
-    mountpoint -q /mnt/d || sudo -n mount -t drvfs D: /mnt/d || fail "the stick is not at D:"
-    mkdir -p "/mnt/d/beize-$version" /mnt/d/beize-test
-    cp -r "$release"/. "/mnt/d/beize-$version/"
-    cp "$stick_dir"/* /mnt/d/beize-test/
-    sync
-    sudo -n umount /mnt/d
+    # Windows copies: through WSL's mount of D: it took four times as long.
+    to_stick() {
+        powershell.exe -NoProfile -Command "\$ErrorActionPreference = 'Stop'
+            New-Item -ItemType Directory -Force '$2' | Out-Null
+            Copy-Item -Recurse -Force '$(wslpath -w "$1")\\*' '$2'
+            Write-VolumeCache D" </dev/null || fail "copying to $2 failed"
+    }
+    to_stick "$release" "D:\\beize-$version"
+    to_stick "$stick_dir" "D:\\beize-test"
     # What the stick holds, not what Windows remembers of the writing.
+    names=$(mktemp)
     held() {
         powershell.exe -NoProfile -ExecutionPolicy Bypass \
-            -File "$(wslpath -w ci/stick-hashes.ps1)" -Dir "$1" | tr -d '\r' | LC_ALL=C sort
+            -File "$(wslpath -w ci/stick-hashes.ps1)" -Dir "$1" -List "$(wslpath -w "$names")" \
+            | tr -d '\r' | LC_ALL=C sort
     }
     ours() { (cd "$1" && find . -type f -printf '%P\0' | xargs -0 sha256sum) | LC_ALL=C sort; }
     for pair in "$release|D:\\beize-$version" "$stick_dir|D:\\beize-test"; do
+        (cd "${pair%|*}" && find . -type f -printf '%P\n') > "$names"
         differs=$(LC_ALL=C comm -23 <(ours "${pair%|*}") <(held "${pair#*|}"))
         [ -z "$differs" ] || fail "not on the stick as built, ${pair#*|}: $differs"
     done
+    rm -f "$names"
     echo "On the stick, read back from it: D:\\beize-$version and D:\\beize-test."
     ;;
 *)
