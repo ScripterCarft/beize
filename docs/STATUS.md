@@ -26,10 +26,18 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
 **Als Nächstes:** der Hänger beim Schlafen, Neustart und Ausschalten (unten, eigener Messbau).
-Messbau **0.5.149** am PC (23.12.): Beim Geräteschlaf blieb der Bildschirm in der neunten Runde schwarz (`devices 5 fix 0`, also
-**ohne** den Kernel-Fix, nach vier guten mit und vier ohne), und der PC startete von selbst neu. Es fehlen noch die Logs
-dieses Starts (`hw-test.sh logs`, darin `pstore/`): Sie sagen, wo es hing. Beim Anmelden ruckelte es **nach** dem Zoom, und der
-Besitzer vermisst, dass das Dock von unten kommt: Der Hintergrund bewegt sich seit `9a77f12` gleichzeitig. Beides offen.
+Messbau **0.5.149** am PC (23.12., Logs `~/hw-logs/results-20261223-101141`, darin `pstore/`):
+- **Wo es hängt, ist bewiesen.** Neunte Runde Geräteschlaf, `fix 0`: Der GSP bricht alle Kanäle ab (`rc … type:45`), lehnt
+  dann `ALLOC_MEMORY` mit `0x62` (`NV_ERR_RESET_REQUIRED`) ab, das Suspend scheitert (-22). `nouveau_do_suspend` geht nach
+  `fail_display`, und `nouveau_display_resume` wartet ohne Grenze auf ein Fence, das nie kommt (`drm_atomic_helper_wait_for_fences`).
+  Neustart und Ausschalten gehen durch dieselbe Funktion.
+- **Warum der GSP ablehnt, ist offen.** `r570_fbsr_suspend` verwirft das Ergebnis von `r570_fbsr_suspend_channels`, und
+  `-EBUSY` (`TIMEOUT_RETRY`) wird nicht gemeldet. Verdacht: der Umbau von `r570/fbsr.c` in 7.3 (GCOFF, Raw-Compression-Mode;
+  GA104 zählt als `GA100`). Mit 7.2 ist kein Hänger bekannt.
+- **Beweis für einen Fix:** 100 Runden Geräteschlaf (je 4,1 s) und etwa 25 Neustarts ohne Hänger. Netze sind keine Lösung.
+- **Ruckeln nach dem Zoom:** 389 Bilder in 1,63 s, 4 spät, also nicht der Takt. Verdacht: `Posed` rundet Leiste und Dock auf
+  ganze Pixel, der Hintergrund gleitet darunter (seit `9a77f12` gleichzeitig; darum fällt auch das Dock von unten kaum auf).
+- **Tastatur** (hinter Hub 1-10.4) kommt 3 s nach dem Greeter, in allen drei Starts.
 Danach Startbild und schneller Start (1.4, 1.5).
 
 0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
