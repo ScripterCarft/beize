@@ -318,11 +318,11 @@ fn without_a_screen(shell: &Shell) -> Result<()> {
 /// the next one shows the greeter once a screen comes.
 fn stuck_before_its_first_frame(shell: &Shell) -> Result<()> {
     let (status, lines) = shell.attempt(&format!(
-        "run0 sh -c '{WITHOUT_A_SCREEN} p=$(compositor); kill -STOP $p; \
+        "run0 sh -c '{WITHOUT_A_SCREEN} {HOTPLUG} p=$(compositor); kill -STOP $p; \
          for i in $(seq 400); do n=$(compositor); [ -n \"$n\" ] && [ \"$n\" != \"$p\" ] \
          && echo BEIZE-ENDED && break; sleep 0.2; \
          [ $i -lt 400 ] || echo BEIZE-IN-VAIN; done; \
-         echo detect > $c/status; udevadm trigger -c change $(dirname $(realpath $c)); \
+         echo detect > $c/status; hotplug $(dirname $(realpath $c)); \
          until_is \"the greeter shows\"'"
     ))?;
     ensure!(

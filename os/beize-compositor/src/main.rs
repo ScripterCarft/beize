@@ -36,6 +36,7 @@ mod forward;
 mod genie;
 mod glass;
 mod gpu;
+mod gpu_events;
 mod idle;
 mod input;
 mod keyboard;

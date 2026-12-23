@@ -39,12 +39,23 @@ pub(super) fn screen_comes_back(
     Ok(())
 }
 
+/// For `sh -c '…'` as root: `hotplug <the card's directory in /sys>` tells
+/// what the kernel tells of a plug, a change with `HOTPLUG=1`. A made-up
+/// event's words come as `SYNTH_ARG_…` (`kobject_uevent.c`); the rule gives
+/// them their name. A change without is logind's, at each switch of the
+/// session, and concerns no screen.
+pub(super) const HOTPLUG: &str = "hotplug() { mkdir -p /run/udev/rules.d; \
+    printf \"ACTION==\\\"change\\\", SUBSYSTEM==\\\"drm\\\", ENV{SYNTH_ARG_HOTPLUG}==\\\"1\\\", \
+    ENV{HOTPLUG}=\\\"1\\\"\\n\" > /run/udev/rules.d/99-smoke-hotplug.rules; \
+    udevadm control --reload; \
+    echo \"change $(cat /proc/sys/kernel/random/uuid) HOTPLUG=1\" > $1/uevent; };";
+
 /// Unplugs the VM's screen (`off`) or plugs it in (`detect`), as root
 /// (`screen_comes_back` says how).
 pub(super) fn set_screen(shell: &Shell, status: &str) -> Result<()> {
     let (code, lines) = shell.attempt(&format!(
-        "run0 sh -c 'c=$(echo /sys/class/drm/card*-{VM_SCREEN}) && echo {status} > \
-         $c/status && udevadm trigger --action=change $(dirname $(readlink -f $c))'"
+        "run0 sh -c '{HOTPLUG} c=$(echo /sys/class/drm/card*-{VM_SCREEN}) && echo {status} > \
+         $c/status && hotplug $(dirname $(readlink -f $c))'"
     ))?;
     ensure!(
         code == 0,

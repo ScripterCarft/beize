@@ -162,20 +162,23 @@ impl State {
         // Screens that come and go, and links that break, are changes of
         // the GPU's udev device (ADR 0029 §2).
         let device = gpu.device_id();
-        let udev = UdevBackend::new(self.session.seat()).context("udev")?;
+        let monitor = gpu_events::monitor().context("udev")?;
+        let monitor = Generic::new(monitor, Interest::READ, Mode::Level);
         self.handle
-            .insert_source(udev, move |event, _, state| match event {
-                UdevEvent::Changed { device_id } if device_id == device => state.rescan(),
-                // Gone – the firmware's picture when a GPU's driver came
-                // after all (it removes it), or a GPU unplugged: nothing is
-                // left to show on. Ended, the session ends with it, and
-                // beize-login brings the greeter back on what is there now;
-                // a loop that went on would be a black screen nothing ends
-                // (its watchdog is fed).
-                UdevEvent::Removed { device_id } if device_id == device => {
-                    state.fail(error("the GPU is gone"));
+            .insert_source(monitor, move |_, monitor, state| {
+                for event in gpu_events::waiting(monitor, device) {
+                    match event {
+                        GpuEvent::Screens => state.rescan(),
+                        // Gone – the firmware's picture when a GPU's driver came
+                        // after all (it removes it), or a GPU unplugged: nothing is
+                        // left to show on. Ended, the session ends with it, and
+                        // beize-login brings the greeter back on what is there now;
+                        // a loop that went on would be a black screen nothing ends
+                        // (its watchdog is fed).
+                        GpuEvent::Gone => state.fail(error("the GPU is gone")),
+                    }
                 }
-                _ => {}
+                Ok(PostAction::Continue)
             })
             .map_err(|e| error(format!("udev events: {}", e.error)))?;
         let node = gpu.node();

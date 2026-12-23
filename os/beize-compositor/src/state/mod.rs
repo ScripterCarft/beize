@@ -30,7 +30,6 @@ use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
 use smithay::backend::session::Session;
 use smithay::backend::session::libseat::LibSeatSession;
-use smithay::backend::udev::{UdevBackend, UdevEvent};
 use smithay::desktop::utils::{
     OutputPresentationFeedback, send_frames_surface_tree,
     surface_presentation_feedback_flags_from_states, take_presentation_feedback_surface_tree,
@@ -46,8 +45,11 @@ use smithay::output::{
     Mode as OutputMode, Output as WlOutput, PhysicalProperties, Scale as OutputScale, Subpixel,
 };
 use smithay::reexports::calloop::channel::{self, Sender};
+use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay::reexports::calloop::{LoopHandle, LoopSignal, RegistrationToken};
+use smithay::reexports::calloop::{
+    Interest, LoopHandle, LoopSignal, Mode, PostAction, RegistrationToken,
+};
 use smithay::reexports::input::Libinput;
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
@@ -104,6 +106,7 @@ use crate::cursor::Cursor;
 use crate::decorations::{Decorations, Hit};
 use crate::error::{Context, Error, Result, error};
 use crate::gpu::{self, Change, Gpu};
+use crate::gpu_events::{self, GpuEvent};
 use crate::idle::{Idle, Woken};
 use crate::keyboard::Layout;
 use crate::layers::{Side, side};
