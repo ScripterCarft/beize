@@ -31,6 +31,9 @@ WatchdogSec=20
 # default 90 s: the person waits for the greeter meanwhile.
 TimeoutAbortSec=5
 ExecStart=/usr/lib/beize/beize-compositor
+# Hanging, it holds up signing out and shutting down no longer than this
+# (systemd: 90 s; GNOME Shell: 5); the time its core takes included.
+TimeoutStopSec=10
 # Each buffer a client shares (dmabuf) and each client's connection is an
 # open file: systemd's soft limit of 1024 (select(2)'s) ran out with one
 # terminal's buffers (0.5.105), and every client failed with it. The hard

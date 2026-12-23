@@ -29,6 +29,9 @@ TimeoutAbortSec=5
 # compositor's.
 WatchdogSec=20
 ExecStart=/usr/lib/beize/beize-login-ui
+# Hanging, it holds up signing out and shutting down no longer than this
+# (systemd: 90 s; GNOME Shell: 5); the time its core takes included.
+TimeoutStopSec=10
 Restart=on-failure
 RestartSec=1
 # Straight back to activating, never through "failed": that would stop

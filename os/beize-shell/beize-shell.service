@@ -20,6 +20,9 @@ StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/lib/beize/beize-shell
+# Hanging, it holds up signing out and shutting down no longer than this
+# (systemd: 90 s; GNOME Shell: 5); the time its core takes included.
+TimeoutStopSec=10
 Restart=on-failure
 RestartSec=1
 # Next to the compositor: what the session cannot do without
