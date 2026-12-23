@@ -51,6 +51,8 @@ Messbau **0.5.149** am PC (23.12., Logs `~/hw-logs/results-20261223-101141`, dar
     `gsp_ga10x.bin` und `ucodes_ga10x.bin` als Firmware, `nvidia-drm modeset=1`, Geräteknoten `/dev/nvidia*`, ICD auf `libEGL_nvidia.so.0`
     (exportiert `vk_icd*`, braucht kein X11; ungetestet), Bibliotheken unverändert und mit Lizenz.
   - Maß: 330 Fälle ohne Hänger, mit `measure/hw-loop.sh` (Weg `8` und `sr_try` gibt es dort nicht: anpassen).
+  - Beim nächsten Test ist das ST100 abgesteckt und der Empfänger der Tastatur direkt am PC (Schritt in die Anleitung).
+- **Agenten auch für den Hänger freigegeben** (Besitzer, 23.12.), wo sie helfen: alles ansehen, auch die Annahmen hier.
 - **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`) nicht nach `main`: keine behebt den Hänger, eine führt zum Absturz.
 - **Noch ohne Ursache:** In 0.5.150 greift die GPU neunmal auf Speicher zu, den es nicht mehr gibt (`mmu fault`, `type:31`,
   Kanal des Compositors), achtmal davon rund 50 ms nach dem Befehl zum Neustart, also beim Beenden. Beize oder NVK gibt dort
@@ -64,7 +66,7 @@ Messbau **0.5.149** am PC (23.12., Logs `~/hw-logs/results-20261223-101141`, dar
   ersten Bild als neu; DDC/CI fragt 0,8 bis 0,9 s danach die Helligkeit ab, über denselben Anschluss. Das Dock von unten fällt kaum
   noch auf, weil sich der Hintergrund seit `9a77f12` gleichzeitig bewegt.
 - **Tastatur** (Empfänger am Hub 1-10.4, wie das ST100) kommt 3 s nach dem Greeter, in allen drei Starts.
-- **Nach dem Hänger, vom Besitzer freigegeben (23.12.): Agenten durchsuchen ganz Beize** nach Code, der Hänger, Ruckler oder
+- **Nach dem Hänger, vom Besitzer freigegeben (23.12.): Agenten durchsuchen ganz Beize** (auch das Testprogramm) nach Code, der Hänger, Ruckler oder
   späte Geräte verursachen kann. Sie bekommen Hänger, Mausruckler und Tastatur als Beispiele mit. Falscher Code wird
   verbessert, auch wenn er nicht als Ursache bewiesen ist. „Mit Absicht so“ im Code oder in den Dokumenten entlastet
   nicht: Was bringt es dem Nutzer, was kostet es ihn, geht beides ohne den Nachteil?
