@@ -119,12 +119,14 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung.
-   4. **Startbild** (Plan 23.12.; der Besitzer wählt Schriftzug, „b“ oder Schwarz), in Stufen:
-      1. Bild in der UKI (`ukify --splash`, BMP, zentriert, unskaliert), `quiet loglevel=2` in `kernel_cmdline` (Recovery und
+   4. **Startbild** (Entwurf vom Besitzer freigegeben, 23.12.: `docs/entwuerfe/startbild.html`, im Browser öffnen). Die zwei Striche
+      der Menüleiste auf Schwarz, zuerst grau. Solange es lädt, schreibt ein Licht das B, und die Farbe dahinter vergeht wieder;
+      ist alles fertig, schreibt es noch einmal, die Farbe bleibt, leuchtet kurz auf und geht in Beize über. In Stufen:
+      1. Die grauen Striche als Bild in der UKI (`ukify --splash`, BMP, zentriert, unskaliert), `quiet loglevel=2` in `kernel_cmdline` (Recovery und
          Basis nicht), `CONFIG_FB=y` und `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y` (`FB_DEVICE` bleibt aus). Szenario nur mit
          `console=tty0`: kein `fbcon: Taking over console`, Bildschirmfoto gegen das BMP.
       2. Grafiktreiber schon im initrd aus dem eingehängten `/usr` laden (Greeter etwa 1,2 s früher), nur zusammen mit
-      3. einem kleinen KMS-Programm im System, das das Bild im Modus des Desktops hält (ADR 0036 §1.1 anpassen). Kein Plymouth.
+      3. einem kleinen KMS-Programm im System, das im Modus des Desktops das Licht laufen lässt (ADR 0036 §1.1 anpassen). Kein Plymouth.
          Etwa 1,6 s dunkel bleiben auf nouveau unvermeidlich (Moduswechsel).
       4. Herunterfahren ohne Text.
    5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd, Greeter-Manager vorab,
@@ -227,6 +229,10 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   `stream` weiter, `avdtp_stream_add_cb` stürzt ab (SEGV, Stapel in `failed/1798057606-06-smoke-bluetooth`). Ohne Absturz
   bekommt eine Seite keine Antwort („No reply“ nach 4,6 s, `auto_config` findet den Stream nicht). Eine Gegenstelle kann den Dienst
   also beenden; systemd startet ihn neu. Nächster Schritt: im Emulator nachstellen, dann je Richtung ein eigenes `setup`, upstream.
+- **Bluetooth, neu koppeln bleibt stehen** (`bluetooth`, `lost_key`, einmal am 23.12. im Messbau, Logs
+  `~/scratch/1798058464-09-smoke-bluetooth.*`): Die Gegenseite verbindet sich mit dem alten Schlüssel, während Beize „found again, pairing“
+  sagt. Danach schickt bluetoothd kein `Pair Device` an den Kernel, und 60 s lang kommt keine Antwort. Ob BlueZ den Aufruf
+  verliert, ist nicht belegt. Zu prüfen: Beize braucht hier eine eigene Frist, sonst steht dort für immer „Pairing…“.
 - **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
   Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
   (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).

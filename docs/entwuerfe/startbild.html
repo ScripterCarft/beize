@@ -1,0 +1,74 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><title>Beize Startbild, Entwurf</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#8b90a3;font:14px/1.4 "Segoe UI",sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100vw;height:100vh}
+nav{position:fixed;left:0;right:0;bottom:22px;display:flex;gap:8px;justify-content:center}
+button{background:#15171f;color:#c9cede;border:1px solid #2a2e3c;border-radius:9px;padding:8px 14px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#0064d2;border-color:#0064d2;color:#fff}
+.bare nav{display:none}
+</style><canvas id="c"></canvas>
+<nav><button id="end">Fertig geladen</button></nav>
+<script>
+const q=new URLSearchParams(location.search),c=document.getElementById('c'),g=c.getContext('2d');
+let v=+(q.get('v')||1),t0=performance.now(),end=null;
+if(q.has('t'))document.body.classList.add('bare');
+// The mark on its 16-unit grid (os/beize-shell/src/bar.rs).
+const LOW=[[4,12.4],[12.6,9]],UP=[[4,6.6],[11,3.8]],W=3.8;
+const PAL=[[29,79,176],[74,120,255],[142,108,255],[226,110,190],[255,176,150]];
+const mix=(a,b,k)=>a.map((x,i)=>x+(b[i]-x)*k);
+const pal=x=>{x=Math.max(0,Math.min(.9999,x))*(PAL.length-1);const i=x|0;return mix(PAL[i],PAL[i+1],x-i)};
+const rgb=(p,a=1)=>`rgba(${p.map(Math.round)},${a})`;
+const ease=x=>x<0?0:x>1?1:x*x*(3-2*x), out=x=>x<0?0:x>1?1:1-Math.pow(1-x,3);
+const at=(b,k)=>[b[0][0]+(b[1][0]-b[0][0])*k,b[0][1]+(b[1][1]-b[0][1])*k];
+function bar(b,style,w=W,from=0,to=1){g.beginPath();g.moveTo(...at(b,from));g.lineTo(...at(b,to));g.lineWidth=w;g.lineCap='round';g.strokeStyle=style;g.stroke()}
+// Colour along a bar; `f(k)` gives [colour, alpha].
+function grad(b,f,n=24){const ex=.22,A=at(b,-ex),B=at(b,1+ex),l=g.createLinearGradient(...A,...B);for(let i=0;i<=n;i++){const k=i/n;l.addColorStop(k,rgb(...f(k*(1+2*ex)-ex)))}return l}
+function glow(b,f,amount){if(amount<=0)return;g.save();g.globalCompositeOperation='lighter';g.globalAlpha=amount;g.filter=`blur(${S*2.6}px)`;bar(b,grad(b,f),W*1.15);g.filter=`blur(${S*.9}px)`;g.globalAlpha=amount*.6;bar(b,grad(b,f),W);g.restore()}
+let S=1;
+const DIM=[38,41,54];
+function draw(t,e){
+  const d=devicePixelRatio||1,w=c.width=innerWidth*d,h=c.height=innerHeight*d;
+  g.setTransform(1,0,0,1,0,0);g.fillStyle='#000';g.fillRect(0,0,w,h);
+  const size=h*.15;S=size/16;
+  const E=e==null?0:Math.max(0,e-.95);                       // seconds since loaded
+  const zoom=1+.10*ease(E/.7)+0*t, fade=1-ease((E-.35)/.45);
+  if(E>0){const a=ease((E-.3)/.6);if(a>0){g.globalAlpha=a;desktop(w,h);g.globalAlpha=1}}
+  g.globalAlpha=1;g.save();
+  g.translate(w/2,h/2);g.scale(S*zoom,S*zoom);g.translate(-8.15,-8.1);
+  g.globalAlpha=fade;
+  const full=0;
+  [LOW,UP].forEach((b,i)=>{
+    // Each mix gives, for a place 0..2 along the B: how lit, how white-hot.
+    const X=k=>i+Math.max(0,Math.min(1,k));
+    const spot=(x,p,w=60)=>Math.exp(-(x-p)*(x-p)*w);
+    const edge=(x,p,w=.14)=>1-ease((x-p)/w+.5);
+    let lit,hot,strength=1;
+    // Loading: the light writes the B, and behind it the colour goes again,
+    // from where it began. Loaded: it writes once more, and the colour stays.
+    const T=2.7,u=t%T;
+    const p=-.2+2.5*ease(u/1.65), wipe=-.45+2.95*ease((u-.75)/1.75);
+    const last=e==null?-9:-.2+2.6*ease(e/.75);
+    const keep=x=>edge(x,last);
+    lit=x=>Math.max(edge(x,p)*(1-edge(x,wipe,.75)),keep(x));
+    hot=x=>Math.max(e==null?spot(x,p-.03)*(1-ease((u-1.45)/.25)):0,e==null?0:spot(x,last-.03)*(1-ease((e-.62)/.2)));
+    strength=1+(e==null?0:.35*Math.exp(-(e-.85)*(e-.85)*30));
+    const col=x=>pal(.08+.84*x/2+.03*Math.sin(t*1.4+x*2.5));
+    const L=x=>Math.min(1,Math.max(lit(x),full)),H=x=>hot(x)*(1-full);
+    glow(b,k=>[mix(col(X(k)),[255,255,255],H(X(k))*.4),Math.min(1,L(X(k))*.8+H(X(k))*.6)],.55*strength);
+    bar(b,grad(b,k=>[mix(mix(DIM,col(X(k)),L(X(k))),[255,255,255],H(X(k))*.62),1],60));
+  });
+  g.restore();g.globalAlpha=1;
+}
+function desktop(w,h){g.fillStyle='#0b1230';g.fillRect(0,0,w,h);for(const [x,y,s,p] of [[.05,0,.6,[15,29,74]],[1.1,.05,.55,[46,36,112]],[.25,1,.55,[29,79,176]],[.8,1,.5,[122,58,134]]]){const r=g.createRadialGradient(x*w,y*h,0,x*w,y*h,s*h*1.6);r.addColorStop(0,rgb(p,1));r.addColorStop(1,rgb(p,0));g.fillStyle=r;g.fillRect(0,0,w,h)}}
+function mark(){document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===v))}
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{v=+b.dataset.v;t0=performance.now();end=null;mark()});
+document.getElementById('end').onclick=()=>{end=performance.now()};
+mark();
+if(q.has('sheet')){ // a contact sheet to look at without moving
+  const s=document.createElement('canvas');s.width=2000;s.height=1240;document.body.append(s);s.style.cssText='position:fixed;inset:0;width:2000px;height:1240px;z-index:2';
+  const k=s.getContext('2d');Object.defineProperty(window,'innerWidth',{value:700});Object.defineProperty(window,'innerHeight',{value:1000});
+  [[.45,.85,1.2,1.6,2.0],[2.3,2.6,.3,.7,1.0]].forEach((ts,r)=>ts.forEach((t,i)=>{v=1;draw(t,null);k.drawImage(c,c.width/2-120*devicePixelRatio,c.height/2-100*devicePixelRatio,240*devicePixelRatio,200*devicePixelRatio,i*400,r*410,400,333)}));
+  [.2,.4,.6,.85,1.5].forEach((e,i)=>{draw(2.69,e);k.drawImage(c,c.width/2-120*devicePixelRatio,c.height/2-100*devicePixelRatio,240*devicePixelRatio,200*devicePixelRatio,i*400,820,400,333)});
+}else if(q.has('t'))draw(+q.get('t'),q.has('e')?+q.get('e'):null);
+else (function f(n){let e=null;if(end!=null){e=(n-end)/1000;if(e>3.2){end=null;t0=n;e=null}}{let t=(n-t0)/1000;if(end!=null){const u=((end-t0)/1000)%2.7;t=Math.min(2.69,u+e)}draw(t,e)}requestAnimationFrame(f)})(t0);
+</script></html>
