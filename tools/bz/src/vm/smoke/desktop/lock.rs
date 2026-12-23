@@ -68,6 +68,8 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     said("locked", 1)?;
     lock_screen_shows(shell, &since, 1)?;
     said("animation: cover came", 1)?;
+    // Said as the last frame leaves for the screen, not as it shows.
+    pause::until_still(machine)?;
     let with_window = screen(machine, "locked")?;
     shell.capture("systemctl --user stop beize-testclient-lock || true")?;
     // Long enough for one that shows to fade away: it lies over terminals.
