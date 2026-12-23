@@ -39,21 +39,26 @@ Messbau **0.5.149** am PC (23.12., Logs `~/hw-logs/results-20261223-101141`, dar
   sechsmal ab (4 Runden, 2 Neustarts), in allen drei Wegen: weder der Umbau in 7.3 noch fehlende Wartezeit. Jedes Mal
   bricht er nach dem Anhalten der Kanäle alle ab (`type:45`), meist nach gut 1 ms. Danach stürzte der Kernel ab
   (`r570_dmac_alloc`, NULL): die eigene Korrektur startete Kinder eines Objekts, das selbst nicht mehr startete.
-- **Spur:** Unter GSP hält nouveau die Kanäle vor dem Schlafen nicht an (`r535_chan_stop` ist leer); NVIDIAs Treiber sperrt
-  vorher die Kanäle der Programme (`NV2080_CTRL_CMD_FIFO_DISABLE_USERMODE_CHANNELS`). Das prüft **0.5.151**
-  (`~/scratch/nvfix`, Branch `stop`), mit etwa 330 Fällen: Bei 2 % Ablehnungen sagen 100 Runden zu wenig.
-- **Auswerten von 0.5.151:** Ergebnisse auf dem Stick in `beize-test/results-…-loop`: `log.txt` (am Ende die Summe), `pstore/`
-  (`dmesg.txt` je Absturz), `journal/`. Null Ablehnungen in etwa 330 Fällen: nouveau bleibt; die Patches trennen, Review-Agent,
-  `kernel/patches/`. Auch nur eine: Messbau mit NVIDIAs Treiber (Quellen in `~/scratch/nvidia-dl`).
-- **0.5.151 unterbrochen (23.12., 12:31 bis 13:06):** Der Besitzer kam per F8 beim Neustart nach Windows, kein Reset in einer
-  Runde; ein langes `up` im `log.txt` ist diese Pause, kein Hänger. Dabei sah er dreimal USB-Fehler (`device descriptor`
-  -110, `not accepting address 10`, -62), die in den 37 Starts davor nie vorkamen: im Journal das Gerät suchen.
+- **Messbau 0.5.151** (Logs `~/hw-logs/results-20261223-131527-loop`): die Kanäle der Programme zuerst gesperrt, wie NVIDIAs
+  Treiber (`NV2080_CTRL_CMD_FIFO_DISABLE_USERMODE_CHANNELS`; Ergebnis immer 0). **Widerlegt:** 178 Runden, 8 Hänger, jedes
+  Mal dieselbe Spur (`type:45`, dann `0x62`). Auch der Absturz danach blieb (`r570_dmac_alloc`): Der Fix dafür genügt nicht.
+  Die 6 `refused` sind nicht die GPU, sondern USB (unten).
+- **Entscheidung nach dem vereinbarten Maß: Vergleich mit NVIDIAs Treiber**, freigegeben vom Besitzer (nur Messzweig, nie fest
+  eingebaut ohne ihn). Er zeigt auch, ob die Karte selbst schuld ist (Timeouts unter Windows, `docs/hardware.md`).
+  - Quellen: `~/scratch/nvidia-dl` (620.85.02; `run/` ausgepackt, `ogkm/` offene Module). Sie bauen gegen 7.3.8:
+    `make modules SYSSRC=~/scratch/nvbuild/src SYSOUT=~/scratch/nvbuild/obj`, dazu `Module.symvers` aus `linux-obj`.
+  - Zu tun: Module in den Baum vor `kernel::signed_modules` (`bz` signiert, `MODULE_SIG_FORCE`), nouveau sperren,
+    `gsp_ga10x.bin` und `ucodes_ga10x.bin` als Firmware, `nvidia-drm modeset=1`, Geräteknoten `/dev/nvidia*`, ICD auf `libEGL_nvidia.so.0`
+    (exportiert `vk_icd*`, braucht kein X11; ungetestet), Bibliotheken unverändert und mit Lizenz.
+  - Maß: 330 Fälle ohne Hänger, mit `measure/hw-loop.sh` (Weg `8` und `sr_try` gibt es dort nicht: anpassen).
+- **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`) nicht nach `main`: keine behebt den Hänger, eine führt zum Absturz.
 - **Noch ohne Ursache:** In 0.5.150 greift die GPU neunmal auf Speicher zu, den es nicht mehr gibt (`mmu fault`, `type:31`,
   Kanal des Compositors), achtmal davon rund 50 ms nach dem Befehl zum Neustart, also beim Beenden. Beize oder NVK gibt dort
-  vielleicht Speicher frei, den die GPU noch liest. Ob das die Ablehnungen beim Neustart mit auslöst, ist offen.
-- Lehnt der GSP ab, bleibt der Bildschirm wahrscheinlich schwarz: Einen toten GSP startet nouveau nicht neu.
-- **Nouveau hat das vereinbarte Maß verfehlt** (kein Hänger). Darum danach der Vergleich mit NVIDIAs Treiber (620.85.02): Die offenen
-  Module bauen gegen 7.3.8; als Vulkan-Treiber `libEGL_nvidia.so.0`, das kein X11 braucht (ungetestet).
+  vielleicht Speicher frei, den die GPU noch liest.
+- **USB, ST100:** Der Empfänger der Tastatur (1-10.4.3, am Hub des ST100) antwortete ab Start 15 nicht mehr (`device descriptor
+  read/64`, -110), der Besitzer musste ihn neu einstecken. Windows verzeichnet an denselben Anschlüssen dieses Hubs seit
+  August denselben Fehler. Beizes Teil: `hub_event` wartet länger als 20 s, darum scheitert das Einfrieren und **der PC
+  schläft nicht**, solange ein USB-Gerät hängt.
 - **Ruckeln nach dem Zoom:** Der Mauszeiger lief kurz mit etwa 3 Bildern pro Sekunde (Besitzer), der Takt der Bilder war gut
   (389 in 1,63 s, 4 spät). Zwei Spuren, unbewiesen: Der neue Compositor meldet alle Eingabegeräte erst 0,53 s nach dem
   ersten Bild als neu; DDC/CI fragt 0,8 bis 0,9 s danach die Helligkeit ab, über denselben Anschluss. Das Dock von unten fällt kaum
