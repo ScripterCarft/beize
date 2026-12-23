@@ -121,7 +121,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       Anmeldung.
    4. **Startbild** (Entwurf vom Besitzer freigegeben, 23.12.: `docs/entwuerfe/startbild.html`, im Browser öffnen). Die zwei Striche
       der Menüleiste auf Schwarz, zuerst grau. Solange es lädt, schreibt ein Licht das B, und die Farbe dahinter vergeht wieder;
-      ist alles fertig, schreibt es noch einmal, die Farbe bleibt, leuchtet kurz auf und geht in Beize über. In Stufen:
+      ist alles fertig, schießt die Farbe in 0,3 s durch und bleibt, während Beize schon einblendet (zusammen 0,9 s). Das Ende hält
+      den Start nie auf (Besitzer: langsamer war es falsch). In Stufen:
       1. Die grauen Striche als Bild in der UKI (`ukify --splash`, BMP, zentriert, unskaliert), `quiet loglevel=2` in `kernel_cmdline` (Recovery und
          Basis nicht), `CONFIG_FB=y` und `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y` (`FB_DEVICE` bleibt aus). Szenario nur mit
          `console=tty0`: kein `fbcon: Taking over console`, Bildschirmfoto gegen das BMP.
