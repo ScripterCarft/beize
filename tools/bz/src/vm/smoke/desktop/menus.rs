@@ -709,7 +709,54 @@ pub(super) fn menus(
         "  ok: the control center, opened while the Escape that closed the Beize menu was held, \
          stayed when it was let go"
     );
+    closing_blurs_once(shell)?;
     control_center_glass(shell, machine, qmp, screen)
+}
+
+/// Closing, the control center keeps the blur it had: over a still
+/// background nothing behind it changes. Dropped with its surface, its glass
+/// was blurred anew in each of the 46 frames (owner's PC, 23.12.).
+fn closing_blurs_once(shell: &Shell) -> Result<()> {
+    const CLOSES: &str = "animation: control center closes";
+    let since = format!(
+        "journalctl --user -b -u beize-compositor.service -o cat | tac | sed '/^{CLOSES}$/q' | tac"
+    );
+    let lines = shell.capture(&format!(
+        "for i in $(seq 100); do {since} | grep -q '^pacing: ' && break; sleep 0.2; \
+         [ $i -lt 100 ]; done; {since} | grep '^pacing: ' | head -n 1"
+    ))?;
+    let pacing = lines
+        .iter()
+        .find(|l| l.starts_with("pacing: "))
+        .context("the control center's closing was not summed up")?;
+    let number = |before: &str, after: &str| -> Option<u32> {
+        pacing
+            .split_once(before)?
+            .1
+            .split_once(after)?
+            .0
+            .trim()
+            .parse()
+            .ok()
+    };
+    let frames = number("pacing: ", " frames in ").context("no frames in the summary")?;
+    let blurred = pacing
+        .split_once("; blur median ")
+        .and_then(|(_, rest)| {
+            rest.split_once(" frames; busy")?
+                .0
+                .rsplit(' ')
+                .next()?
+                .parse::<u32>()
+                .ok()
+        })
+        .with_context(|| format!("no blur in the summary: {pacing}"))?;
+    ensure!(
+        blurred <= 1.max(frames / 3),
+        "the control center closed in {frames} frames and blurred its glass in {blurred}: {pacing}"
+    );
+    say!("  ok: the control center closed in {frames} frames, its glass blurred in {blurred}");
+    Ok(())
 }
 
 /// How far the drag with the Beize menu open moves the terminal: clear of

@@ -1131,19 +1131,21 @@ impl LiveGlass {
         &self.behind == behind
     }
 
-    /// Whether it is still wanted: its panel alive, the menu bar's while a
-    /// fullscreen window lies below it (`plated`).
+    /// Whether it is still wanted: its panel alive or shown while it closes
+    /// (`Ghost`: dropped each frame, a closing menu was blurred 46 times
+    /// instead of once), the menu bar's while a fullscreen window lies below
+    /// it (`plated`).
     /// `shown`: what lies behind the glass of this frame. A panel hidden by a
     /// fullscreen window keeps its blur; an app's goes when it stops showing,
     /// so a client cannot pile up blur with surfaces it keeps.
     pub fn wanted(&self, plated: bool, shown: &[Behind]) -> bool {
         match &self.behind {
             Behind::Panel(surface, _) => {
-                surface.is_alive()
-                    && (shown.contains(&self.behind)
-                        || !with_states(surface, |states| {
+                shown.contains(&self.behind)
+                    || surface.is_alive()
+                        && !with_states(surface, |states| {
                             states.cached_state.get::<GlassState>().current().confined
-                        }))
+                        })
             }
             Behind::Plate => plated,
             // Gone with the drag: its blur costs nothing until the next.
