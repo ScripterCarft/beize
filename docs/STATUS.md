@@ -219,12 +219,9 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - **Bluetooth:** „Gerät vergessen“ mit den Einstellungen; eingehendes Koppeln prüft der Smoke nicht;
   kein Akkustand (kein UPower). In BlueZ vergisst `device_bonding_complete` (`device.c:7571`) die
   Anfrage, wenn das Gerät schon gekoppelt ist: nach einem Beleg upstream.
-- **Bluetooth, zwei PCs richten den Musikkanal gleichzeitig ein** (`bluetooth`, 20., 22. und 23.12.; im Test ist ein
-  `bluetoothd` beide Seiten). Ein Fehler in BlueZ, am 23.12. mit Absturz: `a2dp.c` hat je Verbindung ein `setup` für beide
-  Richtungen. Die Anfrage der Gegenseite trifft auf das eigene; `setconf_cfm` gibt dann `setup->stream` (NULL) statt des bestätigten
-  `stream` weiter, `avdtp_stream_add_cb` stürzt ab (SEGV, Stapel in `failed/1798057606-06-smoke-bluetooth`). Ohne Absturz
-  bekommt eine Seite keine Antwort („No reply“ nach 4,6 s, `auto_config` findet den Stream nicht). Eine Gegenstelle kann den Dienst
-  also beenden; systemd startet ihn neu. Nächster Schritt: im Emulator nachstellen, dann je Richtung ein eigenes `setup`, upstream.
+- **Bluetooth, beide Seiten richten den Musikkanal gleichzeitig ein: behoben** (23.12., `recipes/patches/bluez/0007`). BlueZ hatte je
+  Verbindung ein `a2dp_setup` für beide Richtungen; eine Seite bekam keine Antwort, oder bluetoothd stürzte ab. Vorher rot in 4 von
+  etwa 8 ganzen Läufen, danach 9 von 9 Verbindungen unter Last gut (ohne Gegenprobe im selben Lauf). Offen: Review-Agent, dann upstream.
 - **Bluetooth, neu koppeln bleibt stehen** (`bluetooth`, `lost_key`, einmal am 23.12. im Messbau, Logs
   `~/scratch/1798058464-09-smoke-bluetooth.*`): Die Gegenseite verbindet sich mit dem alten Schlüssel, während Beize „found again, pairing“
   sagt. Danach schickt bluetoothd kein `Pair Device` an den Kernel, und 60 s lang kommt keine Antwort. Ob BlueZ den Aufruf
