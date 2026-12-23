@@ -35,9 +35,15 @@ Messbau **0.5.149** am PC (23.12., Logs `~/hw-logs/results-20261223-101141`, dar
   `-EBUSY` (`TIMEOUT_RETRY`) wird nicht gemeldet. Verdacht: der Umbau von `r570/fbsr.c` in 7.3 (GCOFF, Raw-Compression-Mode;
   GA104 zählt als `GA100`). Mit 7.2 ist kein Hänger bekannt.
 - **Beweis für einen Fix:** 100 Runden Geräteschlaf (je 4,1 s) und etwa 25 Neustarts ohne Hänger. Netze sind keine Lösung.
-- **Messbau 0.5.150** misst das allein (`measure/hw-loop.sh`): drei Korrekturen an nouveau, drei Wege in den Schlaf im
-  Wechsel, eine vorgetäuschte Ablehnung. Hängt nouveau auch damit, kommt zum Vergleich ein Messbau mit NVIDIAs Treiber
-  (620.85.02; die offenen Module bauen gegen 7.3.8).
+- **Messbau 0.5.150** (23.12., Logs `~/hw-logs/results-20261223-115109-loop`): 306 Runden und 25 Neustarts, der GSP lehnte
+  sechsmal ab (4 Runden, 2 Neustarts), in allen drei Wegen: weder der Umbau in 7.3 noch fehlende Wartezeit. Jedes Mal
+  bricht er nach dem Anhalten der Kanäle alle ab (`type:45`), meist nach gut 1 ms. Danach stürzte der Kernel ab
+  (`r570_dmac_alloc`, NULL): die eigene Korrektur startete Kinder eines Objekts, das selbst nicht mehr startete.
+- **Spur:** Unter GSP hält nouveau die Kanäle vor dem Schlafen nicht an (`r535_chan_stop` ist leer); NVIDIAs Treiber sperrt
+  vorher die Kanäle der Programme (`NV2080_CTRL_CMD_FIFO_DISABLE_USERMODE_CHANNELS`). Das prüft **0.5.151**
+  (`~/scratch/nvfix`, Branch `stop`), mit etwa 330 Fällen: Bei 2 % Ablehnungen sagen 100 Runden zu wenig.
+- **Nouveau hat das vereinbarte Maß verfehlt** (kein Hänger). Darum danach der Vergleich mit NVIDIAs Treiber (620.85.02): Die offenen
+  Module bauen gegen 7.3.8; als Vulkan-Treiber `libEGL_nvidia.so.0`, das kein X11 braucht (ungetestet).
 - **Ruckeln nach dem Zoom:** Der Mauszeiger lief kurz mit etwa 3 Bildern pro Sekunde (Besitzer), der Takt der Bilder war gut
   (389 in 1,63 s, 4 spät). Zwei Spuren, unbewiesen: Der neue Compositor meldet alle Eingabegeräte erst 0,53 s nach dem
   ersten Bild als neu; DDC/CI fragt 0,8 bis 0,9 s danach die Helligkeit ab, über denselben Anschluss. Das Dock von unten fällt kaum
