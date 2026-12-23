@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 anyhow = "1.0.104"
+# The boot image's picture.
+beize-mark = { path = "../../os/beize-mark" }
 clap = { version = "4.6.7", features = ["derive"] }
 # The smoke test's reference images (PNG, as openQA keeps them).
 png = "0.18.1"

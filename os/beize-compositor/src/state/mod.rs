@@ -252,6 +252,8 @@ pub struct State {
     pub animations: Animations,
     screen_at: Option<Duration>,
     wait_timer: Option<RegistrationToken>,
+    /// The light of the start, until it went (`light`).
+    light: Option<crate::light::Light>,
     veil_id: Id,
     veil_commit: CommitCounter,
     veil_alpha: f32,
@@ -472,6 +474,7 @@ impl State {
             animations: Animations::from_environment(),
             screen_at: None,
             wait_timer: None,
+            light: crate::login::greeter().then(crate::light::Light::new),
             veil_id: Id::new(),
             veil_commit: CommitCounter::default(),
             veil_alpha: 1.0,

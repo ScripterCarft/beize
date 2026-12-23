@@ -71,6 +71,23 @@ const RECOVERY_PARAMETERS: &str = "systemd.unit=rescue.target beize.recovery";
 /// decision.
 const WITHOUT_ADDITIONS_PARAMETERS: &str = "systemd.unit=multi-user.target";
 
+/// What a start with a picture adds to the command line (the desktop's own;
+/// the recovery and the start without additions have text): the boot image's
+/// picture stays, as neither the kernel nor systemd writes over it. The
+/// kernel's console takes the screen with the first text (60-devices.config),
+/// which is then worth it: a unit that failed or hangs (`quiet`: systemd's
+/// `show_status=auto`), a question, an emergency. The kernel says nothing
+/// below an alert – `watchdog did not stop!` (critical) comes at every
+/// restart –; all of it is in the journal.
+///
+/// The VM's serial port says everything all the same: the tests read it.
+fn picture_parameters(target: Target) -> &'static str {
+    match target {
+        Target::Vm => "quiet systemd.show_status=yes",
+        Target::Hardware => "quiet loglevel=2",
+    }
+}
+
 /// systemd-boot's entry of the start without `extended`'s additions.
 pub fn without_additions_entry(extended: &Variant) -> String {
     format!("@{}", extended.id)
@@ -199,6 +216,8 @@ pub fn build(paths: &Paths) -> Result<PathBuf> {
     inputs = inputs
         .tree(&initrd::modules_tree(paths))?
         .file(&microcode)?
+        // The boot image's picture.
+        .file(&paths.root.join("os/beize-mark/src/lib.rs"))?
         // The /usr tree, by the fingerprint of the step that assembled it.
         .file(&stamp::file(paths, &usr::stamp_name(paths)))?
         .tree(&paths.sysroot.join("usr/lib/systemd/boot/efi"))?
@@ -286,6 +305,14 @@ pub fn boot_chain(
     let (pcr_private, pcr_public) = keys.pcr_key();
     let profile = profile_initrd(keys, out)?;
     let cmdline = kernel_cmdline(&usr.root_hash, target);
+    // The desktop starts with a picture, the base with text.
+    let with_picture = paths.variant.extended().is_some();
+    let picture = out.join("splash.bmp");
+    let mut main_cmdline = cmdline.clone();
+    if with_picture {
+        fs::write(&picture, beize_mark::boot_picture())?;
+        main_cmdline = format!("{cmdline} {}", picture_parameters(target));
+    }
     let recovery_profile = out.join("profile-recovery.efi");
     util::run(
         ukify(paths)?
@@ -332,7 +359,8 @@ pub fn boot_chain(
             .arg(&profile)
             .arg("--stub")
             .arg(efi_dir.join("linuxx64.efi.stub"))
-            .arg(format!("--cmdline={cmdline}"))
+            .arg(format!("--cmdline={main_cmdline}"))
+            .args(with_picture.then(|| format!("--splash={}", picture.display())))
             .arg(format!("--os-release=@{}", os_release.display()))
             .arg(format!("--uname={}", release.trim()))
             // Signed PCR 11 policies (.pcrsig) and their public key (.pcrpkey).
@@ -558,5 +586,11 @@ mod tests {
         assert!(!hardware.contains("systemd.tty."));
         assert!(hardware.ends_with("systemd.import_credentials=no"));
         assert!(!vm.contains("import_credentials"));
+        // With a picture the VM is louder, and only that: the tests read its
+        // serial port, and what it runs is the start with a picture.
+        assert!(!vm.contains("quiet") && !hardware.contains("quiet"));
+        let louder = picture_parameters(Target::Vm).strip_prefix("quiet ");
+        assert_eq!(louder, Some("systemd.show_status=yes"));
+        assert_eq!(picture_parameters(Target::Hardware), "quiet loglevel=2");
     }
 }

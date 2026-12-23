@@ -41,6 +41,7 @@ mod idle;
 mod input;
 mod keyboard;
 mod layers;
+mod light;
 mod lock;
 mod log;
 mod login;

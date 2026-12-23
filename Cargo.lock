@@ -178,6 +178,7 @@ name = "beize-compositor"
 version = "0.1.0"
 dependencies = [
  "beize-draw",
+ "beize-mark",
  "beize-protocols",
  "beize-systemd",
  "beize-vulkan",
@@ -238,6 +239,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "beize-mark"
+version = "0.1.0"
+
+[[package]]
 name = "beize-protocols"
 version = "0.1.0"
 dependencies = [
@@ -276,6 +281,15 @@ dependencies = [
  "rustix 1.1.6",
  "tracing",
  "zeroize",
+]
+
+[[package]]
+name = "beize-splash"
+version = "0.1.0"
+dependencies = [
+ "beize-mark",
+ "drm",
+ "rustix 1.1.6",
 ]
 
 [[package]]
@@ -412,6 +426,7 @@ name = "bz"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "beize-mark",
  "clap",
  "png",
  "serde",

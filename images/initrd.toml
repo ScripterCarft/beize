@@ -11,7 +11,7 @@
 
 # Where the files come from.
 packages = ["gcc-runtime", "systemd", "util-linux", "e2fsprogs", "bash", "beize-tpm", "kmod", "kbd",
-            "libseccomp"]
+            "libseccomp", "beize-splash"]
 
 # Kernel modules: the disk controllers (ADR 0015); udev loads the one the
 # machine has. Everything else needed before the root is built in.
@@ -131,6 +131,10 @@ files = [
     # The firmware's keyboard layout to a keymap, when no keymap is stored.
     "usr/share/systemd/kbd-model-map",
 ]
+
+[functions.picture]
+why = "the light over the boot image's picture (ADR 0036 §1.1); it goes on in the system"
+units = ["beize-splash.service"]
 
 [functions.beize]
 why = "Beize's own checks (system/initrd): boot check, recovery key, TPM re-binding"

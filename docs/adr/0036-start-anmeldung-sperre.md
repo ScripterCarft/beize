@@ -89,46 +89,39 @@ Was feststeht:
 
 #### 1.1 Startbild: `beize-splash`
 
-Ein eigenes Rust-Programm, ein Prozess von der initrd bis zum Greeter.
+Ein Bild vom ersten Moment an, und ein Licht darüber, bis die Anmeldung da ist (Entwurf
+`docs/entwuerfe/startbild.html`, vom Besitzer freigegeben am 23.12.). Text gibt es nur, wenn er
+etwas wert ist.
 
-- **Was es zeigt:** das Beize-Zeichen mittig auf Schwarz, wie macOS. Es wird beim Bau gerendert
-  und liegt als fertiges Bild bei, damit die initrd keine Schrift braucht. Bis zum Facelift ist es
-  der Schriftzug „beize“. Kein Fortschritt, kein Text, keine Animation: Der Start soll zu kurz
-  sein, um einen zu brauchen (VISION: Anmeldung < 5 s).
-- **Wo:** auf jeder DRM-Karte, die erscheint. Zuerst auf simpledrm im Modus der Firmware, dann
-  auf der GPU. Auf der GPU setzt es sofort **den Modus des Desktops**, mit derselben Funktion wie
-  der Compositor (§2). Die eine Umstellung fällt damit in die Lücke, die nouveau ohnehin reißt.
-  Mehrere Bildschirme zeigen alle das Zeichen.
-- **Über `switch-root`** (wie Plymouth):
-  - `beize-splash.service` heißt in initrd und Root gleich, mit `DefaultDependencies=no` und
-    `IgnoreOnIsolate=yes`. So stoppt `initrd-cleanup` es nicht, und das neue PID 1 übernimmt den
-    Prozess.
-  - `ExecStart=@/usr/lib/beize/beize-splash @beize-splash`: Mit `@` am Anfang von `argv[0]`
-    überlebt es das letzte SIGTERM vor dem Wechsel (`killall.c:45-48`).
-  - Vor `initrd-switch-root.service` wechselt es selbst seine Wurzel nach `/sysroot`, auf
-    Aufforderung über seinen Socket (wie `plymouth update-root-fs --new-root-dir`). Sonst säße es
-    in der abgeräumten initramfs und fände weder die GPU-Karte noch `/var/lib/beize/display`.
-  - Zwei getrennte Prozesse gehen nicht: Beim Wechsel wäre die Karte kurz zu, und lastclose zeigte
-    die Konsole.
-- **Übergabe an den Greeter** (wie Plymouth und GDM):
-  1. Der Greeter fragt über `/run/beize/splash`, das Startbild lässt los: `CLOSEFB` und
-     `DROP_MASTER`, der fd bleibt offen.
-  2. Hat der Greeter seine Geräte von logind, meldet er sich wieder. Das Startbild schließt und
-     endet.
-  3. **Notausgang:** Kommt nach 60 s keine Meldung, endet es und die Konsole kommt. 60 s, weil
-     auch ein kalter Shader-Cache auf einem alten Rechner darunter bleibt. Dann ist etwas kaputt,
-     und Text ist besser als ein ewiges Zeichen.
-- **Zurücktreten, wo die Konsole gefragt wird:** wenn eine Abfrage erscheint (inotify auf
-  `/run/systemd/ask-password`), und als `ExecStartPre` in `emergency.service` und
-  `rescue.service` (Recovery-Key, Notfall-Tor ADR 0016, Wiederherstellung). Dort schließt es ohne
-  `CLOSEFB`: Die Konsole soll kommen.
-- **Ohne Monitor** wartet es, bis einer kommt. Ohne GPU-Treiber bleibt es auf simpledrm.
-- **Gibt es den Greeter nicht** (Basis-Variante, Basis-Start, Wiederherstellung), läuft es dort
-  nicht. Diese Starts behalten den Text.
+- **Was es zeigt:** die zwei Striche des Beize-Zeichens mittig auf Schwarz. Beim Laden schreibt ein
+  Licht das B, und die Farbe dahinter vergeht wieder. Ist geladen, schießt die Farbe durch und
+  bleibt, während die Anmeldung einblendet. Form und Licht stehen einmal in `os/beize-mark`, das auf
+  der CPU zeichnet, ohne Schrift und Datei.
+- **Drei Teile zeichnen es nacheinander:**
+  1. **Der Boot-Stub** zeigt die grauen Striche als Bild im UKI (`.splash`, `image.rs`), noch bevor
+     der Kernel läuft. Der Stub skaliert nicht, darum hat das Zeichen überall dieselbe Größe in
+     Pixeln (die für 1440 Zeilen).
+  2. **`beize-splash`** zeichnet das Licht auf dem Bild der Firmware (simpledrm), von der initrd bis
+     der GPU-Treiber die Karte übernimmt.
+  3. **Der Compositor des Greeters** (`light.rs`) zeichnet das Ende über seinem Einblenden. Er wartet
+     dafür auf nichts: Die Anmeldung kommt, wann sie sonst käme.
+- **Über `switch-root`** (wie Plymouth): Die Unit liegt in initrd und System, mit
+  `DefaultDependencies=no` und `IgnoreOnIsolate=yes`; mit `@` am Anfang von `argv[0]` überlebt der
+  Prozess das letzte SIGTERM (`killall.c:45-48`). Er braucht danach keine Datei mehr. Was er in
+  `/sys` nachsieht, hält er offen. Seine Sandbox darf keinen eigenen Mount-Namespace haben, der
+  hielte die Dateisysteme der initrd fest.
+- **Es steht nie im Weg:** Es endet, wenn der GPU-Treiber kommt (`ENODEV`), bevor der Greeter
+  startet (`Conflicts=`) und sobald die Konsole etwas zu sagen hat (nächster Punkt). Nichts wartet
+  darauf, und schlägt es fehl, startet Beize ohne Licht.
+- **Text:** `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y` (wie Fedora): Die Konsole nimmt den Bildschirm
+  erst mit dem ersten Text. Mit `quiet loglevel=2` kommt der nur bei Fragen (Recovery-Key,
+  Einrichtung), Fehlern, hängenden Units und im Notfall. `beize-splash` sieht das an der Konsole
+  des Kernels selbst (`vtcon1`), eine Regel für alle Fälle, und lässt los.
+- **Wiederherstellung, Basis-Start und Basis-Variante** behalten den Text (kein `quiet`).
 
-**Kernel:** `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y` (Fedora; heute aus) und `quiet` (Loglevel 4
-wie heute). fbcon bleibt dann ein Platzhalter ohne Bild, solange der Kernel nichts zu sagen hat.
-Auch wenn ein VT in den Textmodus fällt, zeichnet er nichts.
+Nicht gebaut, anders als zuerst geplant: das Zeichen noch einmal auf der GPU zwischen Treiber und
+Greeter (auf dem PC des Besitzers 0,5 s, in denen der Monitor ohnehin umschaltet) und damit die
+Übergabe über einen Socket.
 
 #### 1.2 `beize-login`: ein Aufseher und Prüfer je Anfrage
 
@@ -511,9 +504,8 @@ Besitzers), mit den Worten des Beize-Menüs: Anders als am Greeter enden hier di
 ### 3. Ablauf, wie er zu sehen ist
 
 1. Firmware mit Herstellerlogo (nicht änderbar).
-2. systemd-boot ohne Menü, dann sofort das Beize-Zeichen (initrd, simpledrm).
-3. nouveau übernimmt: kurz schwarz (1,74 s gemessen), darin die eine Umstellung, dann wieder das
-   Zeichen bei 240 Hz. Die Lücke ganz zu schließen (die Firmware-Ausgabe erst nach dem GSP-Start
+2. systemd-boot ohne Menü, dann sofort das Beize-Zeichen (Boot-Stub), kurz darauf das Licht darüber.
+3. nouveau übernimmt: kurz schwarz (1,74 s gemessen), darin die eine Umstellung. Die Lücke ganz zu schließen (die Firmware-Ausgabe erst nach dem GSP-Start
    abbauen) ist ein eigener Punkt im Kernel, mit Messung.
 4. Der Greeter blendet vom Zeichen in die Anmeldung über (Hintergrund, Uhr, Konto).
 5. Nach dem Passwort blenden die Bedienelemente aus, und der Desktop blendet über demselben
@@ -600,14 +592,12 @@ Keine festen Wartezeiten: Gewartet wird auf Meldungen im Journal oder auf der se
 erst danach kommt `screendump`. Flackern zählen die eigenen Zähler (Modesets, abgeschaltete
 Ebenen, wiederhergestellte Konsole über `drm.debug`), nicht `screendump`.
 
-- **Startbild:** Meldet es „shown“, zeigt `screendump` das Zeichen, auch nach `switch-root`.
-  Gegenproben: Ohne `beize-splash` fehlt es. Ohne den Wechsel der Wurzel liest es
-  `/var/lib/beize/display` nicht und meldet das, der Test ist rot (die Karte allein taugt in der VM
-  nicht, denn virtio-gpu lädt schon in der initrd).
+- **Startbild** (`greeter-start`): Das Licht läuft von der initrd über den Wechsel der Wurzel, bis
+  der GPU-Treiber kommt, und die Konsole nimmt den Bildschirm nie. Kommt der Treiber spät, zeigt
+  `screendump` nur das Zeichen, und es bewegt sich. Text auf der Konsole beendet das Licht und ist
+  zu sehen.
 - **Aufseher und Master:** Nachdem der Aufseher eine Karte geöffnet hat, bekommt der Greeter den
   Master. Gegenprobe: ohne `DROP_MASTER` scheitert `TakeDevice`.
-- **Übergabe Startbild → Greeter:** Keine wiederhergestellte Konsole, keine abgeschaltete Ebene.
-  Gegenprobe: Schließt das Startbild den fd vor der Meldung des Greeters, wird der Test rot.
 - **Anmelden über QMP-Tasten:** Die Sitzung ist `wayland`, Klasse `user` und von Anfang an
   Display-Sitzung. Der Greeter ist danach beendet, der Compositor meldet `mode: taken over`, keine
   Ebene ging aus. Gegenproben: Mit absichtlich anderem Modus meldet er `mode: set`, der Test ist
@@ -680,5 +670,5 @@ Jeder Schritt mit Smoke-Test und Gegenprobe, jeder für sich lauffähig:
 1. **`beize-login` mit Greeter, Übergänge in den Desktop und zurück.** Das ist der Kern. Danach gibt
    es keine Text-Anmeldung mehr, und ein Absturz führt zur Anmeldung.
 2. **Sperre** mit Rückweg.
-3. **Startbild** mit Wechsel der Wurzel, Übergabe und Zurücktreten.
+3. **Startbild** (§1.1).
 4. Gestaltung und Blenden am Vorbild, Abnahme auf der Hardware.

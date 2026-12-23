@@ -8,6 +8,8 @@
 use std::ops::Range;
 use std::time::Duration;
 
+use smithay::backend::renderer::RendererSuper;
+use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, render_elements_from_surface_tree,
@@ -246,6 +248,31 @@ pub fn veil_over(id: &Id, commit: CommitCounter, size: Size<i32, Physical>, alph
         [0.0, 0.0, 0.0, alpha],
         Kind::Unspecified,
     ))
+}
+
+/// The light of the start (`light`) in the middle of a screen of `size`
+/// pixels.
+pub fn light(
+    renderer: &mut VkRenderer,
+    light: &crate::light::Shown,
+    size: Size<i32, Physical>,
+    scale: Scale<f64>,
+) -> Result<Element, <VkRenderer as RendererSuper>::Error> {
+    let at = |whole: i32| (f64::from(whole) - light.size) / 2.0;
+    MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        Point::from((at(size.w), at(size.h))),
+        &light.buffer,
+        Some(light.alpha),
+        None,
+        Some(
+            Size::<f64, Physical>::from((light.size, light.size))
+                .to_logical(scale)
+                .to_i32_round(),
+        ),
+        Kind::Unspecified,
+    )
+    .map(Element::Cursor)
 }
 
 /// The `picture` another session left on a screen of `size` pixels, over

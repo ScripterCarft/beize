@@ -37,7 +37,7 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
   Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
 
-**Als Nächstes: Messbau 0.5.153** (Speicher nach dem Schlaf, Tonchip, echter Schlaf), daneben das Startbild (1.4).
+**Als Nächstes: Messbau 0.5.153** (Speicher nach dem Schlaf, Tonchip, echter Schlaf), gebaut und getestet, wartet auf `./bz release` des Besitzers in `~/beize-mess`.
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
 - **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
@@ -80,7 +80,7 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   späte Geräte verursachen kann. Sie bekommen Hänger, Mausruckler und Tastatur als Beispiele mit. Falscher Code wird
   verbessert, auch wenn er nicht als Ursache bewiesen ist. „Mit Absicht so“ im Code oder in den Dokumenten entlastet
   nicht: Was bringt es dem Nutzer, was kostet es ihn, geht beides ohne den Nachteil?
-Danach Startbild und schneller Start (1.4, 1.5).
+Danach schneller Start (1.5).
 
 0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
    - **Tests:** Entscheidungen prüft man ohne VM, in jeder Reihenfolge (belegt an `beize-login`, 1.6). Offen: ob das
@@ -119,19 +119,14 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung.
-   4. **Startbild** (Entwurf vom Besitzer freigegeben, 23.12.: `docs/entwuerfe/startbild.html`, im Browser öffnen). Die zwei Striche
-      der Menüleiste auf Schwarz, zuerst grau. Solange es lädt, schreibt ein Licht das B, und die Farbe dahinter vergeht wieder;
-      ist alles fertig, schießt die Farbe in 0,3 s durch und bleibt, während Beize schon einblendet (zusammen 0,9 s). Das Ende hält
-      den Start nie auf (Besitzer: langsamer war es falsch). In Stufen:
-      1. Die grauen Striche als Bild in der UKI (`ukify --splash`, BMP, zentriert, unskaliert), `quiet loglevel=2` in `kernel_cmdline` (Recovery und
-         Basis nicht), `CONFIG_FB=y` und `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y` (`FB_DEVICE` bleibt aus). Szenario nur mit
-         `console=tty0`: kein `fbcon: Taking over console`, Bildschirmfoto gegen das BMP.
-      2. Grafiktreiber schon im initrd aus dem eingehängten `/usr` laden (Greeter etwa 1,2 s früher), nur zusammen mit
-      3. einem kleinen KMS-Programm im System, das im Modus des Desktops das Licht laufen lässt (ADR 0036 §1.1 anpassen). Kein Plymouth.
-         Etwa 1,6 s dunkel bleiben auf nouveau unvermeidlich (Moduswechsel).
-      4. Herunterfahren ohne Text.
+   4. **Startbild: gebaut (23.12.), auf dem PC noch nicht gesehen** (ADR 0036 §1.1, Entwurf `docs/entwuerfe/startbild.html`). Boot-Stub
+      zeigt die grauen Striche, `beize-splash` das Licht von der initrd bis zum GPU-Treiber, der Greeter das Ende. In der VM 58 Bilder
+      je Sekunde. Auf dem PC ansehen:
+      1. Stehen die Striche beim Wechsel vom Stub zum Licht still, oder springen sie? (Die Firmware hat 2560×1440, gerechnet passt es.)
+      2. Wie lange ist es dunkel, wenn nouveau übernimmt, und ist vom Ende noch etwas zu sehen? Bleibt nichts übrig, mit dem Besitzer reden.
+      3. Kommt beim Herunterfahren noch Text? (Erwartet: nein, seit `quiet loglevel=2`.) Danach das Bild zum Herunterfahren.
    5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd, Greeter-Manager vorab,
-      GPU früher (nutzbar erst nach 8,7 s); der Greeter wartet auch auf eine zweite, langsame GPU.
+      GPU früher (Treiber schon in der initrd aus dem eingehängten `/usr`, etwa 1,2 s); der Greeter wartet auch auf eine zweite, langsame GPU.
       Danach Messbau und die Checkliste aus ADR 0036 gegen den Code.
    6. **`beize-login` arbeitet auf ein Ziel hin** (22.12., ADR 0036 §1.2). Vorher entschied jede Meldung für sich;
       der neue Test fand darin fünf Abläufe mit totem Bildschirm oder einer Anmeldung ohne Ende, alle mit einem

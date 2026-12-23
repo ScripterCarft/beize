@@ -1,0 +1,19 @@
+[package]
+name = "beize-splash"
+description = "The light over Beize's mark while Beize starts (ADR 0036)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# The mark and its light.
+beize-mark = { path = "../beize-mark" }
+# The firmware's picture (simpledrm): the ioctls and a buffer to draw into,
+# as the compositor's (Smithay's) version.
+drm = "0.14"
+rustix = { version = "1.1", default-features = false, features = ["std", "fs"] }
+
+[lints]
+workspace = true

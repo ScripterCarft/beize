@@ -372,6 +372,8 @@ impl State {
             // it fades in once it is in front (`activate`).
             info!("prepared: beize-login may switch to it");
             self.opening = Opening::Prepared;
+            // It fades in from what stands on the screen then.
+            self.light = None;
             crate::login::tell_prepared();
             return;
         }

@@ -24,6 +24,7 @@ extends = "base"
 # access point: it puts nothing into the image.
 packages = [
   "mesa", "vulkan-loader", "beize-compositor", "beize-session", "beize-ui", "beize-login",
+  "beize-splash",
   "beize-devices",
   "beize-wireless",
   "beize-brightness",

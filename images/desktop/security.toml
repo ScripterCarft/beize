@@ -21,6 +21,11 @@
 # udev's events as the device service, and of /dev the I²C buses, of which its
 # group opens the graphics cards' alone.
 "beize-brightness@.service" = 1.0
+# The light of the start (ADR 0036 §1.1): root without capabilities or a
+# network, of /dev only the screens. It lives through the change from the
+# initrd to the system, so nothing may give it mounts of its own – as most
+# of the sandbox would.
+"beize-splash.service" = 2.6
 # The login (ADR 0036): the supervisor, root without capabilities but
 # CAP_SYS_TTY_CONFIG, of /dev only the VTs and the GPUs; the greeter's
 # conversation with PAM, one per connection, with only CAP_DAC_READ_SEARCH

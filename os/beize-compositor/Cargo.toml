@@ -11,6 +11,7 @@ license.workspace = true
 # The device, pipelines and images it shares with Beize UI (ADR 0027 §9).
 beize-vulkan = { path = "../beize-vulkan" }
 # The title bar of other apps' windows, as Beize UI draws it (ADR 0028 §2).
+beize-mark = { path = "../beize-mark" }
 beize-draw = { path = "../beize-draw" }
 # Beize's own protocols: the windows for the shell (ADR 0028 §1).
 beize-protocols = { path = "../beize-protocols", features = ["server"] }

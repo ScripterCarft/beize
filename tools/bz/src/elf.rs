@@ -20,10 +20,11 @@ use crate::recipe::Recipe;
 use crate::{debuginfo, say, tree, util};
 
 /// Files that cannot carry the CET properties, with the reason.
-const NO_CET: [(&str, &str); 20] = [
+const NO_CET: [(&str, &str); 21] = [
     // Stable Rust cannot generate CET code yet (ADR 0014).
     ("usr/lib/beize/beize-setup", "Rust"),
     ("usr/lib/beize/beize-tpm", "Rust"),
+    ("usr/lib/beize/beize-splash", "Rust"),
     ("usr/bin/beize-account", "Rust"),
     ("usr/lib/beize/beize-accountsd", "Rust"),
     ("usr/bin/beize-update", "Rust"),

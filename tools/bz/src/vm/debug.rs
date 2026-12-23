@@ -174,8 +174,21 @@ pub(super) struct Shell {
 
 impl Shell {
     /// Boots `machine` with `credentials` that log a user in on the serial
-    /// console, and waits until the shell answers.
+    /// console, and waits until the shell answers and the start is over.
     pub(super) fn boot(
+        machine: &Machine,
+        answers: &Answers,
+        credentials: &[&str],
+        key_given: bool,
+    ) -> Result<Self> {
+        let shell = Self::boot_so_far(machine, answers, credentials, key_given)?;
+        shell.rest_of_the_start()?;
+        Ok(shell)
+    }
+
+    /// `boot` while the start still goes on (the greeter waits for a GPU):
+    /// until the shell answers. `rest_of_the_start` waits for the rest.
+    pub(super) fn boot_so_far(
         machine: &Machine,
         answers: &Answers,
         credentials: &[&str],
@@ -196,9 +209,6 @@ impl Shell {
             );
         }
         shell.wait_until_ready()?;
-        shell
-            .capture(REST_OF_THE_START)
-            .context("the system did not finish booting: graphical.target is not reached")?;
         // The console is a terminal, so journalctl, systemctl and others
         // would wait in less for a key; bz reads their output instead.
         // `found`: what grep finds, nothing as well (its status 1), while a
@@ -208,6 +218,12 @@ impl Shell {
             "export SYSTEMD_PAGER=cat PAGER=cat; found() { grep \"$@\" || [ $? = 1 ]; }",
         )?;
         Ok(shell)
+    }
+
+    pub(super) fn rest_of_the_start(&self) -> Result<()> {
+        self.capture(REST_OF_THE_START)
+            .context("the system did not finish booting: graphical.target is not reached")?;
+        Ok(())
     }
 
     /// Runs `command` and returns the console lines it printed. Every step of

@@ -313,6 +313,16 @@ impl State {
             _ => veil,
         };
         let mut elements: Vec<Element> = Vec::new();
+        // Before that black, the light of the start (`light`).
+        if let Some(light) = &mut self.light {
+            match light.at(shown_at, veil != Veil::Black) {
+                Some(shown) => match scene::light(gpu.renderer(), &shown, screen, scale) {
+                    Ok(element) => elements.push(element),
+                    Err(e) => warn!("drawing the start's light: {e}"),
+                },
+                None => self.light = None,
+            }
+        }
         if shade != Veil::None {
             let alpha = match shade {
                 Veil::Fading(alpha) => alpha,
@@ -1141,10 +1151,14 @@ impl State {
         // refresh.
         if let Some(gpu) = self.gpu.as_mut().filter(|g| !g.shows()) {
             self.opening.finish();
+            self.light = None;
             self.animations.finish();
             gpu.renderer().drop_canvases();
         }
-        if matches!(self.opening, Opening::Fading(_)) || self.animations.moving() {
+        if matches!(self.opening, Opening::Fading(_))
+            || self.light.is_some()
+            || self.animations.moving()
+        {
             self.changed();
         }
         // The fade to black (`idle`) asks for its next step once one is

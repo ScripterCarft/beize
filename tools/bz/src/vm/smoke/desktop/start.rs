@@ -9,6 +9,10 @@
 //! picture, and back on the GPU should its driver take the picture away. And beize-login itself: a crash brings it back, and only if it
 //! cannot start at all does the console's login take VT 1.
 //!
+//! Meanwhile the mark shows, a light running over it (`beize-splash`, §1.1),
+//! from the initrd on, and no text – until there is one worth it: then the
+//! light gives the console the screen.
+//!
 //! virtio-gpu is not in the initrd (images/initrd.toml): its driver loads
 //! with udev's events after the switch to the root, as nouveau's does. A
 //! udev rule of the test's holds the GPU's event before its module loads
@@ -32,11 +36,21 @@ const GREETER_COMPOSITOR: &str = "journalctl -b -q -o cat _UID=$(id -u beize-gre
 
 pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> {
     let machine = installed.machine.copy_as(paths, "smoke-greeter-start")?;
-    for check in [on_the_gpu, waits_for_the_gpu] {
-        let shell = boot(&machine)?;
-        checked(&shell, check)?;
-        shell.power_off()?;
-    }
+    let shell = boot(&machine)?;
+    checked(&shell, on_the_gpu)?;
+    checked(&shell, light_from_the_initrd_on)?;
+    shell.power_off()?;
+    // Looked at while the start goes on: it is over once the greeter shows.
+    let shell = Shell::boot_so_far(
+        &machine,
+        &Answers::owner(),
+        &OWNER_CONSOLE_CREDENTIALS,
+        false,
+    )?;
+    light_shows(&shell, &machine)?;
+    shell.rest_of_the_start()?;
+    checked(&shell, waits_for_the_gpu)?;
+    shell.power_off()?;
     let shell = boot(&machine)?;
     checked(&shell, on_the_firmwares_picture)?;
     checked(&shell, supervisor_cannot_start)?;
@@ -110,6 +124,120 @@ fn on_the_gpu(shell: &Shell) -> Result<()> {
         "the greeter should come on the GPU, its driver up: {lines:?}"
     );
     Ok(())
+}
+
+/// The light ran from the initrd on, through the change to the system, until
+/// the GPU's driver took the screen; the console never did. The greeter's
+/// compositor drew its end.
+fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
+    let (status, lines) = shell.attempt(&format!(
+        "run0 sh -c 'for i in $(seq 50); do {GREETER_COMPOSITOR} | grep \"light went\" && break; \
+         sleep 0.1; [ $i -lt 50 ] || echo BEIZE-IN-VAIN; done; journalctl -b -q -o cat | grep -E \"^beize-splash: |^Switching root\\.|\
+         ^fbcon: Taking over\" | sed \"s/^/BEIZE-START /\"; true'",
+    ))?;
+    let start: Vec<&str> = lines
+        .iter()
+        .filter_map(|l| l.strip_prefix("BEIZE-START "))
+        .collect();
+    ensure!(
+        status == 0
+            && matches!(start[..], [runs, "Switching root.", ends]
+                if runs.starts_with("beize-splash: the light runs")
+                    && ends.starts_with("beize-splash: the graphics card's driver took over")),
+        "the light should run from the initrd until the GPU's driver came, and no text should \
+         take the screen: {lines:?}"
+    );
+    let end = lines.iter().find(|l| l.contains("light went"));
+    ensure!(
+        end.is_some(),
+        "the greeter's compositor should draw the light's end: {lines:?}"
+    );
+    say!("  ok: {}; {}", start[2], end.map_or("", String::as_str));
+    Ok(())
+}
+
+/// While the GPU's driver is late the screen shows the mark and its light,
+/// which moves, and nothing else. Text to the console then takes the screen:
+/// as the recovery key's question does on a real computer, whose console is
+/// the screen (the VM's is its serial port).
+fn light_shows(shell: &Shell, machine: &Machine) -> Result<()> {
+    let first = poll_screen(machine, "light", only_the_mark)?.map_err(|(_, e)| e)?;
+    let moved = poll_screen(machine, "light-moved", |screen| {
+        let now = only_the_mark(screen)?;
+        ensure!(now != first, "the light stands still: {now:?}");
+        Ok(())
+    })?;
+    moved.map_err(|(_, e)| e)?;
+    let (status, lines) = shell.attempt(
+        "run0 sh -c 'for i in $(seq 40); do echo \"Beize has something to say. $i\"; done \
+         > /dev/tty1; for i in $(seq 50); do systemctl -q is-active beize-splash.service || break; \
+         sleep 0.1; [ $i -lt 50 ] || echo BEIZE-IN-VAIN; done; journalctl -b -q -o cat | grep \"^beize-splash: \" | tail -n 1'",
+    )?;
+    ensure!(
+        status == 0
+            && lines
+                .iter()
+                .any(|l| l.starts_with("beize-splash: the console has something to say")),
+        "text on the console should end the light: {lines:?}"
+    );
+    let text = poll_screen(machine, "light-text", |screen| {
+        // The left edge of the lines: characters, no black, no mark.
+        let lit = (0..screen.height)
+            .flat_map(|y| screen.pixels[y * screen.width * 3..][..200 * 3].iter())
+            .filter(|c| **c > 100)
+            .count();
+        ensure!(lit > 1000, "the console's text does not show: {lit}");
+        Ok(())
+    })?;
+    text.map_err(|(_, e)| e)?;
+    say!(
+        "  ok: while the GPU's driver was late the screen showed the mark and its light alone; \
+         text on the console took it"
+    );
+    Ok(())
+}
+
+/// That `screen` shows the mark in its middle, lit or not, and black around
+/// it; the colours along its bars.
+fn only_the_mark(screen: &Image) -> Result<Vec<[u8; 3]>> {
+    let mark = beize_mark::Mark::boot();
+    let (left, top) = (
+        (screen.width - mark.side) / 2,
+        (screen.height - mark.side) / 2,
+    );
+    let pixel = |x: usize, y: usize| -> [u8; 3] {
+        let at = (y * screen.width + x) * 3;
+        [
+            screen.pixels[at],
+            screen.pixels[at + 1],
+            screen.pixels[at + 2],
+        ]
+    };
+    let around = (0..screen.height)
+        .flat_map(|y| (0..screen.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            !((left..left + mark.side).contains(&x) && (top..top + mark.side).contains(&y))
+        })
+        .find(|&(x, y)| pixel(x, y) != [0; 3]);
+    ensure!(
+        around.is_none(),
+        "beside the mark there is something at {around:?}"
+    );
+    let along: Vec<[u8; 3]> = [beize_mark::LOWER, beize_mark::UPPER]
+        .iter()
+        .flat_map(|bar| (0..=8).map(move |i| (bar, i as f32 / 8.0)))
+        .map(|(bar, k)| {
+            let at = |axis: usize| bar[0][axis] + (bar[1][axis] - bar[0][axis]) * k;
+            let (x, y) = mark.place([at(0), at(1)]);
+            pixel(left + x, top + y)
+        })
+        .collect();
+    // Unlit a bar's blue is 54; lit one of its colours is always more.
+    ensure!(
+        along.iter().all(|p| p.iter().any(|c| *c >= 50)),
+        "the mark is not in the screen's middle: {along:?}"
+    );
+    Ok(along)
 }
 
 /// The driver comes late: the greeter waits for it. The next boot has
