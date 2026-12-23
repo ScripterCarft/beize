@@ -26,10 +26,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
 **Als Nächstes:** der Hänger beim Schlafen, Neustart und Ausschalten (unten, eigener Messbau).
-Stand 22.12. abends: Messbau **0.5.149** ist gebaut (`~/beize-mess`, `measure/hw-sleep.sh`, in der VM durchgelaufen), aber noch
-nicht freizugeben: Sein Smoke war einmal rot (`desktop-menus`, das Passwortfeld halb eingeblendet fotografiert). Der Test
-wartet jetzt auf das Feld; das ist noch nicht gelaufen. Also: Gate auf `main`, Push, CI; den Fix nach `~/beize-mess` holen, dort
-`ci/measure.sh finish`; dann gibt der Besitzer frei (`./bz release`).
+Messbau **0.5.149** (`~/beize-mess`) ist fertig und ganz grün getestet, die Dateien für den Stick liegen bereit. Es fehlen:
+Freigabe durch den Besitzer (`./bz release`), `ci/measure.sh stick`, der Schlaftest am PC mit dem Besitzer daneben.
 Danach Startbild und schneller Start (1.4, 1.5).
 
 0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
