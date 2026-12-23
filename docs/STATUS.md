@@ -26,8 +26,10 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
 **Als Nächstes:** der Hänger beim Schlafen, Neustart und Ausschalten (unten, eigener Messbau).
-Messbau **0.5.149** (`~/beize-mess`) ist fertig und ganz grün getestet, die Dateien für den Stick liegen bereit. Es fehlen:
-Freigabe durch den Besitzer (`./bz release`), `ci/measure.sh stick`, der Schlaftest am PC mit dem Besitzer daneben.
+Messbau **0.5.149** am PC (23.12.): Beim Geräteschlaf blieb der Bildschirm in der neunten Runde schwarz (`devices 5 fix 0`, also
+**ohne** den Kernel-Fix, nach vier guten mit und vier ohne), und der PC startete von selbst neu. Es fehlen noch die Logs
+dieses Starts (`hw-test.sh logs`, darin `pstore/`): Sie sagen, wo es hing. Beim Anmelden ruckelte es **nach** dem Zoom, und der
+Besitzer vermisst, dass das Dock von unten kommt: Der Hintergrund bewegt sich seit `9a77f12` gleichzeitig. Beides offen.
 Danach Startbild und schneller Start (1.4, 1.5).
 
 0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
