@@ -517,7 +517,8 @@ pub(super) fn still(shell: &Shell, what: &str, watched: &[Watched]) -> Result<()
     // it ended past the minute; again if ntp-daemon set the clock, which
     // rightly wakes the shell's clock, CANCEL_ON_SET: 867 ms on 31.10.; the
     // journal is marked before the first count, or a clock set between the
-    // two is missed: 20.12.), once the terminal's first frames are done –
+    // two is missed: 20.12.; the minute is looked at after the last count, or
+    // one that begins between the two is: 23.12.), once the terminal's first frames are done –
     // and with no test program left, whose window going by itself would
     // wake them rightly (a test client did, 25.10.) – nor one still
     // stopping. Woken, each thread that switched is named (`BEIZE-WOKE`)
@@ -581,17 +582,17 @@ pub(super) fn still(shell: &Shell, what: &str, watched: &[Watched]) -> Result<()
          done; done > /tmp/idle; \
          run0 systemd-run -q -p DynamicUser=yes true; \
          sleep {IDLE_SECONDS}; \
-         [ \"$(date +%H%M)\" = \"$minute\" ] \
-         && ! journalctl --after-cursor=\"$here\" -q -o cat | grep -q 'Jumped offset' && break; \
-         echo BEIZE-NEW-MINUTE; \
-         sleep {settle}; done; \
-         while read -r n p s; do echo \"BEIZE-IDLE $n $(( $(c $p) - s ))\"; done < /tmp/idle; \
+         {{ while read -r n p s; do echo \"BEIZE-IDLE $n $(( $(c $p) - s ))\"; done < /tmp/idle; \
          {after}\
          while read -r n t name s; do \
          now=$(awk '/ctxt_switches/ {{s += $2}} END {{print s}}' /proc/*/task/$t/status 2>/dev/null) \
          || {{ echo \"BEIZE-WOKE $n $name/$t and ended\"; continue; }}; \
          [ \"${{now:-$s}}\" != \"$s\" ] && echo \"BEIZE-WOKE $n $name/$t $(( ${{now:-$s}} - s ))\"; \
-         done < /tmp/idle-threads; \
+         done < /tmp/idle-threads; }} > /tmp/idle-said; \
+         [ \"$(date +%H%M)\" = \"$minute\" ] \
+         && ! journalctl --after-cursor=\"$here\" -q -o cat | grep -q 'Jumped offset' && break; \
+         echo BEIZE-NEW-MINUTE; \
+         sleep {settle}; done; cat /tmp/idle-said; \
          journalctl --after-cursor=\"$here\" -o short-monotonic --no-pager -q | sed 's/^/BEIZE-JOURNAL /'; \
          true",
         // Before measuring again, what the new minute drew settles, as
