@@ -103,8 +103,8 @@ Doppelte. Das Budget bei 60 Hz ist 16,7 ms.
   - Sperre und Greeter (`cover`, Vollbild 2560×1440, durchsichtig): bei jeder Taste, bei jedem Bild des
     Wackelns, beim roten Abklingen (0,9 s) und beim Ein- und Ausblenden des Hinweises.
     Gemessen: etwa 2,1 ms je solchem Bild im Compositor (siehe oben).
-  - Desktop: Terminal, Menüleiste, Dock, Dialoge. Wahrscheinlich kommen daher die 47 Blurs beim
-    Schließen des Dialogs: Das Terminal darunter meldet bei jeder Ausgabe sich ganz (ERSCHLOSSEN).
+  - Desktop: Terminal, Menüleiste, Dock, Dialoge. Die 47 Blurs beim Schließen des Dialogs
+    kamen nicht daher: Das Glas ging mit seiner Fläche und wurde je Bild neu gerechnet (behoben 23.12.).
 - **Schätzung UHD 620 @ 4K, eine Taste in der Sperre:**
   - Compositor: ganzer Bildschirm (Hintergrund, Abdunklung, Cover), 8,3 MP × ~24 B ≈ 200 MB ≈ 10 ms.
   - Client: 8,3 MP × ~20 B (16F schreiben und lesen, 8 Bit schreiben) ≈ 166 MB ≈ 8 ms.

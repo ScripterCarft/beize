@@ -63,14 +63,19 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   - Nichts misst „Greeter sichtbar → Maus und Tastatur nutzbar“; gehört in Hardware-Test und Smoke.
 - **Greeter und kaputte GPU:** `beize-devicesd` (`scan.rs`) hält eine GPU ohne Bild für „startet“, solange udev irgendetwas tut; der Greeter
   wartet ohne Zeitgrenze. Je GPU entscheiden.
-- **Stopp-Grenzen:** Compositor, Shell, Greeter und Sperre haben systemds 90 s. 5 bis 10 s, mit VM-Test.
 - **Ein totes USB-Gerät hält den PC wach:** Der Empfänger der Tastatur (am Hub des ST100) antwortete nicht mehr, und `hub_event` wartet länger
   als 20 s; das Einfrieren scheitert (7 Fälle). Der Kernel gibt nach gut 60 s auf (gerechnet). Weg: `hub_port_connect` bricht zwischen
   zwei Versuchen ab, sobald eingefroren wird; erst upstream klären. In Beize: einmal neu versuchen und es sagen.
-- **Ruckeln nach dem Zoom:** Der Mauszeiger lief kurz mit etwa 3 Bildern pro Sekunde (Besitzer), der Takt der Bilder war gut
-  (389 in 1,63 s, 4 spät). Zwei Spuren, unbewiesen: Der neue Compositor meldet alle Eingabegeräte erst 0,53 s nach dem
-  ersten Bild als neu; DDC/CI fragt 0,8 bis 0,9 s danach die Helligkeit ab, über denselben Anschluss. Das Dock von unten fällt kaum
-  noch auf, weil sich der Hintergrund seit `9a77f12` gleichzeitig bewegt.
+- **Mausruckler nach der Anmeldung** (Besitzer: kurz etwa 3 Bilder pro Sekunde): Ursache offen. Widerlegt an den Logs: späte
+  Eingabegeräte und die Helligkeitsabfrage über DDC/CI. Messbau 0.5.153 sagt je Sekunde mit Bewegung, ob die Ereignisse, die
+  Schleife des Compositors oder der Kernel stockt (`MEASURE mouse`).
+- **Compositor, Funde vom 23.12.** Der Zoom ist billig: 0,20 ms von 4,17 (389 Bilder, 4 spät); auf UHD 620 gerechnet 1,5 ms bei 1440p,
+  mit Abdeckung und Überblendung 3,7. Offen, nach Gewinn:
+  - Die Abdeckung von Greeter und Sperre ist eine fast leere, durchsichtige Fläche über den ganzen Bildschirm: 73,7 → etwa 32 MB
+    je Bild, wenn der Client seine benutzten Rechtecke nennt (mit Pixelvergleich).
+  - Jede Mausbewegung baut die ganze Szene (`input.rs` `move_to`); ein kurzer Weg für die Zeigerebene.
+  - Eingabegeräte öffnen vor dem ersten Bild (48 ms, `state/session.rs`); Helligkeit schon beim Start abgefragt, abgelehnt und
+    wiederholt statt erst beim Öffnen des Kontrollzentrums. Endet der Greeter, dauert ein Commit manchmal 4,1 ms (ein Bild).
 - **Nach dem Hänger, vom Besitzer freigegeben (23.12.): Agenten durchsuchen ganz Beize** (auch das Testprogramm) nach Code, der Hänger, Ruckler oder
   späte Geräte verursachen kann. Sie bekommen Hänger, Mausruckler und Tastatur als Beispiele mit. Falscher Code wird
   verbessert, auch wenn er nicht als Ursache bewiesen ist. „Mit Absicht so“ im Code oder in den Dokumenten entlastet
@@ -114,8 +119,14 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung.
-   4. Startbild, Bild beim Herunterfahren, weiche Übergänge vom stehenden Bild: keine Logs mehr, sobald
-      die Firmware das Bild abgibt (heute vor der Anmeldung sichtbar, beim Anmelden ~0,5 s schwarz).
+   4. **Startbild** (Plan 23.12.; der Besitzer wählt Schriftzug, „b“ oder Schwarz), in Stufen:
+      1. Bild in der UKI (`ukify --splash`, BMP, zentriert, unskaliert), `quiet loglevel=2` in `kernel_cmdline` (Recovery und
+         Basis nicht), `CONFIG_FB=y` und `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y` (`FB_DEVICE` bleibt aus). Szenario nur mit
+         `console=tty0`: kein `fbcon: Taking over console`, Bildschirmfoto gegen das BMP.
+      2. Grafiktreiber schon im initrd aus dem eingehängten `/usr` laden (Greeter etwa 1,2 s früher), nur zusammen mit
+      3. einem kleinen KMS-Programm im System, das das Bild im Modus des Desktops hält (ADR 0036 §1.1 anpassen). Kein Plymouth.
+         Etwa 1,6 s dunkel bleiben auf nouveau unvermeidlich (Moduswechsel).
+      4. Herunterfahren ohne Text.
    5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd, Greeter-Manager vorab,
       GPU früher (nutzbar erst nach 8,7 s); der Greeter wartet auch auf eine zweite, langsame GPU.
       Danach Messbau und die Checkliste aus ADR 0036 gegen den Code.
@@ -167,32 +178,9 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 
 ## Nächster Messbau (Besitzer misst, mit 1.2 oder später)
 
-- **Grafik nach dem Schlafen** (0.5.147, Logs `~/hw-logs/results-20261222-190936`), zwei Befunde:
-  - **Belegt: dreimal langsamer bis zum Neustart.** Vor dem Schlaf lagert nouveau den Grafikspeicher aus und holt
-    ihn nie zurück (`nouveau_uvmm_bo_validate` nimmt den Hauptspeicher als gleich gut). Ein Buchstabe im Terminal
-    mit 0.5.146: 0,09 ms GPU in jedem Lauf vor dem Schlaf, 0,30 ms in jedem danach. Auch in 7.4-rc5 so.
-  - **Offen: der MMU-Fehler** (Art 0x0a, `UNSUPPORTED_APERTURE`) 90 ms nach dem Aufwachen, 1 von 2 Schlafläufen.
-    Verdacht: Speicher am falschen Ort; Messbau 2 klärt es. Beim Lesen gefunden: `nouveau_bo_move` schreibt die
-    Seitentabellen um, bevor es auf laufende GPU-Arbeit wartet. Ob das der Fehler ist, ist nicht belegt.
-  - Zwei Patches (erst warten, dann zurückholen; vom Review-Agenten geprüft, seine Einwände eingebaut) und der Messcode
-    liegen in `~/beize-mess/kernel/measure`, übersetzt, auf der Karte nie gelaufen. Im Betrieb abschaltbar
-    (`vram_back`), Auslagern ohne Schlaf (`evict_vram`), und nach einem Fehler sagt nouveau, welcher Speicher an der
-    Adresse liegt. Der Test schläft zehnmal je Einstellung von selbst.
-  - Behoben: Nach einem verlorenen Grafikgerät bleibt der Bildschirm an (vorher sekundenlang schwarz).
-- **Messbau 2, erster Lauf (22.12., Logs `~/hw-logs/results-20261222-221854`): Hänger beim ersten Schlaf.**
-  - Gemessen: Passwort → Desktop 0,63 bis 0,89 s (fünfmal; 0.5.147: 1,28 s), Greeter nach 6,6 s (8,5 s).
-  - Zehnmal Auslagern ohne Schlaf, mit und ohne Fix: kein Fehler. Ob der Fix die Geschwindigkeit zurückbringt, ist nicht
-    belegt: Die Zeilen im Terminal ergaben kaum Werte „GPU per MP“.
-  - `sleep 1 fix 1`: gesperrt, eingefroren, „Performing sleep operation“, danach nichts mehr. Der Besitzer: Lichter an, erst
-    kein DP-Signal, dann keine Reaktion, nach 4 min Reset. Kein Absturzbericht in pstore. Der Hänger liegt also im
-    Schlafenlegen der Geräte oder im Aufwachen. Der Fix war an, ist aber eher nicht die Ursache: Neustart, Ausschalten und
-    Schlafen gehen durch dieselbe Funktion (`nouveau_do_suspend`: erst Bild aus, dann Karte), und zwei Neustarts hingen
-    schon davor (15. und 19.12., unten); laut Besitzer kam es auch sonst vor. Kein Fix nach `kernel/patches/`, bis das
-    geklärt ist, und vorerst nicht schlafen legen.
-  - Seit dem 22.12. endet so ein Hänger von selbst und nennt das Gerät (`CONFIG_DPM_WATCHDOG`, 120 s, ADR 0020; Smoke
-    `hanging-sleep`).
-  - **Nächster Messbau, der Besitzer dabei:** `/sys/power/pm_test` = `devices` viele Male (legt nur die Geräte schlafen, wacht
-    nach 5 s selbst auf), ohne und mit Fix; erst danach ein echter Schlaf. Jeder Schritt vorher auf der Platte.
+- **Grafik nach dem Schlafen:** zwei Fehler, zwei Patches, umschaltbar im Messbau (oben, „Als Nächstes“). Dreimal langsamer bis zum
+  Neustart ist belegt: ein Buchstabe im Terminal 0,09 ms GPU vor dem Schlaf, 0,30 ms danach (0.5.146).
+- Mit 0.5.148 gemessen: Passwort → Desktop 0,63 bis 0,89 s (fünfmal), Greeter nach 6,6 s.
 - **Vom Besitzer gesehen (0.5.148):**
   - Der Zeiger beginnt im Desktop oben links. Ursache belegt: `input::start` steht nur in `first_screen`; ein im
     Hintergrund vorbereiteter Desktop kommt dort nicht vorbei (im Journal nennt nur der Greeter seinen Platz). Die VM
@@ -233,13 +221,12 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - **Bluetooth:** „Gerät vergessen“ mit den Einstellungen; eingehendes Koppeln prüft der Smoke nicht;
   kein Akkustand (kein UPower). In BlueZ vergisst `device_bonding_complete` (`device.c:7571`) die
   Anfrage, wenn das Gerät schon gekoppelt ist: nach einem Beleg upstream.
-- **Bluetooth, zwei PCs richten den Musikkanal gleichzeitig ein** (`bluetooth`, 20.12. und 22.12.; im Test ist ein
-  `bluetoothd` beide Seiten). Belegt am 22.12.: Beide schicken `SET_CONFIGURATION` im Abstand von 0,36 ms, eine lehnt ab
-  („Stream End Point in Use“), die andere bekommt nie eine Antwort („No reply“ nach 4,6 s). Der Fall vom
-  20.12. („Transport channel refused“) ist vermutlich derselbe, nicht belegt. Gelesen, nicht belegt: Es ist ein
-  Fehler in BlueZ. `a2dp.c` hat je Verbindung ein `setup` für beide Richtungen; die eigene Anfrage überschreibt
-  `setup->stream` der fremden, `auto_config` findet ihn nicht mehr und kehrt ohne Antwort zurück. Nächster Schritt:
-  im Emulator nachstellen (`tools/a2dp-tester` o. ä.), dann je Richtung ein eigenes `setup`.
+- **Bluetooth, zwei PCs richten den Musikkanal gleichzeitig ein** (`bluetooth`, 20., 22. und 23.12.; im Test ist ein
+  `bluetoothd` beide Seiten). Ein Fehler in BlueZ, am 23.12. mit Absturz: `a2dp.c` hat je Verbindung ein `setup` für beide
+  Richtungen. Die Anfrage der Gegenseite trifft auf das eigene; `setconf_cfm` gibt dann `setup->stream` (NULL) statt des bestätigten
+  `stream` weiter, `avdtp_stream_add_cb` stürzt ab (SEGV, Stapel in `failed/1798057606-06-smoke-bluetooth`). Ohne Absturz
+  bekommt eine Seite keine Antwort („No reply“ nach 4,6 s, `auto_config` findet den Stream nicht). Eine Gegenstelle kann den Dienst
+  also beenden; systemd startet ihn neu. Nächster Schritt: im Emulator nachstellen, dann je Richtung ein eigenes `setup`, upstream.
 - **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
   Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
   (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).
