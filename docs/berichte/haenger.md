@@ -4,7 +4,7 @@ Stand 19.12.2026. Nur gelesen: kein Build, keine VM, keine Änderung im Repo, ke
 
 Pfade: `K/` = `/home/joe/beize/build/work/src/linux-7.3.8/`, `N/` = `K/drivers/gpu/drm/nouveau/`, `S/` = `/home/joe/upstream/quellen/systemd/`. Journal = `/home/joe/hw-logs/results-20261219-112647/journal`. Auszüge und Startliste: `/home/joe/scratch/haenger/` (`boots-all.txt`, `h1.log`, `ok-*.log`).
 
-> **Nachtrag 23.12.:** H1 ist genauer bekannt: BAR2 seit 7.3.8 write-combining, Fix in 7.3.11 (Stand und Belege in `docs/STATUS.md`).
+> **Nachtrag 23.12.:** H1 ist genauer bekannt: BAR2 seit 7.3.8 write-combining, Fix in 7.3.11, auf der Karte gemessen (0 von 270 Runden; `docs/STATUS.md`).
 > Der Vorschlag für H1 unten (Suspend nur bei kexec) ist überholt.
 
 ## Ergebnis in Kürze

@@ -4,10 +4,10 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs` (ausgewertete in `archiv/`). Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (22.12.2026)
+## Stand (23.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.148** (22.12., abgebrochen).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.152** (23.12., nur Schlaf und Neustart).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
@@ -25,34 +25,26 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
 
-**Als Nächstes:** der Hänger beim Schlafen, Neustart und Ausschalten.
-- **Ursache, sehr wahrscheinlich: ein Fehler in nouveau, neu mit 7.3.8, behoben in 7.3.11.** Auf dieser Karte noch nicht gemessen.
-  - Seit 7.3.8 (`0ff40b22`) ist BAR2 wirklich write-combining. Beim Sichern des Grafikspeichers (`r570_fbsr_suspend`) kann die
-    CPU darum über ein Objekt hinaus lesen, in Adressen ohne Speicher. Der GSP nimmt das als schweren Fehler, bricht alle Kanäle ab
-    (`type:45`, eine Folge, nicht die Ursache) und lehnt danach alles ab (`0x62`). Das Suspend scheitert, und nouveau wartet ohne
-    Grenze auf ein Fence.
-  - Belege: der Text des Fixes (`5a2bbd67`, „sparsify bootstrapped BAR2 VMM“), ein Bericht mit derselben Spur auf einer GA107
-    ([lore](https://lore.kernel.org/nouveau/CAN-h+BK7BQqChriPBuq4dwcYq3wiSLLRTTcyuvnLZZT4LjT=Sw@mail.gmail.com/)), NVIDIAs Quelltext
-    (`kern_gmmu_gv100.c:2377`, `alloc_free.c:818`) und die eigenen Logs: 12 von 13 messbaren Abbrüchen liegen am Anfang oder Ende
-    des Sicherns.
-  - 0.5.150 hatte „weder der Umbau in 7.3“ ergeben: Das war zu weit gefasst. Geprüft war nur `fbsr.c`, nie BAR2.
-- **Häufigkeit mit 7.3.8:** 11 von 476 Schlafrunden (2,3 %), dazu 2 bis 3 von 36 Neustarts. Kein Zusammenhang mit Laufzeit, Uhr
-  oder Desktop belegbar. Runde 20.11 in 0.5.151 war USB, nicht die GPU. Auf 7.2 wurde nie geschlafen, nur neu gestartet.
-- **Messbau 0.5.152** (gebaut, Smoke grün; signiert, auf dem Stick; der Test läuft beim Besitzer, etwa eine Stunde;
-  Ergebnis: `beize-test/results-*-loop` auf dem Stick, dann nach `~/hw-logs`): zuerst nouveau mit 7.3.11 (270 Runden, 41 Neustarts), dann NVIDIAs Treiber 620.85.02 (132 Runden),
-  alles von selbst. Kommt `type:45` wieder, stehen Adresse und Verursacher im Log (`MEASURE pri fault`).
-  - Null Hänger bei nouveau: behoben (bei 2,3 % je Runde wäre das Zufall in 0,2 % der Fälle).
-  - Neustarts vergleichen die Treiber nicht: NVIDIAs Treiber fährt dort herunter, ohne den Grafikspeicher zu sichern.
-  - NVIDIAs Module bauen gegen Beizes Kernel; dass der Compositor mit NVIDIAs Vulkan zeichnet, zeigt erst der PC (sonst bricht
-    der Teil ab und legt `vulkan-nvidia.txt` ab). Ein `blacklist nvidia` allein sperrt nicht: `nvidia-drm` meldet sich selbst.
-  - Beim Test ist das ST100 abgesteckt und der Empfänger der Tastatur direkt am PC.
+**Der Hänger beim Schlafen, Neustart und Ausschalten ist behoben** (Linux 7.3.11, gemessen am 23.12. mit 0.5.152, Logs
+`~/hw-logs/results-20261223-195705-loop`): 270 Schlafrunden und 40 Neustarts mit nouveau ohne Hänger und ohne `type:45`. Mit 7.3.8
+waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2 %.
+- **Noch nicht gezeigt:** echter Schlaf (S3). Die Runden legen nur die Geräte schlafen (`pm_test=devices`). Der nächste Messbau prüft ihn mit.
+- **Ursache:** Seit 7.3.8 (`0ff40b22`) ist BAR2 wirklich write-combining. Beim Sichern des Grafikspeichers (`r570_fbsr_suspend`) konnte
+  die CPU über ein Objekt hinaus lesen; der GSP bricht dann alle Kanäle ab (`type:45`) und lehnt alles ab (`0x62`). Behoben durch
+  `5a2bbd67`. Derselbe Fehler auf einer GA107:
+  [lore](https://lore.kernel.org/nouveau/CAN-h+BK7BQqChriPBuq4dwcYq3wiSLLRTTcyuvnLZZT4LjT=Sw@mail.gmail.com/).
+- **NVIDIAs Treiber** (620.85.02, 132 Runden): kein Fehler, aber kein gleicher Vergleich. Der Compositor lief dort nicht: Beim Setzen von
+  2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
+  Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
+
+**Als Nächstes:** falscher Speicher nach dem Schlafen (nächster Punkt), daneben die Suche in ganz Beize.
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
 - **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
   eine führt zum Absturz.
-- **Die GPU greift nach dem Schlafen auf falschen Speicher zu** (`mmu fault`, `type:31`, Compositor): 15 von 36 Starts mit gelungenem Schlaf,
-  0 von 151 ohne, meist 50 bis 72 ms nach dem Befehl zum Neustart. Also derselbe Fehler wie unten („Grafik nach dem Schlafen“,
-  Speicher am falschen Ort), nicht zu früh freigegeben. 7.3.11 behebt ihn nicht erkennbar.
+- **Die GPU greift nach dem Schlafen auf falschen Speicher zu** (`mmu fault`, `type:31`, Compositor): 15 von 36 Starts mit gelungenem Schlaf
+  auf 7.3.8, 14 von 40 auf 7.3.11, 0 von 151 ohne Schlaf. In 0.5.152 immer 44 bis 74 ms nach dem Befehl zum Neustart. 7.3.11 behebt
+  es also nicht. Wahrscheinlich derselbe Fehler wie „Grafik nach dem Schlafen“ unten (Speicher am falschen Ort).
 - **USB, ST100:** Der Empfänger der Tastatur (1-10.4.3, am Hub des ST100) antwortete ab Start 15 nicht mehr (`device descriptor
   read/64`, -110), der Besitzer musste ihn neu einstecken. Windows verzeichnet an denselben Anschlüssen dieses Hubs seit
   August denselben Fehler. Beizes Teil: `hub_event` wartet länger als 20 s, darum scheitert das Einfrieren und **der PC
@@ -97,7 +89,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       abgekürzt. Unten zuerst das Profil; das Passwortfeld kommt mit Klick, Leertaste oder Tippen.
       Ausschalten und Neustarten auffindbar, ohne zu stören; Platz für Mitteilungen. An- und Abmelden
       mit einem Übergang, der Gewicht hat, und beim Abmelden ein Zeichen, dass der Klick ankam.
-      Vorbilder `D:\beize-ref\Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg`.
+      Vorbilder `~/hw-logs/stick-20261223/beize-ref/` (`Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg`).
    3. Greeter und Sperre stehen, vom Besitzer auf Hardware abgenommen (21.12.; Uhr danach von 196 auf
       168 pt bei 1440). Offen:
       - Der Zeiger beginnt in jedem Compositor (Greeter, Desktop) in der Mitte des Bildschirms, wie bei
@@ -196,12 +188,8 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 - **Messbau 2** misst die Funde aus „Last und Größe von ganz Beize“. Passwort → Desktop mindestens fünfmal je Bau
   am selben Tag, sonst verdeckt die Schwankung den Gewinn.
 
-- **Hänger beim Neustart** (15.12. und 19.12., 2 von 16 Neustarts auf 7.3.8; Ursache nicht bewiesen,
-  Verdacht: `nouveau_drm_shutdown` macht ein volles Suspend; Bericht `docs/berichte/haenger.md`).
-  Drei Netze sind gebaut (ADR 0020). Messen: echte Wächterfrist (iTCO startet evtl. erst beim zweiten
-  Ablauf neu), ob der Timer nach einem guten Neustart weiterläuft (er träfe Windows), mindestens 25
-  Neustarts, mit und ohne ST100 (seit 20.12. abgesteckt); beim Hänger die Q-LED ansehen und 10 min warten. Danach
-  `/var/lib/systemd/pstore` und das Journal vom 19.12. holen. nouveau erst mit Protokoll ändern.
+- **Netze gegen Hänger** (ADR 0020), noch zu messen: echte Wächterfrist (iTCO startet evtl. erst beim zweiten Ablauf neu), ob der
+  Timer nach einem guten Neustart weiterläuft (er träfe Windows).
 - **USB-Hub 1-10.4 steht 4,27 s** (alle USB-Audio-Proben nacheinander unter `register_mutex`): welches
   Gerät (Verdacht ALC4080) und welche Anfrage. Der xHCI-Trace von 0.5.143 ist noch auszuwerten.
 - Wirkung von: RAM-Löschen parallel (0,66 s), iwd ohne feste Sekunde, `udevd`-Stopp ohne `usb_id`
