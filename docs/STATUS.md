@@ -45,7 +45,8 @@ Messbau **0.5.149** am PC (23.12., Logs `~/hw-logs/results-20261223-101141`, dar
 - **Tastatur** (Empfänger am Hub 1-10.4, wie das ST100) kommt 3 s nach dem Greeter, in allen drei Starts.
 - **Nach dem Hänger, vom Besitzer freigegeben (23.12.): Agenten durchsuchen ganz Beize** nach Code, der Hänger, Ruckler oder
   späte Geräte verursachen kann. Sie bekommen Hänger, Mausruckler und Tastatur als Beispiele mit. Falscher Code wird
-  verbessert, auch wenn er nicht als Ursache bewiesen ist.
+  verbessert, auch wenn er nicht als Ursache bewiesen ist. „Mit Absicht so“ im Code oder in den Dokumenten entlastet
+  nicht: Was bringt es dem Nutzer, was kostet es ihn, geht beides ohne den Nachteil?
 Danach Startbild und schneller Start (1.4, 1.5).
 
 0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
