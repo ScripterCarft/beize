@@ -42,6 +42,11 @@ Messbau **0.5.149** am PC (23.12., Logs `~/hw-logs/results-20261223-101141`, dar
 - **Spur:** Unter GSP hält nouveau die Kanäle vor dem Schlafen nicht an (`r535_chan_stop` ist leer); NVIDIAs Treiber sperrt
   vorher die Kanäle der Programme (`NV2080_CTRL_CMD_FIFO_DISABLE_USERMODE_CHANNELS`). Das prüft **0.5.151**
   (`~/scratch/nvfix`, Branch `stop`), mit etwa 330 Fällen: Bei 2 % Ablehnungen sagen 100 Runden zu wenig.
+- **Auswerten von 0.5.151:** Ergebnisse auf dem Stick in `beize-test/results-…-loop`: `log.txt` (am Ende die Summe), `pstore/`
+  (`dmesg.txt` je Absturz), `journal/`. Null Ablehnungen in etwa 330 Fällen: nouveau bleibt; die Patches trennen, Review-Agent,
+  `kernel/patches/`. Auch nur eine: Messbau mit NVIDIAs Treiber (Quellen in `~/scratch/nvidia-dl`).
+- **Noch ohne Ursache:** In 0.5.150 verlor der Compositor einmal beim Aufwachen seinen Kanal (`mmu fault`, `type:31`, Start 20).
+  Lehnt der GSP ab, bleibt der Bildschirm wahrscheinlich schwarz: Einen toten GSP startet nouveau nicht neu.
 - **Nouveau hat das vereinbarte Maß verfehlt** (kein Hänger). Darum danach der Vergleich mit NVIDIAs Treiber (620.85.02): Die offenen
   Module bauen gegen 7.3.8; als Vulkan-Treiber `libEGL_nvidia.so.0`, das kein X11 braucht (ungetestet).
 - **Ruckeln nach dem Zoom:** Der Mauszeiger lief kurz mit etwa 3 Bildern pro Sekunde (Besitzer), der Takt der Bilder war gut
