@@ -37,23 +37,40 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
   Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
 
-**Als Nächstes:** falscher Speicher nach dem Schlafen (nächster Punkt), daneben die Suche in ganz Beize.
+**Als Nächstes: Messbau 0.5.153** (Speicher nach dem Schlaf, Tonchip, echter Schlaf), daneben das Startbild (1.4).
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
 - **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
   eine führt zum Absturz.
 - **Die GPU greift nach dem Schlafen auf falschen Speicher zu** (`mmu fault`, `type:31`, Compositor): 15 von 36 Starts mit gelungenem Schlaf
-  auf 7.3.8, 14 von 40 auf 7.3.11, 0 von 151 ohne Schlaf. In 0.5.152 immer 44 bis 74 ms nach dem Befehl zum Neustart. 7.3.11 behebt
-  es also nicht. Wahrscheinlich derselbe Fehler wie „Grafik nach dem Schlafen“ unten (Speicher am falschen Ort).
-- **USB, ST100:** Der Empfänger der Tastatur (1-10.4.3, am Hub des ST100) antwortete ab Start 15 nicht mehr (`device descriptor
-  read/64`, -110), der Besitzer musste ihn neu einstecken. Windows verzeichnet an denselben Anschlüssen dieses Hubs seit
-  August denselben Fehler. Beizes Teil: `hub_event` wartet länger als 20 s, darum scheitert das Einfrieren und **der PC
-  schläft nicht**, solange ein USB-Gerät hängt.
+  auf 7.3.8, 14 von 40 auf 7.3.11, 0 von 151 ohne Schlaf.
+  - **Ursache (am Code und an den Logs belegt, der Fix noch nicht auf der Karte gelaufen):** `nouveau_bo_move` zeigt die Seitentabellen auf
+    den neuen Platz und wartet erst danach auf die GPU. Nach dem Schlaf liegen die Bildschirmpuffer im Hauptspeicher; der erste
+    Bildwechsel holt einen zurück, während die GPU noch hineinzeichnet. Alle 14 Fehler kamen 2 bis 4 ms nach dem ersten großen
+    Neuzeichnen. Upstream in 7.4 dieselbe Reihenfolge.
+  - **Patches** aus `measure/desktop-0.5.149` (passen auf 7.3.11): 0901 wartet zuerst, 0902 holt den Speicher zurück (behebt auch „dreimal
+    langsamer“ unten, kostet einmal etwa 17 ms nach dem Aufwachen). Für upstream `~/scratch/agent-vram/0901-v2-draft.patch`: wartet auch vor
+    `nouveau_ttm_tt_bind`. Erst durch einen Review-Agenten.
+  - **Test**, umschaltbar über `vram_back` (0 alt, 2 nur warten, 1 nur zurückholen, 3 beides), nach jedem Durchgang der ganze Bildschirm
+    neu: Auslagern ohne Schlaf 20-mal je 0 und 2; `pm_test=devices` 20-mal je 0, 2, 3; GPU-Zeit je MP vorher und nachher; echter S3 mit `rtcwake`, 3.
+- **Tastatur, Maus und Bluetooth kommen spät** (Maus 1,6 bis 1,9 s, Tastatur 1,7 bis 2,0 s nach dem Greeter, auch ohne ST100; 40 Starts):
+  - **Ursache:** Der Tonchip des Mainboards (ALC4080, `0b05:1a52`) braucht 4,4 s, weil `snd-usb-audio` jede Einstellung einmal schaltet
+    (`sound/usb/stream.c:1257`, 141 Anfragen); die anderen USB-Töne brauchen je 4 bis 15 ms. Alles andere wartet dahinter.
+  - **Weg:** `QUIRK_FLAG_SKIP_IFACE_SETUP` für `0b05:1a52` (gibt es im Kernel schon für andere Geräte), gerechnet 3,4 s weniger. Im
+    Messbau prüfen, auch Wiedergabe, Aufnahme und Ratenwechsel; dann Zeile in `quirks.c`, upstream.
+  - **Dahinter:** Ein Ereignis, das zwischen dem udevd des initrd und dem des Systems ankommt, sperrt in udev alle USB-Geräte (erschlossen;
+    Beweis: ein Start mit `udev.log_level=debug`, „blocked by SEQNUM“). Fenster offen seit `d188b29`.
+  - Nichts misst „Greeter sichtbar → Maus und Tastatur nutzbar“; gehört in Hardware-Test und Smoke.
+- **Greeter und kaputte GPU:** `beize-devicesd` (`scan.rs`) hält eine GPU ohne Bild für „startet“, solange udev irgendetwas tut; der Greeter
+  wartet ohne Zeitgrenze. Je GPU entscheiden.
+- **Stopp-Grenzen:** Compositor, Shell, Greeter und Sperre haben systemds 90 s. 5 bis 10 s, mit VM-Test.
+- **Ein totes USB-Gerät hält den PC wach:** Der Empfänger der Tastatur (am Hub des ST100) antwortete nicht mehr, und `hub_event` wartet länger
+  als 20 s; das Einfrieren scheitert (7 Fälle). Der Kernel gibt nach gut 60 s auf (gerechnet). Weg: `hub_port_connect` bricht zwischen
+  zwei Versuchen ab, sobald eingefroren wird; erst upstream klären. In Beize: einmal neu versuchen und es sagen.
 - **Ruckeln nach dem Zoom:** Der Mauszeiger lief kurz mit etwa 3 Bildern pro Sekunde (Besitzer), der Takt der Bilder war gut
   (389 in 1,63 s, 4 spät). Zwei Spuren, unbewiesen: Der neue Compositor meldet alle Eingabegeräte erst 0,53 s nach dem
   ersten Bild als neu; DDC/CI fragt 0,8 bis 0,9 s danach die Helligkeit ab, über denselben Anschluss. Das Dock von unten fällt kaum
   noch auf, weil sich der Hintergrund seit `9a77f12` gleichzeitig bewegt.
-- **Tastatur** (Empfänger am Hub 1-10.4, wie das ST100) kommt 3 s nach dem Greeter, in allen drei Starts.
 - **Nach dem Hänger, vom Besitzer freigegeben (23.12.): Agenten durchsuchen ganz Beize** (auch das Testprogramm) nach Code, der Hänger, Ruckler oder
   späte Geräte verursachen kann. Sie bekommen Hänger, Mausruckler und Tastatur als Beispiele mit. Falscher Code wird
   verbessert, auch wenn er nicht als Ursache bewiesen ist. „Mit Absicht so“ im Code oder in den Dokumenten entlastet
@@ -190,8 +207,6 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 
 - **Netze gegen Hänger** (ADR 0020), noch zu messen: echte Wächterfrist (iTCO startet evtl. erst beim zweiten Ablauf neu), ob der
   Timer nach einem guten Neustart weiterläuft (er träfe Windows).
-- **USB-Hub 1-10.4 steht 4,27 s** (alle USB-Audio-Proben nacheinander unter `register_mutex`): welches
-  Gerät (Verdacht ALC4080) und welche Anfrage. Der xHCI-Trace von 0.5.143 ist noch auszuwerten.
 - Wirkung von: RAM-Löschen parallel (0,66 s), iwd ohne feste Sekunde, `udevd`-Stopp ohne `usb_id`
   (Vorschlag an udev nach Beleg). TPM: „NV index space is exhausted“ in jedem Start, NV-Belegung prüfen.
 - AirPods: Lautstärke im Ruhezustand (PipeWire hält sie bis zum Abspielen zurück; nehmen die AirPods
