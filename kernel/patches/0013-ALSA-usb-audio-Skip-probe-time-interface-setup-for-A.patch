@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Thu, 24 Dec 2026 14:10:23 +0100
+Subject: [PATCH] ALSA: usb-audio: Skip probe-time interface setup for ASUS
+ 0b05:1a52
+
+As it parses the descriptors, snd-usb-audio selects every altsetting of every
+streaming interface once and sets its rate. The Realtek ALC4080 on ASUS ROG
+Strix boards (0b05:1a52) is slow to answer that: on a Z790-F the driver is
+done 5.2 s after the device was enumerated, and 0.7 s after with the setup
+skipped. Commit 379ba557f555 ("ALSA: usb-audio: Skip probe-time interface
+setup for MSI MAG X570S ALC4080") does the same for another board.
+
+Others wait for it, too. usb_audio_probe() holds register_mutex all that
+time, so the probe of a second USB audio device waits, and with it the
+worker of the hub it is on: a keyboard behind the next port of that hub
+appeared at 8.4 s, right after the sound driver was done, instead of 5.9 s.
+
+snd_usb_endpoint_prepare() sets the interface up when a stream starts.
+
+Tested at 48 kHz on the Z790-F. Other boards have the same ID (Z790-E,
+X670E-F).
+---
+ sound/usb/quirks.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/sound/usb/quirks.c b/sound/usb/quirks.c
+index 902843a..9ab9aa4 100644
+--- a/sound/usb/quirks.c
++++ b/sound/usb/quirks.c
+@@ -2387,6 +2387,8 @@ static const struct usb_audio_quirk_flags_table quirk_flags_table[] = {
+ 		   QUIRK_FLAG_DISABLE_AUTOSUSPEND),
+ 	DEVICE_FLG(0x0b05, 0x18a6, /* ASUSTek Computer, Inc. */
+ 		   QUIRK_FLAG_MIXER_CAPTURE_MIN_MUTE),
++	DEVICE_FLG(0x0b05, 0x1a52, /* ASUS ROG Strix Z790/X670E onboard audio (ALC4080) */
++		   QUIRK_FLAG_SKIP_IFACE_SETUP),
+ 	DEVICE_FLG(0x0b0e, 0x0349, /* Jabra 550a */
+ 		   QUIRK_FLAG_CTL_MSG_DELAY_1M),
+ 	DEVICE_FLG(0x0bda, 0x498a, /* Realtek Semiconductor Corp. */
+-- 
+2.53.0
+

@@ -24,3 +24,4 @@ Where each one stands upstream: `docs/upstream.md`.
 | 0010 | USB: looking for a device that doesn't answer ends when the PC goes to sleep, and goes on afterwards; without it the PC refused to sleep (20 s), as with the owner's keyboard receiver (23.12.) |
 | 0011 | USB: a device that no longer answers on waking is given up after 12 s instead of 87; without it all others, the mouse too, waited for it. Hubs, storage and vendor specific devices are still waited for |
 | 0012 | USB: looking for a device that doesn't answer ends when the PC goes down; without it a restart waited 83 s with a black screen, as with the owner's keyboard receiver (24.12.). Needs 0010 |
+| 0013 | USB sound: the onboard audio of the owner's board (ALC4080) is not set up at each of its settings once as it is found: that takes 4.5 s, in which no other USB sound device can start, nor what the same hub has behind it, such as the keyboard |
