@@ -2,6 +2,11 @@
 //! confirmations, the app's name menu, Window and Move & Resize, the app's
 //! own menus; starting apps and acting through logind.
 
+use std::io::{Read, Write};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::net::UnixStream;
+use std::sync::Arc;
+
 use super::*;
 
 /// The Beize menu, as macOS' Apple menu has these: the computer's state,
@@ -237,12 +242,58 @@ pub(super) fn start(app: &mut App, dock: WindowId, app_id: &str) {
     }
 }
 
-/// Does what the Beize menu chose.
-pub(super) fn choose(command: Option<Command>) {
+/// What the Beize menu chose and could not be done, told by the threads that
+/// tried (`choose`): a byte each on a pipe the shell's loop waits for.
+pub(super) struct Refused {
+    heard: UnixStream,
+    says: Arc<UnixStream>,
+}
+
+impl Refused {
+    pub(super) fn new() -> std::io::Result<Refused> {
+        let (heard, says) = UnixStream::pair()?;
+        heard.set_nonblocking(true)?;
+        Ok(Refused {
+            heard,
+            says: Arc::new(says),
+        })
+    }
+
+    pub(super) fn fd(&self) -> BorrowedFd<'_> {
+        self.heard.as_fd()
+    }
+
+    /// The last that was refused since this was asked.
+    pub(super) fn take(&self) -> Option<Command> {
+        let mut told = [0u8; 16];
+        let n = (&self.heard).read(&mut told).unwrap_or(0);
+        told[..n].iter().rev().find_map(|&b| command_at(b.into()))
+    }
+}
+
+/// Says that `command` could not be done, in the greeter's and the lock
+/// screen's words.
+pub(super) fn refusal(command: Command) -> Dialog {
+    let what = match command {
+        Command::Power(Power::Sleep) => "sleep",
+        Command::Power(Power::Restart) => "restart",
+        Command::Power(Power::ShutDown) => "shut down",
+        Command::Lock => "lock the screen",
+        Command::LogOut => "log you out",
+    };
+    Dialog::info(
+        format!("Beize can't {what} right now."),
+        "Something may be keeping it from that. Try again in a moment.",
+    )
+}
+
+/// Does what the Beize menu chose; what could not be done goes to `refused`.
+pub(super) fn choose(command: Option<Command>, refused: &Refused) {
     let Some(command) = command else {
         return;
     };
     info!("Beize menu: {command:?}");
+    let says = refused.says.clone();
     on_the_side(move || {
         let done = match command {
             Command::Power(power) => login::power(power),
@@ -252,6 +303,11 @@ pub(super) fn choose(command: Option<Command>) {
         };
         if let Err(e) = done {
             warn!("{command:?}: {e}");
+            let place = (0..beize_menu_entries().len()).find(|&i| command_at(i) == Some(command));
+            let told = place.and_then(|i| u8::try_from(i).ok());
+            if let Some(Err(e)) = told.map(|i| (&*says).write_all(&[i])) {
+                warn!("telling that it failed: {e}");
+            }
         }
     });
 }

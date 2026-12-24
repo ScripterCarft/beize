@@ -14,6 +14,7 @@ pub mod gpu;
 pub mod input;
 pub mod log;
 pub mod menu;
+mod minutes;
 pub mod offscreen;
 mod renderer;
 mod window;
@@ -28,6 +29,7 @@ pub use desktop::{
     SwitcherNews, VolumeKey,
 };
 pub use input::{Input, Key, KeyState, Keysym, Modifiers};
+pub use minutes::Minutes;
 pub use offscreen::{Offscreen, Way};
 /// The pointer's images by name (cursor-shape-v1, the CSS names).
 pub use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape as CursorShape;

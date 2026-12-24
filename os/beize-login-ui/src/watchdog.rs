@@ -31,11 +31,12 @@ impl Watchdog {
     }
 
     /// How long the loop may wait for events, at most `wait`: until the
-    /// next beat is due.
-    pub fn wait(&self, wait: Duration) -> Duration {
-        self.every.map_or(wait, |every| {
-            wait.min(every.saturating_sub(self.last.elapsed()))
-        })
+    /// next beat is due. None: until one comes.
+    pub fn wait(&self, wait: Option<Duration>) -> Option<Duration> {
+        let beat = self
+            .every
+            .map(|every| every.saturating_sub(self.last.elapsed()));
+        [wait, beat].into_iter().flatten().min()
     }
 
     /// Beats once it is due. systemd watches only from READY=1 on; a beat

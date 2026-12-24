@@ -275,6 +275,23 @@ fn listeners() -> Result<(UnixListener, UnixListener, Vec<(String, OwnedFd)>), S
     }
 }
 
+/// A user's connection, counted until it is dropped: however the request
+/// ends, also where no thread could be started for it.
+struct Counted {
+    uid: u32,
+    counts: Arc<Mutex<Vec<(u32, usize)>>>,
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        if let Ok(mut counts) = self.counts.lock()
+            && let Some(entry) = counts.iter_mut().find(|(u, _)| *u == self.uid)
+        {
+            entry.1 = entry.1.saturating_sub(1);
+        }
+    }
+}
+
 /// Reads one request of a connection on the session socket, on a thread
 /// of its own, and hands it over.
 fn serve(
@@ -307,14 +324,18 @@ fn serve(
         }
         count.1 += 1;
     }
+    let counted = Counted {
+        uid,
+        counts: Arc::clone(counts),
+    };
     let asked = asked.clone();
     let Ok(waker) = waker.try_clone() else {
         return;
     };
-    let counts = Arc::clone(counts);
     let spawned = thread::Builder::new()
         .name("session".into())
         .spawn(move || {
+            let _counted = counted;
             let _ = stream.set_read_timeout(Some(REQUEST_TIMEOUT));
             if let Ok(Some(request)) = read_message(&mut stream, MAX_MESSAGE) {
                 let method = Json::parse(request.expose(), false)
@@ -361,11 +382,6 @@ fn serve(
                 if !later {
                     let _ = write_message(&mut stream, &reply);
                 }
-            }
-            if let Ok(mut counts) = counts.lock()
-                && let Some(entry) = counts.iter_mut().find(|(u, _)| *u == uid)
-            {
-                entry.1 = entry.1.saturating_sub(1);
             }
         });
     if spawned.is_err() {

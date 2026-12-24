@@ -121,7 +121,22 @@ pub(super) fn confirmation(
         shell.capture("systemctl --user stop beize-testclient-under || true")
     })?;
     until_shell_says(shell, NO, || keys(qmp, &["esc"]))?;
+    // What keeps the computer from restarting: a dialog says it.
+    shell.capture(
+        "run0 systemd-run --quiet --unit=beize-test-inhibit systemd-inhibit --what=shutdown \
+         --mode=block --who=Test --why=Test sleep infinity; \
+         for i in $(seq 100); do systemd-inhibit --list --no-legend | grep -q '^Test ' && break; \
+         sleep 0.1; [ $i -lt 100 ]; done",
+    )?;
+    ask()?;
+    until_compositor_says(shell, "animation: dialog appeared", || {
+        until_shell_says(shell, "refused: Power(Restart)", || keys(qmp, &["ret"]))
+    })?;
+    self::screen(machine, "refused")?.write_png(&machine.screens.join("refused.png"))?;
+    until_shell_says(shell, "about closed", || keys(qmp, &["ret"]))?;
+    shell.capture("run0 systemctl stop beize-test-inhibit")?;
     park(qmp, screen)?;
+    say!("  ok: a restart something kept from happening said so in a dialog");
     say!(
         "  ok: Restart asked first; an arrow and Return said no; with a window clicked Return did not answer \
          the dialog, a click on it gave it the keyboard back, and a window ending left it there"

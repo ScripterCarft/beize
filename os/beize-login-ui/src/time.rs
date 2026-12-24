@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 use std::ffi::CStr;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const DATE: &CStr = c"%a %-d %b";
 const TIME: &CStr = c"%H:%M";
@@ -51,16 +51,6 @@ fn format(tm: &libc::tm, format: &CStr) -> Option<String> {
     (n > 0).then(|| String::from_utf8_lossy(&text[..n]).into_owned())
 }
 
-/// How long until the next minute starts (at most a minute: a clock set
-/// meanwhile is caught then).
-pub fn until_next_minute() -> Duration {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let into = now.as_millis() % 60_000;
-    Duration::from_millis(u64::try_from(60_000 - into).unwrap_or(60_000) + 5)
-}
-
 /// Whether the minute moved on since `now` was last asked.
 pub fn minute_changed() -> bool {
     SHOWN.get() != seconds() / 60
@@ -82,6 +72,5 @@ mod tests {
         tm.tm_min = 41;
         assert_eq!(format(&tm, DATE).as_deref(), Some("Wed 16 Dec"));
         assert_eq!(format(&tm, TIME).as_deref(), Some("09:41"));
-        assert!(until_next_minute() <= Duration::from_millis(60_005));
     }
 }

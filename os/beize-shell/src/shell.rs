@@ -76,7 +76,7 @@ pub(crate) struct Shell {
     bar: WindowId,
     dock_panel: WindowId,
     known: HashMap<String, apps::App>,
-    minutes: clock::Minutes,
+    minutes: beize_ui::Minutes,
     // networkd, followed on this loop; the network as last answered,
     // offline until the first answer.
     network_watch: network::Watch,
@@ -203,6 +203,8 @@ pub(crate) struct Shell {
     // The dialog open, what it confirms if anything, and whether it waits
     // to be drawn.
     asking: Option<(WindowId, Dialog, Option<Command>)>,
+    // What the Beize menu asked for and did not get.
+    refused: Refused,
     redraw_asking: bool,
     // Alt+Tab's window while it shows, and whether it waits to be drawn.
     switching: Option<(WindowId, Switcher)>,
@@ -238,7 +240,7 @@ impl Shell {
             .map_err(|e| e.to_string())?;
         app.watch_desktop().map_err(|e| e.to_string())?;
         info!("menu bar and dock on {}", app.gpu_name());
-        let minutes = clock::Minutes::new().map_err(|e| format!("the minute's timer: {e}"))?;
+        let minutes = beize_ui::Minutes::new().map_err(|e| format!("the minute's timer: {e}"))?;
         let network_watch = network::Watch::new();
         // The chain comes with the service's first answer, in a turn.
         let devices = beize_devices::watch();
@@ -328,6 +330,7 @@ impl Shell {
             submenu: None,
             redraw_submenu: false,
             asking: None,
+            refused: Refused::new().map_err(|e| format!("a pipe of its own: {e}"))?,
             redraw_asking: false,
             switching: None,
             redraw_switching: false,
@@ -398,6 +401,8 @@ impl Shell {
             None => (Vec::new(), None),
         };
         watches.extend(auth_fds);
+        watches.push(Watch::Read(self.refused.fd()));
+        let refused_at = watches.len() - 1;
         let auth_timeout = self.auth.as_ref().and_then(auth::Auth::timeout);
         let timeout = [
             self.sound.timeout(),
@@ -466,6 +471,14 @@ impl Shell {
         self.switcher(&turn);
         let mut opening = self.open_menu(&turn, active_changed)?;
         self.dialog(&turn)?;
+        if turn.ready.contains(&refused_at)
+            && let Some(command) = self.refused.take()
+        {
+            info!("refused: {command:?}");
+            if show_dialog(&mut self.app, &mut self.asking, refusal(command), None) {
+                self.redraw_asking = false;
+            }
+        }
         // A press elsewhere in the shell closes the open menu, as macOS'
         // (the compositor's grab closes it only for other apps' surfaces).
         let was = self.open.map(|(o, _)| o);
@@ -914,7 +927,7 @@ impl Shell {
         // sleep would keep the menu to the wake.
         app.flush().map_err(|e| e.to_string())?;
         match chosen {
-            Some(Command::Power(Power::Sleep)) => choose(chosen),
+            Some(Command::Power(Power::Sleep)) => choose(chosen, &self.refused),
             Some(Command::Lock) => {
                 info!("Beize menu: Lock");
                 app.lock();
@@ -967,7 +980,7 @@ impl Shell {
             self.asking = None;
             self.app.flush().map_err(|e| e.to_string())?;
             if answer {
-                choose(command);
+                choose(command, &self.refused);
             }
         }
         Ok(())

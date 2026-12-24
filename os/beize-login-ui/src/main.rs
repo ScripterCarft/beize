@@ -35,7 +35,11 @@ mod talk;
 mod time;
 mod watchdog;
 
+use std::io::{Read, Write};
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use beize_systemd::login::{self, Power};
@@ -126,6 +130,15 @@ struct Greeter {
     keyboard: String,
     network: network::Watch,
     online: bool,
+    /// What logind refused, told by the thread that asked it (`power`): a
+    /// byte on the second's end is read from the first.
+    refused: (UnixStream, Arc<UnixStream>),
+}
+
+fn refused() -> std::io::Result<(UnixStream, Arc<UnixStream>)> {
+    let (heard, says) = UnixStream::pair()?;
+    heard.set_nonblocking(true)?;
+    Ok((heard, Arc::new(says)))
 }
 
 fn run(lock: bool) -> Result<(), String> {
@@ -178,31 +191,36 @@ fn run(lock: bool) -> Result<(), String> {
         keyboard: keyboard::short(),
         network: network::Watch::new(),
         online: false,
+        refused: refused().map_err(|e| format!("a pipe of its own: {e}"))?,
     };
     let mut shown = false;
     let mut watchdog = watchdog::Watchdog::new();
+    let minutes = beize_ui::Minutes::new().map_err(|e| format!("the minute's timer: {e}"))?;
     loop {
         // What is ready is named by its place in the list.
         let (files, answer) = greeter.network.fds();
         let talk = greeter.talk.fd();
-        let places = [files.is_some(), answer.is_some(), talk.is_some()];
-        let watches: Vec<Watch<'_>> = [files, answer, talk]
-            .into_iter()
-            .flatten()
-            .map(Watch::Read)
-            .collect();
-        let minute = time::until_next_minute();
-        let wait = greeter.network.timeout().map_or(minute, |t| t.min(minute));
-        let wait = watchdog.wait(wait);
-        let mut dispatched = app
-            .dispatch(Some(wait), &watches)
-            .map_err(|e| e.to_string())?;
+        let (minute, refused) = (Some(minutes.fd()), Some(greeter.refused.0.as_fd()));
+        let all = [files, answer, talk, minute, refused];
+        let places = all.map(|fd| fd.is_some());
+        let watches: Vec<Watch<'_>> = all.into_iter().flatten().map(Watch::Read).collect();
+        let wait = watchdog.wait(greeter.network.timeout());
+        let mut dispatched = app.dispatch(wait, &watches).map_err(|e| e.to_string())?;
         watchdog.beat();
         let is_ready = |which: usize| {
             let before = places[..which].iter().filter(|there| **there).count();
             places[which] && dispatched.ready.contains(&before)
         };
         let (changed, answered, talked) = (is_ready(0), is_ready(1), is_ready(2));
+        let (minute, refused) = (is_ready(3), is_ready(4));
+        if minute {
+            minutes
+                .take()
+                .map_err(|e| format!("the minute's timer: {e}"))?;
+        }
+        if refused {
+            greeter.power_refused();
+        }
         if let Some(status) = greeter.network.changed(changed, answered) {
             greeter.redraw |= status.connected != greeter.online;
             greeter.online = status.connected;
@@ -278,6 +296,13 @@ impl Greeter {
         let key = match input {
             Input::Key(key) => key,
             Input::Pointer(pointer) => return self.pointer(app, window, pointer),
+            // The keyboard went, and to none of its own: the computer sleeps
+            // or its screen goes off, and nobody finishes this password.
+            Input::Focus(false)
+                if self.menu.is_none() && self.asking.is_none() && !self.waiting && !self.done =>
+            {
+                return self.put_away();
+            }
             Input::Focus(_) => return,
         };
         if self.done || self.waiting || key.state == KeyState::Released {
@@ -521,16 +546,37 @@ impl Greeter {
         app.draw(*id, &scene).map_err(|e| e.to_string())
     }
 
-    /// Restart or Shut Down, now. Refused (someone else is signed in,
-    /// polkit would ask), the note says so.
+    /// Restart or Shut Down, now, on a thread of its own: logind may take
+    /// sd-bus' 25 s to answer, longer than the screen may stand still
+    /// (WatchdogSec=).
     fn power(&mut self, what: Power) {
-        info!("{}: {what:?}", self.who());
-        if let Err(e) = login::power(what) {
-            warn!("{}: {what:?}: {e}", self.who());
-            // The password typed so far stays.
-            self.refuse(match what {
-                Power::Restart => "Beize can't restart right now.",
-                _ => "Beize can't shut down right now.",
+        let who = self.who();
+        info!("{who}: {what:?}");
+        let says = self.refused.1.clone();
+        let asks = std::thread::Builder::new().spawn(move || {
+            if let Err(e) = login::power(what) {
+                warn!("{who}: {what:?}: {e}");
+                let byte = [u8::from(what == Power::Restart)];
+                if let Err(e) = (&*says).write_all(&byte) {
+                    warn!("telling that it failed: {e}");
+                }
+            }
+        });
+        if let Err(e) = asks {
+            warn!("starting a thread: {e}");
+        }
+    }
+
+    /// logind refused (someone else is signed in, polkit would ask): the note
+    /// says so. The password typed so far stays.
+    fn power_refused(&mut self) {
+        let mut told = [0u8; 16];
+        let n = (&self.refused.0).read(&mut told).unwrap_or(0);
+        if let Some(&restart) = told[..n].last() {
+            self.refuse(if restart == 1 {
+                "Beize can't restart right now."
+            } else {
+                "Beize can't shut down right now."
             });
         }
     }
