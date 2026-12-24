@@ -61,7 +61,7 @@ impl Light {
             pixels: vec![0; mark.side * mark.side],
             buffer: MemoryRenderBuffer::new(
                 Fourcc::Argb8888,
-                size(&mark),
+                size(mark.side),
                 1,
                 Transform::Normal,
                 None,
@@ -96,7 +96,7 @@ impl Light {
         }
         self.frames += 1;
         self.mark.draw(phase, &mut self.pixels);
-        let whole = Rectangle::from_size(size(&self.mark));
+        let whole = Rectangle::from_size(size(self.mark.side));
         let pixels = &self.pixels;
         let drawn: Result<(), std::convert::Infallible> = self.buffer.render().draw(|memory| {
             for (to, pixel) in memory.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
@@ -110,6 +110,25 @@ impl Light {
             alpha,
             size: self.mark.side as f64 * f64::from(near),
         })
+    }
+}
+
+/// The mark as the next start begins with it. Its picture takes up to 33 ms to
+/// make, which no frame waits for: made on the thread that hears of the end.
+pub struct Unlit {
+    pixels: Vec<u8>,
+    side: usize,
+}
+
+impl Unlit {
+    pub fn new() -> Unlit {
+        let mark = Mark::boot();
+        let mut pixels = vec![0; mark.side * mark.side];
+        mark.draw(Phase::Unlit, &mut pixels);
+        Unlit {
+            pixels: pixels.iter().flat_map(|p| p.to_ne_bytes()).collect(),
+            side: mark.side,
+        }
     }
 }
 
@@ -130,11 +149,7 @@ pub struct Down {
 
 impl Down {
     /// From `now`; at once if the computer does not wait for it.
-    pub fn new(now: Duration, waits: Option<OwnedFd>) -> Down {
-        let mark = Mark::boot();
-        let mut pixels = vec![0; mark.side * mark.side];
-        mark.draw(Phase::Unlit, &mut pixels);
-        let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_ne_bytes()).collect();
+    pub fn new(now: Duration, mark: &Unlit, waits: Option<OwnedFd>) -> Down {
         let mut black = Motion::new(0.0, UNSEEN);
         if waits.is_some() {
             black.to(1.0, GOES_DOWN, now);
@@ -145,9 +160,9 @@ impl Down {
             black,
             size: mark.side as f64,
             buffer: MemoryRenderBuffer::from_slice(
-                &bytes,
+                &mark.pixels,
                 Fourcc::Argb8888,
-                size(&mark),
+                size(mark.side),
                 1,
                 Transform::Normal,
                 None,
@@ -264,8 +279,8 @@ impl Rest {
     }
 }
 
-fn size(mark: &Mark) -> Size<i32, Buffer> {
-    Size::from((mark.side as i32, mark.side as i32))
+fn size(side: usize) -> Size<i32, Buffer> {
+    Size::from((side as i32, side as i32))
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@
 //! what lies under the pointer is asked in `surface_under`, `window_under`
 //! and `edge_under`, which know no window while locked.
 
+use std::os::fd::OwnedFd;
 use std::time::Duration;
 
 use beize_systemd::login::{self, Lock as Word};
@@ -23,6 +24,7 @@ use smithay::wayland::shell::xdg::PopupSurface;
 use tracing::{info, warn};
 
 pub use self::logic::Do;
+use crate::light::{Down, Unlit};
 use crate::state::{ClientState, State};
 
 /// How many times in a row the lock screen may end without unlocking
@@ -54,6 +56,13 @@ fn has_picture(surface: &WlSurface) -> bool {
 /// The bus went away: how long until it is tried again.
 const BUS_AGAIN: Duration = Duration::from_secs(5);
 
+/// What the thread that listens to logind tells the desktop's.
+enum Heard {
+    Word(Word),
+    /// The computer goes down (`Word::GoesDown`), and the picture for it.
+    GoesDown(Option<OwnedFd>, Unlit),
+}
+
 /// Locks when logind says so: before sleep, and for `loginctl
 /// lock-session`. The greeter, which has nothing to lock, hears of sleep too:
 /// a password half typed goes, and waking turns its screen on.
@@ -63,9 +72,23 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
     };
     let (says, said) = channel::channel();
     let heard = handle.insert_source(said, |event, _, state| {
-        match event {
-            channel::Event::Msg(Word::Asked) => state.lock(),
-            channel::Event::Msg(Word::BeforeSleep(held)) => {
+        let word = match event {
+            channel::Event::Msg(Heard::GoesDown(held, mark)) => {
+                let now = state.now();
+                state.stays_up();
+                state.down = Some(Down::new(now, &mark, held));
+                state.input_came();
+                state.changed();
+                // At once if nothing is to be drawn.
+                state.may_go_down();
+                return;
+            }
+            channel::Event::Msg(Heard::Word(word)) => word,
+            channel::Event::Closed => return,
+        };
+        match word {
+            Word::Asked => state.lock(),
+            Word::BeforeSleep(held) => {
                 let (now, open) = (state.now(), !state.locked());
                 // Again while the last one still wakes.
                 let from = state.rest.as_mut().map_or(0.0, |rest| rest.at(now));
@@ -82,27 +105,19 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
             }
             // Whoever woke the computer wants to see it: the screen comes on,
             // and the time until it goes off starts anew.
-            channel::Event::Msg(Word::Awake) => {
+            Word::Awake => {
                 if let Some(rest) = &mut state.rest {
                     rest.awake();
                 }
                 state.animations.cover_at_once(false);
                 state.input_came();
             }
-            channel::Event::Msg(Word::GoesDown(held)) => {
-                let now = state.now();
-                state.stays_up();
-                state.down = Some(crate::light::Down::new(now, held));
-                state.input_came();
-                state.changed();
-                // At once if nothing is to be drawn.
-                state.may_go_down();
-            }
-            channel::Event::Msg(Word::StaysUp) => {
+            Word::StaysUp => {
                 info!("the computer stays up");
                 state.stays_up();
             }
-            channel::Event::Closed => {}
+            // Comes with its picture, above.
+            Word::GoesDown(_) => {}
         }
     });
     if let Err(e) = heard {
@@ -121,11 +136,15 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
                     Word::Awake => asleep = false,
                     _ => {}
                 }
+                let word = match word {
+                    Word::GoesDown(held) => Heard::GoesDown(held, Unlit::new()),
+                    word => Heard::Word(word),
+                };
                 says.send(word).is_ok()
             }) {
                 warn!("logind's word to lock is not heard, tried again: {e}");
                 // Nor its word that the sleep is over: the black would stay.
-                if std::mem::take(&mut asleep) && says.send(Word::Awake).is_err() {
+                if std::mem::take(&mut asleep) && says.send(Heard::Word(Word::Awake)).is_err() {
                     return;
                 }
                 std::thread::sleep(BUS_AGAIN);
