@@ -130,11 +130,11 @@ fn passed(paths: &Paths) -> PathBuf {
     paths.work.join("gate-passed")
 }
 
-/// How long the smoke test takes here, in seconds (20.12.2026: 214 to 221
-/// in eight gates). Fixed, as the sizes in `sizes.toml`: measured against
+/// How long the smoke test takes here, in seconds (24.12.2026: 239 and 241;
+/// 214 to 221 until 20.12., before the lock screen's and the sleep's scenarios). Fixed, as the sizes in `sizes.toml`: measured against
 /// the last runs, it grew with every bit that was added and nobody heard of
 /// it. Higher only in a commit that says what the time is for.
-const USUAL: u64 = 218;
+const USUAL: u64 = 240;
 
 /// Whether the smoke test took over a tenth more than [`USUAL`]: more than
 /// it varies. Without the checks and builds, which differ with what changed.

@@ -315,19 +315,13 @@ impl Shell {
         Ok(())
     }
 
-    /// Types `command`, which ends the machine by itself; returns whether
-    /// it did within `grace`.
-    pub(super) fn ends(self, command: &str, grace: Duration) -> Result<bool> {
-        self.session.type_line(command);
-        self.session.power_off_within(grace)
-    }
-
     /// Types `command` without waiting for it.
     pub(super) fn begin(&self, command: &str) {
         self.session.type_line(command);
     }
 
-    /// As `ends`, with every line the console showed.
+    /// Types `command`, which ends the machine by itself; returns whether it
+    /// did within `grace`, and every line the console showed.
     pub(super) fn ends_saying(self, command: &str, grace: Duration) -> Result<(bool, Vec<String>)> {
         self.session.type_line(command);
         self.session.last_words(grace)

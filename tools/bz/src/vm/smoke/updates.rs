@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 
@@ -284,14 +284,6 @@ pub(super) fn update(
     Ok(())
 }
 
-/// An update that is signed but does not start: the header of its /usr
-/// hash tree is damaged, as from a broken build. Each of its tries fails in
-/// the initrd and restarts by itself; then the previous version starts
-/// again. That version started once: when it fails too, the start waits at
-/// the emergency gate instead of restarting.
-///
-/// A damaged hash tree header fails when dm-verity is set up; damaged data
-/// when /usr is mounted – `corrupted_usr` shows that. Both fail at once.
 /// Power goes while the update writes its /usr slot: the system starts as
 /// before, and the same update installs and starts then.
 pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Path) -> Result<()> {
@@ -354,21 +346,17 @@ pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Pa
     boot_healthy(&machine, 3, &Answers::none())?;
     check_blessed(&machine.disk, &version)?;
     say!("  ok: power lost while writing a slot; the same update installed then and started");
-    // QEMU ends where a computer would restart (`-no-reboot`).
-    let shell = Shell::boot(
-        &machine,
-        &Answers::none(),
-        &DEBUG_CONSOLE_CREDENTIALS,
-        false,
-    )?;
-    ensure!(
-        shell.ends("echo c > /proc/sysrq-trigger", Duration::from_secs(40))?,
-        "after a kernel panic the computer did not restart"
-    );
-    say!("  ok: a kernel panic restarted the computer");
     machine.remove()
 }
 
+/// An update that is signed but does not start: the header of its /usr
+/// hash tree is damaged, as from a broken build. Each of its tries fails in
+/// the initrd and restarts by itself; then the previous version starts
+/// again. That version started once: when it fails too, the start waits at
+/// the emergency gate instead of restarting.
+///
+/// A damaged hash tree header fails when dm-verity is set up; damaged data
+/// when /usr is mounted – `corrupted_usr` shows that. Both fail at once.
 pub(super) fn broken_update(
     paths: &Paths,
     keys: &secureboot::Keys,

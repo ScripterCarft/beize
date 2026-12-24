@@ -76,8 +76,6 @@ Prüfungen grün). Der Besitzer: Schlafen „super smooth“, Aufwachen „direk
     Aufwachen mehrere Sekunden weiter, ein sofortiger Hinweis wäre oft falsch.
   - Besitzer 24.12.: Nach einem Neustart aus Windows reagierte die Firmware nicht. Ungeklärt; vielleicht derselbe tote Empfänger (die Firmware
     brauchte mit ihm 30,7 statt 16 bis 20 s).
-- **Das Gate meldet „SLOWER“:** Smoke 289 statt 218 s (24.12., dreimal gleich); das längste Szenario braucht 156 s, die Dauer kommt also von der
-  Zahl der VMs, die zugleich in den Speicher passen. Klären, bevor Updates neue Szenarien bringen.
 - **exFAT-Sticks prüft niemand** (kein `fsck.exfat`): mit dem Einhängen von Sticks bauen.
 - **Compositor, Funde vom 23.12.** Der Zoom ist billig: 0,20 ms von 4,17 (389 Bilder, 4 spät); auf UHD 620 gerechnet 1,5 ms bei 1440p,
   mit Abdeckung und Überblendung 3,7. Offen, nach Gewinn:

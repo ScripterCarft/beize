@@ -493,7 +493,7 @@ pub(super) fn desktop_session(paths: &Paths, installed: &Installed) -> Result<()
     let qmp = machine.qmp();
     greeter_refuses(&shell, &qmp)?;
     phases.done("boot and greeter");
-    sign_in(&shell, &machine, &qmp)?;
+    sign_in_checked(&shell, &machine, &qmp)?;
     screenshot_and_terminals(paths, &shell, &machine, &qmp)?;
     phases.done("sign-in");
     let screen = screen_size(&machine)?;

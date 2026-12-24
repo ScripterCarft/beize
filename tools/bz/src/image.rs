@@ -151,7 +151,7 @@ fn kernel_cmdline(root_hash: &str, target: Target) -> String {
 }
 
 /// The UKI of `version` on the ESP, as an mtools path.
-pub fn uki_path_on_esp(version: &str) -> String {
+fn uki_path_on_esp(version: &str) -> String {
     format!("::/EFI/Linux/{}", layout::uki_name(version))
 }
 

@@ -76,8 +76,8 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: n
 - Zeiten: nichts geändert 0,1 s; eine Datei in einer eigenen Crate ~35 s (Cargo-Target bleibt je
   Rezept); Einzelversuch mit `--only` ab ~12 s (nimmt die Installation des
   letzten Laufs, solange Abbild und Installationstest gleich sind; das Gate installiert immer neu); Smoke und `bz gate` ~4 min (bis 11 VMs
-  zugleich, so viele Speicher und CPUs tragen: `Room` in `machine.rs`); am längsten `desktop-session`
-  ~170 s (`time:` je Teil); Bau von null ~10 min. Wer Zeiten misst, lässt nichts daneben laufen.
+  zugleich, so viele Speicher und CPUs tragen: `Room` in `machine.rs`; mit 15 am 24.12. nicht schneller, aber zwei Prüfungen
+  des Bildtakts und der Menüs fielen durch); am längsten `desktop-lock` ~155 s (`time:` je Teil); Bau von null ~10 min. Wer Zeiten misst, lässt nichts daneben laufen.
 - **Das Gate fährt immer alles.** Eine Auswahl nach geänderten Pfaden ist durchgerechnet (19.12., 322
   Commits): im Median nicht schneller, weil das längste betroffene Szenario die Dauer bestimmt; und
   Zufallsfehler zeigen sich nur, wenn alles läuft.
@@ -94,8 +94,10 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: n
   Bild einer anderen VM prüfen.
 - **Langsamer wird gesagt:** Das Gate nennt Prüfen, Bauen und Smoke getrennt; gebaut wird, was sich
   geändert hat. Es meldet „SLOWER“, wenn der Smoke über 10 % länger braucht als der feste Wert in `check.rs`
-  (`USUAL`); höher nur mit Grund im Commit. Bis 20.12. wanderte der Maßstab mit den letzten Läufen mit. Mehr Funktionen heißen mehr Szenarien; sie laufen nebeneinander, die Dauer bestimmt das
-  längste. Wird eines zu lang, teilen.
+  (`USUAL`); höher nur mit Grund im Commit. Bis 20.12. wanderte der Maßstab mit den letzten Läufen mit. Mehr Funktionen heißen mehr Szenarien; sie laufen nebeneinander, die längsten zuerst
+  (nach den Zeiten des letzten ganzen Laufs, `smoke-times`; bis 24.12. fest gereiht, das längste lief 55 s allein: 291 statt 240 s). Die
+  Dauer ist die Summe aller Szenarien durch die 11 Plätze. Davon sind je Start 5 bis 13 s Firmware; wer kürzen will, spart Starts, und
+  was alle Desktop-Szenarien brauchen (`sign_in`), prüft nur eines (`sign_in_checked`).
 - **Messbau für den Test-PC:** `ci/measure.sh start 0.5.N` (eigener Ordner `~/beize-mess` mit eigenem Bau,
   darin ein Zweig von `main` mit `hw-test.sh` und `kernel/measure` des letzten; `~/beize` bleibt frei) → dort `hw-test.sh` auf das kürzen, was dieser Bau
   misst, Messzeilen `MEASURE 0.5.N` einbauen → `ci/measure.sh finish` (Tag, Bau, Smoke,

@@ -146,15 +146,18 @@ pub(super) fn secure_boot_off(paths: &Paths, installed: &Installed) -> Result<()
     machine.remove()
 }
 
-pub(super) fn unsigned_uki(paths: &Paths) -> Result<()> {
-    let machine = Machine::install(paths, "unsigned")?;
+pub(super) fn unsigned_uki(paths: &Paths, installed: &Installed) -> Result<()> {
+    let machine = installed.machine.copy_as(paths, "smoke-unsigned")?;
     util::run(
         Command::new("mcopy")
             .arg("-o")
             .arg("-i")
             .arg(format!("{}@@{}", machine.disk.display(), image::ESP_OFFSET))
             .arg(image::unsigned_uki(paths))
-            .arg(image::uki_path_on_esp(layout::OS_VERSION)),
+            .arg(format!(
+                "::/EFI/Linux/{}",
+                layout::blessed_uki_name(layout::OS_VERSION)
+            )),
     )?;
     let run = watch_boot(&machine, TAMPER_TIMEOUT, &Answers::none(), |line| {
         if line.contains(REPORT_MARKER) || line.contains("Welcome to") {

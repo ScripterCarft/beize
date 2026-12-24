@@ -100,39 +100,39 @@ use Scenario::*;
 /// What runs once [`Install`] is done – it runs alone, as its second boot
 /// is the one held to the time budget, and work beside it (building an
 /// image takes every CPU) would measure the host. Then the longest first,
-/// so they finish together (the durations are in every run's summary); the
-/// update before the broken one, which waits for the release it builds. Those that start from a copy of
-/// the installation only if it passed, and only those that
-/// [`Scenario::applies`] to the variant.
+/// so they finish together: here as measured on 24.12.2026, for the shares of
+/// the CI and a first run; later runs go by the last one's times
+/// ([`longest_first`]). Those that start from a copy of the installation only
+/// if it passed, and only those that [`Scenario::applies`] to the variant.
 const AFTER_INSTALL: [Scenario; 30] = [
     DesktopSession,
-    Animations,
     Desktop,
-    GreeterBroken,
-    Update,
     DesktopMenus,
+    DesktopLock,
+    Animations,
+    Update,
     BrokenUpdate,
+    GreeterBroken,
+    DesktopCrash,
+    HangingRestart,
     OwnerKeys,
     Bluetooth,
-    Wifi,
-    HangingRestart,
-    HangingSleep,
     InterruptedUpdate,
     GreeterWaits,
-    DesktopCrash,
-    DesktopLock,
+    Wifi,
     GreeterStart,
-    OtherTpm,
     Sound,
-    ForeignDb,
+    OtherTpm,
+    HangingSleep,
     KeyNotConfirmed,
+    ForeignDb,
     Privileges,
     SecureBootUpdate,
     SecureBootOff,
     WithoutAdditions,
+    UnsignedUki,
     CorruptedUsr,
     Recovery,
-    UnsignedUki,
     ChangedBoot,
     EmergencyGate,
 ];
@@ -273,10 +273,7 @@ impl Scenario {
     /// Whether it starts from a copy of the installation; the others
     /// install an image of their own.
     fn needs_installation(self) -> bool {
-        !matches!(
-            self,
-            OwnerKeys | CorruptedUsr | UnsignedUki | KeyNotConfirmed
-        )
+        !matches!(self, OwnerKeys | CorruptedUsr | KeyNotConfirmed)
     }
 
     fn run(self, smoke: &Smoke) -> Result<()> {
@@ -307,7 +304,7 @@ impl Scenario {
             ForeignDb => trust::foreign_db(paths, smoke.installed()?),
             OtherTpm => trust::other_tpm(paths, smoke.installed()?),
             SecureBootOff => trust::secure_boot_off(paths, smoke.installed()?),
-            UnsignedUki => trust::unsigned_uki(paths),
+            UnsignedUki => trust::unsigned_uki(paths, smoke.installed()?),
             CorruptedUsr => integrity::corrupted_usr(paths),
             KeyNotConfirmed => integrity::key_not_confirmed(paths),
             OwnerKeys => trust::owner_workflow(paths),
@@ -399,6 +396,9 @@ pub fn smoke(
     let red = smoke.summary(started.elapsed());
     if !red.is_empty() {
         return Err(RedScenarios(red).into());
+    }
+    if !quick && smoke.only.is_empty() {
+        fs::write(times_file(paths), smoke.times())?;
     }
     tree::remove(&next_release_dir(paths))
 }
@@ -505,6 +505,29 @@ impl Share {
             })
             .collect()
     }
+}
+
+/// How long each scenario took in the last whole run that passed, a name and
+/// its seconds per line.
+fn times_file(paths: &Paths) -> PathBuf {
+    paths.variant_work.join("smoke-times")
+}
+
+/// Orders `scenarios` by what `times` ([`times_file`]) says, the longest
+/// first; one it does not know before all others, as it may be long. An order
+/// kept by hand went stale: on 24.12.2026 the lock screen's scenario, 139 s,
+/// stood among the short ones and ran the last minute alone.
+fn longest_first(scenarios: &mut [Scenario], times: &str) {
+    let took = |scenario: Scenario| {
+        let name = name(scenario);
+        times
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .find(|(known, _)| *known == name)
+            .and_then(|(_, seconds)| seconds.parse::<u64>().ok())
+            .unwrap_or(u64::MAX)
+    };
+    scenarios.sort_by_key(|s| std::cmp::Reverse(took(*s)));
 }
 
 /// Where the release of the next version that the updates share lies.
@@ -708,6 +731,9 @@ impl Smoke<'_> {
                         self.only.is_empty() || self.only.contains(s)
                     }
             });
+            let mut next: Vec<Scenario> = next.collect();
+            let times = fs::read_to_string(times_file(self.paths)).unwrap_or_default();
+            longest_first(&mut next, &times);
             state.waiting.extend(next);
         }
         state.running.retain(|s| *s != scenario);
@@ -717,6 +743,13 @@ impl Smoke<'_> {
             failed,
         });
         self.changed.notify_all();
+    }
+
+    /// What [`times_file`] keeps of this run.
+    fn times(&self) -> String {
+        let state = self.lock();
+        let line = |d: &Done| format!("{} {}\n", name(d.scenario), d.took.as_secs());
+        state.done.iter().map(line).collect()
     }
 
     /// Lists every scenario with its duration; returns the failed ones.
@@ -1002,6 +1035,15 @@ mod tests {
         // The fast mouse excuses its own moves, no key and nothing after it.
         assert!(lost(&[begins, moves, ends]).is_empty());
         assert_eq!(lost(&[begins, keys, ends, moves]), [keys, moves]);
+    }
+
+    #[test]
+    fn the_longest_scenario_starts_first() {
+        let mut order = [Sound, EmergencyGate, DesktopLock, Wifi];
+        longest_first(&mut order, "");
+        assert_eq!(order, [Sound, EmergencyGate, DesktopLock, Wifi], "no times");
+        longest_first(&mut order, "sound 53\nemergency-gate 9\ndesktop-lock 139\n");
+        assert_eq!(order, [Wifi, DesktopLock, Sound, EmergencyGate]);
     }
 
     /// A scenario in no share would never run in the CI's full test.

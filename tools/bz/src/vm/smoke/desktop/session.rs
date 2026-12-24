@@ -65,11 +65,42 @@ pub(super) fn set_screen(shell: &Shell, status: &str) -> Result<()> {
     Ok(())
 }
 
-/// The owner signs in at the greeter and the desktop starts: a Wayland session, the
-/// compositor and the shell sandboxed, the shell known as such, the desktop
-/// shown in one piece with its panels; the test medium mounted. Without a
-/// screen the compositor waits, and the desktop starts once one comes.
+/// The owner signs in at the greeter: the desktop is there, the pointer in the
+/// corner. How it comes `sign_in_checked` looks at, once.
 pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> {
+    wait_for_login_status(shell, "the greeter shows")?;
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    desktop_there(shell, machine)?;
+    park(qmp, screen_size(machine)?)
+}
+
+/// Waits for the desktop after a sign-in: the greeter gone, the panels drawn;
+/// mounts the test medium.
+fn desktop_there(shell: &Shell, machine: &Machine) -> Result<()> {
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
+    let lines = shell.capture(
+        "for i in $(seq 300); do g=$(systemctl is-active beize-greeter.service || true); \
+         [ \"$g\" = inactive ] && break; sleep 0.2; [ $i -lt 300 ]; done; echo BEIZE-GREETER-$g",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-GREETER-inactive"),
+        "the greeter still runs behind the desktop: {lines:?}"
+    );
+    let (status, lines) = shell.attempt(
+        "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t'",
+    )?;
+    ensure!(
+        status == 0,
+        "could not mount the test medium (exit status {status}): {lines:?}"
+    );
+    wait_for_panels(machine)
+}
+
+/// `sign_in`, and all of it as it should be: a Wayland session, the
+/// compositor and the shell sandboxed, the shell known as such, the desktop
+/// shown in one piece with its panels. Without a screen the compositor waits,
+/// and the desktop starts once one comes.
+pub(super) fn sign_in_checked(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> {
     // With no screen connected, the compositor starts and waits for one;
     // the desktop starts once it comes (ADR 0029). The greeter shows
     // first, and keeps the keyboard while the screen is gone.
@@ -103,22 +134,16 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
     // The session: beize-login's, on a VT of its own, active, of type
     // wayland from the start (ADR 0036 §1.3); the greeter went once the
     // desktop showed (§1.4).
-    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
+    desktop_there(shell, machine)?;
     let lines = shell.capture(
         "s=$(systemctl --user show-environment | sed -n 's/^XDG_SESSION_ID=//p'); \
-         loginctl show-session \"$s\" -p TTY -p Active -p Type -p Name; \
-         for i in $(seq 300); do g=$(systemctl is-active beize-greeter.service || true); \
-         [ \"$g\" = inactive ] && break; sleep 0.2; [ $i -lt 300 ]; done; echo BEIZE-GREETER-$g",
+         loginctl show-session \"$s\" -p TTY -p Active -p Type -p Name",
     )?;
     ensure!(
         lines
             .iter()
             .any(|l| l.starts_with("TTY=tty") && l != "TTY=tty1"),
         "the desktop's session has no VT of its own: {lines:?}"
-    );
-    ensure!(
-        lines.iter().any(|l| l == "BEIZE-GREETER-inactive"),
-        "the greeter still runs behind the desktop: {lines:?}"
     );
     for wanted in ["Active=yes", "Type=wayland", "Name=smoke"] {
         ensure!(
@@ -151,14 +176,6 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
          own, the greeter gone, the compositor as the \
          owner, sandboxed, with room for 524288 open files"
     );
-    let (status, lines) = shell.attempt(
-        "run0 sh -c 'mkdir -p /run/t && mount -o ro /dev/disk/by-id/virtio-beize-test /run/t'",
-    )?;
-    ensure!(
-        status == 0,
-        "could not mount the test medium (exit status {status}): {lines:?}"
-    );
-
     // The shell: its own process in its system call filter, which the
     // compositor knows as the shell by its unit; its menu bar on the screen.
     let lines = shell.capture(&format!(
@@ -172,7 +189,6 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
         lines.iter().any(|l| l == "BEIZE-SHELL-1") && lines.iter().any(|l| l == "BEIZE-SECCOMP-2"),
         "the shell did not connect once as the shell, in its system call filter: {lines:?}"
     );
-    wait_for_panels(machine)?;
     say!(
         "  ok: the shell runs sandboxed, the compositor knows it, its menu bar shows the time, \
          its dock floats along the bottom with round corners"
