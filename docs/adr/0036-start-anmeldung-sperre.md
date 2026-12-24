@@ -138,7 +138,7 @@ etwas wert ist.
 zum grauen Zeichen auf Schwarz, dem Bild, mit dem der nächste Start beginnt. Bis es steht, hält er das Herunterfahren auf
 (`Inhibit`, `delay`, wie vor dem Schlaf), dann gibt er das Bild an den Kernel ab. Der Aufseher behält seine Karten auch gestoppt
 (`FileDescriptorStorePreserve=yes`), sonst stellte der Kernel mit dem letzten Schließen die Konsole her. Sind die Sitzungen
-beendet, übernimmt `beize-splash --down` (`beize-splash-down.service`); mit dem `@` in `argv[0]` überlebt es systemds letztes
+beendet, übernimmt `beize-splash --down` (`beize-splash-down.service`), sobald logind die Karte loslässt; mit dem `@` in `argv[0]` überlebt es systemds letztes
 Töten und hält Karte und Bild, bis der Rechner aus ist. Hat systemd etwas zu sagen (eine Unit hängt), erscheint sein Text.
 Nach diesem Bild zeichnet der Compositor nicht mehr; der Kernel vergisst es, sobald ein anderes zu sehen ist. Kommt das
 Herunterfahren doch nicht, zeichnet er in neue Puffer weiter, und der Desktop ist zurück.

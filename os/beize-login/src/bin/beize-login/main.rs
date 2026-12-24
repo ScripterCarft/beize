@@ -543,7 +543,7 @@ impl Supervisor {
             return;
         }
         if computer.is_splash(path) {
-            if !computer.runs(path) {
+            if computer.has_ended(path) {
                 self.login.splash_gone();
             }
             return;

@@ -40,8 +40,8 @@ wenn alles daraus erledigt ist. „Belegt“ heißt: am Quelltext oder Log nachg
 - [ ] **Greeter vorbereiten, während der Treiber lädt:** Benutzermanager früh (0,2 s). Erst nach dem Messbau: Der Treiber lädt jetzt
       früher, vielleicht wartet niemand mehr darauf. `notify_ready` vor dem Umschalten entfällt: Der Greeter bereitet sich hinter dem
       Licht vor und stellt keinen Modus mehr um.
-- [x] **`usb_id` nicht für Hubs** (`50-udev-default.rules`, `ATTR{bDeviceClass}!="09"`): Hubs halten sonst alle Geräte dahinter auf. Klein,
-      upstream anbieten. Die Kette ist Tonchip → `usb1` → alles darunter, nicht Geschwister untereinander.
+- [x] **udev liest die Namen von USB-Hubs nicht mehr** (`recipes/patches/systemd/0006`): Hubs halten sonst alle Geräte dahinter auf. In C
+      statt als Regel, damit sie ihre IDs behalten. Die Kette ist Tonchip → `usb1` → alles darunter, nicht Geschwister untereinander.
 - [ ] `SKIP_IFACE_SETUP` für `0b05:1a52` (4,4 s): erst nach dem Tontest des Besitzers. Die 1,7 s, die seine Firmware für die
       Beschreibung braucht, bleiben.
 - [x] `beize-compositor-check` nur ohne Bildschirm (0,23 s; er prüft auf dem PC lavapipe, nicht die GPU).

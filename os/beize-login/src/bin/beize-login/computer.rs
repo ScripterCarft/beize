@@ -118,6 +118,16 @@ impl Computer {
         )
     }
 
+    /// Whether nothing is left of the unit at `path`. Told to stop, it no
+    /// longer runs, but until it has ended it keeps what it has open: the
+    /// light the GPU, which the greeter then did not get (24.12.).
+    pub fn has_ended(&self, path: &str) -> bool {
+        !matches!(
+            self.property(path, UNIT, "ActiveState").as_deref(),
+            Some("active" | "activating" | "reloading" | "refreshing" | "deactivating")
+        )
+    }
+
     /// Tells systemd or logind to do something whose answer nothing here
     /// waits for: a service that answers late (25 s at most, sd-bus'
     /// default) holds up no one signing in or out. What failed, the journal

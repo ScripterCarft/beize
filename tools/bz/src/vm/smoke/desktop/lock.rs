@@ -413,8 +413,15 @@ fn stays_up(shell: &Shell, said: &dyn Fn(&str, usize) -> Result<usize>) -> Resul
     ))?;
     said("the mark shows: the computer may go down", 1)?;
     said("the computer stays up", 1)?;
+    // The last picture's program, come while the card is still someone's, waits
+    // for it; it once gave up (24.12.).
+    let waits = "the card is still taken, the mark waits for it";
     shell.capture(&format!(
-        "run0 sh -c 'rm -r {refuse} && systemctl daemon-reload'"
+        "run0 sh -c 'rm -r {refuse} && systemctl daemon-reload && \
+         systemctl start beize-splash-down.service && for i in $(seq 50); do \
+         journalctl -b -q -o cat -u beize-splash-down.service | grep -q \"{waits}\" && break; \
+         sleep 0.1; [ $i -lt 50 ]; done && systemctl is-active beize-splash-down.service && \
+         systemctl stop beize-splash-down.service'"
     ))?;
     Ok(())
 }

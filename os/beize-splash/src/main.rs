@@ -284,9 +284,21 @@ fn stay() -> Result<String, Failed> {
     let Some((name, _)) = places.card()? else {
         return Ok("no card".to_owned());
     };
-    let card = places
-        .open_card(&name)
-        .map_err(|e| format!("{name}: {e}"))?;
+    let open = || places.open_card(&name).map_err(|e| format!("{name}: {e}"));
+    let mut card = open()?;
+    // Whoever opens a card that is nobody's gets it. logind may still have it
+    // for the session that just ended, whose last picture shows meanwhile.
+    let mut said = false;
+    while card.acquire_master_lock().is_err() {
+        if !std::mem::replace(&mut said, true) {
+            println!("beize-splash: the card is still taken, the mark waits for it");
+        }
+        if places.console() {
+            return Ok("the console has something to say".to_owned());
+        }
+        std::thread::sleep(FRAME);
+        card = open()?;
+    }
     let (connector, mode, crtc) = screen(&card)?;
     let mark = Mark::boot();
     let mut light = Light {

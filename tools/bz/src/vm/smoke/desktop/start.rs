@@ -32,6 +32,10 @@ const LATE_LOGIN: &str = "/etc/systemd/system/beize-login.service.d/beize-smoke-
 /// Keeps the driver out of the initrd (`beize-gpu.service`).
 const LATE_GPU: &str = "io.systemd.credential:beize.late-gpu=1";
 const SLOW_GPU_RULE: &str = "/etc/udev/rules.d/01-beize-smoke-slow-gpu.rules";
+/// The light takes a second to end once told to: the greeter gets the GPU
+/// only after. A drop-in of `beize-splash.service`, `ExecStop=/usr/bin/sleep 1`.
+const SLOW_LIGHT: &str = "io.systemd.credential.binary:systemd.unit-dropin.beize-splash.service=\
+                          W1NlcnZpY2VdCkV4ZWNTdG9wPS91c3IvYmluL3NsZWVwIDEK";
 /// udev loads no module listed so by itself; `modprobe` by name does.
 const NO_GPU_DRIVER: &str = "/etc/modprobe.d/beize-smoke-no-gpu.conf";
 
@@ -41,13 +45,14 @@ const GREETER_COMPOSITOR: &str = "journalctl -b -q -o cat _UID=$(id -u beize-gre
 
 pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> {
     let mut machine = installed.machine.copy_as(paths, "smoke-greeter-start")?;
+    machine.smbios.push(SLOW_LIGHT.to_owned());
     let shell = boot(&machine)?;
     checked(&shell, on_the_gpu)?;
     checked(&shell, light_from_the_initrd_on)?;
     checked(&shell, measured_before_the_unlock)?;
     light_leaves_its_picture(&shell, &machine)?;
     shell.power_off()?;
-    machine.smbios.push(LATE_GPU.to_owned());
+    machine.smbios = vec![LATE_GPU.to_owned()];
     // Looked at while the start goes on: it is over once the greeter shows.
     let shell = Shell::boot_so_far(
         &machine,
@@ -159,8 +164,14 @@ fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
     );
     let (status, order) = shell.attempt(
         "run0 sh -c 'journalctl -b -q -o cat -u beize-login.service -u beize-splash.service \
-         | grep -E \"^beize-login: the greeter (is prepared|shows)|^Stopped Beize.s light\" | sed \"s/^/BEIZE-ORDER /\"'",
+         | grep -E \"^beize-login: the greeter (is prepared|shows)|^Stopped Beize.s light\" | sed \"s/^/BEIZE-ORDER /\"; \
+         systemctl show beize-splash.service -P ExecStop | grep -o \"sleep 1\" | sort -u; \
+         systemctl show beize-greeter.service -p NRestarts'",
     )?;
+    ensure!(
+        order.iter().any(|l| l == "sleep 1") && order.iter().any(|l| l == "NRestarts=0"),
+        "the light should take its time to end, and the greeter wait for it: {order:?}"
+    );
     let order: Vec<&str> = order
         .iter()
         .filter_map(|l| l.strip_prefix("BEIZE-ORDER "))
