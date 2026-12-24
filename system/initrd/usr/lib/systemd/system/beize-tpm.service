@@ -15,6 +15,10 @@ Conflicts=initrd-switch-root.target
 
 [Service]
 Type=oneshot
+# systemd gives a oneshot no limit: a TPM that hangs would hold up the start
+# for good. Longer than it asks about a new TPM (5 min). Cut short, the
+# recovery key still opens the data, and the next start does this again.
+TimeoutStartSec=8min
 RemainAfterExit=yes
 ExecStart=/usr/lib/beize/beize-tpm reseal
 # The passphrase cache of systemd-cryptsetup is in root's user keyring.
