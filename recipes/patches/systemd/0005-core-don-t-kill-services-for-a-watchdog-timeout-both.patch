@@ -1,0 +1,162 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Thu, 24 Dec 2026 07:46:30 +0100
+Subject: [PATCH] core: don't kill services for a watchdog timeout both they
+ and we slept through
+
+While the kernel freezes user space, i.e. while the system goes to sleep,
+wakes up or fails to sleep, CLOCK_MONOTONIC goes on, except for the time
+the system really sleeps. That usually takes a moment, but a device that
+no longer answers can make it take long: 20 s until the kernel gives up
+to freeze its tasks, and over a minute until a dead USB device is given
+up on resume. Once thawed, the watchdog timeout of a service is over
+right away, and the service manager, which was frozen just the same,
+kills a service that had no chance to send its keep-alive. For a
+compositor with WatchdogSec=20 this ends the user's session.
+
+Start the last third of the timeout only once the manager saw the end of
+the first two. However long both were frozen until then, the service has
+that much time left to send its keep-alive. A service that hangs is still
+killed after the configured time, also over a reload and with
+EXTEND_TIMEOUT_USEC=.
+---
+ src/core/service.c | 54 +++++++++++++++++++++++++++++++++++++++++++---
+ src/core/service.h |  2 ++
+ 2 files changed, 53 insertions(+), 3 deletions(-)
+
+diff --git a/src/core/service.c b/src/core/service.c
+index 5c097c1..c569ab1 100644
+--- a/src/core/service.c
++++ b/src/core/service.c
+@@ -328,6 +328,24 @@ static void service_stop_watchdog(Service *s) {
+ 
+         s->watchdog_event_source = sd_event_source_disable_unref(s->watchdog_event_source);
+         s->watchdog_timestamp = DUAL_TIMESTAMP_NULL;
++        s->watchdog_until_usec = 0;
++        s->watchdog_left_usec = 0;
++}
++
++/* While the kernel freezes user space, i.e. while the system goes to sleep, wakes up, or fails to sleep,
++ * CLOCK_MONOTONIC goes on, but neither the service nor we run. If that takes long, the timeout is over the
++ * moment we are thawed, before the service had a chance to send its keep-alive. Hence the last third of the
++ * timeout starts only once we saw the end of the rest: however long we were frozen until then, the service has
++ * that much time left. A service that sends its keep-alives in time, i.e. every half of the timeout, never gets
++ * that far. */
++static void service_split_watchdog(Service *s, usec_t base, usec_t timeout) {
++        usec_t last;
++
++        assert(s);
++
++        last = service_get_watchdog_usec(s) / 3;
++        s->watchdog_left_usec = timeout > last ? last : 0;
++        s->watchdog_until_usec = usec_add(base, timeout - s->watchdog_left_usec);
+ }
+ 
+ static void service_start_watchdog(Service *s) {
+@@ -342,8 +360,12 @@ static void service_start_watchdog(Service *s) {
+                 return;
+         }
+ 
++        /* Already set if the timeout was extended, or if we were reloaded or reexecuted */
++        if (s->watchdog_until_usec == 0)
++                service_split_watchdog(s, s->watchdog_timestamp.monotonic, watchdog_usec);
++
+         if (s->watchdog_event_source) {
+-                r = sd_event_source_set_time(s->watchdog_event_source, usec_add(s->watchdog_timestamp.monotonic, watchdog_usec));
++                r = sd_event_source_set_time(s->watchdog_event_source, s->watchdog_until_usec);
+                 if (r < 0) {
+                         log_unit_warning_errno(UNIT(s), r, "Failed to reset watchdog timer: %m");
+                         return;
+@@ -355,7 +377,7 @@ static void service_start_watchdog(Service *s) {
+                                 UNIT(s)->manager->event,
+                                 &s->watchdog_event_source,
+                                 CLOCK_MONOTONIC,
+-                                usec_add(s->watchdog_timestamp.monotonic, watchdog_usec), 0,
++                                s->watchdog_until_usec, 0,
+                                 service_dispatch_watchdog, s);
+                 if (r < 0) {
+                         log_unit_warning_errno(UNIT(s), r, "Failed to add watchdog timer: %m");
+@@ -455,7 +477,11 @@ static void service_extend_timeout(Service *s, usec_t extend_timeout_usec) {
+         extended = usec_add(now(CLOCK_MONOTONIC), extend_timeout_usec);
+ 
+         service_extend_event_source_timeout(s, s->timer_event_source, extended);
+-        service_extend_event_source_timeout(s, s->watchdog_event_source, extended);
++
++        if (s->watchdog_event_source && extended > usec_add(s->watchdog_until_usec, s->watchdog_left_usec)) {
++                service_split_watchdog(s, usec_sub_unsigned(extended, extend_timeout_usec), extend_timeout_usec);
++                service_start_watchdog(s);
++        }
+ }
+ 
+ static void service_reset_watchdog(Service *s) {
+@@ -468,6 +494,7 @@ static void service_reset_watchdog(Service *s) {
+         }
+ 
+         dual_timestamp_now(&s->watchdog_timestamp);
++        s->watchdog_until_usec = 0;
+         service_start_watchdog(s);
+ }
+ 
+@@ -3987,6 +4014,8 @@ static int service_serialize(Unit *u, FILE *f, FDSet *fds) {
+         (void) serialize_item(f, "status-varlink-error", s->status_varlink_error);
+ 
+         (void) serialize_dual_timestamp(f, "watchdog-timestamp", &s->watchdog_timestamp);
++        (void) serialize_usec(f, "watchdog-until-usec", s->watchdog_until_usec);
++        (void) serialize_usec(f, "watchdog-left-usec", s->watchdog_left_usec);
+ 
+         (void) serialize_usec(f, "watchdog-original-usec", s->watchdog_original_usec);
+         if (s->watchdog_override_enable)
+@@ -4421,6 +4450,10 @@ static int service_deserialize_item(Unit *u, const char *key, const char *value,
+ 
+         } else if (streq(key, "watchdog-timestamp"))
+                 (void) deserialize_dual_timestamp(value, &s->watchdog_timestamp);
++        else if (streq(key, "watchdog-until-usec"))
++                (void) deserialize_usec(value, &s->watchdog_until_usec);
++        else if (streq(key, "watchdog-left-usec"))
++                (void) deserialize_usec(value, &s->watchdog_left_usec);
+         else if (streq(key, "watchdog-original-usec"))
+                 (void) deserialize_usec(value, &s->watchdog_original_usec);
+         else if (streq(key, "watchdog-override-usec")) {
+@@ -5358,11 +5391,26 @@ static int service_dispatch_timer(sd_event_source *source, usec_t usec, void *us
+ static int service_dispatch_watchdog(sd_event_source *source, usec_t usec, void *userdata) {
+         Service *s = ASSERT_PTR(SERVICE(userdata));
+         usec_t watchdog_usec;
++        int r;
+ 
+         assert(source == s->watchdog_event_source);
+ 
+         watchdog_usec = service_get_watchdog_usec(s);
+ 
++        if (s->watchdog_left_usec > 0) {
++                /* See service_split_watchdog(). Not sd_event_source_set_time_relative(), which counts from the
++                 * begin of the event loop iteration: we might have been frozen since. */
++                service_split_watchdog(s, now(CLOCK_MONOTONIC), s->watchdog_left_usec);
++
++                r = sd_event_source_set_time(source, s->watchdog_until_usec);
++                if (r >= 0)
++                        r = sd_event_source_set_enabled(source, SD_EVENT_ONESHOT);
++                if (r >= 0)
++                        return 0;
++
++                log_unit_warning_errno(UNIT(s), r, "Failed to continue watchdog timer, considering the timeout elapsed: %m");
++        }
++
+         if (UNIT(s)->manager->service_watchdogs) {
+                 log_unit_error(UNIT(s), "Watchdog timeout (limit %s)!",
+                                FORMAT_TIMESPAN(watchdog_usec, 1));
+diff --git a/src/core/service.h b/src/core/service.h
+index c6002eb..79053bf 100644
+--- a/src/core/service.h
++++ b/src/core/service.h
+@@ -173,6 +173,8 @@ typedef struct Service {
+         usec_t watchdog_override_usec;   /* the watchdog timeout requested by the service itself through sd_notify() */
+         bool watchdog_override_enable;
+         sd_event_source *watchdog_event_source;
++        usec_t watchdog_until_usec; /* CLOCK_MONOTONIC: when watchdog_event_source elapses */
++        usec_t watchdog_left_usec;  /* the part of the watchdog timeout that starts only then */
+ 
+         ExecContext exec_context;
+         KillContext kill_context;
+-- 
+2.53.0
+
