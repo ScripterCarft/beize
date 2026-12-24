@@ -7,7 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 
 use super::Installed;
 use crate::layout::MIB;
@@ -66,6 +66,25 @@ pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()
         after.iter().any(|l| l == "BEIZE-HANG 60 10 1 1"),
         "on the way down, a kernel that hangs should panic: {after:?}"
     );
+    // systemd takes in all changes of the mount table: past its limit (5 a
+    // second) no unit would mount until that second was over, 1 s of each
+    // start on the owner's PC (system.conf.d/beize-mounts.conf).
+    let lines = shell.capture(
+        "mkdir -p /run/m && printf '[Mount]\\nWhat=tmpfs\\nWhere=/run/m\\nType=tmpfs\\n' \
+         > /run/systemd/system/run-m.mount && systemctl daemon-reload && sleep 1.1; \
+         for i in 1 2 3 4 5 6 7 8 9 10; do mkdir -p /run/m$i; mount -t tmpfs m /run/m$i; done; \
+         t=$(date +%s%N); systemctl start run-m.mount; \
+         echo BEIZE-MOUNTED $((($(date +%s%N) - t) / 1000000))",
+    )?;
+    let took: u32 = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-MOUNTED ")?.trim().parse().ok())
+        .with_context(|| format!("no time of the mount: {lines:?}"))?;
+    ensure!(
+        took < 400,
+        "after ten other mounts a unit's took {took} ms: systemd held it back"
+    );
+    say!("  ok: after ten other mounts a unit mounted within {took} ms");
     // A task waiting for pages to be written to a suspended device waits for
     // good. (Not one waiting for its own read or flush: block I/O is kept
     // out of the hung task detector, `blk_io_schedule`, `blk_wait_io`.)

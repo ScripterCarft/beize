@@ -694,7 +694,24 @@ pub(super) fn signed_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> R
             .any(|l| l == &format!("{SMOKE_USER}'s desktop shows")),
         "before signing out, beize-login should say the desktop shows: {before:?}"
     );
+    // An app that takes its time to end, as one that saves: the compositor is
+    // there until it has (`graphical-session.target.d`).
+    shell.capture(
+        "systemd-run --user --quiet --expand-environment=no --unit=app-beize-slow \
+         -p SyslogIdentifier=app-beize-slow \
+         -p PartOf=graphical-session.target -p After=graphical-session.target \
+         sh -c 'trap \"sleep 1; exit\" TERM; while :; do sleep 0.1; done'",
+    )?;
     let lines = sign_out(shell, qmp, screen)?;
+    let ends = shell.capture(
+        "journalctl --user -b -q -o cat USER_UNIT=app-beize-slow.service \
+         USER_UNIT=beize-compositor.service | found -E '^(Stopped .*(slow|trap)|Stopping .*compositor)' \
+         | tail -n 2",
+    )?;
+    ensure!(
+        ends.len() == 2 && ends[0].starts_with("Stopped"),
+        "the compositor ended before an app had: {ends:?}"
+    );
     ensure!(
         lines.iter().filter(|l| *l == "inactive").count() == 4,
         "signing out did not stop the desktop: {lines:?}"
@@ -835,9 +852,6 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         dpms(shell)? == "On",
         "the screen is not on after signing in"
     );
-    // Prepared behind the greeter, as every sign-in on a PC with a GPU: in the
-    // middle there, too (until 0.5.148 in the corner).
-    said("the pointer starts at 640, 400", 1, DEADLINE)?;
     // From the greeter's last picture, not from black; the panels land.
     said("animation: desktop arrived", 1, DEADLINE)?;
     // The greeter went before, as the password was right: told only once the

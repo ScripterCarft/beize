@@ -18,6 +18,8 @@ install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-sess
 for target in beize-session.target beize-greeter.target; do
   install -D -m 644 "$REPO/os/beize-session/$target" "$PKG/usr/lib/systemd/user/$target"
 done
+install -D -m 644 "$REPO/os/beize-session/graphical-session.target.d/beize.conf" \
+  "$PKG/usr/lib/systemd/user/graphical-session.target.d/beize.conf"
 '''
 
 [sbom]
@@ -29,4 +31,5 @@ image = [
   "usr/bin/beize-session",
   "usr/lib/systemd/user/beize-session.target",
   "usr/lib/systemd/user/beize-greeter.target",
+  "usr/lib/systemd/user/graphical-session.target.d/beize.conf",
 ]
