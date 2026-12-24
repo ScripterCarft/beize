@@ -53,17 +53,17 @@ pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()
 
     let shell = boot(&machine)?;
     let settings = "cd /proc/sys/kernel && echo BEIZE-HANG $(cat hung_task_timeout_secs \
-                    hung_task_panic softlockup_panic)";
+                    hung_task_check_interval_secs hung_task_panic softlockup_panic)";
     let before = shell.capture(settings)?;
     ensure!(
-        before.iter().any(|l| l == "BEIZE-HANG 120 0 0"),
+        before.iter().any(|l| l == "BEIZE-HANG 120 0 0 0"),
         "while the system is used, a task that waits must not panic the kernel: {before:?}"
     );
     let after = shell.capture(&format!(
         "/usr/lib/systemd/system-shutdown/beize-hang-ends reboot; {settings}"
     ))?;
     ensure!(
-        after.iter().any(|l| l == "BEIZE-HANG 60 1 1"),
+        after.iter().any(|l| l == "BEIZE-HANG 60 10 1 1"),
         "on the way down, a kernel that hangs should panic: {after:?}"
     );
     // A task waiting for pages to be written to a suspended device waits for
