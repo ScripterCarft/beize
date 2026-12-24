@@ -87,7 +87,7 @@ pub fn blessed_uki_name(version: &str) -> String {
 /// `VARIANT_ID`, as Fedora's editions (ADR 0025).
 pub fn os_release(version: &str, variant: &Variant) -> String {
     format!(
-        "{}PRETTY_NAME=\"Beize {version} (Entwicklungsversion)\"\n\
+        "{}PRETTY_NAME=\"Beize {version} (development version)\"\n\
          VERSION_ID={version}\nIMAGE_VERSION={version}\n\
          VARIANT=\"{}\"\nVARIANT_ID={}\n",
         initrd_release(),

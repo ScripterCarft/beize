@@ -13,13 +13,18 @@ StandardError=journal
 # asks for.
 StateDirectory=beize-update systemd/sysupdate
 StateDirectoryMode=0700
+# By itself, in the background: whatever else the computer does comes first.
+Slice=background.slice
+IOSchedulingClass=idle
 # No network: beize-update-fetch fetches. systemd-sysupdate runs as its
 # child and writes the free /usr slot (a block device) and the ESP; the
 # capabilities are those of systemd's own systemd-sysupdate.service.
 CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_MKNOD CAP_SETFCAP CAP_SYS_ADMIN CAP_SETPCAP CAP_DAC_OVERRIDE CAP_LINUX_IMMUTABLE
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/boot -/efi
+# The ESP; its status, beside its socket; what the firmware and systemd-boot
+# start next (BootNext, LoaderEntryDefault).
+ReadWritePaths=/boot -/efi /run/beize-update -/sys/firmware/efi/efivars
 ProtectHome=yes
 PrivateTmp=yes
 PrivateNetwork=yes

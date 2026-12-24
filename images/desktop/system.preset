@@ -10,6 +10,10 @@ enable beize-compositor-check.service
 enable beize-login.service
 enable beize-splash-down.service
 
+# Updates by themselves (ADR 0020). Not in the base: its releases have no
+# place of their own.
+enable beize-update-check.timer
+
 # Bluetooth (ADR 0035), as Fedora: bluetoothd is wanted by bluetooth.target,
 # which systemd's udev rule wakes with the first adapter; without one,
 # nothing runs. iwd needs no line: its own udev rule starts it with the

@@ -1,0 +1,14 @@
+[package]
+name = "beize-update-client"
+description = "What programs see of Beize's updater: its status and the calls the person at the computer may make (ADR 0020)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+beize-varlink = { path = "../beize-varlink" }
+
+[lints]
+workspace = true

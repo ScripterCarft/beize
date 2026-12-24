@@ -12,15 +12,30 @@ Treiber im Image (`bz hw-check`, Stand 2026-10-15): alle PCI-Geräte außer WLAN
 (HDA) und der NVIDIA-GPU – sie kommen mit ihren Phasen; SPI-Flash (BIOS) und Shared
 SRAM brauchen keinen.
 
-## Update vom USB-Stick (ADR 0020)
+## Eine Version veröffentlichen (ADR 0020)
 
-Bestätigt 2026-10-12 (0.1 → 0.2). Alle `bz`-Befehle im eigenen WSL-Terminal (1Password);
-`<neu>`/`<alt>` = neue/installierte Version.
+Alle `bz`-Befehle im eigenen WSL-Terminal (1Password); `<neu>`/`<alt>` = neue/installierte Version.
+Beize holt sich eine veröffentlichte Version selbst, wenn schon der Updater vom 24.12. läuft (ab
+0.5.158). Ältere brauchen einmal den Stick (unten).
 
 1. `OS_VERSION` in `tools/bz/src/layout.rs` auf `"<neu>"` (Commit). Für diesen Commit muss
    ein **voller** CI-Lauf grün sein, nachts oder per Hand (GitHub → Actions → CI → „Run
-   workflow“). Dann `./bz build && ./bz release` → `build/out/desktop/release/<neu>/` (6 Dateien, davon die
-   SBOM).
+   workflow“). Dann `./bz build && ./bz release` → `build/out/desktop/release/<neu>/` (9 Dateien, davon die
+   SBOM und drei Blocklisten).
+2. In PowerShell; alle neun Dateien gehören dazu:
+   ```powershell
+   $r = "\\wsl.localhost\Ubuntu-26.04\home\joe\beize\build\out\desktop\release\<neu>"
+   gh release create <neu> -R ScripterCarft/beize --title "Beize <neu>" --notes "" (Get-ChildItem $r).FullName
+   ```
+   Ab dann laden alle Beize-Rechner sie binnen eines Tages. Ein Messbau bekommt zusätzlich `--prerelease`: Den
+   lädt niemand von selbst, nur `run0 beize-update install https://github.com/ScripterCarft/beize/releases/download/<neu>`.
+3. In Beize: Beize-Menü → „About Beize“ → „Check Now“, oder warten. Dann „Update and Restart…“. Es kommt ohne `F8` zu Beize
+   zurück.
+
+### Vom USB-Stick
+
+Bestätigt 2026-10-12 (0.1 → 0.2). Nach Schritt 1 oben:
+
 2. USB-Stick (FAT32 oder exFAT) in Windows **BEIZE** benennen und den Ordner
    `\\wsl.localhost\Ubuntu-26.04\home\joe\beize\build\out\desktop\release\<neu>` als
    `beize-<neu>` daraufkopieren.
@@ -31,7 +46,7 @@ Bestätigt 2026-10-12 (0.1 → 0.2). Alle `bz`-Befehle im eigenen WSL-Terminal (
    run0 beize-update install /run/stick/beize-<neu>
    run0 umount /run/stick
    ```
-   Erwartet: „Beize <neu> is installed. It starts with the next restart.“
+   Erwartet: „Beize <neu> is installed. …“
 4. Neu starten (`F8` → Samsung). Erwartet: **ohne** Recovery-Key, gleiches Passwort, Daten
    unverändert; `(. /usr/lib/os-release; echo $IMAGE_VERSION $VARIANT_ID)` → `<neu> desktop`;
    `run0 ls /boot/EFI/Linux` → `beize_<neu>.efi` (gelungen) und `beize_<alt>.efi`;
@@ -74,7 +89,7 @@ Bluetooth, TPM. Messbau = Zweig `measure/desktop-0.5.<n>`: `main` + `kernel/meas
 
 1. Claude: `ci/measure.sh start 0.5.<n>`, Skript und Messzeilen in `~/beize-mess`, dort `ci/measure.sh finish`.
 2. Du, in WSL, 1Password entsperrt: `cd ~/beize-mess && ./bz release`
-   Erwartet: `build/out/desktop/release/0.5.<n>/` (6 Dateien). Dann Claude sagen: „Release fertig“.
+   Erwartet: `build/out/desktop/release/0.5.<n>/` (9 Dateien). Dann Claude sagen: „Release fertig“.
 3. Claude: `ci/measure.sh stick` kopiert auf den Stick **BEIZE** und vergleicht.
 
 **B. Update installieren (Beize, angemeldet)**
@@ -86,7 +101,7 @@ Bluetooth, TPM. Messbau = Zweig `measure/desktop-0.5.<n>`: `main` + `kernel/meas
    run0 umount /run/stick
    systemctl reboot
    ```
-   Erwartet: „Beize 0.5.<n> is installed. It starts with the next restart.“, dann Neustart
+   Erwartet: „Beize 0.5.<n> is installed. …“, dann Neustart
    (F8 → Samsung) ohne Recovery-Key. **Kein Bild beim Start:** neu starten, Leertaste
    halten, die vorige Version wählen, Claude Bescheid geben.
 

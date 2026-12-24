@@ -20,7 +20,7 @@ use crate::vm::console::Answers;
 use crate::vm::debug::Shell;
 use crate::vm::machine::Machine;
 use crate::vm::run::DEBUG_CONSOLE_CREDENTIALS;
-use crate::vm::serve::Server;
+use crate::vm::serve::{Server, Way};
 use crate::{image, layout, release, secureboot, usr, util};
 
 /// A system user of every variant (polkit's, sysusers.d), removed before an
@@ -30,6 +30,24 @@ const NEW_USER: &str = "polkitd";
 /// What `beize-update` says when it refuses a release, by the reason.
 const UNTRUSTED_UPDATE: &str = "The update is not from Beize or was changed";
 const NO_NEWER_UPDATE: &str = "There is no newer version.";
+/// And when the network went away.
+const UNREACHABLE: &str = "The server cannot be reached";
+
+/// What the updater's journal says of this start's downloads.
+pub(super) const UPDATER_SAID: &str = "journalctl --no-pager -b -q -o cat -u 'beize-update@*'";
+
+/// How much of the release the updater last fetched, and how much it has, in
+/// KiB: "0.6.1: fetched 5120 of 243000 KiB".
+pub(super) fn fetched(lines: &[String]) -> Result<(u64, u64)> {
+    lines
+        .iter()
+        .rev()
+        .find_map(|l| {
+            let (part, all) = l.split_once(": fetched ")?.1.split_once(" of ")?;
+            Some((part.parse().ok()?, all.strip_suffix(" KiB")?.parse().ok()?))
+        })
+        .with_context(|| format!("the updater did not say how much it fetched: {lines:?}"))
+}
 
 /// An update as the owner installs it (ADR 0020): a release of the next
 /// version, fetched over HTTP from the host. Releases that are not what the
@@ -137,6 +155,7 @@ pub(super) fn update(
     let started = Instant::now();
     let (status, lines) = shell.attempt(&format!("beize-update install {}", server.url()))?;
     let install_s = started.elapsed().as_secs_f64();
+    let sent = server.sent();
     ensure!(
         status == 0
             && lines
@@ -145,6 +164,13 @@ pub(super) fn update(
         "beize-update did not install {version} (exit status {status}): {lines:?}"
     );
     drop(server);
+    // Only what the running version lacks came over the network: the next
+    // version differs from it in its name alone, and its hash tree.
+    let (part, all) = fetched(&shell.capture(UPDATER_SAID)?)?;
+    ensure!(
+        part * 10 < all && sent < (part + 1024) * 1024,
+        "the update should have fetched little: {part} of {all} KiB, the server sent {sent} bytes"
+    );
     // systemd-sysupdate warned of nothing and wrote its install database.
     let lines = shell.capture(
         "echo \"warnings=$(journalctl -b -p warning -o cat -t systemd-sysupdate | wc -l) \
@@ -166,7 +192,10 @@ pub(super) fn update(
             .any(|name| name.starts_with(layout::uki_name(&version).trim_end_matches(".efi"))),
         "the update's UKI with boot counter is not on the ESP: {listing:?}"
     );
-    say!("  ok: beize-update installed {version} into slot B ({install_s:.1}s)");
+    say!(
+        "  ok: beize-update installed {version} into slot B ({install_s:.1}s, fetched {part} of \
+         {all} KiB)"
+    );
     let signed_loader = fs::read(paths.image.join("systemd-bootx64.efi"))?;
     for path in BOOT_LOADER_ON_ESP {
         ensure!(
@@ -284,20 +313,36 @@ pub(super) fn update(
     Ok(())
 }
 
-/// Power goes while the update writes its /usr slot: the system starts as
-/// before, and the same update installs and starts then.
+/// The network goes while an update loads: the next try goes on where it
+/// was cut. Then power goes while the update writes its /usr slot: the
+/// system starts as before, and the same update installs and starts then,
+/// from a server that knows no parts of files.
 pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Path) -> Result<()> {
     let machine = installed
         .machine
         .copy_as(paths, "smoke-interrupted-update")?;
     let version = next_version();
-    let server = Server::start(good)?;
+    // Longer than the lists: it cuts the hash tree, always fetched whole.
+    const CUT: u64 = 1024 * 1024;
+    let server = Server::answering(good, Way::CutOnce(CUT))?;
     let shell = Shell::boot(
         &machine,
         &Answers::none(),
         &DEBUG_CONSOLE_CREDENTIALS,
         false,
     )?;
+    let part = "ls /var/cache/beize-update | found -c '[.]part'";
+    let (status, lines) = shell.attempt(&format!("beize-update install {}", server.url()))?;
+    ensure!(
+        status != 0 && lines.iter().any(|l| l.contains(UNREACHABLE)),
+        "an update whose download was cut should say so (exit status {status}): {lines:?}"
+    );
+    let kept = shell.capture(part)?;
+    ensure!(
+        kept.iter()
+            .any(|l| l.trim().parse::<u32>().is_ok_and(|n| n > 0)),
+        "nothing was kept of a download cut short: {kept:?}"
+    );
     let lines = shell.capture(&format!(
         "beize-update install {} >/dev/null 2>&1 & \
          for i in $(seq 1200); do cat /proc/[0-9]*/comm 2>/dev/null \
@@ -310,6 +355,12 @@ pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Pa
         "the update never began writing a slot: {lines:?}"
     );
     shell.stop()?;
+    let resumed = server.resumed();
+    ensure!(
+        resumed.contains(&(file_of(good, ".usr.verity")?, CUT)),
+        "after the cut the update should have gone on at {CUT}: {resumed:?}"
+    );
+    say!("  ok: a download cut short went on where it was cut");
     drop(server);
     // While it writes, sysupdate gives the free slot a type of its own, so
     // nothing takes it for a /usr: the running one and at most the other half.
@@ -342,7 +393,7 @@ pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Pa
          (cleanup, repart, mark): {lines:?}"
     );
     shell.power_off()?;
-    install_update(&machine, good, &version)?;
+    install_update(&machine, good, &version, Way::WholeFiles)?;
     boot_healthy(&machine, 3, &Answers::none())?;
     check_blessed(&machine.disk, &version)?;
     say!("  ok: power lost while writing a slot; the same update installed then and started");
@@ -390,7 +441,25 @@ pub(super) fn broken_update(
         &broken.join(release::LIST),
         &broken.join(release::SIGNATURE),
     )?;
-    install_update(&machine, &broken, &version)?;
+    // And a list of blocks that lies about /usr: the updater then fetches all
+    // of it instead of refusing the release (ADR 0020).
+    let blocks = broken.join(format!(
+        "{}{}",
+        file_of(&broken, ".usr.erofs")?,
+        release::BLOCKS
+    ));
+    // Blocks the running version has, each where another belongs.
+    let mut lies = fs::read(&blocks)?;
+    let sums: Vec<[u8; 8]> = lies[16..].as_chunks().0.iter().rev().copied().collect();
+    lies.truncate(16);
+    lies.extend(sums.as_flattened());
+    fs::write(&blocks, lies)?;
+    let said = install_update(&machine, &broken, &version, Way::Ranges)?;
+    ensure!(
+        said.iter()
+            .any(|l| l.starts_with("all of ") && l.ends_with(".usr.erofs does not match the list")),
+        "the updater should have found the block list out and fetched all of /usr: {said:?}"
+    );
 
     for attempt in 1..=layout::BOOT_TRIES {
         let start = failed_start(&machine)?;
@@ -434,7 +503,8 @@ pub(super) fn broken_update(
         "  ok: then the previous version {} started again; {used_up} has no tries left",
         layout::OS_VERSION
     );
-    // Installed again, it would never start: the update says so.
+    // Installed again, it would never start: the update says so. And the
+    // person hears of it, until they have read it.
     let shell = Shell::boot(
         &machine,
         &Answers::none(),
@@ -447,6 +517,19 @@ pub(super) fn broken_update(
         status != 0 && lines.iter().any(|l| l.contains("no tries left")),
         "installing the version that used up its tries was not refused \
          (exit status {status}): {lines:?}"
+    );
+    let lines = shell.capture(
+        "cat /run/beize-update/status; echo; varlinkctl call /run/beize-update/io.beize.Update \
+         io.beize.Update.Dismiss '{}' > /dev/null; cat /run/beize-update/status; echo",
+    )?;
+    let told: Vec<bool> = lines
+        .iter()
+        .filter(|l| l.starts_with('{'))
+        .map(|l| l.contains(&format!("\"fellBack\":\"{version}\"")))
+        .collect();
+    ensure!(
+        told == [true, false],
+        "that {version} did not start should be told until it is dismissed: {lines:?}"
     );
     drop(server);
     shell.power_off()?;
@@ -533,10 +616,10 @@ pub(super) fn test_release(
 }
 
 /// Installs the release in `dir` as the owner would, from a root shell over
-/// HTTP, and powers off.
-fn install_update(machine: &Machine, dir: &Path, version: &str) -> Result<()> {
+/// HTTP, and powers off; what the updater said to the journal.
+fn install_update(machine: &Machine, dir: &Path, version: &str, way: Way) -> Result<Vec<String>> {
     let shell = Shell::boot(machine, &Answers::none(), &DEBUG_CONSOLE_CREDENTIALS, false)?;
-    let server = Server::start(dir)?;
+    let server = Server::answering(dir, way)?;
     let (status, lines) = shell.attempt(&format!("beize-update install {}", server.url()))?;
     ensure!(
         status == 0
@@ -546,7 +629,20 @@ fn install_update(machine: &Machine, dir: &Path, version: &str) -> Result<()> {
         "beize-update did not install {version} (exit status {status}): {lines:?}"
     );
     drop(server);
-    shell.power_off()
+    let said = shell.capture(UPDATER_SAID)?;
+    shell.power_off()?;
+    Ok(said)
+}
+
+/// The name of the release's file in `dir` that ends so.
+fn file_of(dir: &Path, ends: &str) -> Result<String> {
+    for entry in fs::read_dir(dir)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.ends_with(ends) {
+            return Ok(name);
+        }
+    }
+    anyhow::bail!("{} has no file ending in {ends}", dir.display())
 }
 
 /// The GPT labels of the /usr partitions of `disk`, in partition order:
@@ -690,7 +786,9 @@ fn refused_releases(
     )?;
     fs::remove_file(other_key.join("key"))?;
 
-    // A file changed after signing: one byte of the UKI.
+    // A file changed after signing: one byte of the UKI. Without its block
+    // list: with it the updater would take that block from the running
+    // version, and be right.
     let changed_file = copy("changed-file", true)?;
     let uki = list
         .lines()
@@ -701,6 +799,7 @@ fn refused_releases(
     let mut bytes = fs::read(changed_file.join(&uki))?;
     bytes[4096] ^= 1;
     fs::write(changed_file.join(&uki), bytes)?;
+    fs::remove_file(changed_file.join(format!("{uki}{}", release::BLOCKS)))?;
 
     // Correctly signed, but older than the running version.
     let older = releases.join("older");

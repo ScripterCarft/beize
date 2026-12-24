@@ -26,7 +26,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::ptr;
 
-use crate::efivars;
+use beize_efivars as efivars;
 
 /// MemoryOverwriteRequestControl, the TCG's variable; absent where the
 /// firmware does not clear memory on request.

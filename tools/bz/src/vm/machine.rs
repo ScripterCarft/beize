@@ -42,6 +42,9 @@ pub(super) struct Machine {
     pub(super) tpm: PathBuf,
     /// Extra SMBIOS type 11 OEM strings, as a manipulated firmware could set.
     pub(super) smbios: Vec<String>,
+    /// Where Beize looks for updates by itself (ADR 0020): never at its own
+    /// place, a test asks nobody outside.
+    pub(super) update_source: String,
     /// The hardware clock's time at power-on (QEMU `-rtc base=`); `None`:
     /// the host's time, like a working clock.
     pub(super) rtc: Option<&'static str>,
@@ -82,6 +85,9 @@ pub(super) struct Machine {
     pub(super) drawing: bool,
 }
 
+/// No server is there: as a computer without a network.
+const NO_UPDATES: &str = "http://127.0.0.1:1/";
+
 /// A test VM's memory: a boot to the end of the boot report uses ~310 MiB
 /// (measured 25.10., MemTotal less MemAvailable), so 1 GiB leaves it room.
 /// Each VM holds all of it from the start (`prealloc`); with 2 GiB each,
@@ -99,6 +105,7 @@ impl Machine {
             vars: paths.variant_work.join(format!("{name}-vars.fd")),
             tpm: paths.variant_work.join(format!("{name}-tpm")),
             smbios: Vec::new(),
+            update_source: NO_UPDATES.to_owned(),
             rtc: None,
             logs: boot_logs(paths),
             screens: boot_logs(paths).join(name),
@@ -644,6 +651,15 @@ pub(super) fn qemu(machine: &Machine, tpm: &Swtpm) -> Result<Command> {
         ))
         // One wired port behind QEMU's NAT with DHCP; virtio like the disk.
         .args(["-nic", "user,model=virtio-net-pci"]);
+    // A drop-in as a credential (systemd-debug-generator).
+    let source = format!(
+        "[Service]\nEnvironment=BEIZE_UPDATE_SOURCE={}\n",
+        machine.update_source
+    );
+    cmd.arg("-smbios").arg(format!(
+        "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.beize-update@.service={}",
+        util::base64(source.as_bytes())
+    ));
     for value in &machine.smbios {
         cmd.arg("-smbios").arg(format!("type=11,value={value}"));
     }

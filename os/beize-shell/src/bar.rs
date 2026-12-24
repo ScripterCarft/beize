@@ -18,6 +18,9 @@ pub(super) const MARGIN: f32 = 20.0;
 pub(super) const SYMBOL: u32 = 18;
 pub(super) const SYMBOL_GAP: f32 = 22.0;
 pub(super) const GLOBE: u32 = 20;
+/// The dot of a waiting update: its size, and its middle from the mark's edge.
+const DOT_RADIUS: f32 = 2.5;
+const DOT_BESIDE: f32 = 2.0;
 /// The pill below an open menu's button, round at the ends, flat, no
 /// glass (its colours `tokens::Bar`); below the control center's button
 /// lighter than the bar, as Apple's (its open control-center button: the
@@ -77,6 +80,8 @@ pub(super) struct BarContent<'a> {
     pub(super) time: Option<String>,
     pub(super) network: network::Status,
     pub(super) open: Option<Open>,
+    /// An update waits or failed (ADR 0020): a dot at Beize's mark.
+    pub(super) dot: bool,
     /// While the level shows a moment (`hud`): the device's symbol in the
     /// control center's button, and how far it has come in, 0 to 1.
     pub(super) level: Option<(&'a str, f32)>,
@@ -185,6 +190,12 @@ pub(super) fn menu_bar(
         scene.rounded(beize_button, beize_button.h / 2.0, menu_pill);
     }
     logo(&mut scene, logo_x, symbol_y, symbol, ink);
+    if content.dot {
+        // At the mark's upper right, clear of it, in its ink: it is there to
+        // be found, not to call (the danger and accent colours would).
+        let centre = [logo_x + symbol + DOT_BESIDE, symbol_y + DOT_RADIUS];
+        scene.circle(centre, DOT_RADIUS, ink);
+    }
     let bar_anchor = |r: Rect| Rect {
         x: r.x,
         y: 0.0,

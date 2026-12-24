@@ -7,13 +7,13 @@
 # Each variant states its own /usr; programs only in the layer that brings
 # them (ADR 0025).
 
-usr = 151616
+usr = 162668
 
 [programs]
 "usr/lib/beize/beize-tpm" = 555
 "usr/lib/beize/beize-setup" = 539
 "usr/lib/beize/beize-accountsd" = 400
-"usr/lib/beize/beize-updated" = 457
-"usr/lib/beize/beize-update-fetch" = 412
+"usr/lib/beize/beize-updated" = 621
+"usr/lib/beize/beize-update-fetch" = 432
 "usr/bin/beize-account" = 416
-"usr/bin/beize-update" = 355
+"usr/bin/beize-update" = 400

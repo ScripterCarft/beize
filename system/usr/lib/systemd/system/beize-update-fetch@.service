@@ -9,8 +9,13 @@ StandardOutput=journal
 StandardError=journal
 # A user without privileges, with the network and its cache only
 # (/var/cache/beize-update); it reads sources, writes nothing else.
+# Nothing waits for it longer than a day; what came by then stays.
+RuntimeMaxSec=1d
 DynamicUser=yes
 CacheDirectory=beize-update
+# Behind whatever else the computer does, as beize-update@.service.
+Slice=background.slice
+IOSchedulingClass=idle
 CapabilityBoundingSet=
 PrivateDevices=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

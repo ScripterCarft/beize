@@ -29,7 +29,6 @@
 //! Everything it prints goes to the console; the recovery key never does.
 
 mod efi;
-mod efivars;
 mod emergency;
 mod eventlog;
 mod keymap;

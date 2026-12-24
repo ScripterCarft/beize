@@ -16,6 +16,9 @@ user@beize-greeter.service user-runtime-dir@beize-greeter.service
 systemd-pcrlogin@beize-greeter.service
 !getty@tty1.service
 
+# Updates by themselves (ADR 0020).
+beize-update-check.timer
+
 # The device service's socket (ADR 0035 §6.3); its processes come with the
 # shell, after the login.
 beize-devices.socket

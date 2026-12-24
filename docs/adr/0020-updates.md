@@ -45,23 +45,31 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
   (ADR 0015), im 1Password-Tresor des Besitzers; nur `bz release` (Besitzer) signiert. Eine
   Schlüsselart, eine Bibliothek: kein GnuPG im Image, keine OpenPGP-Pakete von Servern in
   einem Prozess mit Rechten.
-- **Blocklisten** (Vorbild KDE Linux: Blockindex neben dem Image, HTTP-Range). Neben `/usr` und dem
-  UKI liegt je eine Datei `<name>.blocks`: die Größe und je 4-KiB-Block die ersten 8 Byte seiner
+- **Blocklisten** (Vorbild KDE Linux: Blockindex neben dem Image, HTTP-Range). Neben jeder der drei
+  Dateien liegt eine `<name>.blocks`: die Größe und je 4-KiB-Block die ersten 8 Byte seiner
   SHA-256-Summe. `beize-updated` sucht jeden Block im laufenden `/usr` (`/dev/mapper/usr`, von verity
   geprüft) und im laufenden UKI und lässt nur holen, was fehlt.
   - Die Blockliste ist **nicht signiert und muss es nicht sein**: Eine falsche ergibt eine falsche
     Datei, und die scheitert an der signierten Summe. Sie steht deshalb auch nicht in `SHA256SUMS`;
     ältere Beize-Versionen, die dort genau drei Dateien verlangen, können sich weiter aktualisieren.
-  - Fehlt sie, oder kann der Server keine Ranges, kommt die ganze Datei.
+  - Fehlt sie, oder kann der Server keine Ranges, kommt die ganze Datei. Der verity-Baum kommt immer
+    ganz (1,8 MB): Jede Änderung ändert auch die Hashes darüber.
+  - `/usr` wird ohne `fragments` gepackt: 12 MB größer, aber zwischen denselben zwei Ständen sind 17,6
+    statt 26,3 MB zu holen, weil die Dateienden nicht in einem gemeinsamen Block wandern. Der Start blieb
+    gleich (3,9 s in der VM, 24.12.).
   - Ein abgebrochener Download geht dort weiter, wo er aufhörte.
 - **Quelle:** GitHub Releases des Repos (`releases/latest/download`), kein eigener Server. Signieren
   und Veröffentlichen bleibt beim Besitzer (`bz release`). Ohne Release (404) gibt es kein Update,
   keinen Fehler. `run0 beize-update install <Quelle>` nimmt weiter ein Verzeichnis oder eine URL,
   z. B. einen Stick oder eine Vorabversion; die Signatur macht den Weg unerheblich.
 - **Von selbst:** `beize-update-check.timer` fragt zwei Minuten nach dem Start und danach stündlich;
-  gefragt wird im Netz nur, wenn die letzte gelungene Prüfung einen Tag her ist. Gibt es eine neuere
-  Version, wird sie geholt und in den freien Slot geschrieben, mit der niedrigsten Priorität
-  (`CPUWeight=idle`). Neu gestartet wird nie. GitHub erfährt dabei, was jeder Webserver erfährt
+  gefragt wird im Netz nur, wenn die letzte gelungene Prüfung einen Tag her ist, und ebenso der letzte
+  Versuch, der an der Version selbst scheiterte: Sonst käme eine kaputte Version stündlich neu. Gibt es
+  eine neuere Version, wird sie geholt und in den freien Slot geschrieben. Updater und Abholer laufen in
+  `background.slice` mit `CPUWeight=idle`: Rechenzeit bekommen sie nur, wenn sonst niemand welche will.
+  (Das Gewicht am Dienst selbst hülfe nicht: Instanzen einer Vorlage haben je eine eigene Slice, und nur
+  innerhalb dieser zählt es.) Für die Platte gilt die Klasse „idle“, die auf NVMe ohne I/O-Planer nichts
+  bewirkt. Neu gestartet wird nie. GitHub erfährt dabei, was jeder Webserver erfährt
   (Adresse, Zeit, „beize-update“), sonst nichts. Wer das nicht will, schaltet den Timer ab.
 - **Welche Version zählt:** neuer als die laufende *und* als eine schon wartende. Eine, die ihre
   Versuche verbraucht hat, wird nicht noch einmal geholt, ebenso keine bis einschließlich der, von
@@ -69,9 +77,15 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
 - **Zustand** in `/run/beize-update/status` (JSON, für alle lesbar, atomar ersetzt): Zustand, Version,
   Fortschritt, letzte Prüfung, Grund. Oberfläche, Gruß- und Sperrbildschirm lesen ihn; niemand läuft
   dafür dauernd.
-- **Fehler:** Kein Netz oder kein Server ist keiner. Alles andere steht in „About Beize“ und wird mit
-  der nächsten Prüfung wieder versucht; der Punkt in der Leiste zeigt es erst nach drei Tagen ohne
-  Erfolg.
+  Geschrieben wird er mit jeder Anfrage; die erste nach dem Start (`Refresh`) stellt die Shell bei der
+  Anmeldung, damit ein Fehlschlag gleich dasteht und nicht erst mit dem Timer.
+- **Fehler:** Kein Netz ist keiner; nach einer Woche ohne Antwort sagt „About Beize“ es, ohne Punkt. Ein
+  Server, der falsch antwortet (HTTP-Fehler, Zertifikat), und alles andere steht in „About Beize“ in
+  einem Satz für jeden, die Einzelheiten nennt `beize-update`. Der Punkt in der Leiste zeigt es erst nach
+  drei Tagen ohne Erfolg.
+- **Wird eine wartende Version durch eine neuere ersetzt,** wartet währenddessen keine: Der Zustand heißt
+  dann „installing“, das Menü sagt „Restart…“. Startet jemand in diesen Sekunden neu, läuft wieder die
+  bisherige Version, und die nächste Prüfung holt es nach.
 - **Zurück zur vorigen Version:** `run0 beize-update rollback` macht sie in systemd-boot zur Vorgabe.
   Das gilt, bis eine neuere Version als die verlassene erscheint.
 
@@ -82,19 +96,20 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
 | `Check`: feste Quelle prüfen und installieren | root; wer am Rechner sitzt (polkit `io.beize.update.check`) | nein: nur signierte, neuere Versionen |
 | `Restart`: `BootNext` auf den laufenden Boot-Eintrag | root; wer am Rechner sitzt, auch am Grußbildschirm (`io.beize.update.restart`) | nein: gilt für einen Start |
 | `Dismiss`: Hinweis „startete nicht“ gelesen | wie `Check` | nein |
-| Zustand lesen | alle | nein |
+| `Refresh`: Zustand neu schreiben, `status` lesen | alle | nein: sagt nur, was jeder lesen darf |
 
-Über SSH ist nur root erlaubt. Neu starten tut nicht der Updater, sondern logind nach seinen Regeln.
+Über SSH ist nur root erlaubt; wer zugleich am Rechner angemeldet ist, kann auch von dort prüfen lassen. Neu starten tut nicht der Updater, sondern logind nach seinen Regeln.
 - **BootNext nur auf Wunsch:** Wartet eine Version, heißt der Menüeintrag „Update and Restart…“. Nur
   er setzt EFI `BootNext`, damit der Rechner ohne F8 zu Beize zurückkommt. Normales Neustarten und
-  Ausschalten setzen es nicht; die neue Version startet dann beim nächsten Start von Beize.
+  Ausschalten setzen es nicht; die neue Version startet dann beim nächsten Start von Beize. Lehnt logind
+  den Neustart danach ab, bleibt `BootNext` für einen Start stehen.
 - **Was wo steht:**
 
 | Ort | Was |
 |---|---|
 | Menüleiste | ein ruhiger Punkt am Beize-Zeichen: eine Version wartet, eine startete nicht, oder drei Tage Fehler. Nicht beim Laden |
-| Beize-Menü | „Update and Restart…“ statt „Restart…“, solange eine Version wartet |
-| About Beize | Version, letzte Prüfung, Fortschritt, „Check Now“, der Grund eines Fehlers |
+| Beize-Menü | „Update and Restart…“ statt „Restart…“, solange eine Version wartet. Steht der Punkt für einen Fehler: „Update failed“ rechts neben „About Beize“, damit man ihn findet |
+| About Beize | Version, letzte Prüfung, Fortschritt, „Check Now“ (wartet eine Version: „Restart…“), der Grund eines Fehlers in einem Satz. Der Knopf nimmt nach einem Wechsel seiner Aufgabe die Dauer eines Doppelklicks lang nichts an, ebenso die Frage danach: Ein zweiter Klick startet nicht neu. Wer den Hinweis „startete nicht“ gelesen und geschlossen hat, sieht ihn nicht wieder |
 | Gruß- und Sperrbildschirm | derselbe Wortlaut beim Neustart, kein Punkt |
 | Kontrollzentrum, Dock, Fenster | nichts |
 
@@ -179,7 +194,7 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
 - **Release:** `bz release` (Besitzer, mit 1Password) signiert Bootloader und UKI mit den
   Produktionsschlüsseln, baut daraus `/usr`, schreibt `build/out/<variante>/release/<ver>/`
   mit `beize-<variante>_<ver>_<uuid>.usr.erofs`, `….usr.verity`, `beize-<variante>_<ver>.efi`,
-  `SHA256SUMS` und `SHA256SUMS.sig` (ein Strom je Variante, ADR 0025). Die Version steht in
+  zu jeder die Blockliste, `SHA256SUMS` und `SHA256SUMS.sig` (ein Strom je Variante, ADR 0025). Die Version steht in
   `layout.rs` und steigt mit jedem Release.
 
 ## Konsequenzen
@@ -199,6 +214,15 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
 - Image und `bz install` schreiben einen 4-GiB-Slot (das Image bleibt sparse).
 
 ## Abnahme
+
+Smoke-Test `update-by-itself`: Ein Ort ohne Release ist kein Fehler; nur wer am Rechner sitzt, darf
+prüfen, nur root eine Quelle wählen oder zurückgehen; „Check Now“ in About Beize installiert, der Punkt
+steht am Zeichen, „Update and Restart…“ startet die neue Version, obwohl die Firmware einen anderen
+Eintrag zuerst hat; nach `rollback` bringt keine Prüfung sie zurück; einen Tag später installiert die
+Prüfung des Timers, und der Grußbildschirm startet neu hinein. `interrupted-update`: Ein
+abgebrochener Download geht weiter, ein Server ohne Ranges genügt. `broken-update`: Eine falsche
+Blockliste kostet nur den ganzen Download. Gegenproben zu Punkt, BootNext, Teilabruf, Fortsetzen, Rechten, falscher
+Blockliste, Rückweg, Vorrang und Startvorgabe.
 
 Smoke-Test (Szenarien „Update“, „kaputtes Update“, „dm-verity“): Update A → B aus einem
 Test-Release mit Test-Schlüsseln, Start ohne Recovery-Key, Zähler entfernt; ein Start mit

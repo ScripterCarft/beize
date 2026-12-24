@@ -5,7 +5,10 @@
 //! Return that chose a menu's command, still held, does not answer. The
 //! arrows and Tab pick a button, which shows an outline from then on: Return
 //! and Space then answer with it. The first press leaves the action, so a
-//! key held by accident cannot end in it.
+//! key held by accident cannot end in it. Where a dialog comes in the place
+//! of another, or its action becomes another, the second click of a double
+//! click must not answer what nobody has read: for that long the action waits
+//! (Chromium's dialogs do the same, `InputEventActivationProtector`).
 //!
 //! A dialog that asks for a password (ADR 0031) has a symbol above its title
 //! – an image with the app's icon as a badge, macOS 26's – and a field
@@ -24,7 +27,9 @@
 //! danger for an error.
 
 use std::cell::Cell;
+use std::time::Instant;
 
+use beize_draw::titlebar::DOUBLE_CLICK;
 use beize_draw::tokens::{self, ON_ACCENT};
 use beize_draw::{AppIcon, Color, Family, IconFiles, Rect, Scene, Style, Text};
 use zeroize::Zeroizing;
@@ -117,9 +122,13 @@ pub struct Dialog {
     /// It offers a choice: Cancel beside the action. An alert that only tells
     /// has its one button (`Dialog::info`).
     cancel: bool,
+    /// What Cancel is called.
+    cancel_label: String,
     /// It waits for its answer to be checked: the field takes nothing, the
     /// action does nothing.
     busy: bool,
+    /// Until then the action takes no answer (`after_another`).
+    unread_until: Option<Instant>,
     /// The window has the keyboard: the field shows its outline and caret.
     focused: bool,
     caps_lock: bool,
@@ -148,7 +157,9 @@ impl Dialog {
             note_stale: false,
             action: action.into(),
             cancel: true,
+            cancel_label: "Cancel".to_owned(),
             busy: false,
+            unread_until: None,
             focused: true,
             caps_lock: false,
             pointer: None,
@@ -187,6 +198,40 @@ impl Dialog {
     pub fn with_line(mut self, line: impl Into<String>) -> Dialog {
         self.lines.push(line.into());
         self
+    }
+
+    /// With `label` on the button beside the action: "Close" where nothing
+    /// is cancelled.
+    pub fn with_cancel(mut self, label: impl Into<String>) -> Dialog {
+        self.cancel_label = label.into();
+        self
+    }
+
+    /// Other lines, for what goes on while it is open; its height may change.
+    pub fn set_lines(&mut self, lines: Vec<String>) {
+        self.lines = lines;
+    }
+
+    /// Another action on its button; if it is another, a second click meant
+    /// for the one before does not answer.
+    pub fn set_action(&mut self, action: impl Into<String>) {
+        let action = action.into();
+        if action != self.action {
+            self.action = action;
+            self.held = None;
+            self.unread_until = Some(Instant::now() + DOUBLE_CLICK);
+        }
+    }
+
+    /// It comes where another's button was just pressed.
+    pub fn after_another(mut self) -> Dialog {
+        self.unread_until = Some(Instant::now() + DOUBLE_CLICK);
+        self
+    }
+
+    fn unread(&self) -> bool {
+        self.unread_until
+            .is_some_and(|until| Instant::now() < until)
     }
 
     /// With `field` below its lines.
@@ -431,7 +476,7 @@ impl Dialog {
     fn answer(&self, choice: Choice) -> Outcome {
         match choice {
             Choice::Cancel => Outcome::Cancelled,
-            Choice::Confirm if self.busy => Outcome::None,
+            Choice::Confirm if self.busy || self.unread() => Outcome::None,
             Choice::Confirm => Outcome::Confirmed,
         }
     }
@@ -500,7 +545,9 @@ impl Dialog {
                 button: Button::Left,
                 pressed: true,
             }) => {
-                self.held = self.choice_at(size);
+                self.held = self
+                    .choice_at(size)
+                    .filter(|&c| c == Choice::Cancel || !self.unread());
                 if self.held.is_some() {
                     return Outcome::Changed;
                 }
@@ -616,7 +663,7 @@ impl Dialog {
             button(
                 cancel,
                 shown(palette.fill, Choice::Cancel),
-                "Cancel",
+                &self.cancel_label,
                 ink,
                 text,
             );
@@ -705,6 +752,28 @@ mod tests {
         at(&mut dialog, middle(confirm));
         press(&mut dialog, true);
         assert_eq!(press(&mut dialog, false), Outcome::Confirmed);
+    }
+
+    #[test]
+    fn a_second_click_does_not_answer_what_nobody_read() {
+        let mut dialog = Dialog::new("t", "l", "a").after_another();
+        let (cancel, confirm) = dialog.buttons(size());
+        at(&mut dialog, middle(confirm));
+        assert_eq!(press(&mut dialog, true), Outcome::None);
+        // Released later, it is still that click.
+        dialog.unread_until = Some(Instant::now());
+        assert_eq!(press(&mut dialog, false), Outcome::None);
+        press(&mut dialog, true);
+        assert_eq!(press(&mut dialog, false), Outcome::Confirmed);
+        // The same action stays, another one waits; Cancel never does.
+        dialog.set_action("a");
+        assert_eq!(key(&mut dialog, Keysym::Return), Outcome::Confirmed);
+        dialog.set_action("b");
+        assert_eq!(key(&mut dialog, Keysym::Return), Outcome::None);
+        assert_eq!(key(&mut dialog, Keysym::Escape), Outcome::Cancelled);
+        at(&mut dialog, middle(cancel.unwrap()));
+        press(&mut dialog, true);
+        assert_eq!(press(&mut dialog, false), Outcome::Cancelled);
     }
 
     #[test]

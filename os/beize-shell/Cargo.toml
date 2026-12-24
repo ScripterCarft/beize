@@ -20,10 +20,13 @@ beize-devices = { path = "../beize-devices" }
 beize-wireless = { path = "../beize-wireless" }
 # The screen's brightness, from the brightness service (ADR 0035 §5).
 beize-brightness = { path = "../beize-brightness" }
+# What the updater does, and the check asked for by hand (ADR 0020).
+beize-update-client = { path = "../beize-update-client" }
 # The local time: glibc's localtime_r with the zone in /etc/localtime.
 libc = "0.2"
-# The monotonic clock for PipeWire's timers (`sound::mainloop`).
-rustix = { version = "1.1", default-features = false, features = ["std", "time"] }
+# The monotonic clock for PipeWire's timers (`sound::mainloop`); inotify on
+# the updater's status (`updates`).
+rustix = { version = "1.1", default-features = false, features = ["std", "time", "fs"] }
 tracing = "0.1"
 # The password and a paste into its field overwritten when they go
 # (ADR 0031), as Beize UI's field.

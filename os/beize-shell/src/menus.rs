@@ -9,12 +9,25 @@ use std::sync::Arc;
 
 use super::*;
 
-/// The Beize menu, as macOS' Apple menu has these: the computer's state,
-/// then the user's session. Log Out names the user, as macOS does.
-pub(super) fn beize_menu_entries() -> Vec<Entry> {
+/// The Beize menu, as macOS' Apple menu has these: Beize itself, the
+/// computer's state, then the user's session. Log Out names the user, as
+/// macOS does. A version that waits changes Restart's words; what else the
+/// bar's dot stands for is said beside About Beize, where one reads more
+/// (macOS has its "1 update" there).
+pub(super) fn beize_menu_entries(updates: &Status) -> Vec<Entry> {
+    let mut about = Entry::item("About Beize");
+    if updates.ready.is_none() && updates.wants_attention() {
+        about = about.shortcut("Update failed");
+    }
+    let restart = match updates.ready {
+        Some(_) => "Update and Restart…",
+        None => "Restart…",
+    };
     vec![
+        about,
+        Entry::Separator,
         Entry::item("Sleep"),
-        Entry::item("Restart…"),
+        Entry::item(restart),
         Entry::item("Shut Down…"),
         Entry::Separator,
         Entry::item("Lock Screen"),
@@ -25,22 +38,30 @@ pub(super) fn beize_menu_entries() -> Vec<Entry> {
 /// The command of the Beize menu's entry `i` (`beize_menu_entries`).
 pub(super) fn command_at(i: usize) -> Option<Command> {
     match i {
-        0 => Some(Command::Power(Power::Sleep)),
-        1 => Some(Command::Power(Power::Restart)),
-        2 => Some(Command::Power(Power::ShutDown)),
-        4 => Some(Command::Lock),
-        5 => Some(Command::LogOut),
+        0 => Some(Command::About),
+        2 => Some(Command::Power(Power::Sleep)),
+        3 => Some(Command::Power(Power::Restart)),
+        4 => Some(Command::Power(Power::ShutDown)),
+        6 => Some(Command::Lock),
+        7 => Some(Command::LogOut),
         _ => None,
     }
 }
 
-/// What asks before `command` happens.
-pub(super) fn confirmation(command: Command) -> Dialog {
+/// What asks before `command` happens; a restart into the version `ready`
+/// names it.
+pub(super) fn confirmation(command: Command, ready: Option<&str>) -> Dialog {
+    let update = ready.map(|version| format!("Update to Beize {version} and restart?"));
     let (title, action) = match command {
+        Command::Power(Power::Restart) if update.is_some() => {
+            (update.as_deref().unwrap_or_default(), "Restart")
+        }
         Command::Power(Power::Restart) => ("Restart this computer?", "Restart"),
         Command::Power(_) => ("Shut down this computer?", "Shut Down"),
         Command::Lock => ("Lock the screen?", "Lock"),
         Command::LogOut => ("Log out?", "Log Out"),
+        // Asks nothing (`updates::dialog`).
+        Command::About => ("About Beize", "OK"),
     };
     Dialog::new(title, "Unsaved work may be lost.", action)
 }
@@ -280,6 +301,7 @@ pub(super) fn refusal(command: Command) -> Dialog {
         Command::Power(Power::ShutDown) => "shut down",
         Command::Lock => "lock the screen",
         Command::LogOut => "log you out",
+        Command::About => "say more",
     };
     Dialog::info(
         format!("Beize can't {what} right now."),
@@ -288,7 +310,9 @@ pub(super) fn refusal(command: Command) -> Dialog {
 }
 
 /// Does what the Beize menu chose; what could not be done goes to `refused`.
-pub(super) fn choose(command: Option<Command>, refused: &Refused) {
+/// With `update` a restart comes back to Beize, whichever system the firmware
+/// would start by itself (ADR 0020).
+pub(super) fn choose(command: Option<Command>, update: bool, refused: &Refused) {
     let Some(command) = command else {
         return;
     };
@@ -296,14 +320,23 @@ pub(super) fn choose(command: Option<Command>, refused: &Refused) {
     let says = refused.says.clone();
     on_the_side(move || {
         let done = match command {
-            Command::Power(power) => login::power(power),
+            Command::Power(power) => {
+                if update
+                    && power == Power::Restart
+                    && let Err(e) = beize_update_client::come_back()
+                {
+                    warn!("Beize may not be what starts next: {e}");
+                }
+                login::power(power)
+            }
             // The compositor's (`App::lock`).
             Command::Lock => Ok(()),
             Command::LogOut => login::log_out(),
+            Command::About => Ok(()),
         };
         if let Err(e) = done {
             warn!("{command:?}: {e}");
-            let place = (0..beize_menu_entries().len()).find(|&i| command_at(i) == Some(command));
+            let place = (0..u8::MAX.into()).find(|&i| command_at(i) == Some(command));
             let told = place.and_then(|i| u8::try_from(i).ok());
             if let Some(Err(e)) = told.map(|i| (&*says).write_all(&[i])) {
                 warn!("telling that it failed: {e}");

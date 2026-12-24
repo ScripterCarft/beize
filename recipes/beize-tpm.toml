@@ -7,7 +7,7 @@ version = "0.1.0"
 stage = "target"
 # libgcc_s for Rust's unwinding; libcryptsetup checks the recovery key.
 deps = ["gcc", "glibc", "gcc-runtime", "cryptsetup"]
-repo = ["os/beize-tpm", "Cargo.toml", "Cargo.lock"]
+repo = ["os/beize-tpm", "os/beize-efivars", "Cargo.toml", "Cargo.lock"]
 
 [build]
 script = '''

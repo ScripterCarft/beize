@@ -1,0 +1,17 @@
+[Unit]
+Description=Look for a newer Beize
+Documentation=file:/usr/bin/beize-update
+# Beize's place for releases is asked once a day; this comes about every
+# hour, so that a computer that is on for a while each evening is not a day
+# behind, and one without a network tries again soon (ADR 0020). The start
+# has the first two minutes for itself.
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1h
+# Not every computer in the same minute.
+RandomizedDelaySec=5min
+FixedRandomDelay=yes
+
+[Install]
+WantedBy=graphical.target

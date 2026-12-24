@@ -7,7 +7,7 @@ stage = "target"
 # libgcc_s for Rust's unwinding; libsystemd (sd-json) reads the requests;
 # libcrypto checks the update key's signature; libcurl fetches.
 deps = ["gcc", "glibc", "gcc-runtime", "systemd", "openssl", "curl"]
-repo = ["os/beize-update", "os/beize-varlink", "Cargo.toml", "Cargo.lock"]
+repo = ["os/beize-update", "os/beize-update-client", "os/beize-efivars", "os/beize-systemd", "os/beize-varlink", "Cargo.toml", "Cargo.lock"]
 
 [build]
 script = '''
@@ -18,6 +18,8 @@ release="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release"
 install -D -m 755 "$release/beize-update" "$PKG/usr/bin/beize-update"
 install -D -m 755 "$release/beize-updated" "$PKG/usr/lib/beize/beize-updated"
 install -D -m 755 "$release/beize-update-fetch" "$PKG/usr/lib/beize/beize-update-fetch"
+install -D -m 644 "$REPO/os/beize-update/io.beize.update.policy" \
+  "$PKG/usr/share/polkit-1/actions/io.beize.update.policy"
 '''
 
 [sbom]
@@ -28,4 +30,5 @@ license = "MPL-2.0"
 image = [
   "usr/bin/beize-update",
   "usr/lib/beize/**",
+  "usr/share/polkit-1/actions/io.beize.update.policy",
 ]

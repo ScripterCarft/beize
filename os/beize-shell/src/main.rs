@@ -41,6 +41,7 @@ mod menus;
 mod shell;
 mod sound;
 mod switcher;
+mod updates;
 mod wifi;
 
 use std::collections::HashMap;
@@ -57,6 +58,7 @@ use beize_ui::{
     Align, App, Appearance, Color, Density, DesktopPlace, Edge, Family, Glass, Input, Overlay,
     Panel, Popup, Rect, Scene, Style, Text, Watch, WindowId, measures, tokens,
 };
+use beize_update_client::Status;
 use tracing::{info, warn};
 
 use bar::*;
@@ -93,6 +95,8 @@ impl Open {
 /// The Beize menu's commands, in its entries' order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Command {
+    /// About Beize: the version and its updates (ADR 0020).
+    About,
     Power(Power),
     Lock,
     LogOut,

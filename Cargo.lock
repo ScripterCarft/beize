@@ -216,6 +216,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "beize-efivars"
+version = "0.1.0"
+
+[[package]]
 name = "beize-login"
 version = "0.1.0"
 dependencies = [
@@ -233,6 +237,7 @@ dependencies = [
  "beize-login",
  "beize-systemd",
  "beize-ui",
+ "beize-update-client",
  "beize-varlink",
  "libc",
  "tracing",
@@ -283,6 +288,7 @@ dependencies = [
  "beize-devices",
  "beize-systemd",
  "beize-ui",
+ "beize-update-client",
  "beize-varlink",
  "beize-wireless",
  "libc",
@@ -336,6 +342,7 @@ dependencies = [
 name = "beize-tpm"
 version = "0.1.0"
 dependencies = [
+ "beize-efivars",
  "sha2 0.11.3",
 ]
 
@@ -361,8 +368,18 @@ dependencies = [
 name = "beize-update"
 version = "0.1.0"
 dependencies = [
+ "beize-efivars",
+ "beize-systemd",
+ "beize-update-client",
  "beize-varlink",
  "sha2 0.11.3",
+]
+
+[[package]]
+name = "beize-update-client"
+version = "0.1.0"
+dependencies = [
+ "beize-varlink",
 ]
 
 [[package]]

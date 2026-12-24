@@ -1,5 +1,5 @@
-//! Writing EFI variables through efivarfs, for the console keymap
-//! (`keymap`) and the request to clear memory (`memory`).
+//! Writing EFI variables through efivarfs: beize-tpm's console keymap and
+//! request to clear memory, the updater's next start (ADR 0020).
 
 use std::ffi::c_int;
 use std::fs::{File, OpenOptions};

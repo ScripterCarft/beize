@@ -17,7 +17,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use crate::efivars;
+use beize_efivars as efivars;
 
 /// BeizeKeymap under Beize's own vendor GUID.
 const VARIABLE: &str = "/sys/firmware/efi/efivars/BeizeKeymap-e6e221d0-db73-4fa8-99da-ba41e1b78888";

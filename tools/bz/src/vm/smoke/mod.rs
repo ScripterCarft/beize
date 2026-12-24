@@ -79,6 +79,7 @@ enum Scenario {
     WithoutAdditions,
     Update,
     BrokenUpdate,
+    UpdateByItself,
     Desktop,
     DesktopSession,
     DesktopLock,
@@ -104,12 +105,13 @@ use Scenario::*;
 /// the CI and a first run; later runs go by the last one's times
 /// ([`longest_first`]). Those that start from a copy of the installation only
 /// if it passed, and only those that [`Scenario::applies`] to the variant.
-const AFTER_INSTALL: [Scenario; 30] = [
+const AFTER_INSTALL: [Scenario; 31] = [
     DesktopSession,
     Desktop,
     DesktopMenus,
     DesktopLock,
     Animations,
+    UpdateByItself,
     Update,
     BrokenUpdate,
     GreeterBroken,
@@ -188,6 +190,9 @@ impl Scenario {
             BrokenUpdate => {
                 "An update that does not start falls back to the previous version after its last try"
             }
+            UpdateByItself => {
+                "Beize finds the next version by itself, and Update and Restart… starts it"
+            }
             Desktop => {
                 "The desktop's windows move, snap, switch and draw as they should, and it rests when nothing happens"
             }
@@ -246,6 +251,7 @@ impl Scenario {
         matches!(
             self,
             Desktop
+                | UpdateByItself
                 | DesktopSession
                 | DesktopLock
                 | DesktopCrash
@@ -318,6 +324,9 @@ impl Scenario {
                 smoke.installed()?,
                 smoke.next_release()?,
             ),
+            UpdateByItself => {
+                desktop::update_by_itself(paths, smoke.installed()?, smoke.next_release()?)
+            }
             Desktop => desktop::desktop(paths, smoke.installed()?, smoke.part),
             DesktopSession => desktop::desktop_session(paths, smoke.installed()?),
             DesktopLock => desktop::desktop_lock(paths, smoke.installed()?),

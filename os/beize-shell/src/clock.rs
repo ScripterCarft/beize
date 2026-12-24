@@ -20,6 +20,11 @@ unsafe extern "C" {
 /// The local date and time now; None if the C library cannot say.
 pub fn now() -> Option<String> {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    at(seconds, FORMAT)
+}
+
+/// The local time `seconds` after 1970, as strftime's `format`.
+pub fn at(seconds: u64, format: &CStr) -> Option<String> {
     let t = libc::time_t::try_from(seconds).ok()?;
     // SAFETY: tm is plain data that localtime_r fills; tzset only reads
     // the environment and /etc/localtime (again, if timedated changed it).
@@ -31,15 +36,14 @@ pub fn now() -> Option<String> {
         }
         tm
     };
-    format(&tm)
+    formatted(&tm, format)
 }
 
-/// `tm` in `FORMAT`.
-fn format(tm: &libc::tm) -> Option<String> {
+fn formatted(tm: &libc::tm, format: &CStr) -> Option<String> {
     let mut text = [0u8; 64];
     // SAFETY: strftime writes at most text's length, its end included, and
     // reads only tm and the format.
-    let n = unsafe { libc::strftime(text.as_mut_ptr().cast(), text.len(), FORMAT.as_ptr(), tm) };
+    let n = unsafe { libc::strftime(text.as_mut_ptr().cast(), text.len(), format.as_ptr(), tm) };
     // 0: it did not fit (no date is that long) or came out empty.
     (n > 0).then(|| String::from_utf8_lossy(&text[..n]).into_owned())
 }
@@ -55,7 +59,7 @@ mod tests {
         // Tuesday, 9 June 2026, 07:05.
         (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_wday) = (126, 5, 9, 2);
         (tm.tm_hour, tm.tm_min) = (7, 5);
-        assert_eq!(format(&tm).as_deref(), Some("Tue 9 Jun 07:05"));
+        assert_eq!(formatted(&tm, FORMAT).as_deref(), Some("Tue 9 Jun 07:05"));
     }
 
     #[test]

@@ -14,6 +14,8 @@ beize-login = { path = "../beize-login" }
 beize-varlink = { path = "../beize-varlink" }
 # Restart and Shut Down, as the Beize menu asks logind.
 beize-systemd = { path = "../beize-systemd" }
+# Whether a restart starts another version (ADR 0020).
+beize-update-client = { path = "../beize-update-client" }
 # The local time (localtime_r) and the accounts (getpwent_r).
 libc = "0.2"
 tracing = "0.1"

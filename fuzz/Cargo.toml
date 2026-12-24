@@ -62,3 +62,10 @@ path = "fuzz_targets/brightness_request.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "update_blocks"
+path = "fuzz_targets/update_blocks.rs"
+test = false
+doc = false
+bench = false

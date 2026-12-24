@@ -111,7 +111,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
-   0. **Start und Anmeldung: fertig** (oben). **Als Nächstes die Updates (2), im neuen Chat** (Besitzer 24.12.).
+   0. **Start und Anmeldung: fertig** (oben). **Als Nächstes der Messbau mit den Updates (2).**
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
       (ADR 0036 §1.5). Gebaut wird er mit den Apps (4); bis dahin erreicht das Passwort kein PAM-Sitzungsmodul.
    2. Design-Agent für Greeter und Sperre, der Besitzer gibt frei. **Wünsche (17. und 19.12.):** Es
@@ -134,10 +134,13 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       Neustart des Aufsehers im falschen Moment. Derselbe Weg (Entscheidungen ohne Rechner, jede Reihenfolge
       durchgehen) steht seit dem 22.12. auch hinter der Sperre
       (`os/beize-compositor/src/lock/logic.rs`; Bildschirm-aus war schon so); als Nächstes die Fenster.
-2. **Updates übers Internet** (C4, #15): vor den Apps (Besitzer 20.12.: „die nerven immer sonst“; 24.12.: Sie sollen schneller sein).
-   Anforderungen in ADR 0020, „Noch zu bauen“; dazu: Sie nerven nicht. Laden und Vorbereiten im
-   Hintergrund, kein erzwungener Neustart, kein Fenster, das unterbricht, kein Wartebildschirm. Danach eine
-   unabhängige Prüfung (Code und Oberfläche getrennt) und ein schlankeres Image (Größe je Paket).
+2. **Updates übers Internet** (C4, #15; ADR 0020): **gebaut am 24.12., auf dem PC noch nicht gesehen.** Beize prüft täglich, lädt nur
+   das Fehlende und installiert im Hintergrund; neu gestartet wird nur auf Wunsch. Offen:
+   - **Messbau 0.5.158, noch einmal vom Stick** (der Updater in 0.5.157 kann es nicht anders); dabei die zwei Punkte zur Anmeldung oben ansehen.
+   - **Der Weg über GitHub** ist erst mit dem ersten Release des Besitzers prüfbar (Schritte: `docs/hardware.md`).
+   - Messbauten kommen danach ohne Stick als Vorabversion (`--prerelease`, ein Befehl). Testskript und Logs brauchen ihn weiter.
+   - Stromausfall auf der ESP beim Ersetzen des Bootloaders: eigenes Szenario (ADR 0020, „Offen“).
+   - Ein schlankeres Image (Größe je Paket).
 3. **Große Schlussprüfung** (Besitzer 19.12.), erst wenn 1 und 2 stehen: Bericht an ihn (was ist messbar
    besser, welche Nachteile), dann Agenten über ganz Beize: Dokumente und ADRs gegen den Code,
    Architektur, Leistung, ob Ursachen behoben oder verdeckt sind, ob zu viel Eigenes da ist.

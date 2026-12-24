@@ -102,6 +102,7 @@ mod login;
 mod menus;
 mod session;
 mod start;
+mod updating;
 mod wait;
 mod windows;
 
@@ -449,6 +450,7 @@ pub(super) use self::gallery::{control_center_pictures, gallery};
 pub(super) use self::glass::{BAR_MARGIN, CONTROL_CENTER_GAP, CONTROL_CENTER_TILE};
 pub(super) use self::menus::bar_buttons;
 pub(super) use self::start::{greeter_broken, greeter_start, greeter_waits};
+pub(super) use self::updating::update_by_itself;
 pub(super) use self::wait::{
     compositor_count, compositor_mark, session_mark, shell_count, shell_mark,
     until_compositor_says, until_shell_says, wait_for_compositor_line, wait_for_shell_line,

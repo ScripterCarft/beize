@@ -33,6 +33,8 @@ struct Turn {
     wifi_at: Vec<usize>,
     /// The brightness service's.
     brightness_at: Vec<usize>,
+    /// The updater's status and the check's answer.
+    updates_at: Vec<usize>,
     desktop: bool,
     bar: beize_ui::Events,
     dock: beize_ui::Events,
@@ -203,8 +205,12 @@ pub(crate) struct Shell {
     // The dialog open, what it confirms if anything, and whether it waits
     // to be drawn.
     asking: Option<(WindowId, Dialog, Option<Command>)>,
+    // The version the question for a restart names.
+    asked_for: Option<String>,
     // What the Beize menu asked for and did not get.
     refused: Refused,
+    // What the updater does and what waits (ADR 0020).
+    updates: updates::Updates,
     redraw_asking: bool,
     // Alt+Tab's window while it shows, and whether it waits to be drawn.
     switching: Option<(WindowId, Switcher)>,
@@ -249,6 +255,7 @@ impl Shell {
         info!("menu bar {look:?}");
         let bluetooth = bluetooth::Bluetooth::new();
         let wifi = wifi::Wifi::new();
+        let updates = updates::Updates::new().map_err(|e| format!("a pipe of its own: {e}"))?;
         Ok(Shell {
             appearance: app.appearance(),
             backdrop: app.menu_bar_backdrop(),
@@ -324,7 +331,9 @@ impl Shell {
             dock,
             open: None,
             redraw_open: false,
-            beize_menu: Menu::new(beize_menu_entries()),
+            beize_menu: Menu::new(beize_menu_entries(updates.status())),
+            updates,
+            asked_for: None,
             dock_menu: None,
             on_menu: None,
             submenu: None,
@@ -393,6 +402,11 @@ impl Shell {
             watches.push(Watch::Read(fd));
             brightness_at.push(watches.len() - 1);
         }
+        let mut updates_at = Vec::new();
+        for fd in self.updates.fds() {
+            watches.push(Watch::Read(fd));
+            updates_at.push(watches.len() - 1);
+        }
         let (auth_fds, auth_watched) = match &self.auth {
             Some(auth) => {
                 let (fds, watched) = auth.watches(watches.len());
@@ -450,6 +464,7 @@ impl Shell {
             media_at,
             wifi_at,
             brightness_at,
+            updates_at,
             desktop: dispatched.desktop,
         };
         if turn.bar.closed || turn.dock.closed {
@@ -465,6 +480,7 @@ impl Shell {
         self.wifi_changed(&mut turn);
         self.brightness_changed(&turn);
         self.failing_changed();
+        self.updates_changed(&turn);
         self.hud_turn(&turn);
         self.look_changes();
         let active_changed = self.desktop_changed(&turn);
@@ -575,7 +591,7 @@ impl Shell {
             }
         }
         self.on_menu = None;
-        self.beize_menu = Menu::new(beize_menu_entries());
+        self.beize_menu = Menu::new(beize_menu_entries(self.updates.status()));
         self.dock_menu = None;
         self.redraw_bar = true;
     }
@@ -602,6 +618,72 @@ impl Shell {
         self.redraw_bar |= turn.bar.configured || (tick && clock::now() != self.shown_time);
         self.redraw_dock |= turn.dock.configured;
         Ok(())
+    }
+
+    /// The updater's news: the bar's dot, the Beize menu – not while it is
+    /// open: its rows stay where they are –, and About Beize.
+    fn updates_changed(&mut self, turn: &Turn) {
+        let ready = turn.updates_at.iter().any(|at| turn.ready.contains(at));
+        if !ready {
+            return;
+        }
+        let dot = self.updates.status().wants_attention();
+        if !self.updates.changed() {
+            return;
+        }
+        self.redraw_bar |= self.updates.status().wants_attention() != dot;
+        if !matches!(self.open, Some((Open::BeizeMenu, _))) {
+            self.beize_menu = Menu::new(beize_menu_entries(self.updates.status()));
+        }
+        self.show_about(false);
+        self.question_changed();
+    }
+
+    /// The open question for a restart, if another version waits now or none
+    /// does any more: it names the one that starts.
+    fn question_changed(&mut self) {
+        const RESTART: Command = Command::Power(Power::Restart);
+        let ready = self.updates.status().ready.as_deref();
+        if self.asked_for.as_deref() == ready {
+            return;
+        }
+        if let Some((id, dialog, Some(RESTART))) = &mut self.asking {
+            self.asked_for = ready.map(str::to_owned);
+            *dialog = confirmation(RESTART, ready).after_another();
+            let size = dialog.size(self.app.text());
+            self.app.set_panel_size(*id, size);
+            self.redraw_asking = true;
+        }
+    }
+
+    /// About Beize as things are: opened, or brought up to date if it is.
+    fn show_about(&mut self, open: bool) {
+        let is_open = matches!(self.asking, Some((_, _, Some(Command::About))));
+        if open && !is_open {
+            self.updates.opens();
+        }
+        let about = self.updates.about();
+        if is_open {
+            let Some((id, dialog, command)) = self.asking.take() else {
+                return;
+            };
+            let dialog = updates::dialog(about, Some(dialog), String::new());
+            let size = dialog.size(self.app.text());
+            self.app.set_panel_size(id, size);
+            self.asking = Some((id, dialog, command));
+            self.redraw_asking = true;
+        } else if open {
+            info!("about Beize: {}", about.lines.join(" "));
+            let dialog = updates::dialog(about, None, system_name());
+            if show_dialog(
+                &mut self.app,
+                &mut self.asking,
+                dialog,
+                Some(Command::About),
+            ) {
+                self.redraw_asking = false;
+            }
+        }
     }
 
     /// The appearance and the background behind the bar, as the compositor
@@ -927,28 +1009,36 @@ impl Shell {
         // sleep would keep the menu to the wake.
         app.flush().map_err(|e| e.to_string())?;
         match chosen {
-            Some(Command::Power(Power::Sleep)) => choose(chosen, &self.refused),
+            Some(Command::Power(Power::Sleep)) => choose(chosen, false, &self.refused),
+            Some(Command::About) => self.show_about(true),
             Some(Command::Lock) => {
                 info!("Beize menu: Lock");
                 app.lock();
             }
-            Some(command) => {
-                let dialog = confirmation(command);
-                info!("asking: {command:?}");
-                if show_dialog(app, &mut self.asking, dialog, Some(command)) {
-                    self.redraw_asking = false;
-                }
-            }
+            Some(command) => self.confirm(command, false),
             None => {}
         }
         if let Some(name) = about {
             let dialog = Dialog::info(name, system_name());
             info!("about");
-            if show_dialog(app, &mut self.asking, dialog, None) {
+            if show_dialog(&mut self.app, &mut self.asking, dialog, None) {
                 self.redraw_asking = false;
             }
         }
         Ok(())
+    }
+
+    /// Asks before `command`; `again` if another dialog's button led here.
+    fn confirm(&mut self, command: Command, again: bool) {
+        self.asked_for.clone_from(&self.updates.status().ready);
+        let mut dialog = confirmation(command, self.asked_for.as_deref());
+        if again {
+            dialog = dialog.after_another();
+        }
+        info!("asking: {command:?}");
+        if show_dialog(&mut self.app, &mut self.asking, dialog, Some(command)) {
+            self.redraw_asking = false;
+        }
     }
 
     /// The confirmation or About: its answer.
@@ -970,6 +1060,9 @@ impl Shell {
         }
         if let Some(answer) = answer {
             let (id, command) = (*id, *command);
+            if command == Some(Command::About) {
+                return self.about_answered(id, answer);
+            }
             match command {
                 Some(command) => {
                     info!("asked: {command:?}, {}", if answer { "yes" } else { "no" });
@@ -980,8 +1073,29 @@ impl Shell {
             self.asking = None;
             self.app.flush().map_err(|e| e.to_string())?;
             if answer {
-                choose(command, &self.refused);
+                let update = self.updates.status().ready.is_some();
+                choose(command, update, &self.refused);
             }
+        }
+        Ok(())
+    }
+
+    /// About Beize's button: the restart into the version that waits, asked
+    /// for like the menu's, or a check, which it shows; or it was closed.
+    fn about_answered(&mut self, id: WindowId, answer: bool) -> Result<(), String> {
+        if answer && self.updates.status().ready.is_none() {
+            info!("about Beize: check");
+            self.updates.check();
+            self.show_about(false);
+            return Ok(());
+        }
+        info!("about Beize closed");
+        self.app.close(id);
+        self.asking = None;
+        self.updates.read();
+        self.app.flush().map_err(|e| e.to_string())?;
+        if answer {
+            self.confirm(Command::Power(Power::Restart), true);
         }
         Ok(())
     }
@@ -1093,7 +1207,7 @@ impl Shell {
             if self.app.move_popup(id, &popup) {
                 info!("{now:?} closed");
                 info!("{to:?} open");
-                self.beize_menu = Menu::new(beize_menu_entries());
+                self.beize_menu = Menu::new(beize_menu_entries(self.updates.status()));
                 self.dock_menu = commands.map(|(entries, list)| (Menu::new(entries), list));
                 self.open = Some((to, id));
                 self.say_menu_rows(size.0);
@@ -1421,6 +1535,7 @@ impl Shell {
                 time: self.shown_time.clone(),
                 network: self.network,
                 open: self.open.map(|(o, _)| o),
+                dot: self.updates.status().wants_attention(),
                 level: Some((
                     self.bar_symbol,
                     self.bar_level.at(self.since.elapsed()) as f32,

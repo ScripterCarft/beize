@@ -4,11 +4,11 @@
 //! reaches it at `http://10.0.2.2:<port>/`.
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -16,18 +16,40 @@ use anyhow::{Context, Result};
 
 use super::machine::SLIRP_GATEWAY;
 
+/// How a server answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Way {
+    /// Parts of files as asked for, as GitHub's.
+    Ranges,
+    /// Whole files whatever was asked for: HTTP lets a server do so.
+    WholeFiles,
+    /// As `Ranges`, but the first answer longer than this many bytes ends
+    /// there, as when the network goes.
+    CutOnce(u64),
+}
+
 pub(super) struct Server {
     port: u16,
     stop: Arc<AtomicBool>,
+    sent: Arc<AtomicU64>,
+    resumed: Arc<Mutex<Vec<(String, u64)>>>,
 }
 
 impl Server {
     /// Serves the files directly in `dir` until dropped.
     pub(super) fn start(dir: &Path) -> Result<Self> {
+        Self::answering(dir, Way::Ranges)
+    }
+
+    pub(super) fn answering(dir: &Path, mut way: Way) -> Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let port = listener.local_addr()?.port();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
+        let sent = Arc::new(AtomicU64::new(0));
+        let counted = Arc::clone(&sent);
+        let resumed = Arc::new(Mutex::new(Vec::new()));
+        let resumes = Arc::clone(&resumed);
         let dir = dir.to_owned();
         thread::spawn(move || {
             for stream in listener.incoming() {
@@ -35,11 +57,26 @@ impl Server {
                     break;
                 }
                 if let Ok(stream) = stream {
-                    let _ = answer(stream, &dir);
+                    let _ = answer(stream, &dir, &mut way, &counted, &resumes);
                 }
             }
         });
-        Ok(Self { port, stop })
+        Ok(Self {
+            port,
+            stop,
+            sent,
+            resumed,
+        })
+    }
+
+    /// How many bytes of files it sent.
+    pub(super) fn sent(&self) -> u64 {
+        self.sent.load(Ordering::SeqCst)
+    }
+
+    /// The files asked for from a byte on to their end, and from which.
+    pub(super) fn resumed(&self) -> Vec<(String, u64)> {
+        self.resumed.lock().map(|r| r.clone()).unwrap_or_default()
     }
 
     /// The server's address as the guest sees it.
@@ -82,25 +119,79 @@ pub(super) fn receive(send: impl FnOnce(&str) -> Result<()>) -> Result<Vec<u8>> 
     data.context("receiving from the guest")
 }
 
-/// Answers one GET request with the file it names, or 404.
-fn answer(stream: TcpStream, dir: &Path) -> io::Result<()> {
+/// The part of a file of `len` bytes a request's `Range:` names – one, as
+/// the updater asks –: its first byte and how many; none if it has none.
+fn range_of(header: &str, len: u64) -> Option<(u64, u64)> {
+    let (name, value) = header.split_once(':')?;
+    if !name.eq_ignore_ascii_case("range") {
+        return None;
+    }
+    let (first, last) = value.trim().strip_prefix("bytes=")?.split_once('-')?;
+    let first: u64 = first.parse().ok()?;
+    let last = last.parse().map_or(len, |last: u64| (last + 1).min(len));
+    Some((first, last.saturating_sub(first)))
+}
+
+/// Answers one GET request with the file it names or the part of it, or 404.
+fn answer(
+    stream: TcpStream,
+    dir: &Path,
+    way: &mut Way,
+    sent: &AtomicU64,
+    resumed: &Mutex<Vec<(String, u64)>>,
+) -> io::Result<()> {
     let mut reader = BufReader::new(stream);
     let mut request = String::new();
     reader.read_line(&mut request)?;
-    // The headers are not needed; read them so the client is not cut off.
-    let mut header = String::new();
-    while reader.read_line(&mut header)? > 2 {
-        header.clear();
+    let mut headers = Vec::new();
+    loop {
+        let mut header = String::new();
+        if reader.read_line(&mut header)? <= 2 {
+            break;
+        }
+        headers.push(header);
     }
     let mut stream = reader.into_inner();
-    match file_of(&request, dir).and_then(|path| File::open(path).ok()) {
+    let path = file_of(&request, dir);
+    let name = path.as_ref().and_then(|p| p.file_name());
+    match path.as_ref().and_then(|path| File::open(path).ok()) {
         Some(mut file) => {
-            let len = file.metadata()?.len();
+            let all = file.metadata()?.len();
+            let part = headers
+                .iter()
+                .find_map(|h| range_of(h, all))
+                .filter(|_| *way != Way::WholeFiles);
+            let (first, len) = part.unwrap_or((0, all));
+            if first > 0
+                && first + len == all
+                && let (Some(name), Ok(mut resumed)) = (name, resumed.lock())
+            {
+                resumed.push((name.to_string_lossy().into_owned(), first));
+            }
+            let status = match part {
+                Some((_, 0)) => "416 Range Not Satisfiable\r\n".to_owned(),
+                Some(_) => format!(
+                    "206 Partial Content\r\nContent-Range: bytes {first}-{}/{all}\r\n",
+                    first + len - 1
+                ),
+                None => "200 OK\r\n".to_owned(),
+            };
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+                "HTTP/1.1 {status}Content-Length: {len}\r\nConnection: close\r\n\r\n"
             )?;
-            io::copy(&mut file, &mut stream)?;
+            file.seek(SeekFrom::Start(first))?;
+            let len = match *way {
+                Way::CutOnce(at) if len > at => {
+                    *way = Way::Ranges;
+                    at
+                }
+                _ => len,
+            };
+            sent.fetch_add(
+                io::copy(&mut file.take(len), &mut stream)?,
+                Ordering::SeqCst,
+            );
         }
         None => write!(
             stream,
@@ -141,6 +232,40 @@ mod tests {
         ] {
             assert_eq!(file_of(bad, dir), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn answers_with_the_part_asked_for() {
+        assert_eq!(range_of("Range: bytes=2-4\r\n", 7), Some((2, 3)));
+        assert_eq!(range_of("range: bytes=5-\r\n", 7), Some((5, 2)));
+        assert_eq!(range_of("Range: bytes=9-\r\n", 7), Some((9, 0)));
+        assert_eq!(range_of("Host: x\r\n", 7), None);
+        let dir = std::env::temp_dir().join(format!("bz-serve-part-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("file"), "content").unwrap();
+        let ask = |server: &Server| {
+            let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+            stream
+                .write_all(b"GET /file HTTP/1.1\r\nRange: bytes=2-4\r\n\r\n")
+                .unwrap();
+            let mut reply = String::new();
+            stream.read_to_string(&mut reply).unwrap();
+            reply
+        };
+        let server = Server::start(&dir).unwrap();
+        let reply = ask(&server);
+        assert!(
+            reply.starts_with("HTTP/1.1 206 ") && reply.contains("bytes 2-4/7"),
+            "{reply}"
+        );
+        assert!(reply.ends_with("\r\n\r\nnte"), "{reply}");
+        assert_eq!(server.sent(), 3);
+        let whole = ask(&Server::answering(&dir, Way::WholeFiles).unwrap());
+        assert!(whole.ends_with("\r\n\r\ncontent"), "{whole}");
+        let cut = Server::answering(&dir, Way::CutOnce(1)).unwrap();
+        assert!(ask(&cut).ends_with("\r\n\r\nn"));
+        assert!(ask(&cut).ends_with("\r\n\r\nnte"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

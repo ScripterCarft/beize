@@ -1,0 +1,9 @@
+[Unit]
+Description=Work nobody waits for
+Documentation=file:/usr/bin/beize-update
+
+# Gets the processors only when nobody else wants them. A slice beside
+# system.slice and user.slice: the weight of a service counts only among those
+# of its own slice, and a template's instances have one of their own.
+[Slice]
+CPUWeight=idle

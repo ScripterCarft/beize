@@ -11,4 +11,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+beize-efivars = { path = "../beize-efivars" }
 sha2 = "0.11.0"

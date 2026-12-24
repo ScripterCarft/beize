@@ -57,7 +57,7 @@ const TITLE_SIZE: f32 = tokens::TEXT;
 const TITLE_WEIGHT: f32 = tokens::SEMIBOLD;
 /// Two presses at most this far apart are a double click (GNOME's
 /// default), and at most this far moved.
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const DOUBLE_CLICK_DISTANCE: f64 = 4.0;
 
 /// macOS' circles: their diameter and the step from one to the next, as

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Updates (ADR 0020): the person at the computer looks for one and has it
+  installed without a question – it comes from Beize's own place, signed and
+  newer, or not at all – and has Beize start again after a restart, for which
+  logind asks as ever. Nobody else (SSH, no session). Another source and the
+  way back to the previous version are root's; beize-updated asks no one
+  about these.
+-->
+<policyconfig>
+  <vendor>Beize</vendor>
+
+  <action id="io.beize.update.check">
+    <description>Look for a newer Beize and install it</description>
+    <message>Updating Beize requires authentication.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="io.beize.update.restart">
+    <description>Start Beize again after the next restart</description>
+    <message>Choosing what starts next requires authentication.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

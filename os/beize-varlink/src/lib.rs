@@ -203,7 +203,7 @@ pub fn method<'a>(request: json::Object<'a>, interface: &str) -> Option<&'a str>
 }
 
 /// Parameters the services read from requests.
-const REQUEST_KEYS: [&str; 9] = [
+const REQUEST_KEYS: [&str; 14] = [
     "name",
     "realName",
     "password",
@@ -213,6 +213,11 @@ const REQUEST_KEYS: [&str; 9] = [
     "new",
     "source",
     "version",
+    "than",
+    "ranges",
+    "fresh",
+    "bytes",
+    "due",
 ];
 
 /// What a caller controls before a service looks at who it is: messages

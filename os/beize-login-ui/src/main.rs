@@ -49,6 +49,7 @@ use beize_ui::field::{Edit, Field};
 use beize_ui::input::{Button, Input, KeyState, Keysym, Pointer};
 use beize_ui::menu::{Entry, Menu, Outcome};
 use beize_ui::{Align, App, Events, Glass, Motion, Overlay, Popup, Rect, Spring, Watch, WindowId};
+use beize_update_client::Status;
 use tracing::{info, warn};
 use zeroize::Zeroizing;
 
@@ -425,16 +426,22 @@ impl Greeter {
         if self.menu.is_some() {
             return;
         }
+        let update = Status::read().ready;
         let menu = Menu::new(
             POWER
                 .iter()
-                .map(|(_, symbol, title)| {
+                .map(|(what, symbol, title)| {
+                    // The Beize menu's words, with a version that waits.
+                    let title = match (what, &update) {
+                        (Power::Restart, Some(_)) => "Update and Restart",
+                        _ => title,
+                    };
                     // Locked, each asks first (`confirm`), as macOS' menu
                     // entries that do say with their dots.
                     let title = if self.lock {
                         format!("{title}…")
                     } else {
-                        (*title).to_owned()
+                        title.to_owned()
                     };
                     Entry::item(title).symbol(symbol)
                 })
@@ -508,9 +515,12 @@ impl Greeter {
     /// menu's confirmation: unlike at the greeter, this session's apps
     /// would end with it, unsaved (the owner asked for it).
     fn confirm(&mut self, app: &mut App, what: Power) {
-        let (title, action) = match what {
-            Power::Restart => ("Restart this computer?", "Restart"),
-            _ => ("Shut down this computer?", "Shut Down"),
+        let (title, action) = match (what, Status::read().ready) {
+            (Power::Restart, Some(version)) => {
+                (format!("Update to Beize {version} and restart?"), "Restart")
+            }
+            (Power::Restart, None) => ("Restart this computer?".to_owned(), "Restart"),
+            _ => ("Shut down this computer?".to_owned(), "Shut Down"),
         };
         let dialog = Dialog::new(title, "Unsaved work may be lost.", action);
         let overlay = Overlay {
@@ -584,6 +594,12 @@ impl Greeter {
         info!("{who}: {what:?}");
         let says = self.refused.1.clone();
         let asks = std::thread::Builder::new().spawn(move || {
+            if what == Power::Restart
+                && Status::read().ready.is_some()
+                && let Err(e) = beize_update_client::come_back()
+            {
+                warn!("{who}: Beize may not be what starts next: {e}");
+            }
             if let Err(e) = login::power(what) {
                 warn!("{who}: {what:?}: {e}");
                 let byte = [u8::from(what == Power::Restart)];

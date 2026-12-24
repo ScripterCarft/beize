@@ -4,8 +4,13 @@ Documentation=file:/usr/lib/beize/beize-updated
 
 [Socket]
 ListenStream=/run/beize-update/io.beize.Update
-# Root only: an administrator installs updates with run0 (ADR 0020).
-SocketMode=0600
+DirectoryMode=0755
+# Anyone may ask; the updater decides who may what: root, and through polkit
+# the person at the computer (ADR 0020). Its status lies beside, for all to
+# read.
+SocketMode=0666
+# As systemd's Varlink sockets: no user takes all connections.
+MaxConnectionsPerSource=16
 # One process per request, nothing waits in the background.
 Accept=yes
 

@@ -9,13 +9,16 @@
 //! a wrong source cannot make it download gigabytes; `beize-updated` checks
 //! its own copy again before anything is written.
 
+pub mod blocks;
 pub mod crypto;
 pub mod list;
 
 use std::fs;
 use std::io::Read;
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 
+pub use beize_update_client::{INTERFACE, MAX_MESSAGE, Refused, SOCKET, call, error};
 use beize_varlink::json::{self, Json};
 
 /// The public update key; the image of each key set carries its own.
@@ -26,31 +29,13 @@ pub const LIST: &str = "SHA256SUMS";
 pub const SIGNATURE: &str = "SHA256SUMS.sig";
 /// Where the fetcher puts a release (its CacheDirectory).
 pub const CACHE: &str = "/var/cache/beize-update";
-/// Where `beize-updated` keeps its checked copy: the only source
+/// Where `beize-updated` puts a release together: the only source
 /// systemd-sysupdate installs from (bz's `layout::UPDATE_SOURCE_DIR`).
 pub const VERIFIED: &str = "/var/lib/beize-update/verified";
 
-/// The updater: `Install` source → version. Root only.
-pub const SOCKET: &str = "/run/beize-update/io.beize.Update";
-pub const INTERFACE: &str = "io.beize.Update";
-/// The fetcher: `Fetch` source → version, `Clear`. Only for the updater.
+/// The fetcher, only for the updater: `List`, `Get`, `Clear`.
 pub const FETCH_SOCKET: &str = "/run/beize-update-fetch/io.beize.UpdateFetch";
 pub const FETCH_INTERFACE: &str = "io.beize.UpdateFetch";
-
-/// Errors of both interfaces, as `<interface>.<name>`.
-pub mod error {
-    pub const NOT_ALLOWED: &str = "NotAllowed";
-    /// The source has no release newer than the running version.
-    pub const NO_UPDATE: &str = "NoUpdate";
-    /// The release is not signed with the update key, or not what its list
-    /// says; `reason` says what.
-    pub const UNTRUSTED: &str = "Untrusted";
-    /// Anything else; `reason` says what.
-    pub const FAILED: &str = "Failed";
-}
-
-/// Requests carry a source and replies a version or a reason.
-const MAX_MESSAGE: usize = 16 * 1024;
 
 /// The running version, from `/usr/lib/os-release`.
 pub fn running_version() -> Result<String, String> {
@@ -84,8 +69,9 @@ pub fn read_limited(reader: impl Read, max: u64, what: &str) -> Result<Vec<u8>, 
 }
 
 /// Checks `list` against `signature` with the update key in `/usr` and
-/// against the running variant and version; the release it describes.
-pub fn check_list(list: &[u8], signature: &[u8]) -> Result<list::List, Refused> {
+/// against the running variant, and that it is newer than `than`; the
+/// release it describes.
+pub fn check_list(list: &[u8], signature: &[u8], than: &str) -> Result<list::List, Refused> {
     let key = fs::read(KEY).map_err(|e| Refused::failed(format!("{KEY}: {e}")))?;
     match crypto::verify(&key, list, signature) {
         Ok(true) => {}
@@ -101,92 +87,53 @@ pub fn check_list(list: &[u8], signature: &[u8]) -> Result<list::List, Refused> 
         .map_err(|_| Refused(error::UNTRUSTED, "the list is not text".into()))?;
     let variant = running_variant().map_err(Refused::failed)?;
     let release = list::List::parse(text, &variant).map_err(|e| Refused(error::UNTRUSTED, e))?;
-    let running = running_version().map_err(Refused::failed)?;
-    if !list::newer(&release.version, &running) {
+    if !list::newer(&release.version, than) {
         return Err(Refused(
             error::NO_UPDATE,
-            format!("the source offers {}, this is {running}", release.version),
+            format!("the source offers {}, here is {than}", release.version),
         ));
     }
     Ok(release)
 }
 
-/// A refused request: error name and the reason for the person.
-#[derive(Debug)]
-pub struct Refused(pub &'static str, pub String);
-
-impl Refused {
-    pub fn failed(reason: impl Into<String>) -> Self {
-        Self(error::FAILED, reason.into())
-    }
+/// Who asks a service, and the way back.
+pub struct Caller {
+    pub uid: u32,
+    /// The process, for polkit.
+    pub pidfd: OwnedFd,
+    stream: UnixStream,
 }
 
-/// One call to a service: the reply's parameters, or its error.
-pub fn call(socket: &str, interface: &str, method: &str, params: &str) -> Result<Json, Refused> {
-    let mut stream = UnixStream::connect(socket)
-        .map_err(|e| Refused::failed(format!("{socket} is not reachable ({e})")))?;
-    let broken = |e: std::io::Error| Refused::failed(format!("{interface} failed ({e})"));
-    let request = beize_varlink::call_message(interface, method, params);
-    beize_varlink::write_message(&mut stream, request.expose()).map_err(broken)?;
-    let reply = beize_varlink::read_message(&mut stream, MAX_MESSAGE)
-        .map_err(broken)?
-        .ok_or_else(|| Refused::failed(format!("{interface} ended the connection")))?;
-    let reply = Json::parse(reply.expose(), false).map_err(Refused::failed)?;
-    if let Some(error) = reply.object().str("error") {
-        let reason = reply
-            .object()
-            .object("parameters")
-            .and_then(|p| p.str("reason"))
-            .unwrap_or("")
-            .to_owned();
-        let name = [
-            error::NOT_ALLOWED,
-            error::NO_UPDATE,
-            error::UNTRUSTED,
-            error::FAILED,
-        ]
-        .into_iter()
-        .find(|name| {
-            error
-                .strip_prefix(interface)
-                .and_then(|e| e.strip_prefix('.'))
-                == Some(name)
-        })
-        .unwrap_or(error::FAILED);
-        let reason = if reason.is_empty() {
-            error.to_owned()
-        } else {
-            reason
-        };
-        return Err(Refused(name, reason));
+impl Caller {
+    /// Tells how far it is, in bytes, before the reply (`continues`); whether
+    /// the caller is still there.
+    pub fn progress(&self, bytes: u64) -> bool {
+        let text = format!("{{\"parameters\":{{\"bytes\":{bytes}}},\"continues\":true}}");
+        beize_varlink::write_message(&mut &self.stream, &text).is_ok()
     }
-    Ok(reply)
 }
 
 /// Serves one connection on stdin (socket activation, Accept=yes): reads
-/// one request, answers it with `handle` (method, parameters, caller's
-/// user ID), and ends.
+/// one request, answers it with `handle` (method, parameters, caller), and
+/// ends.
 pub fn serve(
     interface: &str,
-    handle: impl FnOnce(&str, json::Object, u32) -> Result<String, Refused>,
+    handle: impl FnOnce(&str, json::Object, &Caller) -> Result<String, Refused>,
 ) -> std::process::ExitCode {
-    use std::os::fd::FromRawFd;
-    // SAFETY: systemd passes the accepted connection as stdin
-    // (StandardInput=socket); nothing else uses fd 0.
-    let mut stream = unsafe { UnixStream::from_raw_fd(0) };
+    let mut stream = beize_varlink::follow::accepted();
     let reply = match request(&mut stream, interface) {
-        Ok((request, uid)) => {
+        Ok((request, caller)) => {
             let object = request.object();
             let method = beize_varlink::method(object, interface).unwrap_or("");
-            match object.object("parameters") {
-                Some(params) => match handle(method, params, uid) {
-                    Ok(params) => format!("{{\"parameters\":{{{params}}}}}"),
-                    Err(Refused(name, reason)) => {
-                        eprintln!("{method}: {reason}");
-                        beize_varlink::error_message(interface, name, &reason)
-                    }
-                },
-                None => beize_varlink::error_message(interface, error::FAILED, "no parameters"),
+            // Varlink lets a call without parameters leave them out, as
+            // varlinkctl does: then the request has none of their names.
+            let params = object.object("parameters").unwrap_or(object);
+            match handle(method, params, &caller) {
+                Ok(params) => format!("{{\"parameters\":{{{params}}}}}"),
+                Err(Refused(name, reason)) => {
+                    eprintln!("{method}: {reason}");
+                    beize_varlink::error_message(interface, name, &reason)
+                }
             }
         }
         Err(reason) => {
@@ -194,18 +141,24 @@ pub fn serve(
             beize_varlink::error_message(interface, error::FAILED, &reason)
         }
     };
-    match beize_varlink::write_message(&mut stream, &reply) {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(_) => std::process::ExitCode::FAILURE,
+    // Whoever does not wait for the answer misses it; what was asked is done.
+    if let Err(e) = beize_varlink::write_message(&mut stream, &reply) {
+        eprintln!("the caller did not wait for the answer: {e}");
     }
+    std::process::ExitCode::SUCCESS
 }
 
-fn request(stream: &mut UnixStream, interface: &str) -> Result<(Json, u32), String> {
-    let uid = beize_varlink::peer_uid(stream).map_err(|e| e.to_string())?;
+fn request(stream: &mut UnixStream, interface: &str) -> Result<(Json, Caller), String> {
+    let who = |e: std::io::Error| format!("who called: {e}");
+    let caller = Caller {
+        uid: beize_varlink::peer_uid(stream).map_err(who)?,
+        pidfd: beize_varlink::peer_pidfd(stream).map_err(who)?,
+        stream: stream.try_clone().map_err(who)?,
+    };
     let text = beize_varlink::read_message(stream, MAX_MESSAGE)
         .map_err(|e| format!("{interface}: {e}"))?
         .ok_or("the connection ended without a request")?;
-    Ok((Json::parse(text.expose(), false)?, uid))
+    Ok((Json::parse(text.expose(), false)?, caller))
 }
 
 /// `version` as reply parameters.
