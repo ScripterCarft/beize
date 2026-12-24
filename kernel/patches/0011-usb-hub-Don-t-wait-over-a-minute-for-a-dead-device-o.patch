@@ -27,17 +27,15 @@ them, and for hubs, which may have one behind them.
 With dummy_hcd changed to ignore all requests from the suspend on, and a
 full-speed gadget, a suspend with pm_test=devices takes 12 s instead of
 87 s. The gadget is found again right after it answers.
-
-Assisted-by: Claude:claude-opus-5.6
 ---
  drivers/usb/core/hub.c | 58 ++++++++++++++++++++++++++++++++++++++----
  1 file changed, 53 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/usb/core/hub.c b/drivers/usb/core/hub.c
-index 0f77321..bac8855 100644
+index 19216fc..c15408d 100644
 --- a/drivers/usb/core/hub.c
 +++ b/drivers/usb/core/hub.c
-@@ -4868,6 +4868,39 @@ static bool hub_port_left_for_wakeup(struct usb_hub *hub, int port1)
+@@ -4868,6 +4868,39 @@ static bool hub_port_give_up(struct usb_hub *hub, int port1)
  	return true;
  }
  
@@ -77,7 +75,7 @@ index 0f77321..bac8855 100644
  /*
   * Get the bMaxPacketSize0 value during initialization by reading the
   * device's device descriptor.  Since we don't already know this value,
-@@ -4888,7 +4921,7 @@ static bool hub_port_left_for_wakeup(struct usb_hub *hub, int port1)
+@@ -4888,7 +4921,7 @@ static bool hub_port_give_up(struct usb_hub *hub, int port1)
   */
  static int get_bMaxPacketSize0(struct usb_device *udev,
  		struct usb_device_descriptor *buf, int size, bool first_time,
@@ -114,7 +112,7 @@ index 0f77321..bac8855 100644
 +
  	for (retries = 0; retries < GET_DESCRIPTOR_TRIES; (++retries, msleep(100))) {
  		if (hub_port_stop_enumerate(hub, port1, retries) ||
- 				(initial && hub_port_left_for_wakeup(hub, port1))) {
+ 				(initial && hub_port_give_up(hub, port1))) {
 @@ -5102,7 +5141,7 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
  
  			maxp0 = get_bMaxPacketSize0(udev, buf,
@@ -137,8 +135,8 @@ index 0f77321..bac8855 100644
  		for (operations = 0; operations < SET_ADDRESS_TRIES; ++operations) {
  			retval = hub_set_address(udev, devnum);
  			if (retval >= 0 ||
--					(initial && hub_port_left_for_wakeup(hub, port1)))
-+					(initial && hub_port_left_for_wakeup(hub, port1)) ||
+-					(initial && hub_port_give_up(hub, port1)))
++					(initial && hub_port_give_up(hub, port1)) ||
 +					(hurry && hub_timed_out(retval)))
  				break;
  			msleep(200);

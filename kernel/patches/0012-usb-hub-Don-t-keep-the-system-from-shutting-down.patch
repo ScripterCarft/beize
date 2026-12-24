@@ -17,24 +17,23 @@ This is only about new devices: one that is reset, or whose driver is
 being probed, may still be waited for.
 
 With dummy_hcd changed to ignore all requests, a restart or a power-off
-during the attempts takes 2.6 s instead of 83 s.
-
-Assisted-by: Claude:claude-opus-5.6
+during the attempts took 2.6 s instead of 83 s. The request in flight may
+still run into its timeout.
 ---
- drivers/usb/core/hub.c | 7 +++++++
- 1 file changed, 7 insertions(+)
+ drivers/usb/core/hub.c | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/usb/core/hub.c b/drivers/usb/core/hub.c
-index bac8855..86e5733 100644
+index c15408d..95b6a68 100644
 --- a/drivers/usb/core/hub.c
 +++ b/drivers/usb/core/hub.c
 @@ -4852,6 +4852,13 @@ static int hub_enable_device(struct usb_device *udev)
   */
- static bool hub_port_left_for_wakeup(struct usb_hub *hub, int port1)
+ static bool hub_port_give_up(struct usb_hub *hub, int port1)
  {
 +	/*
-+	 * Going down, device_shutdown() waits for the locks of this hub and of
-+	 * its parent, and nobody looks at the port again.
++	 * Going down, device_shutdown() waits for this hub's lock, and nobody
++	 * looks at the port again.
 +	 */
 +	if (system_state >= SYSTEM_HALT && system_state <= SYSTEM_RESTART)
 +		return true;
@@ -42,6 +41,15 @@ index bac8855..86e5733 100644
  	if (!READ_ONCE(hub_system_sleeps))
  		return false;
  
+@@ -4915,7 +4922,7 @@ static bool hub_timed_out(int status)
+  * Windows does and what many devices expect.
+  *
+  * @hub is that of a new device, whose attempts end when the system goes to
+- * sleep.
++ * sleep or down.
+  *
+  * Returns: bMaxPacketSize0 or a negative error code.
+  */
 -- 
 2.53.0
 

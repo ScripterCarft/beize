@@ -1,0 +1,118 @@
+From ec0162cd9d5c96cf07696e7bfc317871faaf4b73 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Thu, 24 Dec 2026 12:23:21 +0100
+Subject: [PATCH] udev: don't read the string attributes of USB hubs
+
+The usb_id and hwdb builtins read "manufacturer", "product" and "serial" of
+every USB device. The kernel takes the device's lock for these, and
+hub_event() holds the lock of a hub until it is done with all its ports. So
+the event of a hub lasts that long, and as events of children wait for those
+of their parents, so does every device behind it: one device that answers
+slowly (a sound chip that takes 1.7 s for its descriptors) delays all others
+on the same root hub, the keyboard included.
+
+Use the IDs in place of the strings for hubs, as for devices without them.
+---
+ src/udev/udev-builtin-hwdb.c   |  3 ++-
+ src/udev/udev-builtin-usb_id.c |  9 ++++++---
+ src/udev/udev-builtin.c        | 12 ++++++++++++
+ src/udev/udev-builtin.h        |  1 +
+ 4 files changed, 21 insertions(+), 4 deletions(-)
+
+diff --git a/src/udev/udev-builtin-hwdb.c b/src/udev/udev-builtin-hwdb.c
+index 45766e4..70499e0 100644
+--- a/src/udev/udev-builtin-hwdb.c
++++ b/src/udev/udev-builtin-hwdb.c
+@@ -56,7 +56,8 @@ static const char* modalias_usb(sd_device *dev, char *s, size_t size) {
+                 return NULL;
+         if (device_get_sysattr_u16_full(dev, "idProduct", 16, &p) < 0)
+                 return NULL;
+-        (void) device_get_sysattr_safe_string(dev, "product", &n);
++        if (!udev_builtin_usb_device_is_hub(dev))
++                (void) device_get_sysattr_safe_string(dev, "product", &n);
+ 
+         (void) snprintf(s, size, "usb:v%04Xp%04X:%s", v, p, strempty(n));
+         return s;
+diff --git a/src/udev/udev-builtin-usb_id.c b/src/udev/udev-builtin-usb_id.c
+index be9675f..ce37841 100644
+--- a/src/udev/udev-builtin-usb_id.c
++++ b/src/udev/udev-builtin-usb_id.c
+@@ -191,6 +191,7 @@ static int builtin_usb_id(UdevEvent *event, int argc, char *argv[]) {
+                 packed_if_str[UDEV_NAME_SIZE] = "", revision_str[64] = "",
+                 instance_str[64] = "", serial[256], vendor_str[64] = "", vendor_str_enc[256];
+         unsigned if_class_num, protocol = 0;
++        bool hub;
+         int r;
+         size_t l;
+ 
+@@ -303,6 +304,8 @@ static int builtin_usb_id(UdevEvent *event, int argc, char *argv[]) {
+         }
+ 
+ fallback:
++        hub = udev_builtin_usb_device_is_hub(dev_usb);
++
+         r = sd_device_get_sysattr_value(dev_usb, "idVendor", &vendor_id);
+         if (r < 0)
+                 return log_device_debug_errno(dev_usb, r, "Failed to get idVendor attribute: %m");
+@@ -315,7 +318,7 @@ fallback:
+         if (vendor_str[0] == '\0') {
+                 const char *usb_vendor;
+ 
+-                if (sd_device_get_sysattr_value(dev_usb, "manufacturer", &usb_vendor) < 0)
++                if (hub || sd_device_get_sysattr_value(dev_usb, "manufacturer", &usb_vendor) < 0)
+                         usb_vendor = vendor_id;
+                 encode_devnode_name(usb_vendor, vendor_str_enc, sizeof(vendor_str_enc));
+                 udev_replace_whitespace(usb_vendor, vendor_str, sizeof(vendor_str)-1);
+@@ -325,7 +328,7 @@ fallback:
+         if (model_str[0] == '\0') {
+                 const char *usb_model;
+ 
+-                if (sd_device_get_sysattr_value(dev_usb, "product", &usb_model) < 0)
++                if (hub || sd_device_get_sysattr_value(dev_usb, "product", &usb_model) < 0)
+                         usb_model = product_id;
+                 encode_devnode_name(usb_model, model_str_enc, sizeof(model_str_enc));
+                 udev_replace_whitespace(usb_model, model_str, sizeof(model_str)-1);
+@@ -341,7 +344,7 @@ fallback:
+                 }
+         }
+ 
+-        if (serial_str[0] == '\0') {
++        if (serial_str[0] == '\0' && !hub) {
+                 const char *usb_serial;
+ 
+                 if (sd_device_get_sysattr_value(dev_usb, "serial", &usb_serial) >= 0) {
+diff --git a/src/udev/udev-builtin.c b/src/udev/udev-builtin.c
+index 7ad8451..b49a462 100644
+--- a/src/udev/udev-builtin.c
++++ b/src/udev/udev-builtin.c
+@@ -196,3 +196,15 @@ int udev_builtin_import_property(UdevEvent *event, const char *key) {
+ 
+         return 1;
+ }
++
++bool udev_builtin_usb_device_is_hub(sd_device *dev) {
++        unsigned c;
++
++        assert(dev);
++
++        /* The kernel takes the device's lock to read its string attributes (manufacturer, product, serial),
++         * and holds the lock of a hub until it has looked at all its ports. Don't read them on hubs: the
++         * events of all devices behind a hub wait for that of the hub. */
++
++        return device_get_sysattr_unsigned_full(dev, "bDeviceClass", 16, &c) >= 0 && c == 0x09;
++}
+diff --git a/src/udev/udev-builtin.h b/src/udev/udev-builtin.h
+index 504c410..990ad4a 100644
+--- a/src/udev/udev-builtin.h
++++ b/src/udev/udev-builtin.h
+@@ -70,6 +70,7 @@ void udev_builtin_list(void);
+ UdevReloadFlags udev_builtin_should_reload(void);
+ void udev_builtin_reload(UdevReloadFlags flags);
+ int udev_builtin_add_property(UdevEvent *event, const char *key, const char *val);
++bool udev_builtin_usb_device_is_hub(sd_device *dev);
+ int udev_builtin_add_propertyf(UdevEvent *event, const char *key, const char *valf, ...) _printf_(3, 4);
+ int udev_builtin_import_property(UdevEvent *event, const char *key);
+ int udev_builtin_hwdb_lookup(UdevEvent *event, const char *prefix, const char *modalias, const char *filter);
+-- 
+2.53.0
+

@@ -21,14 +21,12 @@ resets on a remote wakeup may still be waited for.
 With dummy_hcd changed to ignore all requests, a suspend with
 pm_test=freezer failed after 20 s. Now it succeeds, and the gadget is
 found once it answers, also if the suspend began during the last attempt.
-
-Assisted-by: Claude:claude-opus-5.6
 ---
  drivers/usb/core/hub.c | 105 ++++++++++++++++++++++++++++++++++++++---
  1 file changed, 98 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/usb/core/hub.c b/drivers/usb/core/hub.c
-index b446905..0f77321 100644
+index b446905..19216fc 100644
 --- a/drivers/usb/core/hub.c
 +++ b/drivers/usb/core/hub.c
 @@ -31,6 +31,7 @@
@@ -61,7 +59,7 @@ index b446905..0f77321 100644
 + * would keep the system from sleeping meanwhile.  Leave the port for when it is
 + * awake: hub_pm_notify() has hub_wq look at it again.
 + */
-+static bool hub_port_left_for_wakeup(struct usb_hub *hub, int port1)
++static bool hub_port_give_up(struct usb_hub *hub, int port1)
 +{
 +	if (!READ_ONCE(hub_system_sleeps))
 +		return false;
@@ -102,7 +100,7 @@ index b446905..0f77321 100644
  	 * 512 (WUSB1.0[4.8.1]).
  	 */
  	for (i = 0; i < GET_MAXPACKET0_TRIES; ++i) {
-+		if (i > 0 && hub && hub_port_left_for_wakeup(hub, udev->portnum))
++		if (i > 0 && hub && hub_port_give_up(hub, udev->portnum))
 +			break;
 +
  		/* Start with invalid values in case the transfer fails */
@@ -114,7 +112,7 @@ index b446905..0f77321 100644
  	for (retries = 0; retries < GET_DESCRIPTOR_TRIES; (++retries, msleep(100))) {
 -		if (hub_port_stop_enumerate(hub, port1, retries)) {
 +		if (hub_port_stop_enumerate(hub, port1, retries) ||
-+				(initial && hub_port_left_for_wakeup(hub, port1))) {
++				(initial && hub_port_give_up(hub, port1))) {
  			retval = -ENODEV;
  			break;
  		}
@@ -134,7 +132,7 @@ index b446905..0f77321 100644
  			retval = hub_set_address(udev, devnum);
 -			if (retval >= 0)
 +			if (retval >= 0 ||
-+					(initial && hub_port_left_for_wakeup(hub, port1)))
++					(initial && hub_port_give_up(hub, port1)))
  				break;
  			msleep(200);
  		}
@@ -154,16 +152,16 @@ index b446905..0f77321 100644
  	for (i = 0; i < PORT_INIT_TRIES; i++) {
 -		if (hub_port_stop_enumerate(hub, port1, i)) {
 +		if (hub_port_stop_enumerate(hub, port1, i) ||
-+				hub_port_left_for_wakeup(hub, port1)) {
++				hub_port_give_up(hub, port1)) {
  			status = -ENODEV;
  			break;
  		}
-@@ -5619,6 +5661,12 @@ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
+@@ -5619,6 +5661,12 @@ loop:
  		if ((status == -ENOTCONN) || (status == -ENOTSUPP))
  			break;
  
 +		/* The last attempt may have ended for this, too */
-+		if (hub_port_left_for_wakeup(hub, port1)) {
++		if (hub_port_give_up(hub, port1)) {
 +			status = -ENODEV;
 +			break;
 +		}
@@ -202,7 +200,7 @@ index b446905..0f77321 100644
 +	case PM_POST_SUSPEND:
 +	case PM_POST_RESTORE:
 +		WRITE_ONCE(hub_system_sleeps, false);
-+		/* Pairs with the barrier in hub_port_left_for_wakeup() */
++		/* Pairs with the barrier in hub_port_give_up() */
 +		smp_mb();
 +		usb_for_each_dev(NULL, hub_look_again);
 +		break;

@@ -11,6 +11,9 @@ Antworten: nur auf Fragen, sonst frühestens nach 4–6 Wochen höflich nachfrag
 lore-Link; kein Dank, nichts an Bots oder Stable-Rundmails. Messdaten statt Meinung, die Entscheidung
 bleibt beim Maintainer. Vor einem Bericht prüfen, ob unser eigener Bau die Ursache ist.
 
+Kernel: kein `Assisted-by` mehr, checkpatch lehnt es ab (seit v7.4-rc1, `1e035297ffd`); ins Anschreiben, wie die Werkzeuge benutzt
+wurden. In `kernel/patches` 0007 bis 0009 steht es noch: vor dem Senden heraus.
+
 Antworten geprüft am **13.12.2026**; Quelltext-Stand vom 27.11. (Linux 7.3.6, Mainline v7.4-rc4,
 systemd main 39c2bf5, Smithay master 46643d2).
 
@@ -94,6 +97,8 @@ markieren, das macht der Besitzer – Claude erinnert daran mit der Fassung; all
 | Kernel nouveau: verdrängte Puffer zurück in den Grafikspeicher (`nouveau_uvmm.c`) | `kernel/patches/0009` (auf 7.3.11) | Zusammen mit 0008. Der Ausweichweg bei einem Fehler kam nach der Messung dazu: erst 0.5.154 abwarten |
 | Kernel USB: ein stummes Gerät hindert den PC nicht am Schlafen | `kernel/patches/0010` (auf 7.3.11) | An linux-usb, mit 0011 als Reihe. Nachbau: `dummy_hcd` mit einem Schalter, der alle Anfragen verschluckt (nur zum Testen, nicht im Patch): vorher nach 20 s abgelehnt, jetzt Schlaf nach 5 s. Kommt der Schlaf beim letzten Versuch, wird das Gerät danach trotzdem gefunden (Gegenprobe rot) |
 | Kernel USB: ein stummes Gerät beim Aufwachen nach 12 statt 87 s aufgeben | `kernel/patches/0011` (auf 7.3.11, braucht 0010) | Wie 0010. Speicher, Hubs und herstellereigene Schnittstellen behalten 87 s (gemessen) |
+| Kernel USB: ein stummes Gerät hält Neustart und Ausschalten nicht auf | `kernel/patches/0012` (auf 7.3.11, braucht 0010) | Mit 0010 und 0011 als Reihe (3/3). Nachbau wie dort: 2,6 statt 83 s. Review-Agent 24.12.: Ablauf gut. `Fixes:`/stable bewusst wählen |
+| systemd udev: die Zeichenketten von USB-Hubs nicht lesen (`usb_id`, `hwdb`) | `recipes/patches/systemd/0006` | Die Beschreibung im Patch ist von Claude: für den PR schreibt der Besitzer sie selbst, auf main neu aufsetzen. Fakten: `manufacturer`, `product`, `serial` lesen braucht die Sperre des Geräts (`sysfs.c`), `hub_event` hält sie, bis alle Anschlüsse durch sind; Ereignisse der Geräte dahinter warten auf das des Hubs (`devpath_conflict()`). IDs und `ID_INTEGRATION` bleiben. PC des Besitzers: ein Tonchip, der 1,7 s für seine Beschreibung braucht, hielt Tastatur und Maus so lange auf. Vorher am nächsten Messbau belegen. Review-Agent 24.12. eingearbeitet |
 | systemd: Watchdog beendet keine Dienste, die nur eingefroren waren (`service.c`) | `recipes/patches/systemd/0005` (auf 262.2) | Text und Kommentare schreibt der Besitzer, kein KI-Co-Autor. Fakten: Manager und Dienst 12 s angehalten, `WatchdogSec=9`: vorher beendet, jetzt nicht; ein Hänger endet weiter nach 9 s, auch über `daemon-reload`, `daemon-reexec` und mit `EXTEND_TIMEOUT_USEC=`. Für den PR fehlt ein Test in `test/units` |
 
 **Aus dem Review, vor dem Senden zu erledigen** (jeder Punkt erst am Quelltext zu prüfen):
