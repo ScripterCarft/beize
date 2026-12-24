@@ -26,6 +26,11 @@
 # initrd to the system, so nothing may give it mounts of its own – as most
 # of the sandbox would.
 "beize-splash.service" = 2.6
+# The same program with the last picture as the computer goes down.
+"beize-splash-down.service" = 2.6
+# The graphics card's driver, loaded in the initrd: as the light, and with
+# CAP_SYS_MODULE and its system calls, for the kernel's own signed modules.
+"beize-gpu.service" = 3.2
 # The login (ADR 0036): the supervisor, root without capabilities but
 # CAP_SYS_TTY_CONFIG, of /dev only the VTs and the GPUs; the greeter's
 # conversation with PAM, one per connection, with only CAP_DAC_READ_SEARCH

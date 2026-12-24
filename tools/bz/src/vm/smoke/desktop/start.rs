@@ -6,26 +6,31 @@
 //! which logind counts as a screen all the same. The greeter waits while a
 //! GPU starts and comes on the GPU, never on the firmware's picture. With
 //! no driver for the GPU, and no device service to say so, it comes on that
-//! picture, and back on the GPU should its driver take the picture away. And beize-login itself: a crash brings it back, and only if it
-//! cannot start at all does the console's login take VT 1.
+//! picture, and back on the GPU should its driver take the picture away. And
+//! beize-login itself: a crash brings it back, and only if it cannot start at
+//! all does the console's login take VT 1.
 //!
 //! Meanwhile the mark shows, a light running over it (`beize-splash`, §1.1),
 //! from the initrd on, and no text – until there is one worth it: then the
 //! light gives the console the screen.
 //!
-//! virtio-gpu is not in the initrd (images/initrd.toml): its driver loads
-//! with udev's events after the switch to the root, as nouveau's does. A
-//! udev rule of the test's holds the GPU's event before its module loads
-//! (PROGRAM runs before `80-drivers.rules`), as a slow driver would.
+//! The driver loads in the initrd, from /usr (`beize-gpu.service`), virtio-gpu
+//! as nouveau. It comes late with a credential that keeps that unit from
+//! running (`LATE_GPU`) and a udev rule of the test's, which holds the GPU's
+//! event before its module loads (PROGRAM runs before `80-drivers.rules`), as
+//! a slow driver would.
 
 use super::*;
 
 /// Holds udev's event of the GPU (class VGA) before its module loads: the
-/// worker waits, the queue stays busy, the driver comes after. Long enough
-/// that beize-login is up long before: the test checks the order, not a
-/// time.
+/// worker waits, the queue stays busy, the driver comes after. beize-login
+/// waits for it at most 10 s from its own start on, and so starts later, too
+/// (`LATE_LOGIN`): in between there is time to look at the light.
 const SLOW_GPU: &str = "ACTION==\"add\", SUBSYSTEM==\"pci\", ATTR{class}==\"0x030000\", \
-                        PROGRAM==\"/usr/bin/sleep 15\"";
+                        PROGRAM==\"/usr/bin/sleep 14\"";
+const LATE_LOGIN: &str = "/etc/systemd/system/beize-login.service.d/beize-smoke-late.conf";
+/// Keeps the driver out of the initrd (`beize-gpu.service`).
+const LATE_GPU: &str = "io.systemd.credential:beize.late-gpu=1";
 const SLOW_GPU_RULE: &str = "/etc/udev/rules.d/01-beize-smoke-slow-gpu.rules";
 /// udev loads no module listed so by itself; `modprobe` by name does.
 const NO_GPU_DRIVER: &str = "/etc/modprobe.d/beize-smoke-no-gpu.conf";
@@ -35,11 +40,14 @@ const GREETER_COMPOSITOR: &str = "journalctl -b -q -o cat _UID=$(id -u beize-gre
                                   _SYSTEMD_USER_UNIT=beize-compositor.service";
 
 pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> {
-    let machine = installed.machine.copy_as(paths, "smoke-greeter-start")?;
+    let mut machine = installed.machine.copy_as(paths, "smoke-greeter-start")?;
     let shell = boot(&machine)?;
     checked(&shell, on_the_gpu)?;
     checked(&shell, light_from_the_initrd_on)?;
+    checked(&shell, measured_before_the_unlock)?;
+    light_leaves_its_picture(&shell, &machine)?;
     shell.power_off()?;
+    machine.smbios.push(LATE_GPU.to_owned());
     // Looked at while the start goes on: it is over once the greeter shows.
     let shell = Shell::boot_so_far(
         &machine,
@@ -111,9 +119,11 @@ fn on_the_gpu(shell: &Shell) -> Result<()> {
     // quotes would end the command's.
     let (status, lines) = shell.attempt(&format!(
         "printf '%s\\n' '{SLOW_GPU}' > /tmp/slow-gpu.rules && \
-         run0 sh -c '{GREETER_COMPOSITOR} | grep -c \"only the firmware\" | sed \"s/^/BEIZE-FIRMWARE /\"; \
+         run0 sh -c 'late={LATE_LOGIN}; \
+         {GREETER_COMPOSITOR} | grep -c \"only the firmware\" | sed \"s/^/BEIZE-FIRMWARE /\"; \
          journalctl -b -q -o cat -u beize-login.service | grep \"no GPU starts\" | sed \"s/^/BEIZE-SAID /\"; \
-         mkdir -p /etc/udev/rules.d && cp /tmp/slow-gpu.rules {SLOW_GPU_RULE}'"
+         mkdir -p /etc/udev/rules.d ${{late%/*}} && cp /tmp/slow-gpu.rules {SLOW_GPU_RULE} \
+         && printf \"[Service]\\nExecStartPre=/usr/bin/sleep 8\\n\" > $late'"
     ))?;
     ensure!(
         status == 0
@@ -126,9 +136,10 @@ fn on_the_gpu(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
-/// The light ran from the initrd on, through the change to the system, until
-/// the GPU's driver took the screen; the console never did. The greeter's
-/// compositor drew its end.
+/// The light ran on the GPU from the initrd on, through the change to the
+/// system, until the greeter was prepared; the console never took the screen.
+/// The greeter's compositor went on with it in the same mode, and drew its
+/// end.
 fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
     let (status, lines) = shell.attempt(&format!(
         "run0 sh -c 'for i in $(seq 50); do {GREETER_COMPOSITOR} | grep \"light went\" && break; \
@@ -141,11 +152,38 @@ fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
         .collect();
     ensure!(
         status == 0
-            && matches!(start[..], [runs, "Switching root.", ends]
-                if runs.starts_with("beize-splash: the light runs")
-                    && ends.starts_with("beize-splash: the graphics card's driver took over")),
-        "the light should run from the initrd until the GPU's driver came, and no text should \
-         take the screen: {lines:?}"
+            && matches!(start[..], [runs, "Switching root."]
+                if runs.starts_with("beize-splash: the light runs on virtio_gpu")),
+        "the light should run on the GPU from the initrd until the greeter came, and no text \
+         should take the screen: {lines:?}"
+    );
+    let (status, order) = shell.attempt(
+        "run0 sh -c 'journalctl -b -q -o cat -u beize-login.service -u beize-splash.service \
+         | grep -E \"^beize-login: the greeter (is prepared|shows)|^Stopped Beize.s light\" | sed \"s/^/BEIZE-ORDER /\"'",
+    )?;
+    let order: Vec<&str> = order
+        .iter()
+        .filter_map(|l| l.strip_prefix("BEIZE-ORDER "))
+        .collect();
+    ensure!(
+        status == 0
+            && matches!(order[..], [prepared, stopped, shows, ..]
+                if prepared.ends_with("the greeter is prepared")
+                    && stopped.starts_with("Stopped")
+                    && shows.ends_with("the greeter shows")),
+        "the light should go on until the greeter is prepared, and end before it shows: {order:?}"
+    );
+    let (_, screen) = shell.attempt(&format!(
+        "run0 sh -c '{GREETER_COMPOSITOR} | grep -oE \"screen .* it had .*\" | head -n 1'"
+    ))?;
+    let same_mode = screen.iter().any(|l| {
+        l.split_once(": ")
+            .and_then(|(_, modes)| modes.trim().split_once(", it had "))
+            .is_some_and(|(has, had)| has == had)
+    });
+    ensure!(
+        same_mode,
+        "the light and the greeter should show in the same mode: {screen:?}"
     );
     // On a real computer the console is the screen, here it is the serial port:
     // what a unit says there would take the picture away unseen by the above
@@ -164,7 +202,60 @@ fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
         end.is_some(),
         "the greeter's compositor should draw the light's end: {lines:?}"
     );
-    say!("  ok: {}; {}", start[2], end.map_or("", String::as_str));
+    // It goes on where the light was: it counts from the initrd.
+    let since: Option<u32> = end.and_then(|l| {
+        let ms = l.split(" frames in ").nth(1)?.split(' ').next()?;
+        ms.parse().ok()
+    });
+    ensure!(
+        since.is_some_and(|ms| ms > 1000),
+        "the greeter's compositor should go on with the light the initrd began: {end:?}"
+    );
+    say!("  ok: {}; {}", start[0], end.map_or("", String::as_str));
+    Ok(())
+}
+
+/// The TPM's measurements that go before the data are done before it is
+/// unlocked (`systemd-pcrnvdone.service`).
+fn measured_before_the_unlock(shell: &Shell) -> Result<()> {
+    let (_, lines) = shell.attempt(
+        "run0 sh -c 'journalctl -b -q -o cat _PID=1 | grep -oE \
+         \"^(Finished TPM PCR NvPCR Initialization Separator|Starting Cryptography Setup for root)\" \
+         | sed \"s/^/BEIZE-UNLOCK /\"'",
+    )?;
+    let order: Vec<&str> = lines
+        .iter()
+        .filter_map(|l| l.strip_prefix("BEIZE-UNLOCK "))
+        .collect();
+    ensure!(
+        matches!(order[..], [measured, _] if measured.starts_with("Finished")),
+        "the root should be unlocked after the TPM's measurements: {lines:?}"
+    );
+    Ok(())
+}
+
+/// What the light showed last stays on the screen when it ends, even killed,
+/// as long as someone holds the GPU open (beize-login).
+fn light_leaves_its_picture(shell: &Shell, machine: &Machine) -> Result<()> {
+    let (status, lines) = shell.attempt(
+        "run0 sh -c 'systemctl stop beize-login.service beize-greeter.service; \
+         systemctl start beize-splash.service; \
+         for i in $(seq 50); do journalctl -b -q -o cat -u beize-splash.service \
+         | grep -c \"light runs on virtio\" | grep -qx 2 && break; \
+         sleep 0.1; [ $i -lt 50 ] || echo BEIZE-IN-VAIN; done; \
+         systemd-run -q --unit=beize-smoke-holds \
+         sh -c \"for c in /dev/dri/card*; do exec 3<>\\$c; done; exec sleep infinity\"; sleep 0.5; \
+         systemctl kill -s KILL beize-splash.service; sleep 0.5; \
+         systemctl is-active beize-splash.service beize-smoke-holds.service | sed \"s/^/BEIZE-NOW /\"'",
+    )?;
+    ensure!(
+        status == 0
+            && lines.iter().any(|l| l == "BEIZE-NOW failed")
+            && lines.iter().any(|l| l == "BEIZE-NOW active"),
+        "the light should have been killed, the GPU still held: {lines:?}"
+    );
+    poll_screen(machine, "light-left", only_the_mark)?.map_err(|(_, e)| e)?;
+    say!("  ok: the light killed, its last picture stays on the screen");
     Ok(())
 }
 
@@ -182,7 +273,7 @@ fn light_shows(shell: &Shell, machine: &Machine) -> Result<()> {
     moved.map_err(|(_, e)| e)?;
     let (status, lines) = shell.attempt(
         "run0 sh -c 'for i in $(seq 40); do echo \"Beize has something to say. $i\"; done \
-         > /dev/tty1; for i in $(seq 50); do systemctl -q is-active beize-splash.service || break; \
+         > /dev/tty0; for i in $(seq 50); do systemctl -q is-active beize-splash.service || break; \
          sleep 0.1; [ $i -lt 50 ] || echo BEIZE-IN-VAIN; done; journalctl -b -q -o cat | grep \"^beize-splash: \" | tail -n 1'",
     )?;
     ensure!(
@@ -211,7 +302,7 @@ fn light_shows(shell: &Shell, machine: &Machine) -> Result<()> {
 
 /// That `screen` shows the mark in its middle, lit or not, and black around
 /// it; the colours along its bars.
-fn only_the_mark(screen: &Image) -> Result<Vec<[u8; 3]>> {
+pub(super) fn only_the_mark(screen: &Image) -> Result<Vec<[u8; 3]>> {
     let mark = beize_mark::Mark::boot();
     let (left, top) = (
         (screen.width - mark.side) / 2,
@@ -259,7 +350,7 @@ fn waits_for_the_gpu(shell: &Shell) -> Result<()> {
     let (status, lines) = shell.attempt(&format!(
         "run0 sh -c '{GREETER_COMPOSITOR} | grep -c \"only the firmware\" | sed \"s/^/BEIZE-FIRMWARE /\"; \
          journalctl -b -q -o cat -u beize-login.service | grep -E \"waits while a GPU starts|no GPU starts\" \
-         | sed \"s/^/BEIZE-SAID /\"; systemctl mask --quiet beize-devices.socket; rm {SLOW_GPU_RULE}; \
+         | sed \"s/^/BEIZE-SAID /\"; systemctl mask --quiet beize-devices.socket; rm {SLOW_GPU_RULE} {LATE_LOGIN}; \
          mkdir -p /etc/modprobe.d && echo blacklist virtio_gpu > {NO_GPU_DRIVER}'"
     ))?;
     let said: Vec<&String> = lines
@@ -429,23 +520,35 @@ const WITHOUT_A_SCREEN: &str = "s() { systemctl show -P $1 beize-login.service; 
 /// No screen connected (the connector forced off, as without a monitor):
 /// the greeter waits for one, beize-login says so and counts as started –
 /// a computer without a monitor starts well. It waits beyond its start
-/// timeout (5 s here): its loop extends that for as long as it runs.
+/// timeout (5 s here): its loop extends that for as long as it runs. That the
+/// compositor can draw says its check then, which leaves it to the greeter
+/// on a screen.
 fn without_a_screen(shell: &Shell) -> Result<()> {
     let (status, lines) = shell.attempt(&format!(
-        "run0 sh -c '{WITHOUT_A_SCREEN} echo off > $c/status; \
+        "run0 sh -c '{WITHOUT_A_SCREEN} \
+         checked() {{ journalctl -b -q -o cat -u beize-compositor-check.service -n 200 \
+         | grep -oE \"^(a screen is connected|the compositor can draw)\" | tail -n 1 \
+         | sed \"s/^/BEIZE-CHECK $1 /\"; }}; checked with; echo off > $c/status; \
          systemctl stop beize-login.service beize-greeter.service \
          user@$(id -u beize-greeter).service; \
          mkdir -p /run/systemd/user/beize-compositor.service.d \
          && printf \"[Service]\\nTimeoutStartSec=5\\n\" \
          > /run/systemd/user/beize-compositor.service.d/short.conf; \
          systemctl start --no-block beize-login.service; until_is \"no screen is connected\"; \
-         p=$(compositor); sleep 8; [ -n \"$p\" ] && [ \"$(compositor)\" = \"$p\" ] && echo BEIZE-WAITS'"
+         p=$(compositor); sleep 8; [ -n \"$p\" ] && [ \"$(compositor)\" = \"$p\" ] && echo BEIZE-WAITS; \
+         systemctl restart beize-compositor-check.service; checked without'"
     ))?;
     ensure!(
         lines
             .iter()
             .any(|l| l == "BEIZE-SCREEN no screen is connected, active")
-            && lines.iter().any(|l| l == "BEIZE-WAITS"),
+            && lines.iter().any(|l| l == "BEIZE-WAITS")
+            && lines
+                .iter()
+                .any(|l| l == "BEIZE-CHECK with a screen is connected")
+            && lines
+                .iter()
+                .any(|l| l == "BEIZE-CHECK without the compositor can draw"),
         "without a screen beize-login should have started, and the greeter's compositor wait \
          for one beyond its start timeout: {lines:?} ({status})"
     );

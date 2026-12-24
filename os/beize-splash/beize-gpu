@@ -1,0 +1,36 @@
+#!/usr/bin/bash
+# beize-gpu: loads the graphics cards' drivers as soon as /usr is there, still
+# in the initrd (beize-gpu.service): from /usr, for a driver and its firmware
+# are far too large for the boot image (nouveau's alone some 100 MB). As udev
+# would by the devices' aliases, only that it need not wait for the system's
+# udev, 1.7 s later on the owner's PC. Not by the initrd's udev: it ends only
+# once its last driver is up, and the change to the system waits for it.
+set -u
+shopt -s nullglob
+usr=/sysusr/usr
+
+# Once the system runs, the kernel looks in its /usr by itself (this path is
+# gone then); a driver asks for firmware in both.
+echo "$usr/lib/firmware" > /sys/module/firmware_class/parameters/path
+
+boot=() others=()
+for gpu in /sys/bus/pci/devices/*; do
+    # A display controller (PCI class 03).
+    read -r class < "$gpu/class" && [[ $class == 0x03* ]] || continue
+    first=0
+    [[ -e $gpu/boot_vga ]] && read -r first < "$gpu/boot_vga"
+    # A VM's card is a virtio device on the PCI function.
+    for device in "$gpu" "$gpu"/virtio*; do
+        read -r alias < "$device/modalias" || continue
+        if [[ $first == 1 ]]; then boot+=("$alias"); else others+=("$alias"); fi
+    done
+done
+aliases=("${boot[@]}" "${others[@]}")
+if (( ${#aliases[@]} )); then
+    # The @: as this shell's, it lives through the change to the system. The
+    # slash: kmod takes what follows it for the name of the tool it is. What
+    # has no driver in Beize is no error.
+    (exec -a @/modprobe modprobe -a -b -q -d /sysusr -C "$usr/lib/modprobe.d" "${aliases[@]}") >&2
+fi
+# To beize-splash: no more to come.
+echo done

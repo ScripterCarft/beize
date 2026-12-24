@@ -11,7 +11,9 @@ IgnoreOnIsolate=yes
 # The starts with a picture (`quiet`); the recovery and the start without the
 # desktop have text.
 ConditionKernelCommandLine=quiet
-ConditionPathExists=/dev/dri/card0
+# The mark stands still until it is known whether the graphics card's driver
+# comes; with it the screen changes its mode once, before the light.
+After=beize-gpu.service
 Conflicts=shutdown.target
 Before=shutdown.target
 

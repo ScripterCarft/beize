@@ -10,10 +10,12 @@ license.workspace = true
 [dependencies]
 # The mark and its light.
 beize-mark = { path = "../beize-mark" }
-# The firmware's picture (simpledrm): the ioctls and a buffer to draw into,
-# as the compositor's (Smithay's) version.
+# The screen and its mode, chosen as the compositor does.
+beize-screen = { path = "../beize-screen" }
+# The ioctls and buffers to draw into, as the compositor's (Smithay's)
+# version.
 drm = "0.14"
-rustix = { version = "1.1", default-features = false, features = ["std", "fs"] }
+rustix = { version = "1.1", default-features = false, features = ["event", "fs", "std", "time"] }
 
 [lints]
 workspace = true

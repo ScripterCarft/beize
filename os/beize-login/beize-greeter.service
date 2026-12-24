@@ -6,10 +6,6 @@ After=systemd-user-sessions.service systemd-logind.service
 # beize-login itself failed (its OnFailure=), the greeter goes.
 Conflicts=getty@tty1.service
 After=getty@tty1.service
-# The light of the start (beize-splash) lets go of the screen first; mostly
-# the graphics card's driver took it long before.
-Conflicts=beize-splash.service
-After=beize-splash.service
 # Going down, the supervisor stops first (the order of stopping is that of
 # starting, reversed): it never starts the greeter for a system on its way
 # out. The sessions' units say the same (main.rs, `start_session`).

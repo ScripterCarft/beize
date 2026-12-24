@@ -259,6 +259,8 @@ pub struct State {
     wait_timer: Option<RegistrationToken>,
     /// The light of the start, until it went (`light`).
     light: Option<crate::light::Light>,
+    /// The computer goes down (`light::Down`).
+    pub down: Option<crate::light::Down>,
     veil_id: Id,
     veil_commit: CommitCounter,
     veil_alpha: f32,
@@ -482,6 +484,7 @@ impl State {
             screen_at: None,
             wait_timer: None,
             light: crate::login::greeter().then(crate::light::Light::new),
+            down: None,
             veil_id: Id::new(),
             veil_commit: CommitCounter::default(),
             veil_alpha: 1.0,

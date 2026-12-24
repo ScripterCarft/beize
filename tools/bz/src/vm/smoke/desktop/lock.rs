@@ -479,7 +479,42 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
     let at = shut_down(2)?;
     click(qmp, (w, h), at, 1)?;
     lock_said("lock: asks: ShutDown", 2)?;
-    let off = shell.off_after(|| keys(qmp, &["ret"]), POWER_OFF_TIMEOUT)?;
+    // Something that takes its time to stop: what shows meanwhile stays long
+    // enough to be seen.
+    shell.capture(
+        "run0 systemd-run --quiet --unit=beize-smoke-late -p RemainAfterExit=yes \
+         -p ExecStop='/usr/bin/sleep 3' /usr/bin/true",
+    )?;
+    // The desktop goes to the mark on black, and from its first picture on
+    // nothing else shows, while the compositor ends and after.
+    let off = shell.off_after(
+        || {
+            keys(qmp, &["ret"])?;
+            poll_screen(machine, "goes-down", start::only_the_mark)?.map_err(|(_, e)| e)?;
+            // Until the machine is gone; at its very end the kernel takes the
+            // screen from the card.
+            let file = machine.screens.join("goes-down.ppm");
+            let until = Instant::now() + POWER_OFF_TIMEOUT;
+            let mut other: Option<(Instant, anyhow::Error)> = None;
+            while Instant::now() < until && screendump(qmp, &file).is_ok() {
+                let shown = Image::read_ppm(&fs::read(&file)?)?;
+                if other.is_none()
+                    && let Err(e) = start::only_the_mark(&shown)
+                {
+                    shown.write_png(&machine.screens.join("goes-down-other.png"))?;
+                    other = Some((Instant::now(), e));
+                }
+                if let Some((_, e)) =
+                    other.take_if(|(since, _)| since.elapsed() > Duration::from_secs(1))
+                {
+                    return Err(e.context("while the computer goes down"));
+                }
+                pause::look_again(Duration::from_millis(50));
+            }
+            Ok(())
+        },
+        POWER_OFF_TIMEOUT,
+    )?;
     ensure!(
         off,
         "locked, Shut Down… confirmed should have powered the machine off within {}s",
@@ -487,7 +522,8 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
     );
     say!(
         "  ok: locked, Shut Down… asked first: Escape kept the session locked, the password \
-         after it unlocked without a click, and locked again, Return powered the machine off"
+         after it unlocked without a click, and locked again, Return powered the machine off, \
+         the mark alone on the screen"
     );
     Ok(())
 }

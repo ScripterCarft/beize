@@ -16,7 +16,7 @@ Firmware (Secure Boot; PK/KEK/db von Beize + Microsoft im Profil „mit Windows�
 Partitionen, Größen, repart-Definitionen: **nur** `tools/bz/src/layout.rs`. Nur `/usr` wird
 ausgeliefert; `/etc` entsteht beim 1. Start aus Links nach `/usr`. Boot-Counting: 3 Versuche;
 gut ist ein Start, wenn `beize-boot-health` alle Units aus `running-units.txt` ohne Fehler sieht
-(Desktop: auch `beize-compositor-check`, ohne Bildschirm). Sicherheitsmodell: ADR 0005, 0008,
+(Desktop: auch `beize-compositor-check`, wenn kein Bildschirm da ist). Sicherheitsmodell: ADR 0005, 0008,
 0009, 0010.
 
 ## Repository

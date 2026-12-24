@@ -29,9 +29,7 @@ use smithay::backend::vulkan::{AppInfo, Instance, PhysicalDevice, version::Versi
 use smithay::reexports::ash::vk;
 use smithay::reexports::calloop::ping::Ping;
 use smithay::reexports::drm::control::atomic::AtomicModeReq;
-use smithay::reexports::drm::control::{
-    AtomicCommitFlags, Device as _, Mode, connector, crtc, property,
-};
+use smithay::reexports::drm::control::{AtomicCommitFlags, Device as _, connector, crtc, property};
 use smithay::reexports::drm::{Device as _, DriverCapability};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Physical, Point, Transform};
@@ -66,8 +64,10 @@ macro_rules! each {
 
 /// Where a screen's images come from.
 enum Images {
-    /// Vulkan's allocator on the GPU's own driver.
-    Vulkan(Box<PhysicalDevice>),
+    /// Vulkan's allocator on the GPU's own driver; made ahead for the first
+    /// screen, for it takes 73 ms on the owner's PC, in which a sign-in would
+    /// stand still.
+    Vulkan(Box<PhysicalDevice>, Option<Box<VulkanAllocator>>),
     /// The KMS driver's dumb buffers; lavapipe draws straight into them
     /// where they are fast to read (`direct`), else into its own image,
     /// copied over.
@@ -102,17 +102,6 @@ pub struct Gpu {
     asleep: bool,
     /// Wakes the event loop for `show_drawn` (`wake_with`).
     wake: Option<Ping>,
-}
-
-/// The refresh rate in millihertz, from the mode's timings: `vrefresh` is
-/// rounded (143.9 Hz reads 144).
-pub fn millihertz(mode: &Mode) -> u32 {
-    let (htotal, vtotal) = (u64::from(mode.hsync().2), u64::from(mode.vsync().2));
-    let total = htotal * vtotal;
-    if total == 0 {
-        return mode.vrefresh() * 1000;
-    }
-    u32::try_from(u64::from(mode.clock()) * 1_000_000 / total).unwrap_or(u32::MAX)
 }
 
 /// Whether the DRM card at `path` (`/dev/dri/cardN`) is the firmware's
@@ -189,7 +178,7 @@ pub fn open(
             _ => None,
         }
     } else {
-        to_show(&gpu.connectors(false)?)
+        beize_screen::to_show(&gpu.connectors(false)?)
             .map(output::info)
             .transpose()?
     };
@@ -244,17 +233,6 @@ fn preparable(card: rustix::fs::Dev, devices: &[PhysicalDevice]) -> bool {
         .is_ok()
 }
 
-/// Of the connectors, the screen to show: a laptop's own (eDP) first, else
-/// the first one connected.
-fn to_show(connectors: &[connector::Info]) -> Option<&connector::Info> {
-    let shown: Vec<&connector::Info> = connectors.iter().filter(|c| output::connected(c)).collect();
-    shown
-        .iter()
-        .find(|c| c.interface() == connector::Interface::EmbeddedDisplayPort)
-        .or(shown.first())
-        .copied()
-}
-
 fn device(session: &mut LibSeatSession, path: &Path) -> Result<(DrmDevice, DrmDeviceNotifier)> {
     let fd = session
         .open(
@@ -276,9 +254,14 @@ fn device(session: &mut LibSeatSession, path: &Path) -> Result<(DrmDevice, DrmDe
 
 /// Whether this version can draw at all, with no session and no screen: Vulkan
 /// comes up and the renderer's shaders build, on the first GPU or else on
-/// lavapipe. What gnome-session-check-accelerated asks before a session. The
-/// screen stays out of it: a start without a monitor is a good start.
+/// lavapipe. What gnome-session-check-accelerated asks before a session. Only
+/// without a screen, which is a good start too: on one the greeter shows it,
+/// and beize-login.service, before this, is up only once it does.
 pub fn check() -> Result<()> {
+    if screen_connected() {
+        info!("a screen is connected: the greeter shows that the compositor can draw");
+        return Ok(());
+    }
     let gpu = |d: &PhysicalDevice| d.ty() != vk::PhysicalDeviceType::CPU;
     let devices = devices(gpu)?;
     let device = devices
@@ -291,6 +274,14 @@ pub fn check() -> Result<()> {
     Ok(())
 }
 
+fn screen_connected() -> bool {
+    let connectors = std::fs::read_dir("/sys/class/drm").into_iter().flatten();
+    connectors.flatten().any(|connector| {
+        std::fs::read_to_string(connector.path().join("status"))
+            .is_ok_and(|status| status.trim() == "connected")
+    })
+}
+
 /// The Vulkan device for the GPU: its own driver, or lavapipe.
 fn vulkan(
     drm: &DrmDevice,
@@ -301,7 +292,8 @@ fn vulkan(
         .iter()
         .find(|d| d.primary_node().ok().flatten() == Some(node))
     {
-        return Ok((VkRenderer::new(phd)?, Images::Vulkan(Box::new(phd.clone()))));
+        let images = Images::Vulkan(Box::new(phd.clone()), Some(Box::new(allocator(phd)?)));
+        return Ok((VkRenderer::new(phd)?, images));
     }
 
     let lavapipe = devices
@@ -325,6 +317,16 @@ fn vulkan(
         }
     );
     Ok((VkRenderer::new(lavapipe)?, Images::Dumb { direct }))
+}
+
+/// Drawn into, and read from by live glass (`blur_behind`), as the renderer
+/// imports it: only modifiers that allow both.
+fn allocator(phd: &PhysicalDevice) -> Result<VulkanAllocator> {
+    VulkanAllocator::new(
+        phd,
+        ImageUsageFlags::COLOR_ATTACHMENT | ImageUsageFlags::TRANSFER_SRC,
+    )
+    .context("Vulkan allocator")
 }
 
 /// The connector's `link-status` property, if it is BAD: the driver could
@@ -474,7 +476,7 @@ impl Gpu {
             match connectors
                 .iter()
                 .find(|c| c.handle() == handle)
-                .filter(|c| output::connected(c))
+                .filter(|c| beize_screen::connected(c))
             {
                 Some(c) if c.modes().contains(&mode) => {
                     let Some(property) = link_bad(&fd, handle) else {
@@ -493,7 +495,7 @@ impl Gpu {
             }
             self.screen = None;
         }
-        let Some(connector) = to_show(&connectors) else {
+        let Some(connector) = beize_screen::to_show(&connectors) else {
             return Ok(if gone { Change::Gone } else { Change::None });
         };
         // A link that broke while no one showed it.
@@ -507,15 +509,12 @@ impl Gpu {
     fn show(&mut self, connector: &connector::Info) -> Result<Info> {
         let (surface, info) = output::surface(&mut self.drm, connector)?;
         let id = (connector.handle(), info.name.clone());
-        self.screen = Some(match &self.images {
-            Images::Vulkan(phd) => {
-                // Drawn into, and read from by live glass (`blur_behind`), as
-                // the renderer imports it: only modifiers that allow both.
-                let allocator = VulkanAllocator::new(
-                    phd,
-                    ImageUsageFlags::COLOR_ATTACHMENT | ImageUsageFlags::TRANSFER_SRC,
-                )
-                .context("Vulkan allocator")?;
+        self.screen = Some(match &mut self.images {
+            Images::Vulkan(phd, ahead) => {
+                let allocator = match ahead.take() {
+                    Some(allocator) => *allocator,
+                    None => allocator(phd)?,
+                };
                 // The modifiers the screen's plane takes for XRGB8888, that
                 // Vulkan can allocate.
                 let modifiers: Vec<Modifier> = surface
@@ -675,6 +674,17 @@ impl Gpu {
     pub fn set_scale(&mut self, scale: f64) {
         if let Some(screen) = &mut self.screen {
             each!(screen, o => o.set_scale(scale));
+        }
+    }
+
+    /// What the screen shows stays there when this program ends.
+    pub fn leave_picture(&self) -> std::io::Result<()> {
+        match &self.screen {
+            Some(screen) => {
+                let crtc = each!(screen, o => o.crtc());
+                beize_screen::leave_all(self.drm.device_fd(), crtc)
+            }
+            None => Ok(()),
         }
     }
 

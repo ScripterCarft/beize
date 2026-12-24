@@ -15,10 +15,9 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 - **Gemessen mit 0.5.147** (22.12.: 10 grün, 1 rot): ab dem Kernel 10,1 s (Kernel 1,1, initrd 4,0, System 4,9), Greeter
   nach 8,5 s, er wartet auf nouveau. Davor Firmware 18 bis 27 s, je nach Zeit im F8-Menü. Passwort → Desktop
   1,28 s, schwankt um 0,3 s (0.5.146: 1,22 s am selben Tag, davor 0,98 bis 1,08 s): ein einzelner Lauf belegt keinen Gewinn.
-- **CI rot am 24.12.** (Lauf 51557227695, `ebf163d`): Systemphase des Desktops 4,41 s, erlaubt sind 4,00. Es war der langsamere Runner (EPYC 7763);
-  vor den Änderungen dieses Tages waren es auch schon 3,23 bis 3,90 s, auf einem schnellen 2,82. Ob die Prüfung der Startpartition daran Anteil
-  hat, ist nicht gemessen. Der volle Lauf 51564562608 auf demselben Stand zeigt, ob es wiederkommt. Das Budget nicht einfach erhöhen, der
-  schnellere Start (1.0) soll den Abstand zurückholen.
+- **CI rot am 24.12.** (Lauf 51557227695, `ebf163d`; der volle Lauf 51564562608 danach grün): Systemphase des Desktops 4,41 s, erlaubt sind 4,00. Es war der langsamere Runner (EPYC 7763);
+  sonst 2,82 bis 3,90 s. Wahrscheinliche Ursache (auf dem PC belegt): systemd ließ nach fünf Mounts in einer Sekunde alle weiteren bis zu deren Ende warten. Behoben
+  (`SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST`); der nächste Lauf zeigt, ob der Abstand reicht.
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
@@ -41,7 +40,8 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
   Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
 
-**Als Nächstes: „Start und Anmeldung fertig machen“** (unten, 1.0; der Plan steht in `docs/berichte/start-anmeldung.md`).
+**„Start und Anmeldung fertig machen“ ist gebaut und geprüft (24.12.), es fehlt der PC** (Plan mit den Haken und dem, was bewusst fehlt:
+`docs/berichte/start-anmeldung.md`; wie es jetzt gebaut ist: ADR 0036 §1.1).
 - **0.5.155, Schlaf** (Logs `~/hw-logs/results-20261224-111142-loop`): 20 von 20 echten Schlafversuchen gut, keiner abgelehnt. Der Empfänger
   starb beim 7. und blieb tot; das Aufwachen dauerte dann 12 statt 91 s, danach war alles andere da. Grafik ohne Fehler, Startpartition sauber.
 - Teil 2 (`hw-test.sh` noch einmal starten) fehlt: Maus, Zoom, Ton mit dem Schalter.
@@ -57,22 +57,18 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
     (`sound/usb/stream.c:1257`, 141 Anfragen); die anderen USB-Töne brauchen je 4 bis 15 ms. Alles andere wartet dahinter.
   - **Weg:** `QUIRK_FLAG_SKIP_IFACE_SETUP` für `0b05:1a52`. Gemessen (0.5.153, je 6 Starts): Ton nach 4,3 statt 8,3 s bereit. Ob Wiedergabe,
     Aufnahme und Ratenwechsel damit gehen, prüft Teil 2 (`hw-sound.sh`); dann Zeile in `quirks.c`, upstream.
-  - **Dahinter:** udev lässt die USB-Geräte aufeinander warten, belegt am Log („SEQNUM=2429 blocked by SEQNUM=2428“, `1-3` hinter dem davor), obwohl
-    sie Geschwister sind. Fenster offen seit `d188b29`. **Berichtigt 24.12.:** nicht Geschwister, sondern Tonchip → `usb1` → alles darunter (Plan, 2).
+  - **Dahinter:** Tonchip → `usb1` → alles darunter: udev las den Namen des Hubs, und der Kernel antwortet erst, wenn alle Anschlüsse durch
+    sind. Behoben (`recipes/patches/systemd/0006`), am PC messen.
   - Nichts misst „Greeter sichtbar → Maus und Tastatur nutzbar“; gehört in Hardware-Test und Smoke.
-- **Greeter und kaputte GPU:** `beize-devicesd` (`scan.rs`) hält eine GPU ohne Bild für „startet“, solange udev irgendetwas tut; der Greeter
-  wartet ohne Zeitgrenze. Je GPU entscheiden.
 - **Der Funkempfänger der Tastatur stürzt ab** (`36b0:3002`, „Neo Code 75 2.4G“), beim Aufwachen aus S3 (etwa 1 von 7) und schon vorher (7 Starts
   am 23.12. mittags); am ST100 wie direkt am PC, also nicht der ST100. Er bleibt über Neustarts tot, nur Abziehen hilft: Der Controller des
   Mainboards kann einem Anschluss den Strom nicht nehmen (HCCPARAMS1, PPC = 0). Warum er abstürzt, ist offen. Beize fängt die Folgen ab:
   - Schlafen und Aufwachen: `kernel/patches/0010` und `0011`, auf dem PC belegt (0.5.155). systemd beendet keinen Desktop mehr, nur weil ein
     Schlaf lange dauerte (belegt mit 0.5.154: 91 s Stillstand überlebt).
-  - **Offen, Ursache belegt: Neustart und Ausschalten.** `hub_event` hält die Sperre des Hubs, solange es das tote Gerät sucht (bis 83 s);
-    `device_shutdown` wartet darauf, nach 60 s macht `beize-hang-ends` daraus eine Panik, und der PC startet neu, auch statt auszugehen
-    (Besitzer 24.12.: „kernel panic einer“; zwischen den beiden Starts 122 statt 30 s). In der VM: 83,0 s, mit der Korrektur 2,6 s (ein
-    Reboot-Notifier setzt `hub_system_sleeps`). Fertig, noch ohne Review und nicht in `main`:
-    `~/scratch/review-3/0012-usb-hub-Don-t-keep-the-system-from-shutting-down.patch`; nachstellen mit `~/scratch/usbt-run/downvm.sh`.
-  - Offen: dem Nutzer sagen, dass ein Gerät nicht antwortet und abgezogen werden muss.
+  - Neustart und Ausschalten: `kernel/patches/0012`, in der VM belegt (2,6 statt 83 s). Bisher wartete `device_shutdown` auf die Sperre des
+    Hubs, nach 60 s machte `beize-hang-ends` daraus eine Panik. Am PC noch zu bestätigen.
+  - Offen: dem Nutzer sagen, dass ein Gerät nicht antwortet und abgezogen werden muss. Kein Vorbild gefunden; der Kernel sucht nach dem
+    Aufwachen mehrere Sekunden weiter, ein sofortiger Hinweis wäre oft falsch.
   - Besitzer 24.12.: Nach einem Neustart aus Windows reagierte die Firmware nicht. Ungeklärt; vielleicht derselbe tote Empfänger (die Firmware
     brauchte mit ihm 30,7 statt 16 bis 20 s).
 - **exFAT-Sticks prüft niemand** (kein `fsck.exfat`): mit dem Einhängen von Sticks bauen.
@@ -84,7 +80,7 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   - Die Abdeckung von Greeter und Sperre ist eine fast leere, durchsichtige Fläche über den ganzen Bildschirm: 73,7 → etwa 32 MB
     je Bild, wenn der Client seine benutzten Rechtecke nennt (mit Pixelvergleich).
   - Jede Mausbewegung baut die ganze Szene (`input.rs` `move_to`); ein kurzer Weg für die Zeigerebene.
-  - Eingabegeräte öffnen vor dem ersten Bild (48 ms, `state/session.rs`); Helligkeit schon beim Start abgefragt, abgelehnt und
+  - Helligkeit schon beim Start abgefragt, abgelehnt und
     wiederholt statt erst beim Öffnen des Kontrollzentrums. Endet der Greeter, dauert ein Commit manchmal 4,1 ms (ein Bild).
 - **Nach dem Hänger, vom Besitzer freigegeben (23.12.): Agenten durchsuchen ganz Beize** (auch das Testprogramm) nach Code, der Hänger, Ruckler oder
   späte Geräte verursachen kann. Sie bekommen Hänger, Mausruckler und Tastatur als Beispiele mit. Falscher Code wird
@@ -113,9 +109,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
-   0. **In Arbeit: „Start und Anmeldung fertig machen“**, freigegeben am 24.12. Plan, Funde und was davon erledigt ist:
-      `docs/berichte/start-anmeldung.md`. Maßstab des Besitzers: bewährte Praxis, so schnell wie es geht, angenehm für den Nutzer;
-      er merkt von den Übergaben nichts, auf jedem Rechner. Am Ende testet er nur noch auf dem PC, danach kommen die Updates (2).
+   0. **„Start und Anmeldung fertig machen“** (Plan vom 24.12.): gebaut, der Besitzer testet auf dem PC (oben). Maßstab: bewährte Praxis,
+      so schnell wie es geht, angenehm für den Nutzer; er merkt von den Übergaben nichts, auf jedem Rechner. Danach die Updates (2).
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
       (ADR 0036 §1.5). Gebaut wird er mit den Apps (4); bis dahin erreicht das Passwort kein PAM-Sitzungsmodul.
    2. Design-Agent für Greeter und Sperre, der Besitzer gibt frei. **Wünsche (17. und 19.12.):** Es
@@ -127,16 +122,12 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       Vorbilder `~/hw-logs/stick-20261223/beize-ref/` (`Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg`).
    3. Greeter und Sperre stehen, vom Besitzer auf Hardware abgenommen (21.12.; Uhr danach von 196 auf
       168 pt bei 1440). Offen:
-      - Der Zeiger beginnt in jedem Compositor (Greeter, Desktop) in der Mitte des Bildschirms, wie bei
-        GNOME und KDE; keine Übergabe (Besitzer 21.12.). Auf dem PC ansehen.
       - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung.
-   4. **Startbild: gebaut** (ADR 0036 §1.1, Entwurf `docs/entwuerfe/startbild.html`), auf dem PC noch nicht gut; die Zeiten stehen unter 0. Danach
-      das Bild zum Herunterfahren.
-   5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd, Greeter-Manager vorab,
-      GPU früher (Treiber schon in der initrd aus dem eingehängten `/usr`, etwa 1,2 s); der Greeter wartet auch auf eine zweite, langsame GPU.
-      Danach Messbau und die Checkliste aus ADR 0036 gegen den Code.
+   4. **Startbild und Bild beim Herunterfahren: gebaut** (ADR 0036 §1.1). Auf dem PC ansehen.
+   5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd (die Shell startet neben dem Compositor, bis 0,18 s),
+      Greeter-Manager vorab (0,2 s). Erst nach dem Messbau: Er zeigt, ob der Greeter jetzt noch auf etwas davon wartet.
    6. **`beize-login` arbeitet auf ein Ziel hin** (22.12., ADR 0036 §1.2). Vorher entschied jede Meldung für sich;
       der neue Test fand darin fünf Abläufe mit totem Bildschirm oder einer Anmeldung ohne Ende, alle mit einem
       Neustart des Aufsehers im falschen Moment. Derselbe Weg (Entscheidungen ohne Rechner, jede Reihenfolge

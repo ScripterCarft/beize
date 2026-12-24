@@ -16,6 +16,7 @@ use std::ffi::{c_int, c_ulong};
 
 const VT_GETSTATE: c_ulong = 0x5603;
 const VT_ACTIVATE: c_ulong = 0x5606;
+const VT_WAITACTIVE: c_ulong = 0x5607;
 const KDSETMODE: c_ulong = 0x4B3A;
 const KD_TEXT: c_ulong = 0x00;
 const KD_GRAPHICS: c_ulong = 0x01;
@@ -23,8 +24,13 @@ const O_NOCTTY: c_int = 0o400;
 
 /// The greeter's VT.
 pub const GREETER: u32 = 1;
-/// The highest VT VT_GETSTATE reports on (16 bits, VT 0 is "current").
-const LAST: u32 = 15;
+/// The highest VT VT_GETSTATE reports on (16 bits, VT 0 is "current"): the
+/// start's light is in front there, so that the greeter's session on its VT
+/// comes to be behind it. In text mode, for text ends the light; nothing
+/// writes there, and logind starts no login there (NAutoVTs=0).
+pub const SPLASH: u32 = 15;
+/// The highest VT for sessions.
+const LAST: u32 = SPLASH - 1;
 
 #[repr(C)]
 #[derive(Default)]
@@ -96,4 +102,13 @@ pub fn activate(vt: u32) -> io::Result<()> {
     let console = open("/dev/tty0")?;
     // SAFETY: an open console and a VT number.
     check(unsafe { ioctl(console.as_raw_fd(), VT_ACTIVATE, c_ulong::from(vt)) })
+}
+
+/// Switches to `vt`, which no one controls and so no one holds up, and
+/// returns once it is in front.
+pub fn to_front(vt: u32) -> io::Result<()> {
+    activate(vt)?;
+    let console = open("/dev/tty0")?;
+    // SAFETY: an open console and a VT number.
+    check(unsafe { ioctl(console.as_raw_fd(), VT_WAITACTIVE, c_ulong::from(vt)) })
 }

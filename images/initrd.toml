@@ -63,8 +63,8 @@ dlopen = ["kmod", "blkid"]
 [[functions.devices.without]]
 rule = "50-udev-default.rules"
 line = '''SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", IMPORT{builtin}="usb_id", IMPORT{builtin}="hwdb --subsystem=usb"'''
-why = """usb_id reads the names of each USB device, and the kernel answers for a hub only once it has looked at all \
-its ports: udevd could not stop before, 2.05 s of each start on the owner's PC (0.5.146, 14 devices). Only the rules \
+why = """usb_id reads the names of each USB device, and the kernel answers only once it is done with the device: udevd \
+could not stop before, 2.05 s of each start on the owner's PC (0.5.146, 14 devices). Only the rules \
 for printers use what it finds; disks ask for it themselves (60-persistent-storage.rules). The system triggers every \
 device anew."""
 
@@ -133,8 +133,9 @@ files = [
 ]
 
 [functions.picture]
-why = "the light over the boot image's picture (ADR 0036 §1.1); it goes on in the system"
-units = ["beize-splash.service"]
+why = "the graphics card's driver, from /usr, and the light over the boot image's picture (ADR 0036 §1.1); both go on in the system"
+units = ["beize-splash.service", "beize-gpu.service"]
+files = ["usr/lib/beize/beize-gpu", "usr/bin/modprobe"]
 
 [functions.beize]
 why = "Beize's own checks (system/initrd): boot check, recovery key, TPM re-binding"

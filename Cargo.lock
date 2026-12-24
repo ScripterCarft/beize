@@ -180,6 +180,7 @@ dependencies = [
  "beize-draw",
  "beize-mark",
  "beize-protocols",
+ "beize-screen",
  "beize-systemd",
  "beize-vulkan",
  "libc",
@@ -254,6 +255,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "beize-screen"
+version = "0.1.0"
+dependencies = [
+ "drm",
+]
+
+[[package]]
 name = "beize-session"
 version = "0.1.0"
 dependencies = [
@@ -288,6 +296,7 @@ name = "beize-splash"
 version = "0.1.0"
 dependencies = [
  "beize-mark",
+ "beize-screen",
  "drm",
  "rustix 1.1.6",
 ]

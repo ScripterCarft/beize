@@ -487,7 +487,7 @@ impl State {
         let (w, h) = info.mode.size();
         let mode = OutputMode {
             size: (i32::from(w), i32::from(h)).into(),
-            refresh: i32::try_from(gpu::millihertz(&info.mode)).unwrap_or(i32::MAX),
+            refresh: i32::try_from(beize_screen::millihertz(&info.mode)).unwrap_or(i32::MAX),
         };
         let scale = OutputScale::Fractional(crate::scale::chosen(
             (i32::from(w), i32::from(h)),

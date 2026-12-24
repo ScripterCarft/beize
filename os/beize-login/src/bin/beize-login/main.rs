@@ -67,7 +67,7 @@ use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beize_login::{CONTROL, GREETER_USER, MAX_MESSAGE, SESSION, is_person, peer, uid_of};
 use beize_systemd::bus::{Bus, Event, Value};
@@ -96,6 +96,11 @@ unsafe extern "C" {
         n_fds: u32,
     ) -> c_int;
 }
+
+/// The longest the greeter waits for GPUs, as GDM's (`gdm-local-display-
+/// factory.c`, 10 s): a driver that hangs in its start is no reason to have
+/// no way in. It comes with what is there, and goes on the GPU once that is.
+const GPUS_AT_MOST: Duration = Duration::from_secs(10);
 
 /// The first fd systemd passes.
 const SD_LISTEN_FDS_START: c_int = 3;
@@ -127,8 +132,9 @@ enum Asked {
 
 /// Fields drop in order: what follows units before the bus in `login`.
 struct Supervisor {
-    /// The GPUs' chain while one may still start. Gone once none does.
-    gpus: Option<beize_devices::Watch>,
+    /// The GPUs' chain while one may still start, and until when it is waited
+    /// for. Gone once none does.
+    gpus: Option<(beize_devices::Watch, Instant)>,
     login: Login<Computer>,
 }
 
@@ -144,7 +150,7 @@ fn run() -> Result<(), String> {
     )?;
     let greeter_uid = uid_of(GREETER_USER).ok_or(format!("there is no user {GREETER_USER}"))?;
     // Asked before anything wants the greeter.
-    let gpus = Some(beize_devices::watch());
+    let gpus = Some((beize_devices::watch(), Instant::now() + GPUS_AT_MOST));
     let mut supervisor = Supervisor {
         gpus,
         login: Login::new(Computer::new(bus, stored), greeter_uid),
@@ -158,10 +164,10 @@ fn run() -> Result<(), String> {
     let (waker, woken) = UnixStream::pair().map_err(|e| format!("a waker: {e}"))?;
     let counts = Arc::new(Mutex::new(Vec::<(u32, usize)>::new()));
     loop {
-        let gpus_wait = supervisor
-            .gpus
-            .as_ref()
-            .and_then(beize_devices::Watch::timeout);
+        let gpus_wait = supervisor.gpus.as_ref().map(|(gpus, until)| {
+            let left = until.saturating_duration_since(Instant::now());
+            gpus.timeout().map_or(left, |timeout| timeout.min(left))
+        });
         let wait = [supervisor.login.system.bus.timeout(), gpus_wait]
             .into_iter()
             .flatten()
@@ -187,7 +193,7 @@ fn run() -> Result<(), String> {
                 PollFd::new(&woken, PollFlags::IN),
                 PollFd::new(&bus, bus_flags),
             ];
-            if let Some(gpus) = supervisor.gpus.as_ref().and_then(beize_devices::Watch::fd) {
+            if let Some(gpus) = supervisor.gpus.as_ref().and_then(|(gpus, _)| gpus.fd()) {
                 fds.push(PollFd::from_borrowed_fd(gpus, PollFlags::IN));
             }
             match poll(&mut fds, wait.as_ref()) {
@@ -536,6 +542,12 @@ impl Supervisor {
             }
             return;
         }
+        if computer.is_splash(path) {
+            if !computer.runs(path) {
+                self.login.splash_gone();
+            }
+            return;
+        }
         let Some(session) = self
             .login
             .sessions()
@@ -589,9 +601,10 @@ impl Supervisor {
     /// Follows the GPUs' chain while one may start, until none does (or the
     /// device service does not answer: the login never waits on it).
     fn gpus_turn(&mut self) {
-        let Some(gpus) = &mut self.gpus else {
+        let Some((gpus, until)) = &mut self.gpus else {
             return;
         };
+        let late = Instant::now() >= *until;
         let done = match gpus.take() {
             Ok(Some(chain)) if chain.starting(beize_devices::Kind::Display) => {
                 eprintln!("beize-login: the greeter waits while a GPU starts: {chain}");
@@ -609,7 +622,10 @@ impl Supervisor {
                 true
             }
         };
-        if done {
+        if late && !done {
+            eprintln!("beize-login: a GPU does not come: the greeter waits no longer");
+        }
+        if done || late {
             self.gpus = None;
             self.login.gpus_settled();
         }

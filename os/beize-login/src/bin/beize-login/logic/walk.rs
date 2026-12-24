@@ -58,6 +58,8 @@ enum Word {
 enum Step {
     // On its way: happens unless something else does first.
     GpusSettle,
+    SystemdStopsSplash,
+    HearsOfSplash,
     SystemdStartsGreeter,
     SystemdStopsGreeter,
     GreeterReports,
@@ -72,12 +74,26 @@ enum Step {
     LockBreaks(u32),
     DesktopCrashes(u32),
     GreeterCrashes,
+    SplashCrashes,
     SupervisorRestarts,
+}
+
+/// The start's light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Light {
+    Runs,
+    Stops,
+    /// Ended as told: its last picture is on the screen.
+    Left,
+    None,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct World {
     front: u32,
+    light: Light,
+    /// The supervisor has not heard yet that it ended.
+    light_changed: bool,
     greeter: Option<Compositor>,
     greeter_wanted: bool,
     greeter_stops: bool,
@@ -128,6 +144,19 @@ impl System for World {
         }
     }
     fn back_to_text(&mut self, _: u32) {}
+
+    fn splash_to_front(&mut self) -> bool {
+        let runs = matches!(self.light, Light::Runs | Light::Stops);
+        if runs {
+            self.front = vt::SPLASH;
+        }
+        runs
+    }
+    fn stop_splash(&mut self) {
+        if self.light == Light::Runs {
+            self.light = Light::Stops;
+        }
+    }
 
     fn greeter_running(&self) -> bool {
         // Crashed, systemd brings it back.
@@ -200,6 +229,9 @@ impl World {
 
     /// Something alive is in front, drawn or about to be.
     fn front_lives(&self) -> bool {
+        if self.front == vt::SPLASH {
+            return self.light != Light::None;
+        }
         let compositor = if self.front == vt::GREETER {
             self.greeter
         } else {
@@ -272,8 +304,8 @@ fn key(l: &Login<World>) -> String {
         .collect();
     let pending: Vec<_> = l.pending.iter().map(|p| p.uid).collect();
     format!(
-        "{:?} {sessions:?} {pending:?} {:?} {} {:?}",
-        l.goal, l.greeter, l.gpus_start, l.system
+        "{:?} {sessions:?} {pending:?} {:?} {:?} {} {:?}",
+        l.goal, l.greeter, l.splash, l.gpus_start, l.system
     )
 }
 
@@ -283,6 +315,12 @@ fn on_its_way(l: &Login<World>) -> Vec<Step> {
     let mut steps = Vec::new();
     if l.gpus_start {
         steps.push(Step::GpusSettle);
+    }
+    if w.light == Light::Stops {
+        steps.push(Step::SystemdStopsSplash);
+    }
+    if w.light_changed {
+        steps.push(Step::HearsOfSplash);
     }
     if w.greeter_stops {
         steps.push(Step::SystemdStopsGreeter);
@@ -341,6 +379,9 @@ fn may_happen(l: &Login<World>) -> Vec<Step> {
     if w.greeter.is_some() {
         steps.push(Step::GreeterCrashes);
     }
+    if w.light == Light::Runs {
+        steps.push(Step::SplashCrashes);
+    }
     steps.push(Step::SupervisorRestarts);
     steps
 }
@@ -348,6 +389,19 @@ fn may_happen(l: &Login<World>) -> Vec<Step> {
 fn take(mut l: Login<World>, step: Step) -> Login<World> {
     match step {
         Step::GpusSettle => l.gpus_settled(),
+        Step::SystemdStopsSplash => {
+            l.system.light = Light::Left;
+            l.system.light_changed = true;
+        }
+        Step::SplashCrashes => {
+            l.system.crashed = true;
+            l.system.light = Light::None;
+            l.system.light_changed = true;
+        }
+        Step::HearsOfSplash => {
+            l.system.light_changed = false;
+            l.splash_gone();
+        }
         Step::SystemdStartsGreeter => l.system.greeter = Some(Compositor::default()),
         Step::SystemdStopsGreeter => {
             l.system.greeter = None;
@@ -411,6 +465,7 @@ fn restarted(mut world: World) -> Login<World> {
     // A crash, too: what it had heard, it asks for by looking.
     world.crashed = true;
     world.greeter_changed = false;
+    world.light_changed = false;
     world.waiting = 0;
     world.ended.clear();
     let there: Vec<u32> = world.desktops.iter().map(|d| d.uid).collect();
@@ -485,18 +540,27 @@ fn wrong(l: &Login<World>, quiet: bool) -> Option<&'static str> {
 
 #[test]
 fn every_order_ends_with_a_living_screen() {
-    walk(false);
+    walk(false, Light::None);
+}
+
+/// The computer's start: never a dead screen between the light and the
+/// greeter.
+#[test]
+fn and_so_from_the_starts_light_on() {
+    walk(false, Light::Runs);
 }
 
 #[test]
 fn and_so_with_a_slow_systemd() {
-    walk(true);
+    walk(true, Light::None);
 }
 
-fn walk(systemd_is_slow: bool) {
+fn walk(systemd_is_slow: bool, light: Light) {
     let start = Login::new(
         World {
             front: vt::GREETER,
+            light,
+            light_changed: false,
             greeter: None,
             greeter_wanted: false,
             greeter_stops: false,
@@ -507,8 +571,8 @@ fn walk(systemd_is_slow: bool) {
             ended: Vec::new(),
             greeter_changed: false,
             waiting: 0,
-            // The computer starts: nothing is there yet.
-            crashed: true,
+            // The computer starts: nothing is there yet but the light.
+            crashed: light == Light::None,
             at_once: 0,
         },
         GREETER_UID,

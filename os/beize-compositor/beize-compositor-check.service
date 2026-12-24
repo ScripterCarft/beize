@@ -3,10 +3,10 @@ Description=Check that the compositor can draw
 Documentation=file:/usr/lib/beize/beize-compositor
 # Part of what makes a start good (boot-health, images/desktop/running-units.txt):
 # a version whose desktop cannot start goes back like one that does not boot.
-# It needs no screen and no login, so a computer without a monitor starts well.
-# The GPU's driver may still be loading: then lavapipe answers, which still
-# proves the program, Vulkan and its shaders.
-After=systemd-udev-trigger.service
+# On a screen the greeter shows it; without one, this program does, so that a
+# computer without a monitor starts well. beize-login.service is up once either
+# is known.
+After=beize-login.service
 Before=beize-boot-health.service
 
 [Service]

@@ -33,8 +33,7 @@ use smithay::reexports::drm::buffer::{
     Buffer as _, DrmFourcc, DrmModifier, Handle as BufferHandle, PlanarBuffer,
 };
 use smithay::reexports::drm::control::{
-    Device as _, FbCmd2Flags, Mode, ModeFlags, ModeTypeFlags, connector, dumbbuffer, framebuffer,
-    plane,
+    Device as _, FbCmd2Flags, Mode, connector, dumbbuffer, framebuffer, plane,
 };
 use smithay::reexports::drm::{Device as _, VblankWaitFlags, VblankWaitTarget};
 use smithay::utils::{Clock, Monotonic, Physical, Point, Rectangle, Transform};
@@ -57,33 +56,6 @@ pub struct Info {
 }
 
 /// What [`best_mode`] weighs of a mode.
-struct Candidate {
-    size: (u16, u16),
-    millihertz: u32,
-    preferred: bool,
-    interlaced: bool,
-}
-
-/// The screen's mode: the size of the preferred one (the panel's own) at
-/// the highest refresh rate it has, as KWin chooses. A monitor's preferred
-/// mode is often not its fastest (a 240 Hz panel may prefer 60 Hz, or list
-/// 240 Hz only in DisplayID). No interlaced modes; without a preferred
-/// mode, the first one's size.
-fn best_mode(modes: &[Candidate]) -> usize {
-    let size = modes
-        .iter()
-        .find(|m| m.preferred)
-        .or(modes.first())
-        .map(|m| m.size);
-    modes
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| Some(m.size) == size && !m.interlaced)
-        // Equally fast: the preferred, then the first listed.
-        .max_by_key(|(i, m)| (m.millihertz, m.preferred, std::cmp::Reverse(*i)))
-        .map_or(0, |(i, _)| i)
-}
-
 /// The connector, as the kernel names it ("DP-1").
 pub fn name(connector: &connector::Info) -> String {
     format!(
@@ -93,28 +65,10 @@ pub fn name(connector: &connector::Info) -> String {
     )
 }
 
-/// A screen is connected there and names its modes.
-pub fn connected(connector: &connector::Info) -> bool {
-    connector.state() == connector::State::Connected && !connector.modes().is_empty()
-}
-
-/// What the `connector`'s screen is, in its mode ([`best_mode`]): all
+/// What the `connector`'s screen is, in its mode (`beize_screen`): all
 /// that clients learn of it, read without taking it.
 pub fn info(connector: &connector::Info) -> Result<Info> {
-    let modes = connector.modes();
-    let mode = *modes
-        .get(best_mode(
-            &modes
-                .iter()
-                .map(|m| Candidate {
-                    size: m.size(),
-                    millihertz: crate::gpu::millihertz(m),
-                    preferred: m.mode_type().contains(ModeTypeFlags::PREFERRED),
-                    interlaced: m.flags().contains(ModeFlags::INTERLACE),
-                })
-                .collect::<Vec<_>>(),
-        ))
-        .context("the screen names no mode")?;
+    let mode = beize_screen::mode(connector).context("the screen names no mode")?;
     let size_mm = connector.size().unwrap_or_default();
     Ok(Info {
         name: name(connector),
@@ -130,15 +84,10 @@ pub fn info(connector: &connector::Info) -> Result<Info> {
 /// can drive it.
 pub fn surface(drm: &mut DrmDevice, connector: &connector::Info) -> Result<(DrmSurface, Info)> {
     let fd = drm.device_fd().clone();
-    let resources = fd.resource_handles().context("DRM resources")?;
     let info = info(connector)?;
     let mode = info.mode;
-    let crtc = connector
-        .encoders()
-        .iter()
-        .filter_map(|&e| fd.get_encoder(e).ok())
-        .flat_map(|e| resources.filter_crtcs(e.possible_crtcs()))
-        .next()
+    let crtc = beize_screen::crtc(&fd, connector)
+        .context("DRM resources")?
         .context("no CRTC for the connector")?;
     let (w, h) = mode.size();
     let name = &info.name;
@@ -202,7 +151,10 @@ impl Framebuffer for DmabufFramebuffer {
 
 impl Drop for DmabufFramebuffer {
     fn drop(&mut self) {
-        if let Err(e) = self.fd.destroy_framebuffer(self.handle) {
+        // Not there: left on the screen (`beize_screen::leave`).
+        if let Err(e) = self.fd.destroy_framebuffer(self.handle)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
             warn!("removing a framebuffer: {e}");
         }
     }
@@ -541,7 +493,7 @@ pub const FLIP_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The time between two vblanks of `mode`.
 fn period(mode: &Mode) -> Duration {
-    let millihertz = crate::gpu::millihertz(mode).max(1);
+    let millihertz = beize_screen::millihertz(mode).max(1);
     Duration::from_nanos(1_000_000_000_000 / u64::from(millihertz))
 }
 
@@ -1396,39 +1348,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn mode(size: (u16, u16), hz: u32, preferred: bool, interlaced: bool) -> Candidate {
-        Candidate {
-            size,
-            millihertz: hz * 1000,
-            preferred,
-            interlaced,
-        }
-    }
-
-    #[test]
-    fn takes_the_preferred_size_at_its_fastest() {
-        let qhd = (2560, 1440);
-        // The AW2723DF on DisplayPort: 1440p preferred at 60 Hz, 144 and
-        // 240 Hz further down, a faster mode only at a lower size.
-        let modes = [
-            mode(qhd, 60, true, false),
-            mode((1920, 1080), 360, false, false),
-            mode(qhd, 144, false, false),
-            mode(qhd, 240, false, false),
-            mode(qhd, 300, false, true),
-        ];
-        assert_eq!(best_mode(&modes), 3);
-        // Equally fast: the preferred one.
-        let modes = [mode(qhd, 60, false, false), mode(qhd, 60, true, false)];
-        assert_eq!(best_mode(&modes), 1);
-        // No preferred mode: the first one's size.
-        let modes = [
-            mode(qhd, 60, false, false),
-            mode((800, 600), 75, false, false),
-        ];
-        assert_eq!(best_mode(&modes), 0);
-    }
 
     #[test]
     fn the_vblank_lasts_its_blank_lines() {

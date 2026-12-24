@@ -313,6 +313,19 @@ impl State {
             _ => veil,
         };
         let mut elements: Vec<Element> = Vec::new();
+        // The computer goes down: the mark, and black over all else.
+        let goes = self.down.as_mut().map(|down| down.at(shown_at));
+        let shade = match (&goes, shade) {
+            (Some(goes), Veil::None) => Veil::Fading(goes.alpha),
+            (Some(goes), Veil::Fading(black)) => Veil::Fading(black.max(goes.alpha)),
+            _ => shade,
+        };
+        if let Some(goes) = &goes {
+            match scene::light(gpu.renderer(), goes, screen, scale) {
+                Ok(element) => elements.push(element),
+                Err(e) => warn!("drawing the mark: {e}"),
+            }
+        }
         // Before that black, the light of the start (`light`).
         if let Some(light) = &mut self.light {
             match light.at(shown_at, veil != Veil::Black) {
@@ -342,6 +355,7 @@ impl State {
             });
         }
         if !on_plane
+            && goes.is_none()
             && !self.pointer_rests
             && let Some((buffer, hotspot)) = self.cursor.drawn(began)
         {
@@ -470,7 +484,7 @@ impl State {
         let cursor = self
             .cursor
             .image(began)
-            .filter(|_| on_plane && veil != Veil::Black && !self.pointer_rests)
+            .filter(|_| on_plane && goes.is_none() && veil != Veil::Black && !self.pointer_rests)
             .map(|image| (image, at));
         // Until the desktop shows, the black alone: it sets the mode.
         let drawn = if veil == Veil::Black {
@@ -1073,6 +1087,7 @@ impl State {
         };
         let time = time.unwrap_or_else(|| self.clock.now().into());
         self.sleep_may_come();
+        self.may_go_down();
         let shows = self.on_screen();
         let Turn {
             callbacks,
@@ -1162,6 +1177,7 @@ impl State {
         }
         if matches!(self.opening, Opening::Fading(_))
             || self.light.is_some()
+            || self.down.as_ref().is_some_and(crate::light::Down::moving)
             || self.animations.moving()
         {
             self.changed();

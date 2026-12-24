@@ -1,12 +1,12 @@
-# The light over Beize's mark while Beize starts (os/beize-splash, ADR 0036
-# §1.1): in the initrd, which starts it, and its unit in the system, which
-# takes it over running.
+# The light over Beize's mark while Beize starts, and the graphics card's
+# driver it needs (os/beize-splash, ADR 0036 §1.1): in the initrd, which
+# starts both, and their units in the system, which takes them over running.
 name = "beize-splash"
 version = "0.1.0"
 stage = "target"
 # libgcc_s for Rust's unwinding.
 deps = ["gcc", "glibc", "gcc-runtime"]
-repo = ["os/beize-splash", "os/beize-mark", "Cargo.toml", "Cargo.lock"]
+repo = ["os/beize-splash", "os/beize-mark", "os/beize-screen", "Cargo.toml", "Cargo.lock"]
 
 [build]
 script = '''
@@ -17,6 +17,11 @@ install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-spla
   "$PKG/usr/lib/beize/beize-splash"
 install -D -m 644 "$REPO/os/beize-splash/beize-splash.service" \
   "$PKG/usr/lib/systemd/system/beize-splash.service"
+install -D -m 755 "$REPO/os/beize-splash/beize-gpu" "$PKG/usr/lib/beize/beize-gpu"
+install -D -m 644 "$REPO/os/beize-splash/beize-gpu.service" \
+  "$PKG/usr/lib/systemd/system/beize-gpu.service"
+install -D -m 644 "$REPO/os/beize-splash/beize-splash-down.service" \
+  "$PKG/usr/lib/systemd/system/beize-splash-down.service"
 '''
 
 [sbom]
@@ -27,4 +32,7 @@ license = "MPL-2.0"
 image = [
   "usr/lib/beize/beize-splash",
   "usr/lib/systemd/system/beize-splash.service",
+  "usr/lib/beize/beize-gpu",
+  "usr/lib/systemd/system/beize-gpu.service",
+  "usr/lib/systemd/system/beize-splash-down.service",
 ]

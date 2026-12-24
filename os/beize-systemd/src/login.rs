@@ -85,6 +85,10 @@ pub enum Lock {
     BeforeSleep(Option<OwnedFd>),
     /// It woke, or did not sleep after all.
     Awake,
+    /// The computer goes down once this is dropped, as for `BeforeSleep`.
+    GoesDown(Option<OwnedFd>),
+    /// It does not go down after all.
+    StaysUp,
 }
 
 /// Tells `lock` when logind wants `session` locked, until it says no
@@ -110,19 +114,27 @@ pub fn follow_locks(
     let path = path.first().and_then(Value::as_str).ok_or("no path")?;
     let of_session = Some("org.freedesktop.login1.Session");
     bus.match_signal(Some(LOGIN), Some(path), of_session, Some("Lock"))?;
-    bus.match_signal(
-        Some(LOGIN),
-        Some(LOGIN_PATH),
-        Some(LOGIN_MANAGER),
-        Some("PrepareForSleep"),
-    )?;
+    for prepares in ["PrepareForSleep", "PrepareForShutdown"] {
+        bus.match_signal(
+            Some(LOGIN),
+            Some(LOGIN_PATH),
+            Some(LOGIN_MANAGER),
+            Some(prepares),
+        )?;
+    }
     let delay = |bus: &Bus| {
         if !delays {
             return None;
         }
-        let args = ["sleep", "Beize", "Locks the screen", "delay"].map(Value::str);
+        let args = [
+            "sleep:shutdown",
+            "Beize",
+            "Leaves the screen as it should be",
+            "delay",
+        ]
+        .map(Value::str);
         bus.call_for_fd(manager, "Inhibit", &args)
-            .inspect_err(|e| tracing::warn!("sleep will not wait for the lock: {e}"))
+            .inspect_err(|e| tracing::warn!("sleep and shutdown will not wait for the screen: {e}"))
             .ok()
     };
     let mut held = delay(&bus);
@@ -131,14 +143,18 @@ pub fn follow_locks(
             let Event::Signal(signal) = event else {
                 continue;
             };
+            let begins = signal.args.first().and_then(Value::as_bool) == Some(true);
             let on = match signal.member.as_str() {
                 "Lock" => lock(Lock::Asked),
-                "PrepareForSleep" if signal.args.first().and_then(Value::as_bool) == Some(true) => {
-                    lock(Lock::BeforeSleep(held.take()))
-                }
+                "PrepareForSleep" if begins => lock(Lock::BeforeSleep(held.take())),
                 "PrepareForSleep" => {
                     held = delay(&bus);
                     lock(Lock::Awake)
+                }
+                "PrepareForShutdown" if begins => lock(Lock::GoesDown(held.take())),
+                "PrepareForShutdown" => {
+                    held = delay(&bus);
+                    lock(Lock::StaysUp)
                 }
                 _ => true,
             };

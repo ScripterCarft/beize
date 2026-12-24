@@ -31,6 +31,8 @@ pub const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 const LOGIND_SESSION: &str = "org.freedesktop.login1.Session";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 pub const GREETER_UNIT: &str = "beize-greeter.service";
+/// The start's light, running since the initrd (os/beize-splash).
+const SPLASH_UNIT: &str = "beize-splash.service";
 /// The console's login on VT 1: what takes over if the greeter cannot.
 const CONSOLE_LOGIN: &str = "getty@tty1.service";
 /// Sessions' units: `beize-session-<name>-<n>.service`.
@@ -42,6 +44,8 @@ const SESSION_PROGRAM: &str = "/usr/bin/beize-session";
 const PAM_SESSION: &str = "beize-session";
 /// Its own unit: the sessions' units are ordered before it.
 const SUPERVISOR_UNIT: &str = "beize-login.service";
+/// The last picture as the computer goes down: once the sessions are gone.
+const DOWN_UNIT: &str = "beize-splash-down.service";
 /// Where each session is, a file each named for its unit holding its
 /// phase: what a restart must not forget (RuntimeDirectory= of
 /// beize-login.service).
@@ -58,6 +62,8 @@ pub struct Computer {
     pub bus: Bus,
     /// The greeter's unit.
     greeter: Option<Following>,
+    /// The start's light, if it runs.
+    splash: Option<Following>,
     /// The GPUs, held open (see the program's doc).
     held: Vec<(String, File)>,
     /// What was ordered (`order`) and is not answered yet, by its cookie.
@@ -73,6 +79,7 @@ impl Computer {
         let mut computer = Computer {
             bus,
             greeter: None,
+            splash: None,
             held: held_before(stored),
             orders: Vec::new(),
             told_started: false,
@@ -97,6 +104,18 @@ impl Computer {
 
     pub fn is_greeter(&self, path: &str) -> bool {
         self.greeter.as_ref().is_some_and(|g| g.path == path)
+    }
+
+    pub fn is_splash(&self, path: &str) -> bool {
+        self.splash.as_ref().is_some_and(|s| s.path == path)
+    }
+
+    /// Whether the unit at `path` runs, or is on its way to.
+    pub fn runs(&self, path: &str) -> bool {
+        matches!(
+            self.property(path, UNIT, "ActiveState").as_deref(),
+            Some("active" | "activating" | "reloading")
+        )
     }
 
     /// Tells systemd or logind to do something whose answer nothing here
@@ -243,7 +262,10 @@ impl Computer {
             // Going down, the supervisor stops first (the order of stopping
             // is that of starting, reversed): no greeter for a system on
             // its way out.
-            property("Before", Value::strs(&[SUPERVISOR_UNIT.to_owned()])),
+            property(
+                "Before",
+                Value::strs(&[SUPERVISOR_UNIT, DOWN_UNIT].map(str::to_owned)),
+            ),
             // Gone once it ended.
             property("CollectMode", Value::str("inactive-or-failed")),
         ];
@@ -289,13 +311,34 @@ impl System for Computer {
         }
     }
 
+    fn splash_to_front(&mut self) -> bool {
+        // Followed before it is asked for: its end in between is not missed.
+        self.splash = self.watch(SPLASH_UNIT);
+        let runs = self
+            .splash
+            .as_ref()
+            .is_some_and(|splash| self.runs(&splash.path));
+        if !runs {
+            self.splash = None;
+            return false;
+        }
+        if let Err(e) = vt::to_front(vt::SPLASH) {
+            eprintln!("beize-login: the start's light to the front: {e}");
+        }
+        true
+    }
+
+    fn stop_splash(&mut self) {
+        // It is the GPU's master now, so holding it opens none; held, the
+        // GPU goes on showing what the light showed last.
+        self.hold_gpus();
+        self.unit_job("StopUnit", SPLASH_UNIT, "stopping the start's light");
+    }
+
     fn greeter_running(&self) -> bool {
-        self.greeter.as_ref().is_some_and(|greeter| {
-            matches!(
-                self.property(&greeter.path, UNIT, "ActiveState").as_deref(),
-                Some("active" | "activating" | "reloading")
-            )
-        })
+        self.greeter
+            .as_ref()
+            .is_some_and(|greeter| self.runs(&greeter.path))
     }
 
     fn start_greeter(&mut self) {
@@ -324,6 +367,10 @@ impl System for Computer {
     }
 
     fn start_console_login(&mut self) {
+        // The console wants the screen: no one holds the GPUs from here on.
+        for (name, _) in self.held.drain(..) {
+            unstore(&name);
+        }
         self.unit_job("StartUnit", CONSOLE_LOGIN, "starting the console's login");
     }
 

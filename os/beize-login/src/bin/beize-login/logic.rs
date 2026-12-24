@@ -32,6 +32,12 @@ pub trait System {
     /// not be left again.
     fn back_to_text(&mut self, vt: u32);
 
+    /// The start's light (`beize-splash`) runs: it is on a VT of its own from
+    /// now on, in front, and its end is heard (`splash_gone`).
+    fn splash_to_front(&mut self) -> bool;
+    /// Ends it; what it shows stays on the screen.
+    fn stop_splash(&mut self);
+
     fn greeter_running(&self) -> bool;
     /// Starts it on its VT, which is in graphics mode from now on.
     fn start_greeter(&mut self);
@@ -120,6 +126,15 @@ enum Goal {
     Session(u32),
 }
 
+/// The start's light, in front on a VT of its own until what comes after it is
+/// prepared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Splash {
+    Runs,
+    /// Told to end: it lets go of the GPU, which the next one takes then.
+    Ends,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 struct Greeter {
     /// It was last told to run, not to stop.
@@ -135,6 +150,8 @@ pub struct Login<S: System> {
     pending: Vec<Pending<S::Caller>>,
     greeter: Greeter,
     greeter_uid: u32,
+    /// Gone for good once it ended.
+    splash: Option<Splash>,
     /// A GPU may still start: the greeter waits for it, never taking the
     /// firmware's picture while the GPU's driver comes (as GDM,
     /// `udev_is_settled`).
@@ -150,6 +167,7 @@ impl<S: System> Login<S> {
             pending: Vec::new(),
             greeter: Greeter::default(),
             greeter_uid,
+            splash: None,
             gpus_start: true,
             system,
         }
@@ -186,8 +204,15 @@ impl<S: System> Login<S> {
     /// After a (re)start, once every session was `found`: what is in front
     /// stays there. Behind the greeter a desktop that starts still comes.
     pub fn begin(&mut self) {
-        // A compositor has each GPU in use: holding it now opens no master.
-        self.system.hold_gpus();
+        // With no one signed in it may be the computer's start.
+        if self.sessions.is_empty() && self.system.splash_to_front() {
+            self.system
+                .say("the start's light goes on until the greeter is prepared");
+            self.splash = Some(Splash::Runs);
+        } else {
+            // A compositor has each GPU in use: holding it now opens no master.
+            self.system.hold_gpus();
+        }
         let front = self.system.front();
         self.greeter.on = self.system.greeter_running();
         // As for the sessions: what it said before is not known.
@@ -433,6 +458,14 @@ impl<S: System> Login<S> {
         }
     }
 
+    /// The start's light has ended: told to, or by itself – the console has
+    /// something to say, or it found no screen.
+    pub fn splash_gone(&mut self) {
+        if self.splash.take().is_some() {
+            self.settle();
+        }
+    }
+
     /// No GPU starts any more: the greeter may come.
     pub fn gpus_settled(&mut self) {
         self.gpus_start = false;
@@ -448,6 +481,10 @@ impl<S: System> Login<S> {
         self.system
             .say("the greeter cannot start; the console's login takes VT 1");
         self.system.status("the greeter cannot start");
+        if self.splash == Some(Splash::Runs) {
+            self.splash = Some(Splash::Ends);
+            self.system.stop_splash();
+        }
         let front = self.system.front();
         for session in &self.sessions {
             if session.phase == Phase::Ending {
@@ -482,7 +519,9 @@ impl<S: System> Login<S> {
         for session in &mut self.sessions {
             session.desktop.shows &= front == Some(session.vt);
         }
-        let front_lives = if front == Some(vt::GREETER) {
+        let front_lives = if self.splash.is_some() {
+            true
+        } else if front == Some(vt::GREETER) {
             self.greeter.on
         } else {
             self.sessions.iter().any(|s| front == Some(s.vt))
@@ -530,6 +569,15 @@ impl<S: System> Login<S> {
             self.system.started();
         }
 
+        // The start's light lets go of the GPU first, its last picture stays;
+        // `splash_gone` comes back here.
+        if self.splash.is_some() {
+            if desktop.prepared && self.splash == Some(Splash::Runs) {
+                self.splash = Some(Splash::Ends);
+                self.system.stop_splash();
+            }
+            return;
+        }
         // To the front once it is prepared; at once if nothing lives there,
         // whose VT may show the console.
         if front != Some(vt) && (desktop.prepared || !front_lives) {

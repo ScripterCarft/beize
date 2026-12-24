@@ -1,0 +1,15 @@
+[package]
+name = "beize-screen"
+description = "Which screen Beize shows, in which mode and on which CRTC: one rule for the start's light and the compositor (ADR 0036)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# The connectors and modes, in the compositor's (Smithay's) version.
+drm = "0.14"
+
+[lints]
+workspace = true

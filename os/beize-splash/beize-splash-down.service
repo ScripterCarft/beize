@@ -1,0 +1,33 @@
+[Unit]
+Description=Beize's mark while the computer goes down (ADR 0036)
+Documentation=file:/usr/lib/beize/beize-splash
+# Once whoever had the screen is gone (their units are ordered before this
+# one, and what stops comes before what starts), to the very end: the @
+# before its name keeps it from the last kill (systemd's killall.c), and with
+# it the card stays open. Nothing waits for it.
+DefaultDependencies=no
+After=beize-greeter.service beize-login.service
+# The starts with a picture have one at the end.
+ConditionKernelCommandLine=quiet
+
+[Service]
+ExecStart=@/usr/lib/beize/beize-splash @beize-splash --down
+# As beize-splash.service.
+CapabilityBoundingSet=
+DevicePolicy=closed
+DeviceAllow=char-drm rw
+IPAddressDeny=any
+NoNewPrivileges=yes
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+UMask=0077
+
+[Install]
+WantedBy=poweroff.target reboot.target halt.target

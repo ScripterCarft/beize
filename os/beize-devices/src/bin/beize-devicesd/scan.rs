@@ -11,7 +11,11 @@
 //!   (`/run/udev/queue`, as `udevadm settle` reads it): it **starts** – udev
 //!   loads the module for the device's event, and the driver probes as it
 //!   loads; nouveau with its GSP takes seconds;
-//! - one does, yet nothing is up once udev is done: the driver gave up – iwlwifi releases the
+//!   A GPU's says so itself (`/sys/module/nouveau/initstate`): `coming` while
+//!   it probes, also when it was loaded without udev, in the initrd
+//!   (beize-gpu.service);
+//! - one does, yet nothing is up once udev is done, or a GPU's driver is
+//!   `live`: the driver gave up – iwlwifi releases the
 //!   device when its firmware fails (`iwl-drv.c`, `device_release_driver`),
 //!   snd-hda-intel stays bound without a card when its probe fails
 //!   (`intel.c`, `azx_probe_continue`): the device **cannot start**. That
@@ -133,9 +137,9 @@ struct Unit {
     module: Option<String>,
 }
 
-/// The chain of the devices under `sys` (`/sys`, or a tree like it in the
-/// tests), with `lookup` resolving a modalias as libkmod does; `busy` while
-/// udev works through events.
+/// `sys` is `/sys`, or a tree like it in the tests; `lookup` resolves a
+/// modalias as libkmod does.
+///
 /// The chain in `sys`; `busy` while udev works through its events, with
 /// what it knows of the devices it is done with.
 fn scan(sys: &Path, busy: Option<&Path>, lookup: &dyn Fn(&str) -> Vec<Module>) -> Chain {
@@ -210,13 +214,28 @@ fn scan(sys: &Path, busy: Option<&Path>, lookup: &dyn Fn(&str) -> Vec<Module>) -
     let mut claimed: Vec<(Kind, PathBuf)> = Vec::new();
     for unit in &units {
         let (class, is_device) = class(unit.kind);
-        let up = entries(&sys.join("class").join(class))
+        let mut there = entries(&sys.join("class").join(class));
+        there.retain(|d| {
+            file_name(d).is_some_and(|n| is_device(&n))
+                && d.starts_with(&unit.path)
+                && (unit.kind != Kind::Display || !firmware_picture(d))
+        });
+        // How far the module of a GPU without a card is (`/sys/module`).
+        let gpus_driver = unit
+            .module
+            .as_ref()
+            .filter(|_| unit.kind == Kind::Display && there.is_empty())
+            .and_then(|m| read(&sys.join("module").join(m.replace('-', "_")), "initstate"));
+        let up = there
             .into_iter()
-            .filter(|d| file_name(d).is_some_and(|n| is_device(&n)))
-            .filter(|d| d.starts_with(&unit.path))
-            .find(|d| unit.kind != Kind::Display || (!firmware_picture(d) && usable(d)));
+            .find(|d| unit.kind != Kind::Display || usable(d));
         let stage = match (&up, &unit.driver, &unit.module) {
             (Some(_), ..) => Stage::Up,
+            // A GPU's driver that is loaded has looked at every GPU, and one
+            // that loads is looking: known without udev, which may have
+            // other devices to work on for seconds.
+            _ if gpus_driver.as_deref() == Some("live") => Stage::CannotStart,
+            _ if gpus_driver.as_deref() == Some("coming") => Stage::Starting,
             (None, Some(_), _) | (None, None, Some(_)) if busy.is_some() => Stage::Starting,
             (None, Some(_), _) | (None, None, Some(_)) => Stage::CannotStart,
             (None, None, None) => Stage::NoDriver,
@@ -558,6 +577,20 @@ mod tests {
         gpu(&sys, Some("nouveau"), true);
         assert!(scan(&sys.0, Some(&sys.udev()), &lookup).starting(Kind::Display));
         sys.udev_done(&format!("{GPU}/drm/card1"), "226:1");
+        assert!(!scan(&sys.0, Some(&sys.udev()), &lookup).starting(Kind::Display));
+    }
+
+    /// Its module says how far it is: it probes though udev has nothing to
+    /// do (loaded in the initrd), or gave up while udev works on others.
+    #[test]
+    fn a_gpus_module_says_how_far_it_is() {
+        let sys = Sys::new("gpu-module");
+        gpu(&sys, None, false);
+        let module = sys.0.join("module/nouveau");
+        fs::create_dir_all(&module).unwrap();
+        fs::write(module.join("initstate"), "coming\n").unwrap();
+        assert!(scan(&sys.0, None, &lookup).starting(Kind::Display));
+        fs::write(module.join("initstate"), "live\n").unwrap();
         assert!(!scan(&sys.0, Some(&sys.udev()), &lookup).starting(Kind::Display));
     }
 

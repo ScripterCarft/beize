@@ -101,27 +101,44 @@ etwas wert ist.
   1. **Der Boot-Stub** zeigt die grauen Striche als Bild im UKI (`.splash`, `image.rs`), noch bevor
      der Kernel läuft. Der Stub skaliert nicht, darum hat das Zeichen überall dieselbe Größe in
      Pixeln (die für 1440 Zeilen).
-  2. **`beize-splash`** zeichnet das Licht auf dem Bild der Firmware (simpledrm), von der initrd bis
-     der GPU-Treiber die Karte übernimmt.
+  2. **`beize-splash`** zeichnet das Licht auf der Grafikkarte, sobald deren Treiber da ist, schon in der initrd, bis
+     der Greeter dahinter fertig ist. Kommt kein Treiber, zeichnet es auf dem Bild der Firmware (simpledrm).
   3. **Der Compositor des Greeters** (`light.rs`) zeichnet das Ende über seinem Einblenden. Er wartet
-     dafür auf nichts: Die Anmeldung kommt, wann sie sonst käme.
+     dafür auf nichts: Die Anmeldung kommt, wann sie sonst käme. Das Licht geht weiter, wo es war (`/run/beize-splash` nennt
+     den Beginn).
+- **Der Grafiktreiber kommt aus dem eingehängten `/usr`, noch in der initrd** (`beize-gpu.service`): Mit seiner Firmware
+  (nouveau rund 100 MB) ist er für das UKI zu groß, und das udev des Systems käme erst 1,7 s später. `modprobe -d /sysusr`
+  lädt nach den Aliasen der Geräte wie udev, zuerst die Karte, auf der die Firmware zeigt. Nicht das udev der initrd: Es
+  endet erst, wenn sein letzter Treiber steht, und der Wechsel zum System wartet darauf. Scheitert es, lädt udev den
+  Treiber wie bei anderen Systemen.
+- **Ein Modus, einmal gesetzt:** Bis der Treiber da ist, steht das Zeichen still. Dann stellt `beize-splash` den endgültigen
+  Modus ein; Anschluss, Modus und CRTC wählt dieselbe Funktion wie im Compositor (`os/beize-screen`).
+- **Übergabe an den Greeter** wie beim Anmelden (§1.4): Er bereitet sich dahinter vor. Dafür steht VT 15 vorn, solange das
+  Licht läuft, denn sonst wäre VT 1 des Greeters schon vorn und logind gäbe ihm sofort die Karte. Auf „vorbereitet“ hält der
+  Aufseher die Karten offen, beendet das Licht und schaltet erst um, wenn es geendet hat: Solange es Master ist, bekommt
+  der Greeter die Karte nicht (`EBUSY`).
+- **Sein letztes Bild bleibt stehen**, auch wenn es getötet wird: Jedes Bild gibt es sofort an den Kernel ab
+  (`DRM_IOCTL_MODE_CLOSEFB`, `beize_screen::leave`).
 - **Über `switch-root`** (wie Plymouth): Die Unit liegt in initrd und System, mit
   `DefaultDependencies=no` und `IgnoreOnIsolate=yes`; mit `@` am Anfang von `argv[0]` überlebt der
   Prozess das letzte SIGTERM (`killall.c:45-48`). Er braucht danach keine Datei mehr. Was er in
   `/sys` nachsieht, hält er offen. Seine Sandbox darf keinen eigenen Mount-Namespace haben, der
   hielte die Dateisysteme der initrd fest.
-- **Es steht nie im Weg:** Es endet, wenn der GPU-Treiber kommt (`ENODEV`), bevor der Greeter
-  startet (`Conflicts=`) und sobald die Konsole etwas zu sagen hat (nächster Punkt). Nichts wartet
-  darauf, und schlägt es fehl, startet Beize ohne Licht.
+- **Es steht nie im Weg:** Es wechselt die Karte, wenn seine verschwindet (`ENODEV`), und endet, sobald die Konsole etwas
+  zu sagen hat (nächster Punkt). Schlägt es fehl, startet Beize ohne Licht.
 - **Text:** `FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER=y` (wie Fedora): Die Konsole nimmt den Bildschirm
   erst mit dem ersten Text. Mit `quiet loglevel=2` kommt der nur bei Fragen (Recovery-Key,
   Einrichtung), Fehlern, hängenden Units und im Notfall. `beize-splash` sieht das an der Konsole
   des Kernels selbst (`vtcon1`), eine Regel für alle Fälle, und lässt los.
 - **Wiederherstellung, Basis-Start und Basis-Variante** behalten den Text (kein `quiet`).
 
-Nicht gebaut, anders als zuerst geplant: das Zeichen noch einmal auf der GPU zwischen Treiber und
-Greeter (auf dem PC des Besitzers 0,5 s, in denen der Monitor ohnehin umschaltet) und damit die
-Übergabe über einen Socket.
+**Beim Herunterfahren dasselbe Zeichen.** Auf loginds `PrepareForShutdown` blendet der Compositor in einer Viertelsekunde
+zum grauen Zeichen auf Schwarz, dem Bild, mit dem der nächste Start beginnt. Bis es steht, hält er das Herunterfahren auf
+(`Inhibit`, `delay`, wie vor dem Schlaf), dann gibt er das Bild an den Kernel ab. Der Aufseher behält seine Karten auch gestoppt
+(`FileDescriptorStorePreserve=yes`), sonst stellte der Kernel mit dem letzten Schließen die Konsole her. Sind die Sitzungen
+beendet, übernimmt `beize-splash --down` (`beize-splash-down.service`); mit dem `@` in `argv[0]` überlebt es systemds letztes
+Töten und hält Karte und Bild, bis der Rechner aus ist. Hat systemd etwas zu sagen (eine Unit hängt), erscheint sein Text.
+Wird das Herunterfahren abgebrochen, kommt der Desktop zurück.
 
 #### 1.2 `beize-login`: ein Aufseher und Prüfer je Anfrage
 
@@ -166,7 +183,8 @@ Compositor abstürzt (`open_count`, `drm_file.c:440-441`).
   Karte, wie logind die Geräte seiner Sitzungen hält). Es gibt keinen Augenblick, in dem ein
   abstürzender Compositor eine Karte als letzter schließt. Zurück nimmt der Aufseher nur eine fd,
   die noch dieselbe Karte ist (Gerätenummer). Eine verschwundene Karte lässt er los, sonst lebte
-  ihr Gerät im Kernel ewig weiter. Gestoppt (die Konsolen-Anmeldung übernimmt) gibt er alle ab.
+  ihr Gerät im Kernel ewig weiter. Gestoppt behält er sie, für das Bild beim Herunterfahren (§1.1); nur wenn die
+  Konsolen-Anmeldung übernimmt, gibt er sie ab.
 
 **Was der Aufseher von logind nimmt und was nicht** (Gutachten Architektur 4 und 9, entschieden
 17.12. mit dem Besitzer: nichts davon gebaut außer dem fd-Store, weil es weder schneller noch
@@ -196,9 +214,9 @@ zuverlässiger würde):
 Bild der Firmware (simpledrm, efidrm). Für logind ist auch das ein Bildschirm (`71-seat.rules`
 gibt jeder DRM-Karte `master-of-seat`), und ein Greeter darauf verlöre ihn, sobald der Treiber
 kommt. Darum fragt der Aufseher `beize-devices` (ADR 0035 §6) und startet den Greeter erst, wenn
-keine GPU mehr startet. Das ist ein Ereignis, keine feste Frist wie GDMs 10 s
-(`udev_is_settled`): Eine GPU startet, solange udev an seinen Ereignissen arbeitet
-(`/run/udev/queue`), und einen Treiber, der hängt, beendet udev selbst.
+keine GPU mehr startet. Das ist ein Ereignis, keine feste Frist: Wie weit eine GPU ist, sagt ihr Treiber
+(`/sys/module/<name>/initstate`), und solange keiner geladen ist, udevs Warteschlange. Nach 10 s kommt der Greeter
+trotzdem (wie bei GDM), damit eine kaputte Karte niemanden aussperrt.
 - Kommt kein Treiber, nimmt der Compositor das Bild der Firmware. Kommt er danach doch, nimmt er es
   weg: Der Compositor endet, und der Greeter kommt auf der GPU wieder.
 - Antwortet `beize-devices` nicht, wartet der Aufseher nicht.
@@ -337,8 +355,8 @@ Im Benutzermanager des Greeters laufen:
      hängt der Compositor, beendet ihn sein Watchdog (er beginnt mit „bereit“ an systemd).
 3. Der Greeter verliert den Master (`PauseDevice`). Das Bild bleibt stehen. `CLOSEFB` braucht es
    hier nicht: Der Greeter endet erst, wenn das erste Bild des Desktops seinen Framebuffer auf der
-   Ebene ersetzt hat. Sein RMFB trifft dann keine Ebene mehr. `CLOSEFB` kommt mit dem Startbild
-   (Schritt 3 des Baus), das endet, bevor der Greeter zeichnet.
+   Ebene ersetzt hat. Sein RMFB trifft dann keine Ebene mehr. Der Zeiger bleibt, wo er war (Besitzer 24.12.): Der neue
+   Master liest seinen Platz an der Zeigerebene ab und zeigt ihn ab dem ersten Bild.
 4. Der Compositor des Kontos übernimmt den Modus ohne Umstellung (§2) und zeichnet sein erstes
    Bild: Hintergrund, Menüleiste und Dock blenden vom stehenden Bild des Greeters aus ein, das der
    neue Master lesen kann (`GETFB2`, `Gpu::standing`); geht das nicht, aus Schwarz, und das Journal
@@ -505,8 +523,9 @@ Besitzers), mit den Worten des Beize-Menüs: Anders als am Greeter enden hier di
 
 1. Firmware mit Herstellerlogo (nicht änderbar).
 2. systemd-boot ohne Menü, dann sofort das Beize-Zeichen (Boot-Stub), kurz darauf das Licht darüber.
-3. nouveau übernimmt: kurz schwarz (1,74 s gemessen), darin die eine Umstellung. Die Lücke ganz zu schließen (die Firmware-Ausgabe erst nach dem GSP-Start
-   abbauen) ist ein eigener Punkt im Kernel, mit Messung.
+3. Der Grafiktreiber kommt, noch in der initrd: kurz schwarz, darin die eine Umstellung. Danach läuft das Licht in dem Modus,
+   der bleibt. Die Lücke ganz zu schließen (die Firmware-Ausgabe erst nach dem GSP-Start abbauen) ist ein eigener Punkt im
+   Kernel, mit Messung.
 4. Der Greeter blendet vom Zeichen in die Anmeldung über (Hintergrund, Uhr, Konto).
 5. Nach dem Passwort blenden die Bedienelemente aus, und der Desktop blendet über demselben
    Hintergrund ein (§1.4).
@@ -519,9 +538,10 @@ Hardware ab.
 
 - **Super+L:** Windows hat Win+L, GNOME Super+L. macOS' Strg+Cmd+Q passt nicht, denn Beize spricht
   Strg wie Windows (ADR 0028). Dazu „Lock Screen“ im Beize-Menü.
-- **Vor dem Ruhezustand:** Die Sitzung hält bei logind eine `delay`-Sperre (wie GNOME) und sperrt,
-  bevor das System schläft.
-- **Nach Leerlauf:** Der Bildschirm geht nach 10 min aus und sperrt dabei. So machen es GNOME und
+- **Vor dem Schlaf:** Die Sitzung hält bei logind eine `delay`-Sperre (wie GNOME) und gibt sie erst frei, wenn die Sperre
+  gezeichnet ist. Beim Aufwachen geht der Bildschirm an.
+- **Der Einschaltknopf am Gehäuse schläft** (Besitzer 24.12., wie Windows, macOS und GNOME; `HandlePowerKey=suspend`).
+- **Nach Leerlauf:** Der Bildschirm geht nach 10 min aus und sperrt dabei, gesperrt schon nach 1 min. So machen es GNOME und
   macOS. Einstellbar wird das mit den Einstellungen.
 
 ### 5. Rechte
@@ -592,10 +612,12 @@ Keine festen Wartezeiten: Gewartet wird auf Meldungen im Journal oder auf der se
 erst danach kommt `screendump`. Flackern zählen die eigenen Zähler (Modesets, abgeschaltete
 Ebenen, wiederhergestellte Konsole über `drm.debug`), nicht `screendump`.
 
-- **Startbild** (`greeter-start`): Das Licht läuft von der initrd über den Wechsel der Wurzel, bis
-  der GPU-Treiber kommt, und die Konsole nimmt den Bildschirm nie. Kommt der Treiber spät, zeigt
-  `screendump` nur das Zeichen, und es bewegt sich. Text auf der Konsole beendet das Licht und ist
-  zu sehen.
+- **Startbild** (`greeter-start`): Das Licht läuft auf der Grafikkarte, von der initrd über den Wechsel der Wurzel, bis der
+  Greeter dahinter fertig ist, im selben Modus wie er, und die Konsole nimmt den Bildschirm nie. Kommt der Treiber spät,
+  läuft es auf dem Bild der Firmware und wechselt mit ihm. Beendet lässt es sein Bild stehen. Text auf der Konsole
+  beendet das Licht und ist zu sehen.
+- **Herunterfahren** (`desktop-lock`): Vom ersten Bild des Zeichens an zeigt `screendump` nichts anderes, auch wenn Dienste
+  noch Sekunden brauchen.
 - **Aufseher und Master:** Nachdem der Aufseher eine Karte geöffnet hat, bekommt der Greeter den
   Master. Gegenprobe: ohne `DROP_MASTER` scheitert `TakeDevice`.
 - **Anmelden über QMP-Tasten:** Die Sitzung ist `wayland`, Klasse `user` und von Anfang an
@@ -659,9 +681,7 @@ Ebenen, wiederhergestellte Konsole über `drm.debug`), nicht `screendump`.
   dieses ADR angenommen ist, dort und im Code (`beize-session/src/main.rs`).
 - Die Smoke-Tests melden sich über den Greeter an statt über tty1.
 - Anzeige-Einstellungen gelten je Rechner, der Hintergrund je Konto.
-- Wann die Anmeldung erscheint, hängt an der GPU (8,73 s gemessen). Das Zeichen steht vorher da. Die
-  GPU früher bereit zu haben (nouveau und GSP-Firmware in der initrd) ist ein eigener Punkt mit
-  Messung.
+- Wann die Anmeldung erscheint, hängt an der GPU. Das Zeichen steht vorher da.
 
 ## Reihenfolge beim Bau
 

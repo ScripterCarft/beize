@@ -1,0 +1,38 @@
+[Unit]
+Description=Load the graphics card's driver early (ADR 0036)
+Documentation=file:/usr/lib/beize/beize-gpu
+# In the initrd, and running on into the system, which has the unit too: as
+# beize-splash.service, with the same @. Should it end before its work is
+# done, or not run at all, the system's udev loads the driver.
+DefaultDependencies=no
+IgnoreOnIsolate=yes
+ConditionPathExists=/etc/initrd-release
+# The starts with a picture; the recovery and the start without the desktop
+# do without a driver that may be the trouble for as long as they can.
+ConditionKernelCommandLine=quiet
+# A test's (`bz smoke`): the driver comes late, by the system's udev.
+ConditionCredential=!beize.late-gpu
+RequiresMountsFor=/sysusr/usr
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+# Started once the shell runs: /run/beize-gpu is there then, for beize-splash.
+Type=exec
+ExecStart=@/usr/bin/bash @beize-gpu /usr/lib/beize/beize-gpu
+StandardOutput=truncate:/run/beize-gpu
+StandardError=journal
+# Nothing that makes a mount namespace: it would hold the initrd's file
+# systems.
+CapabilityBoundingSet=CAP_SYS_MODULE
+IPAddressDeny=any
+NoNewPrivileges=yes
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @module
+UMask=0022

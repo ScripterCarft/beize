@@ -8,6 +8,7 @@ enable beize-compositor-check.service
 # does; the start without the desktop keeps that one). It wants the
 # greeter's socket for its conversations with PAM.
 enable beize-login.service
+enable beize-splash-down.service
 
 # Bluetooth (ADR 0035), as Fedora: bluetoothd is wanted by bluetooth.target,
 # which systemd's udev rule wakes with the first adapter; without one,

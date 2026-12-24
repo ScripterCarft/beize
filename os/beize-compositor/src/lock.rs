@@ -76,6 +76,18 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
                 state.animations.cover_at_once(false);
                 state.input_came();
             }
+            channel::Event::Msg(Word::GoesDown(held)) => {
+                let now = state.now();
+                state.down = Some(crate::light::Down::new(now, held));
+                state.input_came();
+                state.changed();
+                // At once if nothing is to be drawn.
+                state.may_go_down();
+            }
+            channel::Event::Msg(Word::StaysUp) => {
+                state.down = None;
+                state.changed();
+            }
             channel::Event::Closed => {}
         }
     });
@@ -117,6 +129,30 @@ impl State {
         let to_come = self.on_screen() && (self.redraw || on_its_way || !covered);
         if !to_come && self.sleep_waits.take().is_some() {
             info!("locked before sleep");
+        }
+    }
+
+    /// The mark shows, all of it: it stays on the screen when this ends
+    /// (`beize_screen::leave_all`), and the computer may go down.
+    pub fn may_go_down(&mut self) {
+        let on_its_way = self.gpu.as_ref().is_some_and(|g| g.flip_since().is_some());
+        let on_screen = self.on_screen();
+        let to_come = on_screen && (self.redraw || on_its_way);
+        let Some(down) = &mut self.down else {
+            return;
+        };
+        // Without a screen nothing moves it on.
+        if to_come || on_screen && down.moving() {
+            return;
+        }
+        let waited = down.shown();
+        if let Some(gpu) = self.gpu.as_ref().filter(|_| on_screen)
+            && let Err(e) = gpu.leave_picture()
+        {
+            warn!("leaving the picture on the screen: {e}");
+        }
+        if waited {
+            info!("the mark shows: the computer may go down");
         }
     }
 
