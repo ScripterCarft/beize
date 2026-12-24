@@ -356,7 +356,10 @@ Im Benutzermanager des Greeters laufen:
 3. Der Greeter verliert den Master (`PauseDevice`). Das Bild bleibt stehen. `CLOSEFB` braucht es
    hier nicht: Der Greeter endet erst, wenn das erste Bild des Desktops seinen Framebuffer auf der
    Ebene ersetzt hat. Sein RMFB trifft dann keine Ebene mehr. Der Zeiger bleibt, wo er war (Besitzer 24.12.): Der neue
-   Master liest seinen Platz an der Zeigerebene ab und zeigt ihn ab dem ersten Bild.
+   Master liest seinen Platz an der Zeigerebene ab. Beim Abmelden zeigt ihn der Greeter ab dem ersten Bild. Beim Anmelden ist er
+   verborgen: Der Greeter nimmt ihn mit dem ersten Tastendruck weg (AppKit: `setHiddenUntilMouseMoves`) und lässt auf der Ebene einen
+   durchsichtigen Pfeil stehen, damit der Platz lesbar bleibt; der Desktop zeigt ihn mit der ersten Bewegung (nach dem Entsperren ebenso). Sonst stünde er still,
+   solange die Eingabegeräte wechseln, und spränge dann.
 4. Der Compositor des Kontos übernimmt den Modus ohne Umstellung (§2) und zeichnet sein erstes
    Bild. Ab da ist alles eine Bewegung: Das stehende Bild des Greeters, das der neue Master lesen kann (`GETFB2`,
    `Gpu::standing`), vergeht und setzt sich mit dem Hintergrund, Menüleiste und Dock landen. Geht das nicht, kommt alles aus

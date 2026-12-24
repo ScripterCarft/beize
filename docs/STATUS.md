@@ -7,12 +7,12 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (24.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.156** (24.12.: 11 von 11 der festen Prüfungen grün).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.157** (24.12.: 11 von 11 der festen Prüfungen grün).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
   und die Sperre mit echtem Schlafen (0036 §1.5, 0.5.146: 11 grün, gesperrt 35 ms vor dem Schlaf).
-- **Gemessen mit 0.5.156** (24.12.): Greeter 4,7 s nach dem Kernel (0.5.155: 6,6), Passwort → Desktop 0,50 s (0.5.147: 1,28). Davor die
+- **Gemessen mit 0.5.157** (24.12.): Greeter 4,7 s nach dem Kernel (0.5.155: 6,6), Sitzung → Desktop 0,6 s. Davor die
   Firmware mit 16 bis 27 s. Der Besitzer: „startete sehr schnell, das wollen wir behalten“ – jede Änderung am Start misst sich daran.
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
@@ -36,21 +36,19 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
   Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
 
-**„Start und Anmeldung fertig machen“** (Plan mit den Haken und dem, was bewusst fehlt: `docs/berichte/start-anmeldung.md`; wie es
-gebaut ist: ADR 0036 §1.1).
-- **0.5.156 am PC (24.12., Logs `~/hw-logs/results-20261224-135215`):** Herunterfahren „smooth definitiv“, Zeiger bleibt, kein Ruckeln. Was
-  der Besitzer daran falsch fand, ist geändert und in der VM belegt, am PC noch zu sehen:
-  - Schlafen zeigt nicht mehr 1 bis 2 s die Sperre, sondern wird in 0,25 s schwarz (sichtbar war das Schreiben der Platten im Kernel, 1,9 s).
-  - Wer sein Passwort tippte und gleich den Schlaf auslöste, fand den Desktop beim Aufwachen offen (Fund des Prüf-Agenten): An der Sperre
-    behoben, mit Test. An der Anmeldung bleibt es: Startet die Sitzung gerade, während der Rechner einschläft, ist sie danach offen.
-  - Anmelden wartet vor der Bewegung statt darin: Die Anmeldung steht, bis der Desktop fertig ist, dann eine Bewegung.
-  - Dauert Prüfen oder Starten über 1 s, drehen sich Punkte im Feld (GNOMEs Regel).
-- **Start: grau → schwarz → Anmeldung.** Das zweite Schwarz ist die eine Umstellung auf 2560×1440 @ 240 Hz (3,845 s nach dem Kernel); das Licht
-  (bis 4,63) und der Anfang der Anmeldung liegen darin, solange der Monitor einrastet. Länger warten, damit man sie sieht, kommt nicht in Frage.
-  Das erste Schwarz (Herstellerlogo weg, Loader 0,56 s) gehört der Firmware.
-  - **Messbau 0.5.157 ist gebaut und geprüft (24.12.), wartet auf `./bz release` des Besitzers:** Wann der Monitor nach der Umstellung wieder Bild hat (DPCD 0x202–0x205) und ob es schneller geht, wenn nouveau ihn dabei
-    nicht schlafen schickt (`nouveau_dp_power_down`, D3); dazu die Schritte des GSP und seine Speicherbereiche. nouveau sagt dem GSP nie,
-    wo das Bild der Firmware liegt (`consoleMemSize`); ein Patch lohnt nur, wenn die Messung Schaden zeigt.
+**Start und Anmeldung sind fertig** (ADR 0036 §1.1; 0.5.157 am PC, 24.12., Logs `~/hw-logs/results-20261224-152315`: 11 von 11 der festen
+Prüfungen grün). Der Besitzer: Schlafen „super smooth“, Aufwachen „direkt da“, Maus und Tastatur an der Anmeldung „direkt“. Offen bleibt:
+- **Mit dem ersten Bau der Updates ansehen, kein eigener Messbau dafür** (Besitzer 24.12.):
+  - Zeiger beim Anmelden, geändert nach dem Test: Während die Eingabegeräte zum Desktop wechseln (rund 0,1 s), stand er still und sprang
+    dann. Jetzt verschwindet er mit dem ersten Tastendruck und kommt auf dem Desktop mit der ersten Bewegung wieder, an seiner Stelle; nach
+    dem Entsperren ebenso. Die Stelle liest der Desktop von der Zeigerebene, die es in der VM nicht gibt. In allen vier Starts war sie die
+    Mitte, in 0.5.156 nachweislich, weil die Maus ruhte. Also die Maus an der Anmeldung bewegen, dann tippen; im Journal steht „the pointer
+    stays at“.
+  - Ist die Bewegung zum Desktop weich? Sie kam ihm „mehr hart“ vor, er war sich nicht sicher.
+- **Start: grau → schwarz → Anmeldung, bleibt so.** Das zweite Schwarz ist die Umstellung auf 2560×1440 @ 240 Hz, 0,13 s nach dem GSP. Der
+  Monitor meldet nach 12 bis 17 ms ein gültiges Signal und bleibt trotzdem rund 1 s dunkel: Das ist seine eigene Zeit. Ihn wach zu halten
+  (nouveau ohne D3) änderte für den Besitzer nichts, Schaden am Bild der Firmware (`consoleMemSize`) war keiner zu sehen: kein Patch.
+- **Eine Lücke bei der Anmeldung:** Startet die Sitzung gerade, während der Rechner einschläft, ist sie nach dem Aufwachen offen.
 - **Panik vom 24.12. 11:12 (Pinguin) erklärt:** `hung_task` beim Herunterfahren des Baus davor, der tote Tastatur-Empfänger hielt den Hub;
   `kernel/patches/0012` behebt es und war erst in 0.5.156.
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
@@ -60,13 +58,13 @@ gebaut ist: ADR 0036 §1.1).
 - **Falscher Speicherzugriff der GPU nach dem Schlafen: behoben, auf der Karte belegt** (0.5.153, Logs `~/hw-logs/results-20261223-231010-loop`):
   mit den Patches 0 Fehler in rund 80 Durchgängen, mit der alten Reihenfolge 12 in 48. Zeichnen nach dem Schlaf 0,05 ms je MP wie davor, ohne
   das Zurückholen 0,47. Ursache: `nouveau_bo_move` zeigte die Seitentabellen auf den neuen Platz und wartete erst danach auf die GPU.
-- **Die Tastatur kommt 2,3 s nach dem Greeter** (Maus 0,3 s; 0.5.156 mit dem Schalter von `kernel/patches/0013`):
+- **Die Tastatur kommt 1,9 bis 2,2 s nach dem Greeter** (0.5.157, zwei Starts; der Besitzer merkt es nicht):
   - Der Tonchip des Mainboards (ALC4080, `0b05:1a52`) brauchte 5,2 s nach dem Erkennen, weil `snd-usb-audio` jede Einstellung einmal schaltet;
     jetzt 0,7. Dabei hält der Treiber eine Sperre für alle (`card.c:985`, `register_mutex`): Das Mikrofon wartete darauf, und mit ihm der Hub,
     an dem auch die Tastatur hängt.
   - Was bleibt: 1,9 s, bis der Chip sich beschrieben hat (erster am Hub, alle anderen warten), dann ein Gerät nach dem anderen; die Tastatur
     hängt drei Hubs tief und ist die letzte.
-  - Offen: Format der Rückmeldung am Chip (0.5.157). Nichts misst „Greeter sichtbar → Tastatur nutzbar“; gehört in den Smoke.
+  - Offen: das Format der Rückmeldung am Chip; der Kernel nannte in 0.5.157 keines. Nichts misst „Greeter sichtbar → Tastatur nutzbar“; gehört in den Smoke.
 - **Der Funkempfänger der Tastatur stürzt ab** (`36b0:3002`, „Neo Code 75 2.4G“), beim Aufwachen aus S3 (etwa 1 von 7) und schon vorher (7 Starts
   am 23.12. mittags); am ST100 wie direkt am PC, also nicht der ST100. Er bleibt über Neustarts tot, nur Abziehen hilft: Der Controller des
   Mainboards kann einem Anschluss den Strom nicht nehmen (HCCPARAMS1, PPC = 0). Warum er abstürzt, ist offen. Beize fängt die Folgen ab:
@@ -115,8 +113,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
-   0. **„Start und Anmeldung fertig machen“** (Plan vom 24.12.): gebaut, der Besitzer testet auf dem PC (oben). Maßstab: bewährte Praxis,
-      so schnell wie es geht, angenehm für den Nutzer; er merkt von den Übergaben nichts, auf jedem Rechner. Danach die Updates (2).
+   0. **Start und Anmeldung: fertig** (oben). **Als Nächstes die Updates (2), im neuen Chat** (Besitzer 24.12.).
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
       (ADR 0036 §1.5). Gebaut wird er mit den Apps (4); bis dahin erreicht das Passwort kein PAM-Sitzungsmodul.
    2. Design-Agent für Greeter und Sperre, der Besitzer gibt frei. **Wünsche (17. und 19.12.):** Es
@@ -133,13 +130,13 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       Anmeldung.
    4. **Startbild und Bild beim Herunterfahren: gebaut** (ADR 0036 §1.1). Auf dem PC ansehen.
    5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd (die Shell startet neben dem Compositor, bis 0,18 s),
-      Greeter-Manager vorab (0,2 s). Erst nach dem Messbau: Er zeigt, ob der Greeter jetzt noch auf etwas davon wartet.
+      Greeter-Manager vorab (0,2 s). Nichts davon verkürzt das Schwarz beim Start.
    6. **`beize-login` arbeitet auf ein Ziel hin** (22.12., ADR 0036 §1.2). Vorher entschied jede Meldung für sich;
       der neue Test fand darin fünf Abläufe mit totem Bildschirm oder einer Anmeldung ohne Ende, alle mit einem
       Neustart des Aufsehers im falschen Moment. Derselbe Weg (Entscheidungen ohne Rechner, jede Reihenfolge
       durchgehen) steht seit dem 22.12. auch hinter der Sperre
       (`os/beize-compositor/src/lock/logic.rs`; Bildschirm-aus war schon so); als Nächstes die Fenster.
-2. **Updates übers Internet** (C4, #15): vor den Apps (Besitzer 20.12.: „die nerven immer sonst“).
+2. **Updates übers Internet** (C4, #15): vor den Apps (Besitzer 20.12.: „die nerven immer sonst“; 24.12.: Sie sollen schneller sein).
    Anforderungen in ADR 0020, „Noch zu bauen“; dazu: Sie nerven nicht. Laden und Vorbereiten im
    Hintergrund, kein erzwungener Neustart, kein Fenster, das unterbricht, kein Wartebildschirm. Danach eine
    unabhängige Prüfung (Code und Oberfläche getrennt) und ein schlankeres Image (Größe je Paket).
