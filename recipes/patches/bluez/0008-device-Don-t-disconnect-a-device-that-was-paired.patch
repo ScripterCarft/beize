@@ -1,0 +1,29 @@
+From: Joe <joe@sudmix.de>
+Date: Thu, 24 Dec 2026 16:00:00 +0100
+Subject: [PATCH] device: Don't disconnect a device that was paired after all
+
+If bonding fails with an authentication failure, device_bonding_complete()
+requests a disconnect, which happens two seconds later. The connection stays
+until then, and a client may pair again on it: the other side had lost the
+key, say, and the first attempt still used it. That attempt succeeds, but
+nothing stops the timer, and the device just paired is disconnected.
+
+Stop it once bonding succeeds, unless a client asked for the disconnect.
+---
+--- a/src/device.c
++++ b/src/device.c
+@@ -7564,6 +7564,14 @@
+ 
+ 	device_auth_req_free(device);
+ 
++	/* A bonding that failed before this one, on the same connection, asked
++	 * to disconnect. Only a client that asked for it still gets it.
++	 */
++	if (device->disconn_timer > 0 && !device->disconnects) {
++		timeout_remove(device->disconn_timer);
++		device->disconn_timer = 0;
++	}
++
+ 	/* Enable the wake_allowed property if required */
+ 	if (device->wake_override == WAKE_FLAG_ENABLED)
+ 		device_set_wake_allowed(device, true, -1U);

@@ -27,6 +27,8 @@ const FRESH: Duration = Duration::from_secs(10);
 /// own pairing met Beize's, its bluetoothd still ends the link two seconds
 /// after its own failed (`device.c`, `device_request_disconnect`), though
 /// the pairing since came through: paired, and not connected (19.12.).
+/// Beize's own no longer does (`recipes/patches/bluez/0008`), another
+/// computer's may.
 /// Connected once more then; a second loss is the device's will.
 pub(super) struct Fresh {
     pub(super) path: String,

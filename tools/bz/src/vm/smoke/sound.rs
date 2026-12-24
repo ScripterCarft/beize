@@ -999,6 +999,10 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     const BY_ITSELF: &str = "Bluetooth: the device paired by itself";
     const DONE: &str = "Bluetooth: Pairing beize: done";
     const MET: &str = "Bluetooth: pairing anew: ";
+    // Paired, and not connected.
+    const GONE: &str = "bluetooth: on; paired beize;";
+    // BlueZ' DISCONNECT_TIMER is 2 s.
+    const DROPPED_AFTER: Duration = Duration::from_secs(3);
     shell.capture(&format!(
         "[ -e {LOST_KEY_TIMES} ] || {JOURNAL_HERE} > {LOST_KEY_TIMES}"
     ))?;
@@ -1107,6 +1111,25 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     ensure!(
         !said.contains("Couldn't"),
         "after pairing anew the device should be connected, nothing failed: {said}"
+    );
+    // It stays connected. A pairing that failed before the one that worked,
+    // on the same link, had bluetoothd drop it two seconds after
+    // (`recipes/patches/bluez/0008`). That is chance here: the counter-check
+    // starts BlueZ' timer itself.
+    pause::nothing_happens(DROPPED_AFTER);
+    // All since the press: the drop may come before the control center has
+    // closed.
+    let lines = shell
+        .capture("journalctl --user -b -u beize-shell.service -o cat | found -i '^bluetooth: '")?;
+    let press = lines.iter().rposition(|l| l == ANEW).unwrap_or(0);
+    let dropped = lines[press..]
+        .iter()
+        .skip_while(|l| !l.contains("beize (Connected)"))
+        .any(|l| l.starts_with(GONE));
+    ensure!(
+        !dropped,
+        "the device paired anew was dropped again: {:?}",
+        &lines[press..]
     );
     // The failures it was made for warn in bluetoothd's journal: the
     // check for warnings at the end leaves this out.
