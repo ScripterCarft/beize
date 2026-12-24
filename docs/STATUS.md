@@ -7,7 +7,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (24.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.153** (23.12., Teil 1: Schlaf; Teil 2 mit Maus und Ton fehlt).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.154** (24.12., 10 Schlafversuche, dann abgebrochen; Teil 2 mit Maus und Ton fehlt).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
@@ -37,7 +37,10 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
   Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
 
-**Als Nächstes: Messbau 0.5.154** (viele echte Schlafversuche mit eingestecktem Empfänger, Startbild, dazu Maus und Ton aus Teil 2 von 0.5.153).
+**Als Nächstes: Messbau 0.5.155** (2 Starts mit je 10 echten Schlafversuchen, Empfänger eingesteckt; Startbild; Maus und Ton).
+- **0.5.154 maß den Kernel ohne die beiden USB-Patches** (Logs `~/hw-logs/results-20261224-100659-loop`): Beim Signieren wird er mit dem
+  anderen Zertifikat neu gelinkt, aus einer Quelle ohne Patches. Betroffen war nur, was fest eingebaut ist, also 0010 und 0011; behoben,
+  `bz` vergleicht jetzt jedes Objekt. Belegt hat der Lauf trotzdem: 91 s Stillstand beim Aufwachen, und der Greeter lebte weiter (systemd-Patch).
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
 - **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
@@ -117,12 +120,11 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung.
-   4. **Startbild: gebaut (23.12.), auf dem PC noch nicht gesehen** (ADR 0036 §1.1, Entwurf `docs/entwuerfe/startbild.html`). Boot-Stub
-      zeigt die grauen Striche, `beize-splash` das Licht von der initrd bis zum GPU-Treiber, der Greeter das Ende. In der VM 58 Bilder
-      je Sekunde. Auf dem PC ansehen:
-      1. Stehen die Striche beim Wechsel vom Stub zum Licht still, oder springen sie? (Die Firmware hat 2560×1440, gerechnet passt es.)
-      2. Wie lange ist es dunkel, wenn nouveau übernimmt, und ist vom Ende noch etwas zu sehen? Bleibt nichts übrig, mit dem Besitzer reden.
-      3. Kommt beim Herunterfahren noch Text? (Erwartet: nein, seit `quiet loglevel=2`.) Danach das Bild zum Herunterfahren.
+   4. **Startbild: gebaut** (ADR 0036 §1.1, Entwurf `docs/entwuerfe/startbild.html`). Boot-Stub zeigt die grauen Striche, `beize-splash`
+      das Licht von der initrd bis zum GPU-Treiber, der Greeter das Ende. Auf dem PC (0.5.154) sah der Besitzer es nur kurz, dann dreimal
+      Schwarz: `beize-recovery-key` schrieb bei jedem Start Text, die Konsole nahm den Bildschirm nach 1,7 s, und nouveau stellte ihn
+      danach einmal mehr um. Behoben, der Smoke prüft es. Mit 0.5.155 ansehen: Bleibt es bis zum GPU-Treiber, und wird es nur noch einmal
+      dunkel (erwartet etwa 0,7 s, vom Treiber bis zum Greeter)? Danach das Bild zum Herunterfahren.
    5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd, Greeter-Manager vorab,
       GPU früher (Treiber schon in der initrd aus dem eingehängten `/usr`, etwa 1,2 s); der Greeter wartet auch auf eine zweite, langsame GPU.
       Danach Messbau und die Checkliste aus ADR 0036 gegen den Code.
