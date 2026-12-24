@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joe Finzel <joe@sudmix.de>
+Date: Thu, 24 Dec 2026 11:45:34 +0100
+Subject: [PATCH] usb: hub: Don't keep the system from shutting down for a dead
+ device
+
+device_shutdown() takes the lock of each device and of its parent, and
+hub_event() holds that of the hub during all attempts to enumerate a
+device that is connected but doesn't answer. A restart waited over a
+minute for that on a desktop with the hung receiver of a wireless
+keyboard.
+
+Stop the attempts once the system goes down, as for a suspend.
+system_state says so before device_shutdown() begins.
+
+This is only about new devices: one that is reset, or whose driver is
+being probed, may still be waited for.
+
+With dummy_hcd changed to ignore all requests, a restart or a power-off
+during the attempts takes 2.6 s instead of 83 s.
+
+Assisted-by: Claude:claude-opus-5.6
+---
+ drivers/usb/core/hub.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/usb/core/hub.c b/drivers/usb/core/hub.c
+index bac8855..86e5733 100644
+--- a/drivers/usb/core/hub.c
++++ b/drivers/usb/core/hub.c
+@@ -4852,6 +4852,13 @@ static int hub_enable_device(struct usb_device *udev)
+  */
+ static bool hub_port_left_for_wakeup(struct usb_hub *hub, int port1)
+ {
++	/*
++	 * Going down, device_shutdown() waits for the locks of this hub and of
++	 * its parent, and nobody looks at the port again.
++	 */
++	if (system_state >= SYSTEM_HALT && system_state <= SYSTEM_RESTART)
++		return true;
++
+ 	if (!READ_ONCE(hub_system_sleeps))
+ 		return false;
+ 
+-- 
+2.53.0
+

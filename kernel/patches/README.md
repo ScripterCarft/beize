@@ -23,3 +23,4 @@ Where each one stands upstream: `docs/upstream.md`.
 | 0009 | nouveau: buffers a suspend evicted go back to VRAM; without it the desktop drew nine times slower after the first sleep, until the next boot (23.12.) |
 | 0010 | USB: looking for a device that doesn't answer ends when the PC goes to sleep, and goes on afterwards; without it the PC refused to sleep (20 s), as with the owner's keyboard receiver (23.12.) |
 | 0011 | USB: a device that no longer answers on waking is given up after 12 s instead of 87; without it all others, the mouse too, waited for it. Hubs, storage and vendor specific devices are still waited for |
+| 0012 | USB: looking for a device that doesn't answer ends when the PC goes down; without it a restart waited 83 s with a black screen, as with the owner's keyboard receiver (24.12.). Needs 0010 |
