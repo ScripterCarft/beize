@@ -4,10 +4,10 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs` (ausgewertete in `archiv/`). Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (23.12.2026)
+## Stand (24.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.152** (23.12., nur Schlaf und Neustart).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.153** (23.12., Teil 1: Schlaf; Teil 2 mit Maus und Ton fehlt).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
@@ -28,7 +28,7 @@ Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund a
 **Der Hänger beim Schlafen, Neustart und Ausschalten ist behoben** (Linux 7.3.11, gemessen am 23.12. mit 0.5.152, Logs
 `~/hw-logs/results-20261223-195705-loop`): 270 Schlafrunden und 40 Neustarts mit nouveau ohne Hänger und ohne `type:45`. Mit 7.3.8
 waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2 %.
-- **Noch nicht gezeigt:** echter Schlaf (S3). Die Runden legen nur die Geräte schlafen (`pm_test=devices`). Der nächste Messbau prüft ihn mit.
+- **Echter Schlaf (S3), 0.5.153:** 10 von 12 gut; beide anderen kamen vom Funkempfänger der Tastatur (unten), nicht von der Grafik.
 - **Ursache:** Seit 7.3.8 (`0ff40b22`) ist BAR2 wirklich write-combining. Beim Sichern des Grafikspeichers (`r570_fbsr_suspend`) konnte
   die CPU über ein Objekt hinaus lesen; der GSP bricht dann alle Kanäle ab (`type:45`) und lehnt alles ab (`0x62`). Behoben durch
   `5a2bbd67`. Derselbe Fehler auf einer GA107:
@@ -37,35 +37,33 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
   Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
 
-**Als Nächstes: Messbau 0.5.153** (Speicher nach dem Schlaf, Tonchip, echter Schlaf), gebaut und getestet, wartet auf `./bz release` des Besitzers in `~/beize-mess`.
+**Als Nächstes: Messbau 0.5.154** (viele echte Schlafversuche mit eingestecktem Empfänger, Startbild, dazu Maus und Ton aus Teil 2 von 0.5.153).
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
 - **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
   eine führt zum Absturz.
-- **Die GPU greift nach dem Schlafen auf falschen Speicher zu** (`mmu fault`, `type:31`, Compositor): 15 von 36 Starts mit gelungenem Schlaf
-  auf 7.3.8, 14 von 40 auf 7.3.11, 0 von 151 ohne Schlaf.
-  - **Ursache (am Code und an den Logs belegt, der Fix noch nicht auf der Karte gelaufen):** `nouveau_bo_move` zeigt die Seitentabellen auf
-    den neuen Platz und wartet erst danach auf die GPU. Nach dem Schlaf liegen die Bildschirmpuffer im Hauptspeicher; der erste
-    Bildwechsel holt einen zurück, während die GPU noch hineinzeichnet. Alle 14 Fehler kamen 2 bis 4 ms nach dem ersten großen
-    Neuzeichnen. Upstream in 7.4 dieselbe Reihenfolge.
-  - **Patches** aus `measure/desktop-0.5.149` (passen auf 7.3.11): 0901 wartet zuerst, 0902 holt den Speicher zurück (behebt auch „dreimal
-    langsamer“ unten, kostet einmal etwa 17 ms nach dem Aufwachen). Für upstream `~/scratch/agent-vram/0901-v2-draft.patch`: wartet auch vor
-    `nouveau_ttm_tt_bind`. Erst durch einen Review-Agenten.
-  - **Test**, umschaltbar über `vram_back` (0 alt, 2 nur warten, 1 nur zurückholen, 3 beides), nach jedem Durchgang der ganze Bildschirm
-    neu: Auslagern ohne Schlaf 20-mal je 0 und 2; `pm_test=devices` 20-mal je 0, 2, 3; GPU-Zeit je MP vorher und nachher; echter S3 mit `rtcwake`, 3.
+- **Falscher Speicherzugriff der GPU nach dem Schlafen: behoben, auf der Karte belegt** (0.5.153, Logs `~/hw-logs/results-20261223-231010-loop`):
+  mit den Patches 0 Fehler in rund 80 Durchgängen, mit der alten Reihenfolge 12 in 48. Zeichnen nach dem Schlaf 0,05 ms je MP wie davor, ohne
+  das Zurückholen 0,47. Ursache: `nouveau_bo_move` zeigte die Seitentabellen auf den neuen Platz und wartete erst danach auf die GPU.
 - **Tastatur, Maus und Bluetooth kommen spät** (Maus 1,6 bis 1,9 s, Tastatur 1,7 bis 2,0 s nach dem Greeter, auch ohne ST100; 40 Starts):
   - **Ursache:** Der Tonchip des Mainboards (ALC4080, `0b05:1a52`) braucht 4,4 s, weil `snd-usb-audio` jede Einstellung einmal schaltet
     (`sound/usb/stream.c:1257`, 141 Anfragen); die anderen USB-Töne brauchen je 4 bis 15 ms. Alles andere wartet dahinter.
-  - **Weg:** `QUIRK_FLAG_SKIP_IFACE_SETUP` für `0b05:1a52` (gibt es im Kernel schon für andere Geräte), gerechnet 3,4 s weniger. Im
-    Messbau prüfen, auch Wiedergabe, Aufnahme und Ratenwechsel; dann Zeile in `quirks.c`, upstream.
-  - **Dahinter:** Ein Ereignis, das zwischen dem udevd des initrd und dem des Systems ankommt, sperrt in udev alle USB-Geräte (erschlossen;
-    Beweis: ein Start mit `udev.log_level=debug`, „blocked by SEQNUM“). Fenster offen seit `d188b29`.
+  - **Weg:** `QUIRK_FLAG_SKIP_IFACE_SETUP` für `0b05:1a52`. Gemessen (0.5.153, je 6 Starts): Ton nach 4,3 statt 8,3 s bereit. Ob Wiedergabe,
+    Aufnahme und Ratenwechsel damit gehen, prüft Teil 2 (`hw-sound.sh`); dann Zeile in `quirks.c`, upstream.
+  - **Dahinter:** udev lässt die USB-Geräte aufeinander warten, belegt am Log („SEQNUM=2429 blocked by SEQNUM=2428“, `1-3` hinter dem davor), obwohl
+    sie Geschwister sind. Fenster offen seit `d188b29`.
   - Nichts misst „Greeter sichtbar → Maus und Tastatur nutzbar“; gehört in Hardware-Test und Smoke.
 - **Greeter und kaputte GPU:** `beize-devicesd` (`scan.rs`) hält eine GPU ohne Bild für „startet“, solange udev irgendetwas tut; der Greeter
   wartet ohne Zeitgrenze. Je GPU entscheiden.
-- **Ein totes USB-Gerät hält den PC wach:** Der Empfänger der Tastatur (am Hub des ST100) antwortete nicht mehr, und `hub_event` wartet länger
-  als 20 s; das Einfrieren scheitert (7 Fälle). Der Kernel gibt nach gut 60 s auf (gerechnet). Weg: `hub_port_connect` bricht zwischen
-  zwei Versuchen ab, sobald eingefroren wird; erst upstream klären. In Beize: einmal neu versuchen und es sagen.
+- **Der Funkempfänger der Tastatur stürzt ab** (`36b0:3002`, „Neo Code 75 2.4G“), beim Aufwachen aus S3 (1 von 3) und schon vorher (7 Starts am
+  23.12. mittags); am ST100 wie direkt am PC, also nicht der ST100. Er bleibt über Neustarts tot, nur Abziehen hilft: Der Controller des
+  Mainboards kann einem Anschluss den Strom nicht nehmen (HCCPARAMS1, PPC = 0). Warum er abstürzt, ist offen. Beize fängt die Folgen ab:
+  - Der Kernel gab einem toten Gerät beim Aufwachen 87 s, alle anderen am Controller warteten (ab 120 s Panic); jetzt 12 s. Speicher, Hubs
+    und herstellereigene Schnittstellen behalten die Geduld. Beim Einschlafen verhinderte die Suche nach ihm den Schlaf (20 s); jetzt sucht er danach weiter.
+  - systemd beendete Desktop und Greeter, sobald ein Schlaf über 20 s dauerte (`WatchdogSec=`), mit allen offenen Programmen; jetzt beginnt das
+    letzte Drittel der Frist erst, wenn wieder alles läuft.
+  - Offen: dem Nutzer sagen, dass ein Gerät nicht antwortet und abgezogen werden muss.
+- **exFAT-Sticks prüft niemand** (kein `fsck.exfat`): mit dem Einhängen von Sticks bauen.
 - **Mausruckler nach der Anmeldung** (Besitzer: kurz etwa 3 Bilder pro Sekunde): Ursache offen. Widerlegt an den Logs: späte
   Eingabegeräte und die Helligkeitsabfrage über DDC/CI. Messbau 0.5.153 sagt je Sekunde mit Bewegung, ob die Ereignisse, die
   Schleife des Compositors oder der Kernel stockt (`MEASURE mouse`).
