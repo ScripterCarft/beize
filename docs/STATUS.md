@@ -104,6 +104,17 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
+   0. **Zuerst, in einem neuen Chat nach dem Test von 0.5.155: ein Plan „Start und Anmeldung fertig machen“** (Besitzer 24.12.). Den ganzen
+      Weg vom Einschalten bis zum Desktop, Abmelden, Sperre, Schlaf und Ausschalten einmal logisch durchgehen: Struktur, Übergänge, Animationen,
+      kleine Fehler. Was gut ist, bleibt. Er testet das Ergebnis, danach kommen die Updates (2). Darin:
+      - **Der Ladebildschirm springt nie, solange er zu sehen ist.** Umschalten darf der Monitor nur davor. Weg: GPU-Treiber schon in der
+        initrd (mit 5), das Licht läuft auf der GPU mit der endgültigen Bildrate, der Greeter übernimmt den Modus ohne Umschalten (wie Greeter →
+        Desktop, `say_mode`). Offen: Was zeigt der Bildschirm bis dahin, die stehenden Striche des Boot-Stubs oder nichts?
+      - **Für alle Rechner, nicht nur diesen:** Wo der Treiber das Bild der Firmware übernehmen kann, wird gar nicht umgeschaltet; wo nicht,
+        einmal und früh. nouveau kann es nicht: `nv50_display_read_hw_state` liest nur, welcher Ausgang läuft, nicht den Modus. Je Treiber
+        prüfen (i915/xe, amdgpu, NVIDIAs eigener, später nova), nicht annehmen.
+      - **Beim Anmelden wirkt die Animation seltsam:** Sie wartet kurz und läuft dann erst los (Besitzer). Messen, worauf sie wartet; der
+        Klick muss sofort sichtbar etwas tun.
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
       (ADR 0036 §1.5). Gebaut wird er mit den Apps (4); bis dahin erreicht das Passwort kein PAM-Sitzungsmodul.
    2. Design-Agent für Greeter und Sperre, der Besitzer gibt frei. **Wünsche (17. und 19.12.):** Es
