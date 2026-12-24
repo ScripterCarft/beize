@@ -15,6 +15,10 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 - **Gemessen mit 0.5.147** (22.12.: 10 grün, 1 rot): ab dem Kernel 10,1 s (Kernel 1,1, initrd 4,0, System 4,9), Greeter
   nach 8,5 s, er wartet auf nouveau. Davor Firmware 18 bis 27 s, je nach Zeit im F8-Menü. Passwort → Desktop
   1,28 s, schwankt um 0,3 s (0.5.146: 1,22 s am selben Tag, davor 0,98 bis 1,08 s): ein einzelner Lauf belegt keinen Gewinn.
+- **CI rot am 24.12.** (Lauf 51557227695, `ebf163d`): Systemphase des Desktops 4,41 s, erlaubt sind 4,00. Es war der langsamere Runner (EPYC 7763);
+  vor den Änderungen dieses Tages waren es auch schon 3,23 bis 3,90 s, auf einem schnellen 2,82. Ob die Prüfung der Startpartition daran Anteil
+  hat, ist nicht gemessen. Der volle Lauf 51564562608 auf demselben Stand zeigt, ob es wiederkommt. Das Budget nicht einfach erhöhen, der
+  schnellere Start (1.0) soll den Abstand zurückholen.
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
