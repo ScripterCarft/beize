@@ -52,6 +52,13 @@ const LINE: f32 = 20.0;
 const POWER: f32 = 40.0;
 /// The dots while PAM decides (`Field::content`).
 const WAITING: u8 = 0x60;
+/// The sign that it goes on: dots on a circle, its middle this far from the
+/// field's end, or left of the Caps Lock symbol.
+const BUSY_DOTS: u32 = 8;
+const BUSY_RADIUS: f32 = 6.0;
+const BUSY_DOT: f32 = 1.25;
+const BUSY_INSET: f32 = 20.0;
+const BUSY_BY_CAPS: f32 = 42.0;
 /// A wrong password: red over the field's glass, at most this much.
 const WRONG: Color = Color::rgb(0xd42030);
 const WRONG_SHOWS: f32 = 0.45;
@@ -68,6 +75,8 @@ pub struct Shown<'a> {
     pub note: Option<&'a str>,
     pub noted: f32,
     pub waiting: bool,
+    /// How much of the sign that it goes on shows, and how far it has turned.
+    pub busy: Option<(f32, f32)>,
     pub caps_lock: bool,
     pub keyboard: &'a str,
     pub online: bool,
@@ -223,6 +232,15 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
             shown.caps_lock,
             shown.waiting.then_some(WAITING),
         );
+        if let Some((there, turned)) = shown.busy {
+            let inset = if shown.caps_lock {
+                BUSY_BY_CAPS
+            } else {
+                BUSY_INSET
+            };
+            let middle = (rect.x + rect.w - inset, rect.y + rect.h / 2.0);
+            busy(&mut scene, middle, there, turned, palette.ink);
+        }
         scene.fade_since(from, shown.open);
     }
     if shown.power {
@@ -243,6 +261,28 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
         );
     }
     (scene, glass)
+}
+
+/// The dots that turn about the point `(x, y)`.
+fn busy(scene: &mut Scene, (x, y): (f32, f32), there: f32, turned: f32, ink: Color) {
+    for i in 0..BUSY_DOTS {
+        let part = i as f32 / BUSY_DOTS as f32;
+        let (sin, cos) = (part * std::f32::consts::TAU).sin_cos();
+        // The first is the brightest, those it passed fade behind it.
+        let behind = (turned - part).rem_euclid(1.0);
+        let opacity = there * (1.0 - 0.8 * behind);
+        let dot = Rect {
+            x: x + BUSY_RADIUS * sin - BUSY_DOT,
+            y: y - BUSY_RADIUS * cos - BUSY_DOT,
+            w: 2.0 * BUSY_DOT,
+            h: 2.0 * BUSY_DOT,
+        };
+        let color = Color {
+            a: (f32::from(ink.a) * opacity).round() as u8,
+            ..ink
+        };
+        scene.rounded(dot, BUSY_DOT, color);
+    }
 }
 
 /// `words` centred about `middle`, no wider than `width`, in a line of

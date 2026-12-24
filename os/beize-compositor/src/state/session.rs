@@ -36,12 +36,13 @@ impl State {
                     // `show_desktop` tells.
                     Opening::Waiting { .. } => {}
                     // The desktop of someone already signed in, whom the
-                    // greeter let back in.
+                    // greeter let back in: as the first time.
                     _ => {
                         self.shown_again = true;
                         self.pointer_stays();
                         if !self.locked() {
-                            self.arrive_after_greeter();
+                            self.opening = Opening::Taken;
+                            self.take_over();
                         }
                     }
                 }
@@ -72,8 +73,8 @@ impl State {
     }
 
     /// Fades in from what the session before left on the screen, the
-    /// greeter's background or the desktop (ADR 0036 §1.4); what cannot be
-    /// read is black, as at the start.
+    /// greeter as it stood or the desktop (ADR 0036 §1.4), so that all moves
+    /// at once and as one; what cannot be read is black, as at the start.
     fn take_over(&mut self) {
         let Some(gpu) = &mut self.gpu else {
             return;

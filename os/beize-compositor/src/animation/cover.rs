@@ -1,10 +1,11 @@
 //! Signing in and out as one motion (ADR 0036 §1.4): the greeter's cover
-//! lands on the background and passes the person as it goes; the desktop's
-//! panels land the same way from a little nearer. The background is nearer
-//! while the cover is there and settles behind the desktop: signing in, the
-//! greeter leaves it near and the desktop settles it, once its first frame
-//! shows. So nothing moves while the screen changes hands (until 22.12. the
-//! greeter settled it: the picture stood still half way, then jumped). Nothing is
+//! lands on the background, which is nearer while it is there. Signing in, the
+//! greeter stands as it is until the desktop is ready. Then the desktop moves
+//! all of it from its first frame on: the greeter's last picture settles with
+//! the background and fades, the panels land from a little nearer. (Until
+//! 24.12. the greeter went as soon as the password was right, and the bare
+//! background stood for half a second.) Unlocking, the lock screen's cover
+//! passes the person as it goes, the desktop is there already. Nothing is
 //! drawn anew for it: surfaces scale and fade as a dialog's do (`Pose`),
 //! the background is read from a smaller part of itself.
 
@@ -109,14 +110,17 @@ impl Animations {
     }
 
     /// How much larger than itself the background shows `at`, and how far
-    /// the cover is there.
+    /// the cover is there, whose shade lies on it. The greeter's leaves with
+    /// the background: its picture (`standing`) has it, and without it on
+    /// the background its edges would show as it settles.
     pub fn background(&mut self, at: Duration) -> (f64, f32) {
         let settles = self.arrival.as_mut().map_or(0.0, |a| a.near.at(at));
         let (near, shown) = self.cover.as_mut().map_or((0.0, 0.0), |c| {
             (c.near.at(at), c.shown.at(at).clamp(0.0, 1.0))
         });
         let near = near.max(settles).max(0.0);
-        (1.0 + BACKGROUND_NEAR * near, shown as f32)
+        let shaded = shown.max(settles.clamp(0.0, 1.0));
+        (1.0 + BACKGROUND_NEAR * near, shaded as f32)
     }
 
     pub(super) fn cover_pose(

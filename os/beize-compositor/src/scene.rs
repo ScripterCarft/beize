@@ -385,11 +385,21 @@ fn thumbnail(
     }
 }
 
+/// Whose panels a frame shows.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Whose {
+    /// Also those of a lock screen that leaves.
+    All,
+    LockScreen,
+    /// Those there before the lock screen, which comes unseen (`Rest`).
+    Desktop,
+}
+
 /// The panels, front to back, each with the glass it asked for below it
 /// (with a `backdrop`; the menu bar's gives way to the `plate`), and on an
 /// overlay the windows' pictures it asked for (of `numbered`). Dialogs as
 /// they move at `at`, and in front of all those closed (`animations`). In
-/// pixels of a screen of `scale`. `locked`, the lock screen's alone.
+/// pixels of a screen of `scale`.
 #[allow(clippy::too_many_arguments)]
 pub fn panels(
     renderer: &mut VkRenderer,
@@ -401,12 +411,12 @@ pub fn panels(
     decorations: &mut Decorations,
     animations: &mut Animations,
     at: Duration,
-    locked: bool,
+    whose: Whose,
 ) -> Vec<PanelFrame> {
     let mut drawn: Vec<PanelFrame> = animations
         .dialogs_closing(backdrop.as_deref_mut(), at)
         .into_iter()
-        .filter(|_| !locked)
+        .filter(|_| whose != Whose::LockScreen)
         .map(|(place, elements)| PanelFrame {
             place,
             upper: true,
@@ -417,7 +427,8 @@ pub fn panels(
     let map = layer_map_for_output(output);
     // The map lists them back to front.
     for panel in map.layers().rev() {
-        if locked && !crate::lock::is_locks(panel.wl_surface()) {
+        let locks = crate::lock::is_locks(panel.wl_surface());
+        if locks && whose == Whose::Desktop || !locks && whose == Whose::LockScreen {
             continue;
         }
         let Some(place) = map.layer_geometry(panel) else {

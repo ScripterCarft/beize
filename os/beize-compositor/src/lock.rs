@@ -13,6 +13,7 @@
 use std::time::Duration;
 
 use beize_systemd::login::Lock as Word;
+use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::reexports::calloop::{LoopHandle, channel};
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::backend::ClientId;
@@ -45,6 +46,11 @@ pub fn is_locks(surface: &WlSurface) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether `surface` has drawn something.
+fn has_picture(surface: &WlSurface) -> bool {
+    with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
+}
+
 /// The bus went away: how long until it is tried again.
 const BUS_AGAIN: Duration = Duration::from_secs(5);
 
@@ -60,11 +66,16 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
         match event {
             channel::Event::Msg(Word::Asked) => state.lock(),
             channel::Event::Msg(Word::BeforeSleep(held)) => {
+                let (now, open) = (state.now(), !state.locked());
+                // Again while the last one still wakes.
+                let from = state.rest.as_mut().map_or(0.0, |rest| rest.at(now));
+                state.rest = Some(crate::light::Rest::new(now, from, held, open));
                 state.lock();
                 state.keyboard_rests();
-                // No time for the lock screen to arrive: it is there.
+                // Nor is there anything to point at.
+                state.pointer_rests = true;
+                // Behind the black there is nothing to arrive for.
                 state.animations.cover_at_once(true);
-                state.sleep_waits = held.map(crate::state::SleepWaits::new);
                 state.changed();
                 // At once if nothing is to be drawn.
                 state.sleep_may_come();
@@ -72,7 +83,9 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
             // Whoever woke the computer wants to see it: the screen comes on,
             // and the time until it goes off starts anew.
             channel::Event::Msg(Word::Awake) => {
-                state.sleep_waits = None;
+                if let Some(rest) = &mut state.rest {
+                    rest.awake();
+                }
                 state.animations.cover_at_once(false);
                 state.input_came();
             }
@@ -100,10 +113,20 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
         .name("logind".into())
         .spawn(move || {
             let delays = !crate::login::greeter();
-            while let Err(e) =
-                beize_systemd::login::follow_locks(&session, delays, |word| says.send(word).is_ok())
-            {
+            let mut asleep = false;
+            while let Err(e) = beize_systemd::login::follow_locks(&session, delays, |word| {
+                match word {
+                    Word::BeforeSleep(_) => asleep = true,
+                    Word::Awake => asleep = false,
+                    _ => {}
+                }
+                says.send(word).is_ok()
+            }) {
                 warn!("logind's word to lock is not heard, tried again: {e}");
+                // Nor its word that the sleep is over: the black would stay.
+                if std::mem::take(&mut asleep) && says.send(Word::Awake).is_err() {
+                    return;
+                }
                 std::thread::sleep(BUS_AGAIN);
             }
         });
@@ -113,20 +136,21 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
 }
 
 impl State {
-    /// The computer may sleep once the screen shows the lock screen: what it
-    /// shows as it wakes is what it showed last. The background alone is not
-    /// enough: until 24.12. the lock screen's program came only after waking,
-    /// and what was typed meanwhile was lost. As GNOME's shell, which lets go
-    /// of its delay once its lock dialog shows (`_syncInhibitor`). One that
-    /// does not come holds sleep up no longer than logind allows (5 s).
+    /// The computer may sleep once the screen is black and the lock screen
+    /// has its picture: what it shows as it wakes is what it showed last, and
+    /// the lock screen comes with the first frame after. Until 24.12. its
+    /// program came only after waking, and what was typed meanwhile was lost.
+    /// As GNOME's shell, which lets go of its delay once its lock dialog shows
+    /// (`_syncInhibitor`). One that does not come holds sleep up no longer than
+    /// logind allows (5 s).
     pub fn sleep_may_come(&mut self) {
         // Drawn, it may still wait for the GPU or its vblank.
         let on_its_way = self.gpu.as_ref().is_some_and(|g| g.flip_since().is_some());
         let on_screen = self.on_screen();
-        if self
-            .sleep_waits
-            .take_if(|waits| !on_screen || waits.drawn && !on_its_way)
-            .is_some()
+        let covered = crate::login::greeter() || self.lock.cover().is_some_and(has_picture);
+        if let Some(rest) = &mut self.rest
+            && (!on_screen || rest.drawn && covered && !on_its_way)
+            && rest.let_go()
         {
             info!("locked before sleep");
         }
@@ -135,11 +159,9 @@ impl State {
     /// A frame was drawn: whether it is the one sleep or the end waits for.
     /// Asked of the frame, not of what is still to draw: an app that draws
     /// without a pause always has something, behind it all.
-    pub fn drawn_before_rest(&mut self, all_black: bool) {
-        let covered =
-            !self.locked() || self.lock.cover().is_some_and(|cover| self.was_drawn(cover));
-        if let Some(waits) = &mut self.sleep_waits {
-            waits.drawn = covered;
+    pub fn drawn_before_rest(&mut self, dark: bool, all_black: bool) {
+        if let Some(rest) = &mut self.rest {
+            rest.drawn = dark;
         }
         if let Some(down) = &mut self.down {
             down.drawn = all_black;
@@ -244,8 +266,19 @@ impl State {
         }
     }
 
-    /// Unlocked: the desktop is back, its panels land.
+    /// The computer goes to sleep, or sleeps still.
+    pub fn sleeps(&self) -> bool {
+        self.rest.as_ref().is_some_and(crate::light::Rest::sleeps)
+    }
+
+    /// Unlocked: the desktop is back, its panels land. Not in its sleep: who
+    /// typed the password and then sent the computer to sleep has gone, and
+    /// whoever wakes it signs in.
     fn desktop_back(&mut self) {
+        if self.sleeps() {
+            info!("the computer sleeps: locked again");
+            return self.lock();
+        }
         let back = self.overlay_keyboard.clone().or_else(|| {
             self.active_window()
                 .and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()))

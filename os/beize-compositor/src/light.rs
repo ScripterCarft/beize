@@ -177,6 +177,93 @@ impl Down {
     }
 }
 
+/// The computer goes to sleep: the screen goes black at once, as Windows' and
+/// macOS' do, and the lock screen comes up behind it. Until 24.12. it showed
+/// for the two seconds the kernel takes to write the disks: that looked like
+/// locking, not like sleep. Waking, it fades in.
+pub struct Rest {
+    black: Motion,
+    /// Holds sleep up until it is black and locked (logind's delay).
+    waits: Option<OwnedFd>,
+    /// The session was open as it began.
+    open: bool,
+    /// logind says when the computer is awake again, or did not sleep.
+    asleep: bool,
+    wakes: bool,
+    /// The last frame was black, all of it.
+    pub drawn: bool,
+}
+
+impl Rest {
+    /// From `now`, when it is `from` black already; at once if the computer
+    /// does not wait for it.
+    pub fn new(now: Duration, from: f32, waits: Option<OwnedFd>, open: bool) -> Rest {
+        let from = if waits.is_some() { from } else { 1.0 };
+        let mut black = Motion::new(from.into(), UNSEEN);
+        black.to(1.0, GOES_DOWN, now);
+        Rest {
+            black,
+            asleep: waits.is_some(),
+            waits,
+            open,
+            wakes: false,
+            drawn: false,
+        }
+    }
+
+    /// How black the frame that shows `at` is.
+    pub fn at(&mut self, at: Duration) -> f32 {
+        self.black.at(at).clamp(0.0, 1.0) as f32
+    }
+
+    pub fn moving(&self) -> bool {
+        self.black.moving()
+    }
+
+    /// Below it still shows what was there before the session locked: as of
+    /// the last `at`. Never once it was all black, nor where it was locked
+    /// before.
+    pub fn over_desktop(&self) -> bool {
+        self.open && !self.wakes && self.black.moving()
+    }
+
+    /// Someone is there, at `now`: the lock screen shows, unless the computer
+    /// still goes to sleep: the mouse moves as the hand lets go of it.
+    /// Whether it wakes, or did already.
+    pub fn wake(&mut self, now: Duration) -> bool {
+        if !self.asleep && !std::mem::replace(&mut self.wakes, true) {
+            self.black.to(0.0, GOES_DOWN, now);
+        }
+        self.wakes
+    }
+
+    /// logind's word that the sleep is over.
+    pub fn awake(&mut self) {
+        self.asleep = false;
+        self.waits = None;
+    }
+
+    /// Until it wakes: nobody has seen the screen since, and nothing opens.
+    pub fn sleeps(&self) -> bool {
+        !self.wakes
+    }
+
+    /// Without a screen nothing shows it, and no frame would end it.
+    pub fn finish(&mut self) {
+        self.black.jump(self.black.target());
+    }
+
+    /// Awake again, and nothing of it left.
+    pub fn over(&self) -> bool {
+        self.wakes && !self.black.moving()
+    }
+
+    /// Sleep may come: whether it still waited.
+    pub fn let_go(&mut self) -> bool {
+        self.waits.take().is_some()
+    }
+}
+
 fn size(mark: &Mark) -> Size<i32, Buffer> {
     Size::from((mark.side as i32, mark.side as i32))
 }
@@ -184,6 +271,44 @@ fn size(mark: &Mark) -> Size<i32, Buffer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The desktop shows under it until it is all black, never after; one
+    /// that was locked before not at all. Nothing wakes it before logind says
+    /// that the sleep is over.
+    #[test]
+    fn it_goes_black_over_the_desktop_and_wakes_over_the_lock_screen() {
+        let ms = Duration::from_millis;
+        let held = || Some(OwnedFd::from(std::fs::File::open("/dev/null").expect("it")));
+        let mut rest = Rest::new(ms(1000), 0.0, held(), true);
+        assert!(rest.at(ms(1000)) == 0.0 && rest.over_desktop());
+        assert!(!rest.wake(ms(1050)));
+        assert!((0.1..0.9).contains(&rest.at(ms(1080))) && rest.over_desktop());
+        assert!(rest.at(ms(1600)) == 1.0 && !rest.over_desktop() && !rest.over());
+        assert!(rest.let_go() && !rest.let_go());
+        assert!(!rest.wake(ms(1700)) && rest.at(ms(1800)) == 1.0 && rest.sleeps());
+        rest.awake();
+        assert!(rest.wake(ms(9000)) && rest.wake(ms(9100)) && !rest.sleeps());
+        assert!((0.1..0.9).contains(&rest.at(ms(9080))) && !rest.over_desktop());
+        assert!(rest.at(ms(9600)) == 0.0 && rest.over());
+
+        // Again while it still wakes: from as black as it is.
+        let mut again = Rest::new(ms(0), 0.8, held(), false);
+        assert!(again.at(ms(0)) == 0.8 && !again.over());
+        // No screen: over with the wake.
+        again.finish();
+        assert!(!again.moving() && again.at(ms(1)) == 1.0);
+        again.awake();
+        again.wake(ms(2));
+        again.finish();
+        assert!(again.over());
+
+        let mut locked = Rest::new(ms(0), 0.0, held(), false);
+        assert!(locked.at(ms(50)) < 1.0 && !locked.over_desktop());
+        // The greeter, for which nothing waits: whoever is there wakes it.
+        let mut at_once = Rest::new(ms(0), 0.0, None, true);
+        assert!(at_once.at(ms(0)) == 1.0 && !at_once.over_desktop());
+        assert!(at_once.wake(ms(1)));
+    }
 
     /// It shows as long as the greeter is not ready, and goes on its own
     /// once it is.

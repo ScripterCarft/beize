@@ -138,6 +138,7 @@ pub fn follow_locks(
             .ok()
     };
     let mut held = delay(&bus);
+    let mut asleep = false;
     loop {
         for event in bus.process()? {
             let Event::Signal(signal) = event else {
@@ -146,8 +147,12 @@ pub fn follow_locks(
             let begins = signal.args.first().and_then(Value::as_bool) == Some(true);
             let on = match signal.member.as_str() {
                 "Lock" => lock(Lock::Asked),
-                "PrepareForSleep" if begins => lock(Lock::BeforeSleep(held.take())),
+                "PrepareForSleep" if begins => {
+                    asleep = true;
+                    lock(Lock::BeforeSleep(held.take()))
+                }
                 "PrepareForSleep" => {
+                    asleep = false;
                     held = delay(&bus);
                     lock(Lock::Awake)
                 }
@@ -162,11 +167,15 @@ pub fn follow_locks(
                 return Ok(());
             }
         }
-        // A sleep that failed to start gives no word that it is over: the
-        // delay is asked for again.
+        // logind says that a sleep is over also if it failed, but not once it
+        // was started again meanwhile: the delay is asked for again, and
+        // while it sleeps or shuts down logind gives none (`method_inhibit`).
         bus.wait_at_most((delays && held.is_none()).then_some(DELAY_AGAIN))?;
         if held.is_none() {
             held = delay(&bus);
+            if held.is_some() && std::mem::take(&mut asleep) && !lock(Lock::Awake) {
+                return Ok(());
+            }
         }
     }
 }

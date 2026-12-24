@@ -322,13 +322,10 @@ Im Benutzermanager des Greeters laufen:
 
 **Anmelden:**
 
-1. Das Passwort stimmt; `beize-login-auth` sagt das sofort (`opening`), nicht erst, wenn der
-   Desktop steht. Der Greeter geht als Ganzes (`beize_shell_v1.cover`, ADR 0032): Der
-   Compositor bewegt ihn, `beize-login-ui` zeichnet dafür nichts neu. Stehen bleibt der
-   Hintergrund des Kontos, denselben zeigt gleich der Desktop. Er bleibt so nah, wie er hinter dem
-   Greeter war: Erst der Desktop lässt ihn zurück, ab seinem ersten gezeigten Bild
-   (`Opening::Taken`). Beim Wechsel bewegt sich also nichts, was stehen bleiben oder springen könnte
-   (Besitzer 22.12.; vorher bewegte ihn der Greeter, und der Desktop kam mitten hinein).
+1. Das Passwort stimmt; `beize-login-auth` sagt das sofort (`opening`). Der Greeter bleibt stehen, wie er ist, bis der
+   Desktop dahinter fertig ist; das Feld nimmt nichts mehr an. Dauert es länger als eine Sekunde, drehen sich kleine Punkte im
+   Feld, wie bei GNOME (`WORK_SPINNER_ANIMATION_DELAY`). Gewartet wird also vor der Bewegung, nicht in ihr (Besitzer 24.12.:
+   vorher ging der Greeter sofort, und eine halbe Sekunde stand der bloße Hintergrund).
 2. Der Aufseher öffnet die Sitzung auf VT N. Er setzt VT N in den Grafikmodus (`KD_GRAPHICS`),
    schaltet aber noch nicht um: **erst vorbereiten, dann umschalten** (Gutachten Architektur 2,
    Logik A8). Bis dahin bleibt der Greeter lebendig vorn, nicht eingefroren.
@@ -361,9 +358,9 @@ Im Benutzermanager des Greeters laufen:
    Ebene ersetzt hat. Sein RMFB trifft dann keine Ebene mehr. Der Zeiger bleibt, wo er war (Besitzer 24.12.): Der neue
    Master liest seinen Platz an der Zeigerebene ab und zeigt ihn ab dem ersten Bild.
 4. Der Compositor des Kontos übernimmt den Modus ohne Umstellung (§2) und zeichnet sein erstes
-   Bild: Hintergrund, Menüleiste und Dock blenden vom stehenden Bild des Greeters aus ein, das der
-   neue Master lesen kann (`GETFB2`, `Gpu::standing`); geht das nicht, aus Schwarz, und das Journal
-   sagt, warum. Beim Abmelden ebenso, vom Desktop zum Greeter. Dann meldet er „bereit“. Das zählt nur vom
+   Bild. Ab da ist alles eine Bewegung: Das stehende Bild des Greeters, das der neue Master lesen kann (`GETFB2`,
+   `Gpu::standing`), vergeht und setzt sich mit dem Hintergrund, Menüleiste und Dock landen. Geht das nicht, kommt alles aus
+   Schwarz, und das Journal sagt, warum. Beim Abmelden ebenso, vom Desktop zum Greeter. Dann meldet er „bereit“. Das zählt nur vom
    Compositor selbst: Der Aufseher prüft die Cgroup des Aufrufers (`SO_PEERPIDFD`), nicht nur die
    UID. Ist das Konto schon angemeldet, schaltet der Aufseher zu dieser Sitzung, und der Compositor
    meldet „bereit“ nach seinem ersten Bild danach. Der Test schickt „bereit“ von einem anderen
@@ -487,8 +484,10 @@ Besitzers), mit den Worten des Beize-Menüs: Anders als am Greeter enden hier di
   Prüfen und gibt es nicht weiter; später genügt ihr ein Fingerabdruck (§8). Der Preis: Der Schlüssel
   liegt auch gesperrt im Arbeitsspeicher. Den Schlüsselbund und den Weg des Passworts von
   `beize-login-auth@` in die Sitzung baut die Stufe mit den Apps (Brave, 1Password).
-- **logind:** `Lock` (auch `loginctl lock-session`) sperrt, ebenso der Schlaf: Er wartet (`Inhibit`, `delay`), bis
-  der Bildschirm die Sperre zeigt, höchstens so lange, wie logind es zulässt. Auf `Unlock` hört der Compositor
+- **logind:** `Lock` (auch `loginctl lock-session`) sperrt, ebenso der Schlaf (§4): Er wartet (`Inhibit`, `delay`), bis
+  alles schwarz und die Sperre dahinter gezeichnet ist, höchstens so lange, wie logind es zulässt. Bis logind sagt, dass der
+  Schlaf vorbei ist, weckt keine Eingabe den Bildschirm, und nichts entsperrt: Ein Passwort, das noch geprüft wird, verfällt,
+  sonst stünde der Desktop für jeden offen, der den Rechner weckt. Auf `Unlock` hört der Compositor
   nicht, denn das darf jeder Prozess des Benutzers schicken (`logind-session-dbus.c:273-287`).
 - **Gesperrt heißt:**
   - Nur die Flächen der Sperre sind zu sehen. Fenster, Popups, Overlays, Cursor der Clients und
@@ -526,12 +525,13 @@ Besitzers), mit den Worten des Beize-Menüs: Anders als am Greeter enden hier di
 
 1. Firmware mit Herstellerlogo (nicht änderbar).
 2. systemd-boot ohne Menü, dann sofort das Beize-Zeichen (Boot-Stub), kurz darauf das Licht darüber.
-3. Der Grafiktreiber kommt, noch in der initrd: kurz schwarz, darin die eine Umstellung. Danach läuft das Licht in dem Modus,
-   der bleibt. Die Lücke ganz zu schließen (die Firmware-Ausgabe erst nach dem GSP-Start abbauen) ist ein eigener Punkt im
-   Kernel, mit Messung.
+3. Der Grafiktreiber kommt, noch in der initrd, und mit ihm die eine Umstellung in den Modus, der bleibt. Dabei wird es einmal
+   schwarz, bis der Monitor eingerastet ist; das ist seine Zeit, nicht die von Beize. Je früher die Umstellung, desto früher das
+   nächste Bild: darum steht vor ihr nichts, was warten kann. Auf einem schnellen Rechner ist das Licht dann schon vorbei und das
+   nächste Bild die Anmeldung (Besitzer-PC, 0.5.156); es hält nichts auf, um gesehen zu werden.
 4. Der Greeter blendet vom Zeichen in die Anmeldung über (Hintergrund, Uhr, Konto).
-5. Nach dem Passwort blenden die Bedienelemente aus, und der Desktop blendet über demselben
-   Hintergrund ein (§1.4).
+5. Nach dem Passwort bleibt die Anmeldung stehen, bis der Desktop fertig ist, und geht dann in einer Bewegung in ihn über
+   (§1.4).
 
 Sperren und Entsperren sind dieselben Überblendungen in der Sitzung. Gestaltung, Maße und Dauer
 der Blenden folgen ADR 0032 und 0033 und den Bildern des Besitzers. Der Besitzer nimmt sie auf der
@@ -541,8 +541,10 @@ Hardware ab.
 
 - **Super+L:** Windows hat Win+L, GNOME Super+L. macOS' Strg+Cmd+Q passt nicht, denn Beize spricht
   Strg wie Windows (ADR 0028). Dazu „Lock Screen“ im Beize-Menü.
-- **Vor dem Schlaf:** Die Sitzung hält bei logind eine `delay`-Sperre (wie GNOME) und gibt sie erst frei, wenn die Sperre
-  gezeichnet ist. Beim Aufwachen geht der Bildschirm an.
+- **Vor dem Schlaf:** Der Bildschirm wird in einer Viertelsekunde schwarz, die Sperre entsteht dahinter (Besitzer 24.12.: Sie
+  zu zeigen, solange der Kernel noch die Platten schreibt, sah nach Sperren aus, nicht nach Schlaf). Die Sitzung hält bei
+  logind eine `delay`-Sperre (wie GNOME) und gibt sie erst frei, wenn alles schwarz und die Sperre gezeichnet ist. Die CRTC
+  bleibt an: So stellt der Kernel den Monitor schon beim Aufwachen wieder an, und die Sperre blendet mit dem ersten Bild ein.
 - **Der Einschaltknopf am Gehäuse schläft** (Besitzer 24.12., wie Windows, macOS und GNOME; `HandlePowerKey=suspend`).
 - **Nach Leerlauf:** Der Bildschirm geht nach 10 min aus und sperrt dabei, gesperrt schon nach 1 min. So machen es GNOME und
   macOS. Einstellbar wird das mit den Einstellungen.

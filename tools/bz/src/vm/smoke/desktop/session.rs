@@ -854,21 +854,16 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
     );
     // From the greeter's last picture, not from black; the panels land.
     said("animation: desktop arrived", 1, DEADLINE)?;
-    // The greeter went before, as the password was right: told only once the
-    // desktop showed, it stood still until then (20.12.).
+    // The greeter stood until then and is that picture: gone as the password
+    // was right, the bare background stood for half a second (24.12.).
     let lines = shell.capture(&format!(
         "journalctl -q -o cat --after-cursor='{since}' \
          | found -oE 'animation: (cover goes|desktop arrived)|{STANDING}'"
     ))?;
     ensure!(
-        lines
-            == [
-                "animation: cover goes",
-                STANDING,
-                "animation: desktop arrived"
-            ],
-        "the greeter should have gone, then the desktop have come from its last picture: \
-         {lines:?}"
+        lines == [STANDING, "animation: desktop arrived"],
+        "the desktop should have come from the greeter's last picture, the greeter not have \
+         gone before: {lines:?}"
     );
     // Once the desktop has faded in (its opening): the screen to compare with.
     wait_for_panels(machine)?;

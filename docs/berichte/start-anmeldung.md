@@ -42,7 +42,7 @@ wenn alles daraus erledigt ist. „Belegt“ heißt: am Quelltext oder Log nachg
       Licht vor und stellt keinen Modus mehr um.
 - [x] **udev liest die Namen von USB-Hubs nicht mehr** (`recipes/patches/systemd/0006`): Hubs halten sonst alle Geräte dahinter auf. In C
       statt als Regel, damit sie ihre IDs behalten. Die Kette ist Tonchip → `usb1` → alles darunter, nicht Geschwister untereinander.
-- [ ] `SKIP_IFACE_SETUP` für `0b05:1a52` (4,4 s): erst nach dem Tontest des Besitzers. Die 1,7 s, die seine Firmware für die
+- [x] `SKIP_IFACE_SETUP` für `0b05:1a52` (`kernel/patches/0013`): Ton 0,7 statt 5,2 s nach dem Erkennen. Die 1,9 s, die seine Firmware für die
       Beschreibung braucht, bleiben.
 - [x] `beize-compositor-check` nur ohne Bildschirm (0,23 s; er prüft auf dem PC lavapipe, nicht die GPU).
 - [x] `systemd-pcrlogin@` weglassen, solange es den NvPCR `login` nicht gibt (38 ms je Anmeldung).
@@ -70,15 +70,16 @@ wenn alles daraus erledigt ist. „Belegt“ heißt: am Quelltext oder Log nachg
 - Verworfen: erst das Bild, dann die Eingabegeräte (44 ms). Das erste Bild sieht aus wie das stehende; danach stünde die
       Bewegung 44 ms still. So wie jetzt stehen sie vor der Bewegung, und Tippen geht früher.
 - [ ] Wayland-Socket vor dem Compositor, damit die Shell parallel startet (bis 0,18 s): nach dem Messbau (STATUS 1.5).
-- [ ] Messen, warum Vulkan beim Konto dreimal so lange braucht wie beim Greeter (0,23 zu 0,07 s): Messbau.
+- [x] **Eine Bewegung beim Anmelden** (Besitzer 24.12.: „erst geht login weg, dann wartet er, dann zoomt er“): Die Anmeldung steht, bis das erste
+      Bild des Desktops da ist. Punkte im Feld ab 1 s.
 - [x] `beize-login-ui` `power()` ruft logind auf der Bildschleife (25 s gegen `WatchdogSec=20`): auf einen eigenen Thread.
 - [x] `beize-login/main.rs:308`: Zähler der Verbindungen bleibt nach einem Fehler stehen; Guard.
 - Ein gemeinsamer Compositor für Greeter und Sitzung: nein, er liefe als Systembenutzer mit den Apps des Kontos.
 
 ## 5. Sperre und Schlafen
 
-- [x] **Der Schlaf wartet auf die Sperre** (belegt: „locked before sleep“ kam 6 ms, bevor ihr Programm startete; `lock.rs` `sleep_may_come`), sie
-      erscheint dabei ohne Ankunft. Vorbild GNOME `_syncInhibitor`. Smoke: „panel shown lock“ vor „suspend entry“.
+- [x] **Schlafen wird schwarz** (Besitzer 24.12.: die Sperre dabei „verwirrt“), die Sperre entsteht dahinter.
+- [x] **Der Schlaf wartet auf die Sperre** (belegt: „locked before sleep“ kam 6 ms, bevor ihr Programm startete; `lock.rs` `sleep_may_come`). Vorbild GNOME `_syncInhibitor`. Smoke: „panel shown lock“ vor „suspend entry“.
 - [x] **Einschaltknopf: Schlaf** (`HandlePowerKey=suspend`; belegt: nichts gesetzt, logind schaltet aus).
 - [x] Beim Aufwachen geht der Bildschirm an, und die Leerlaufzeit beginnt neu (`PrepareForSleep(false)` → `input_came`).
 - [x] Uhr von Greeter und Sperre: der Zeitgeber der Shell (`beize-shell/clock.rs`, `CANCEL_ON_SET`) statt des eigenen.
@@ -95,4 +96,5 @@ wenn alles daraus erledigt ist. „Belegt“ heißt: am Quelltext oder Log nachg
 - [x] Jede Prüfung mit Gegenprobe (12), volles Gate, CI, unabhängiger Prüf-Agent, ADR 0036/0020 und STATUS berichtigt. Dabei gefunden und
       behoben: Nach einem abgebrochenen Herunterfahren stand der Desktop; der Greeter kam manchmal, bevor das Licht die Karte losließ, und
       startete zweimal; das Zeichen beim Herunterfahren gab manchmal auf.
-- [ ] Messbau mit kurzer Anleitung: Zeiten, Bild beim Start und Herunterfahren, Zeiger, Ton, das Protokoll der Panik.
+- [x] Messbau 0.5.156, vom Besitzer getestet; was daran falsch war, ist geändert (STATUS).
+- [ ] Messbau 0.5.157: der schwarze Moment beim Start, und die Änderungen am PC sehen.

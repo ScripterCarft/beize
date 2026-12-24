@@ -55,12 +55,12 @@ pub fn handle(state: &mut State, event: InputEvent<LibinputInputBackend>) {
         InputEvent::DeviceRemoved { device } => state.keyboards.retain(|k| *k != device),
         InputEvent::Keyboard { event } => key::<LibinputInputBackend>(state, &event),
         InputEvent::PointerMotion { event } => {
-            state.pointer_rests = false;
+            state.pointer_rests = state.sleeps();
             let to = state.pointer + event.delta();
             move_to(state, to, event.time_msec());
         }
         InputEvent::PointerMotionAbsolute { event } => {
-            state.pointer_rests = false;
+            state.pointer_rests = state.sleeps();
             let area = state.screen_area();
             let to = event.position_transformed(area.size) + area.loc.to_f64();
             move_to(state, to, event.time_msec());

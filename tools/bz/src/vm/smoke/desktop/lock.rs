@@ -9,6 +9,10 @@ use crate::vm::console;
 /// What is typed wrongly at the lock screen.
 const WRONG: &str = "wrong-pw2";
 
+/// After its last picture the compositor sums up a run of them: it waits a
+/// quarter of a second whether another follows.
+const RUN_ENDS: Duration = Duration::from_millis(500);
+
 /// Waits for the lock screen, the `count`th since `since`: from its first
 /// picture on it has the keyboard.
 pub(super) fn lock_screen_shows(shell: &Shell, since: &str, count: usize) -> Result<()> {
@@ -22,6 +26,21 @@ pub(super) fn unlock(shell: &Shell, qmp: &Path, since: &str, count: usize) -> Re
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     said_since(shell, since, "unlocked", count, SCREEN_TIMEOUT)?;
     Ok(())
+}
+
+/// Where a drop-in for the lock screen's conversation with PAM lies.
+const SLOW_CHECK: &str = "/run/systemd/system/beize-unlock@.service.d";
+
+/// Waits until the computer goes to sleep: black, not the lock screen, which
+/// looked as if the button locked (24.12.).
+fn asleep(machine: &Machine) -> Result<()> {
+    wait_until_screen(machine, "asleep", |shown| {
+        let lit = (0..shown.width * shown.height)
+            .filter(|i| shown.pixel(i % shown.width, i / shown.width) != [0; 3])
+            .count();
+        ensure!(lit == 0, "asleep, {lit} pixels of the screen are not black");
+        Ok(())
+    })
 }
 
 /// The pixels that differ between two pictures of the lock screen, in the
@@ -115,8 +134,10 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     // A letter changes the field, not the screen (Beize UI's `damage`): the
     // compositor drew all of it for one dot, 2 ms on the owner's GPU.
     // It sums up only frames that went on for a second: a letter typed and
-    // taken back until it did, once the wrong password's shake has ended.
+    // taken back until it did, once the run with the wrong password's dots and
+    // shake has ended, a quarter of a second after its last frame.
     pause::until_still(machine)?;
+    pause::look_again(RUN_ENDS);
     let summed = compositor_mark(shell, "pacing: .*")?;
     let mut rounds = 0;
     while !summed.heard()? {
@@ -129,8 +150,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
             keys(qmp, &["a", "backspace"])?;
             pause::look_again(Duration::from_millis(50));
         }
-        // The run ends a quarter of a second after its last frame.
-        pause::look_again(Duration::from_millis(500));
+        pause::look_again(RUN_ENDS);
     }
     let line = shell
         .capture(
@@ -188,7 +208,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
             .find_map(|l| l.trim().parse().ok())
             .with_context(|| format!("no count of {what:?}: {lines:?}"))
     };
-    let (spared, idle) = (count("not drawn$")?, count(" 0.000 MP of ")?);
+    let (spared, idle) = (count("not drawn$")?, count(" 0.000000 MP of ")?);
     shell.capture("systemctl --user unset-environment BEIZE_LOGIN_UI_LOG")?;
     ensure!(
         spared > 0 && idle == 0,
@@ -220,6 +240,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     // The power button's short press sleeps (beize-login.logind.conf); logind
     // would switch the computer off.
     console::power_button(qmp)?;
+    asleep(machine)?;
     said("locked before sleep", 1)?;
     let lines = shell.capture(&format!(
         "for i in $(seq 150); do s=$(journalctl -k -b -q -o short-monotonic \
@@ -246,11 +267,41 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     else {
         bail!("no time of the lock or of the sleep: {lines:?}");
     };
-    // The lock screen itself, the fifth, not the background alone: what was
-    // typed on waking was lost until its program had started (24.12.).
+    // The lock screen itself, the fifth, behind the black: what was typed on
+    // waking was lost until its program had started (24.12.).
     ensure!(
         shown <= locked && locked <= slept,
-        "the computer slept at {slept} s, the lock screen showed at {shown} s and let it at {locked} s"
+        "the computer slept at {slept} s, the lock screen was there at {shown} s and let it at {locked} s"
+    );
+    // The password typed and the button pressed before it was checked: it
+    // unlocks nothing for whoever wakes the computer, though the answer comes
+    // after that.
+    shell.capture(&format!(
+        "run0 sh -c 'echo 1 > /sys/module/suspend/parameters/pm_test_delay && mkdir -p {SLOW_CHECK} \
+         && printf \"[Service]\\nExecStartPre=/usr/bin/sleep 3\\n\" > {SLOW_CHECK}/smoke.conf \
+         && systemctl daemon-reload'"
+    ))?;
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    console::power_button(qmp)?;
+    asleep(machine)?;
+    shell.capture(
+        "for i in $(seq 150); do [ $(journalctl -b -q -o cat -u systemd-logind \
+         | grep -c \"Operation 'suspend' finished\") -ge 2 ] && break; sleep 0.2; \
+         [ $i -lt 150 ]; done",
+    )?;
+    // Its answer is dealt with once the next try's has come.
+    keys(qmp, &german_presses(WRONG)?)?;
+    let lines = shell.capture(&format!(
+        "u() {{ journalctl --user -q -o cat -u beize-compositor.service --after-cursor='{since}' \
+         | grep -cx unlocked; }}; for i in $(seq 150); do n=$(journalctl --user -b -q -o cat \
+         -t beize-login-ui | grep -cx 'lock: wrong password' || true); \
+         [ $n -ge 2 ] || [ $(u) -gt 2 ] && break; sleep 0.2; [ $i -lt 150 ]; done; \
+         echo BEIZE-UNLOCKED $(u); \
+         run0 sh -c 'rm -r {SLOW_CHECK} && systemctl daemon-reload'"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-UNLOCKED 2"),
+        "a password typed before sleep unlocked after it: {lines:?}"
     );
     unlock(shell, qmp, &since, 3)?;
     said("animation: desktop arrived", 3)?;
@@ -275,8 +326,8 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     said("animation: desktop arrived", 4)?;
     wait_for_panels(machine)?;
     say!(
-        "  ok: loginctl lock-session and the Beize menu locked; the power button slept, and the lock \
-         screen showed {:.0} ms before",
+        "  ok: loginctl lock-session and the Beize menu locked; the power button slept, all black, \
+         the lock screen there {:.0} ms before; a password typed just before unlocked nothing",
         (slept - shown) * 1000.0
     );
 

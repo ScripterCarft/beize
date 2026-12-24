@@ -49,6 +49,12 @@ pub struct Talk {
     /// before (beize-unlock.socket).
     unlock: bool,
     replies: Option<Replies>,
+    /// How many calls on this connection have no answer yet, and how many of
+    /// those were cancelled: their answers, the next to come, count for
+    /// nothing. A password being checked as the computer went to sleep would
+    /// else unlock for whoever wakes it.
+    unanswered: usize,
+    cancelled: usize,
     /// The password typed before PAM asked for it: sent once it asks.
     pending: Option<Zeroizing<String>>,
     /// PAM asked, and waits for the field.
@@ -88,13 +94,17 @@ impl Talk {
         let call = call_message(LOGIN, "Begin", &params);
         match &mut self.replies {
             Some(replies) => replies.call(call.expose()),
-            None => Replies::send(Path::new(socket), call.expose(), MAX_MESSAGE)
-                .map(|replies| self.replies = Some(replies)),
+            None => {
+                (self.unanswered, self.cancelled) = (0, 0);
+                Replies::send(Path::new(socket), call.expose(), MAX_MESSAGE)
+                    .map(|replies| self.replies = Some(replies))
+            }
         }
         .map_err(|e| {
             self.replies = None;
             format!("{socket}: {e}")
         })?;
+        self.unanswered += 1;
         self.pending = Some(answer);
         Ok(())
     }
@@ -106,15 +116,19 @@ impl Talk {
         let params =
             beize_varlink::Secret::concat(&["\"text\":", json::secret_string(answer).expose()]);
         let call = call_message(LOGIN, "Answer", params.expose());
-        replies.call(call.expose()).map_err(|e| e.to_string())
+        replies.call(call.expose()).map_err(|e| e.to_string())?;
+        self.unanswered += 1;
+        Ok(())
     }
 
     /// The conversation ends: closing the connection ends its process; the
-    /// lock screen's ends with the next `begin`.
+    /// lock screen's ends with the next `begin`, and what it still answers is
+    /// not heard.
     pub fn cancel(&mut self) {
         if !self.unlock {
             self.replies = None;
         }
+        self.cancelled = self.unanswered;
         self.pending = None;
         self.asking = false;
         self.unseen.clear();
@@ -139,6 +153,13 @@ impl Talk {
         };
         let mut heard = Vec::new();
         for message in messages {
+            // The greeter's `Opening`, more to come, is none of these: its
+            // connection ends with `cancel`.
+            self.unanswered = self.unanswered.saturating_sub(1);
+            if self.cancelled > 0 {
+                self.cancelled -= 1;
+                continue;
+            }
             match parse(message.expose()) {
                 Ok(Heard::Ask {
                     secret,
@@ -268,6 +289,39 @@ mod tests {
             with_unseen(&mut unseen, Heard::Wrong { notes: vec![] }),
             Heard::Wrong { notes: vec![] }
         );
+    }
+
+    /// The lock screen's password is being checked as the computer goes to
+    /// sleep: the answer opens nothing, that to the next try does.
+    #[test]
+    fn a_cancelled_try_answers_nothing() {
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+        let (ours, mut theirs) = UnixStream::pair().expect("a socket pair");
+        let mut talk = Talk {
+            replies: Some(Replies::on(ours, "", MAX_MESSAGE).expect("replies")),
+            ..Talk::unlocking()
+        };
+        let ask =
+            "{\"parameters\":{\"state\":\"ask\",\"secret\":true,\"text\":\"\",\"notes\":[]}}\0";
+        let unlocked = "{\"parameters\":{\"state\":\"unlocked\",\"notes\":[]}}\0";
+        let mut says = |what: &str| theirs.write_all(what.as_bytes()).expect("said");
+        let password = || Zeroizing::new("x".to_owned());
+        talk.begin("", password()).expect("begun");
+        says(ask);
+        assert_eq!(talk.heard(), []);
+        talk.cancel();
+        says(unlocked);
+        assert_eq!(talk.heard(), []);
+        // Cancelled before PAM asked: its question gets no answer.
+        talk.begin("", password()).expect("begun");
+        talk.cancel();
+        talk.begin("", password()).expect("begun");
+        says(ask);
+        assert_eq!((talk.heard(), talk.asking()), (vec![], false));
+        says(ask);
+        says(unlocked);
+        assert_eq!(talk.heard(), [Heard::Unlocked]);
     }
 
     #[test]

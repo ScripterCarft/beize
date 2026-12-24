@@ -480,7 +480,7 @@ impl Renderer {
         };
         debug!(
             "submission {submission}: {} quads of {} ({} glyphs and symbols, {} new) in {draws} \
-             draws, {:.3} MP of {:.3}, {:.2} ms on the CPU",
+             draws, {:.6} MP of {:.3}, {:.2} ms on the CPU",
             quads.len(),
             scene_quads.len(),
             quads.iter().filter(|q| q.flags & MASK != 0).count(),

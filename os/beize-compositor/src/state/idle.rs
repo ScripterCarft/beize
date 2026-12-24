@@ -32,10 +32,17 @@ impl State {
 
     /// Input came (`input`), or the session came back: the time without
     /// input starts anew, a fade is taken back, a screen gone off comes on
-    /// – drawn in full, which sets its mode.
+    /// – drawn in full, which sets its mode. Nothing of it while the
+    /// computer goes to sleep.
     pub fn input_came(&mut self) {
-        self.keyboard_returns();
         let now = self.now();
+        if let Some(rest) = &mut self.rest {
+            if !rest.wake(now) {
+                return;
+            }
+            self.changed();
+        }
+        self.keyboard_returns();
         match self.idle.input(now) {
             Woken::Nothing => {}
             Woken::Fade => {
@@ -51,11 +58,6 @@ impl State {
             }
         }
         self.set_idle_timer();
-    }
-
-    /// Whether the last frame showed `surface`.
-    pub fn was_drawn(&self, surface: &WlSurface) -> bool {
-        self.drawn.element_was_presented(surface)
     }
 
     /// Locked or unlocked, the screen goes off after another time

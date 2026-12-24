@@ -7,14 +7,13 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (24.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.155** (24.12., Teil 1: 20 von 20 Mal geschlafen; Teil 2 mit Maus, Zoom und Ton fehlt).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.156** (24.12.: 11 von 11 der festen Prüfungen grün).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
   und die Sperre mit echtem Schlafen (0036 §1.5, 0.5.146: 11 grün, gesperrt 35 ms vor dem Schlaf).
-- **Gemessen mit 0.5.147** (22.12.: 10 grün, 1 rot): ab dem Kernel 10,1 s (Kernel 1,1, initrd 4,0, System 4,9), Greeter
-  nach 8,5 s, er wartet auf nouveau. Davor Firmware 18 bis 27 s, je nach Zeit im F8-Menü. Passwort → Desktop
-  1,28 s, schwankt um 0,3 s (0.5.146: 1,22 s am selben Tag, davor 0,98 bis 1,08 s): ein einzelner Lauf belegt keinen Gewinn.
+- **Gemessen mit 0.5.156** (24.12.): Greeter 4,7 s nach dem Kernel (0.5.155: 6,6), Passwort → Desktop 0,50 s (0.5.147: 1,28). Davor die
+  Firmware mit 16 bis 27 s. Der Besitzer: „startete sehr schnell, das wollen wir behalten“ – jede Änderung am Start misst sich daran.
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
@@ -37,14 +36,23 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
   Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
 
-**„Start und Anmeldung fertig machen“ ist gebaut und geprüft (24.12.), es fehlt der PC** (Plan mit den Haken und dem, was bewusst fehlt:
-`docs/berichte/start-anmeldung.md`; wie es jetzt gebaut ist: ADR 0036 §1.1).
-- **0.5.155, Schlaf** (Logs `~/hw-logs/results-20261224-111142-loop`): 20 von 20 echten Schlafversuchen gut, keiner abgelehnt. Der Empfänger
-  starb beim 7. und blieb tot; das Aufwachen dauerte dann 12 statt 91 s, danach war alles andere da. Grafik ohne Fehler, Startpartition sauber.
-- **Messbau 0.5.156 ist gebaut und geprüft (24.12.), wartet auf `./bz release` des Besitzers** (`docs/hardware.md`, A2; zwei Runden mit einem Neustart dazwischen): Zeiten des Starts, Bild beim Start und Herunterfahren,
-  Zeiger, Schlaf über den Einschaltknopf, Mausruckler, Ton mit dem Schalter, Protokoll der Panik. In der VM nicht zu sehen und deshalb
-  zuerst anzusehen: nouveau lädt rund 1,8 s und damit wohl über den Wechsel von der initrd zum System hinweg (Firmware des GSP).
-- **Mit der nächsten Codeänderung:** `beize-compositor` in `images/desktop/sizes.toml` auf 8075 KiB (2,96 % über dem Eintrag, erlaubt sind 3).
+**„Start und Anmeldung fertig machen“** (Plan mit den Haken und dem, was bewusst fehlt: `docs/berichte/start-anmeldung.md`; wie es
+gebaut ist: ADR 0036 §1.1).
+- **0.5.156 am PC (24.12., Logs `~/hw-logs/results-20261224-135215`):** Herunterfahren „smooth definitiv“, Zeiger bleibt, kein Ruckeln. Was
+  der Besitzer daran falsch fand, ist geändert und in der VM belegt, am PC noch zu sehen:
+  - Schlafen zeigt nicht mehr 1 bis 2 s die Sperre, sondern wird in 0,25 s schwarz (sichtbar war das Schreiben der Platten im Kernel, 1,9 s).
+  - Wer sein Passwort tippte und gleich den Schlaf auslöste, fand den Desktop beim Aufwachen offen (Fund des Prüf-Agenten): An der Sperre
+    behoben, mit Test. An der Anmeldung bleibt es: Startet die Sitzung gerade, während der Rechner einschläft, ist sie danach offen.
+  - Anmelden wartet vor der Bewegung statt darin: Die Anmeldung steht, bis der Desktop fertig ist, dann eine Bewegung.
+  - Dauert Prüfen oder Starten über 1 s, drehen sich Punkte im Feld (GNOMEs Regel).
+- **Start: grau → schwarz → Anmeldung.** Das zweite Schwarz ist die eine Umstellung auf 2560×1440 @ 240 Hz (3,845 s nach dem Kernel); das Licht
+  (bis 4,63) und der Anfang der Anmeldung liegen darin, solange der Monitor einrastet. Länger warten, damit man sie sieht, kommt nicht in Frage.
+  Das erste Schwarz (Herstellerlogo weg, Loader 0,56 s) gehört der Firmware.
+  - **Messbau 0.5.157:** Wann der Monitor nach der Umstellung wieder Bild hat (DPCD 0x202–0x205) und ob es schneller geht, wenn nouveau ihn dabei
+    nicht schlafen schickt (`nouveau_dp_power_down`, D3); dazu die Schritte des GSP und seine Speicherbereiche. nouveau sagt dem GSP nie,
+    wo das Bild der Firmware liegt (`consoleMemSize`); ein Patch lohnt nur, wenn die Messung Schaden zeigt.
+- **Panik vom 24.12. 11:12 (Pinguin) erklärt:** `hung_task` beim Herunterfahren des Baus davor, der tote Tastatur-Empfänger hielt den Hub;
+  `kernel/patches/0012` behebt es und war erst in 0.5.156.
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
 - **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
@@ -52,29 +60,25 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
 - **Falscher Speicherzugriff der GPU nach dem Schlafen: behoben, auf der Karte belegt** (0.5.153, Logs `~/hw-logs/results-20261223-231010-loop`):
   mit den Patches 0 Fehler in rund 80 Durchgängen, mit der alten Reihenfolge 12 in 48. Zeichnen nach dem Schlaf 0,05 ms je MP wie davor, ohne
   das Zurückholen 0,47. Ursache: `nouveau_bo_move` zeigte die Seitentabellen auf den neuen Platz und wartete erst danach auf die GPU.
-- **Tastatur, Maus und Bluetooth kommen spät** (Maus 1,6 bis 1,9 s, Tastatur 1,7 bis 2,0 s nach dem Greeter, auch ohne ST100; 40 Starts):
-  - **Ursache:** Der Tonchip des Mainboards (ALC4080, `0b05:1a52`) braucht 4,4 s, weil `snd-usb-audio` jede Einstellung einmal schaltet
-    (`sound/usb/stream.c:1257`, 141 Anfragen); die anderen USB-Töne brauchen je 4 bis 15 ms. Alles andere wartet dahinter.
-  - **Weg:** `QUIRK_FLAG_SKIP_IFACE_SETUP` für `0b05:1a52`. Gemessen (0.5.153, je 6 Starts): Ton nach 4,3 statt 8,3 s bereit. Ob Wiedergabe,
-    Aufnahme und Ratenwechsel damit gehen, prüft 0.5.156 (`hw-sound.sh`); dann Zeile in `quirks.c`, upstream.
-  - **Dahinter:** Tonchip → `usb1` → alles darunter: udev las den Namen des Hubs, und der Kernel antwortet erst, wenn alle Anschlüsse durch
-    sind. Behoben (`recipes/patches/systemd/0006`), am PC messen.
-  - Nichts misst „Greeter sichtbar → Maus und Tastatur nutzbar“; gehört in Hardware-Test und Smoke.
+- **Die Tastatur kommt 2,3 s nach dem Greeter** (Maus 0,3 s; 0.5.156 mit dem Schalter von `kernel/patches/0013`):
+  - Der Tonchip des Mainboards (ALC4080, `0b05:1a52`) brauchte 5,2 s nach dem Erkennen, weil `snd-usb-audio` jede Einstellung einmal schaltet;
+    jetzt 0,7. Dabei hält der Treiber eine Sperre für alle (`card.c:985`, `register_mutex`): Das Mikrofon wartete darauf, und mit ihm der Hub,
+    an dem auch die Tastatur hängt.
+  - Was bleibt: 1,9 s, bis der Chip sich beschrieben hat (erster am Hub, alle anderen warten), dann ein Gerät nach dem anderen; die Tastatur
+    hängt drei Hubs tief und ist die letzte.
+  - Offen: Format der Rückmeldung am Chip (0.5.157). Nichts misst „Greeter sichtbar → Tastatur nutzbar“; gehört in den Smoke.
 - **Der Funkempfänger der Tastatur stürzt ab** (`36b0:3002`, „Neo Code 75 2.4G“), beim Aufwachen aus S3 (etwa 1 von 7) und schon vorher (7 Starts
   am 23.12. mittags); am ST100 wie direkt am PC, also nicht der ST100. Er bleibt über Neustarts tot, nur Abziehen hilft: Der Controller des
   Mainboards kann einem Anschluss den Strom nicht nehmen (HCCPARAMS1, PPC = 0). Warum er abstürzt, ist offen. Beize fängt die Folgen ab:
   - Schlafen und Aufwachen: `kernel/patches/0010` und `0011`, auf dem PC belegt (0.5.155). systemd beendet keinen Desktop mehr, nur weil ein
     Schlaf lange dauerte (belegt mit 0.5.154: 91 s Stillstand überlebt).
   - Neustart und Ausschalten: `kernel/patches/0012`, in der VM belegt (2,6 statt 83 s). Bisher wartete `device_shutdown` auf die Sperre des
-    Hubs, nach 60 s machte `beize-hang-ends` daraus eine Panik. Am PC noch zu bestätigen.
+    Hubs, nach 60 s machte `beize-hang-ends` daraus eine Panik. Am PC mit dem nächsten toten Empfänger zu bestätigen.
   - Offen: dem Nutzer sagen, dass ein Gerät nicht antwortet und abgezogen werden muss. Kein Vorbild gefunden; der Kernel sucht nach dem
     Aufwachen mehrere Sekunden weiter, ein sofortiger Hinweis wäre oft falsch.
   - Besitzer 24.12.: Nach einem Neustart aus Windows reagierte die Firmware nicht. Ungeklärt; vielleicht derselbe tote Empfänger (die Firmware
     brauchte mit ihm 30,7 statt 16 bis 20 s).
 - **exFAT-Sticks prüft niemand** (kein `fsck.exfat`): mit dem Einhängen von Sticks bauen.
-- **Mausruckler nach der Anmeldung** (Besitzer: kurz etwa 3 Bilder pro Sekunde): Ursache offen. Widerlegt an den Logs: späte
-  Eingabegeräte und die Helligkeitsabfrage über DDC/CI. Messbau 0.5.153 sagt je Sekunde mit Bewegung, ob die Ereignisse, die
-  Schleife des Compositors oder der Kernel stockt (`MEASURE mouse`).
 - **Compositor, Funde vom 23.12.** Der Zoom ist billig: 0,20 ms von 4,17 (389 Bilder, 4 spät); auf UHD 620 gerechnet 1,5 ms bei 1440p,
   mit Abdeckung und Überblendung 3,7. Offen, nach Gewinn:
   - Die Abdeckung von Greeter und Sperre ist eine fast leere, durchsichtige Fläche über den ganzen Bildschirm: 73,7 → etwa 32 MB

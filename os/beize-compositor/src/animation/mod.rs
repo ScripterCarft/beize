@@ -894,10 +894,11 @@ mod tests {
         let mut animations = Animations::slower(1.0);
         animations.arrive_after_greeter(Point::from((640.0, 400.0)));
         let one = Scale::from(1.0);
-        let (near, _) = animations.background(ms(0));
+        let (near, shade) = animations.background(ms(0));
+        assert_eq!(shade, 1.0, "the greeter's picture has its shade");
         for n in [4, 90, 400] {
             animations.start(ms(n), ms(4), one);
-            assert_eq!(animations.background(ms(n)).0, near, "moved at {n} ms");
+            assert_eq!(animations.background(ms(n)), (near, 1.0), "at {n} ms");
             assert_eq!(animations.standing(ms(n)), 1.0);
             animations.end(ms(n));
             assert!(animations.moving());
@@ -906,7 +907,9 @@ mod tests {
         let mut last = near;
         for n in (404..4000).step_by(4) {
             animations.start(ms(n), ms(4), one);
-            let (now, _) = animations.background(ms(n));
+            let (now, shade) = animations.background(ms(n));
+            let settled = (now - 1.0) / (near - 1.0);
+            assert!((f64::from(shade) - settled).abs() < 1e-6);
             assert!(now <= last && last - now < 0.001, "{last} to {now} at {n}");
             if animations.moving() && now > 1.0001 {
                 assert!((animations.standing(ms(n)) - now / near).abs() < 1e-9);

@@ -461,16 +461,19 @@ fn on_the_firmwares(places: &Places, card: &Card, light: &mut Light) -> Result<(
 /// new picture.
 fn on_a_graphics_card(places: &Places, card: &Card, light: &mut Light) -> Result<(), Failed> {
     let (connector, mode, crtc) = screen(card)?;
-    let mut pictures = [
-        Picture::new(card, &mode, &light.mark)?,
-        Picture::new(card, &mode, &light.mark)?,
-    ];
+    // The second only once the first shows: filling one takes milliseconds, and
+    // the monitor is dark from the change of its mode on until it has locked on
+    // to the new one – the sooner that begins, the sooner there is a picture.
+    let mut pictures = vec![Picture::new(card, &mode, &light.mark)?];
     // A picture every so many of the screen's, some 60 a second.
     let refresh =
         Duration::from_nanos(1_000_000_000_000 / u64::from(beize_screen::millihertz(&mode).max(1)));
     let every = ((FRAME.as_secs_f64() / refresh.as_secs_f64()).round() as u32).max(1);
     let mut shown_at = now();
     for turn in 0.. {
+        if turn == 1 {
+            pictures.push(Picture::new(card, &mode, &light.mark)?);
+        }
         let picture = &mut pictures[turn % 2];
         light.draw(places, shown_at + refresh * every);
         picture.draw(card, light)?;

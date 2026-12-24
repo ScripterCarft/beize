@@ -3,6 +3,8 @@
 //! was shown (presentation, frame callbacks, fifo, explicit sync).
 
 use super::*;
+use crate::light::Rest;
+use crate::scene::Whose;
 
 /// The fifo barrier of a surface's content (`timing`), with its client.
 pub(super) fn take_fifo(
@@ -206,7 +208,14 @@ impl State {
         if self.reveal() {
             crate::input::refresh_pointer(self);
         }
-        let locked = self.locked();
+        // Going to sleep, the desktop is seen until all is black, and the
+        // lock screen not before (`Rest`).
+        let aim = self.gpu.as_ref().and_then(Gpu::aim);
+        let aim = aim.unwrap_or_else(|| self.clock.now().into());
+        let dark = self.rest.as_mut().map(|rest| rest.at(aim));
+        let leaving = self.rest.as_ref().is_some_and(Rest::over_desktop);
+        self.rest.take_if(|rest| rest.over());
+        let locked = self.locked() && !leaving;
         let hide_upper = self.fullscreen_in_front();
         let revealed = self.revealed;
         // Over a fullscreen window, in front or behind, the menu bar lies on
@@ -304,12 +313,17 @@ impl State {
         // What the windows' pictures drew: shown with them (`animation`).
         let mut offscreen = RenderElementStates::default();
         let veil = self.opening.veil(shown_at);
-        let (nearer, covered) = self.animations.background(shown_at);
+        let (nearer, covered) = match leaving {
+            true => (1.0, 0.0),
+            false => self.animations.background(shown_at),
+        };
         if veil == Veil::None {
             self.standing = None;
         }
-        let shade = match (veil, self.idle.black(shown_at)) {
-            (Veil::None, Some(black)) if black > 0.0 => Veil::Fading(black),
+        let black = self.idle.black(shown_at).unwrap_or(0.0);
+        let black = black.max(dark.unwrap_or(0.0));
+        let shade = match veil {
+            Veil::None if black > 0.0 => Veil::Fading(black),
             _ => veil,
         };
         let mut elements: Vec<Element> = Vec::new();
@@ -404,7 +418,11 @@ impl State {
                 &mut self.decorations,
                 &mut self.animations,
                 shown_at,
-                locked,
+                match (locked, leaving) {
+                    (true, _) => Whose::LockScreen,
+                    (_, true) => Whose::Desktop,
+                    _ => Whose::All,
+                },
             );
         }
         let source = match &mut self.kept {
@@ -499,6 +517,7 @@ impl State {
             ..Parts::default()
         };
         gpu.set_scale(scale.x);
+        let dark = dark == Some(1.0) && veil == Veil::None;
         let all_black = self.down.as_ref().is_some_and(|down| !down.moving());
         let frame = gpu.render(drawn, cursor, requested, began, parts);
         scene::take_back(source, &mut elements, lower);
@@ -530,7 +549,7 @@ impl State {
                     self.never_shown(old);
                 }
                 self.drawn = shown;
-                self.drawn_before_rest(all_black);
+                self.drawn_before_rest(dark, all_black);
                 self.unblock(lift(hidden));
             }
             Ok(Frame::Deferred) => self.redraw = true,
@@ -547,7 +566,7 @@ impl State {
                 let (taken, hidden) = self.take_shown(&shown);
                 self.unchanged.push(taken);
                 self.drawn = shown;
-                self.drawn_before_rest(all_black);
+                self.drawn_before_rest(dark, all_black);
                 self.unblock(lift(hidden));
                 self.frame_done_later();
             }
@@ -1183,11 +1202,16 @@ impl State {
             self.opening.finish();
             self.light = None;
             self.animations.finish();
+            self.rest.take_if(|rest| {
+                rest.finish();
+                rest.over()
+            });
             gpu.renderer().drop_canvases();
         }
         if matches!(self.opening, Opening::Fading(_))
             || self.light.is_some()
             || self.down.as_ref().is_some_and(crate::light::Down::moving)
+            || self.rest.as_ref().is_some_and(Rest::moving)
             || self.animations.moving()
         {
             self.changed();

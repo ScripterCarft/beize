@@ -102,7 +102,13 @@ struct Greeter {
     note: Option<String>,
     /// PAM decides: the field takes nothing.
     waiting: bool,
-    /// Signed in: only the background, until beize-login ends the greeter.
+    /// The sign that it goes on.
+    busy: Busy,
+    /// The password was right: the greeter stands as it is until the desktop
+    /// takes the screen, and with it this picture (the compositor's
+    /// `take_over`).
+    opening: bool,
+    /// Unlocked: the lock screen goes.
     done: bool,
     talk: Talk,
     redraw: bool,
@@ -167,6 +173,8 @@ fn run(lock: bool) -> Result<(), String> {
         field: Field::password(),
         note: None,
         waiting: false,
+        busy: Busy::default(),
+        opening: false,
         done: false,
         talk: if lock {
             Talk::unlocking()
@@ -204,7 +212,15 @@ fn run(lock: bool) -> Result<(), String> {
         let all = [files, answer, talk, minute, refused];
         let places = all.map(|fd| fd.is_some());
         let watches: Vec<Watch<'_>> = all.into_iter().flatten().map(Watch::Read).collect();
-        let wait = watchdog.wait(greeter.network.timeout());
+        let now = greeter.since.elapsed();
+        // Not twice: what is to be drawn waits for the compositor.
+        let turns = greeter.busy.due(greeter.waiting, now);
+        let turns = turns.filter(|_| !greeter.redraw);
+        let wait = [greeter.network.timeout(), turns]
+            .into_iter()
+            .flatten()
+            .min();
+        let wait = watchdog.wait(wait);
         let mut dispatched = app.dispatch(wait, &watches).map_err(|e| e.to_string())?;
         watchdog.beat();
         let is_ready = |which: usize| {
@@ -258,16 +274,17 @@ fn run(lock: bool) -> Result<(), String> {
                 greeter.heard(heard, app.modifiers().caps_lock);
             }
         }
+        let now = greeter.since.elapsed();
+        greeter.redraw |= greeter.busy.due(greeter.waiting, now) == Some(Duration::ZERO);
         // A new minute (or the clock was set).
         if time::minute_changed() {
             greeter.redraw = true;
         }
-        // Signed in, the cover goes and only the background stays; it comes
-        // at the start, and again if the desktop did not.
+        // The cover comes at the start; unlocked, it goes.
         if greeter.here == greeter.done {
             greeter.here = !greeter.done;
             app.show_cover(window, greeter.here);
-            if lock && greeter.done {
+            if greeter.done {
                 app.unlock();
             }
         }
@@ -297,9 +314,14 @@ impl Greeter {
             Input::Key(key) => key,
             Input::Pointer(pointer) => return self.pointer(app, window, pointer),
             // The keyboard went, and to none of its own: the computer sleeps
-            // or its screen goes off, and nobody finishes this password.
+            // or its screen goes off, and nobody finishes this password. The
+            // lock screen drops one being checked, too: it would unlock for
+            // whoever wakes the computer.
             Input::Focus(false)
-                if self.menu.is_none() && self.asking.is_none() && !self.waiting && !self.done =>
+                if self.menu.is_none()
+                    && self.asking.is_none()
+                    && (self.lock || !self.waiting)
+                    && !self.done =>
             {
                 return self.put_away();
             }
@@ -371,7 +393,7 @@ impl Greeter {
             Pointer::Button {
                 button: Button::Left,
                 pressed: true,
-            } if !self.done => {
+            } if !self.done && !self.opening => {
                 let Some((x, y)) = self.pointer else {
                     return;
                 };
@@ -645,8 +667,8 @@ impl Greeter {
                 self.noted.jump(1.0);
                 self.redraw = true;
             }
-            // The cover goes while the desktop starts (`here`).
-            Heard::Opening => self.done = true,
+            // The desktop starts: the field goes on waiting.
+            Heard::Opening => self.opening = true,
             Heard::SignedIn => info!("greeter: signed in"),
             Heard::Unlocked => {
                 info!("lock: the password was right");
@@ -691,6 +713,7 @@ impl Greeter {
     /// Ready for the next attempt: a new conversation.
     fn reset(&mut self) {
         self.waiting = false;
+        self.opening = false;
         self.done = false;
         self.field.release();
         self.field = Field::password();
@@ -713,6 +736,7 @@ impl Greeter {
             note: self.note.as_deref(),
             noted: self.noted.at(now) as f32,
             waiting: self.waiting,
+            busy: self.busy.at(self.waiting, now),
             caps_lock: app.modifiers().caps_lock,
             keyboard: &self.keyboard,
             online: self.online,
@@ -721,14 +745,65 @@ impl Greeter {
             appearance: app.appearance(),
         };
         let (scene, glass) = look::draw(app.text(), self.size, &shown);
-        self.redraw = [&self.open, &self.wrong, &self.aside, &self.noted]
-            .iter()
-            .any(|m| m.moving());
+        self.redraw = self.busy.shows()
+            || [&self.open, &self.wrong, &self.aside, &self.noted]
+                .iter()
+                .any(|m| m.moving());
         if self.glass.as_ref() != Some(&glass) {
             app.set_glass(window, Some(glass.clone()));
             self.glass = Some(glass);
         }
         app.draw(window, &scene).map_err(|e| e.to_string())
+    }
+}
+
+/// The sign that something goes on that takes long: small dots that turn at the
+/// field's end. After a second, as GNOME's login shows its own
+/// (`WORK_SPINNER_ANIMATION_DELAY`): most passwords are checked and most
+/// desktops ready before, and a sign that only flashes is worse than none.
+#[derive(Default)]
+struct Busy {
+    since: Option<Duration>,
+    shown: Option<Motion>,
+}
+
+/// GNOME's.
+const BUSY_AFTER: Duration = Duration::from_secs(1);
+
+impl Busy {
+    /// How long until it comes or goes, `waiting` or not; none if nothing is
+    /// to change.
+    fn due(&mut self, waiting: bool, now: Duration) -> Option<Duration> {
+        match (waiting, self.since) {
+            (true, None) => self.since = Some(now),
+            (false, Some(_)) => self.since = None,
+            _ => {}
+        }
+        match (self.since, &self.shown) {
+            (Some(since), None) => Some((since + BUSY_AFTER).saturating_sub(now)),
+            (None, Some(_)) => Some(Duration::ZERO),
+            _ => None,
+        }
+    }
+
+    /// How much of it shows, and how far it has turned, 0 to 1.
+    fn at(&mut self, waiting: bool, now: Duration) -> Option<(f32, f32)> {
+        let come = self.since.is_some_and(|since| now >= since + BUSY_AFTER);
+        if waiting && come && self.shown.is_none() {
+            let mut shown = Motion::new(0.0, UNSEEN);
+            shown.to(1.0, OPEN, now);
+            self.shown = Some(shown);
+        }
+        // Answered, the field says how: with a shake, or it is gone.
+        if !waiting {
+            self.shown = None;
+        }
+        let shown = self.shown.as_mut()?;
+        Some((shown.at(now) as f32, now.as_secs_f32().fract()))
+    }
+
+    fn shows(&self) -> bool {
+        self.shown.is_some()
     }
 }
 
@@ -757,6 +832,27 @@ fn shown(notes: Vec<String>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A second after PAM or the desktop's start began it, not before; gone
+    /// with the answer; and until it is drawn nothing asks for more.
+    #[test]
+    fn a_long_wait_shows_that_it_goes_on() {
+        let ms = Duration::from_millis;
+        let mut busy = Busy::default();
+        assert_eq!(busy.due(false, ms(500)), None);
+        assert_eq!(busy.due(true, ms(1000)), Some(ms(1000)));
+        assert_eq!(busy.at(true, ms(1500)), None);
+        assert_eq!(busy.due(true, ms(2000)), Some(Duration::ZERO));
+        assert_eq!(busy.at(true, ms(2000)), Some((0.0, 0.0)));
+        assert_eq!(busy.due(true, ms(2100)), None);
+        let (there, turned) = busy.at(true, ms(2500)).expect("it turns");
+        assert!(there > 0.9 && turned == 0.5 && busy.shows());
+        assert_eq!(busy.due(false, ms(2600)), Some(Duration::ZERO));
+        assert_eq!(busy.at(false, ms(2600)), None);
+        assert!(!busy.shows() && busy.due(false, ms(2700)).is_none());
+        // The next try begins anew.
+        assert_eq!(busy.due(true, ms(3000)), Some(ms(1000)));
+    }
 
     #[test]
     fn a_lock_says_how_long() {
