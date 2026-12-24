@@ -20,6 +20,7 @@
 
 use std::process::ExitCode;
 
+use beize_systemd::login::{SLEPT, slept_at_sign_in};
 use beize_systemd::{self as systemd, Manager, UNIT, Watcher};
 
 const TARGET: &str = "beize-session.target";
@@ -159,6 +160,8 @@ fn environment(session: &str) -> Vec<String> {
         format!("XDG_SESSION_ID={session}"),
         "XDG_SESSION_TYPE=wayland".into(),
         format!("WAYLAND_DISPLAY={WAYLAND_DISPLAY}"),
+        // The compositor locks if the computer slept since the password.
+        format!("{SLEPT}={}", slept_at_sign_in().as_nanos()),
     ]
 }
 
@@ -228,7 +231,7 @@ mod tests {
     #[test]
     fn tells_the_manager_the_session_and_the_socket() {
         assert_eq!(
-            environment("3"),
+            environment("3")[..3],
             [
                 "XDG_SESSION_ID=3",
                 "XDG_SESSION_TYPE=wayland",

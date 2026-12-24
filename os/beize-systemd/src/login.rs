@@ -12,6 +12,9 @@
 use std::ffi::{c_char, c_int};
 use std::os::fd::OwnedFd;
 use std::ptr;
+use std::time::Duration;
+
+use rustix::time::{ClockId, clock_gettime};
 
 use super::bus::{Bus, Event, Value};
 use super::{errno, take};
@@ -74,7 +77,40 @@ pub fn can(what: Power) -> Result<String, String> {
 }
 
 /// Without logind's delay for sleep: how long until it is asked for again.
-const DELAY_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
+const DELAY_AGAIN: Duration = Duration::from_secs(30);
+
+/// `slept` as the password was given, for the session it opens:
+/// `beize-login` sets it for `beize-session`, that for the compositor.
+pub const SLEPT: &str = "BEIZE_SLEPT";
+
+/// How long the computer slept since it started: the kernel's own count,
+/// which no one has to hear. Read a moment apart, its two clocks differ by
+/// that moment: the closest of a few readings.
+pub fn slept() -> Duration {
+    let read = |clock| Duration::try_from(clock_gettime(clock)).unwrap_or_default();
+    (0..3)
+        .map(|_| {
+            let awake = read(ClockId::Monotonic);
+            read(ClockId::Boottime).saturating_sub(awake)
+        })
+        .min()
+        .unwrap_or_default()
+}
+
+/// Whether the computer slept since `then`, an earlier `slept`. Far below any
+/// sleep, far above what lies between two readings.
+pub fn slept_since(then: Duration) -> bool {
+    slept().saturating_sub(then) > Duration::from_millis(20)
+}
+
+/// `slept` as the password for this session was given; now, where no one
+/// says so (a session of the console's login).
+pub fn slept_at_sign_in() -> Duration {
+    std::env::var(SLEPT)
+        .ok()
+        .and_then(|ns| ns.parse().ok())
+        .map_or_else(slept, Duration::from_nanos)
+}
 
 /// What logind says to a session that can lock itself.
 pub enum Lock {
@@ -97,9 +133,16 @@ pub enum Lock {
 /// not the greeter, which has nothing to lock, and logind asks polkit for
 /// it, which each start would then wait for. logind's `Unlock` is not heard:
 /// any program of the user may send it.
+///
+/// What came before it listened no signal says: a sleep that is on its way
+/// then is one it hears of now, and one that is over since `heard` (`slept`)
+/// locks. Until 25.12. a session that started as the computer went to sleep was
+/// open for whoever woke it. `heard` is `slept` as it last listened, for the
+/// next call.
 pub fn follow_locks(
     session: &str,
     delays: bool,
+    heard: &mut Duration,
     mut lock: impl FnMut(Lock) -> bool,
 ) -> Result<(), String> {
     let mut bus = Bus::system()?;
@@ -138,8 +181,16 @@ pub fn follow_locks(
             .ok()
     };
     let mut held = delay(&bus);
-    let mut asleep = false;
+    let mut asleep = goes_to_sleep(&bus)?;
+    if asleep {
+        if !lock(Lock::BeforeSleep(held.take())) {
+            return Ok(());
+        }
+    } else if slept_since(*heard) && !lock(Lock::Asked) {
+        return Ok(());
+    }
     loop {
+        *heard = slept();
         for event in bus.process()? {
             let Event::Signal(signal) = event else {
                 continue;
@@ -180,6 +231,18 @@ pub fn follow_locks(
     }
 }
 
+/// Whether logind is putting the computer to sleep: it said so already.
+fn goes_to_sleep(bus: &Bus) -> Result<bool, String> {
+    let reply = bus.call(
+        LOGIN,
+        LOGIN_PATH,
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        &[Value::str(LOGIN_MANAGER), Value::str("PreparingForSleep")],
+    )?;
+    Ok(reply.first().and_then(|v| v.plain().as_bool()) == Some(true))
+}
+
 /// Ends the desktop's session, as macOS' "Log Out": logind stops its
 /// processes, the desktop with them. It is the one beize-session put into
 /// the desktop's environment (`XDG_SESSION_ID`) – not logind's choice of the
@@ -190,7 +253,7 @@ pub fn log_out() -> Result<(), String> {
     // session once that shows (ADR 0036 §1.4): no console in between. The
     // start without the desktop has none – logind alone, then.
     if let Ok(mut stream) = std::os::unix::net::UnixStream::connect(BEIZE_LOGIN) {
-        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         beize_varlink::write_message(
             &mut stream,
             "{\"method\":\"io.beize.Session.Logout\",\"parameters\":{}}",
@@ -219,4 +282,20 @@ pub fn log_out() -> Result<(), String> {
         }
     };
     call("TerminateSession", &[Value::str(&session)]).map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sleep_is_seen_afterwards() {
+        let now = slept();
+        assert!(!slept_since(now));
+        // Not this machine's, whose clocks may never have slept: one before.
+        assert!(!slept_since(now + Duration::from_secs(5)));
+        if let Some(before) = now.checked_sub(Duration::from_secs(1)) {
+            assert!(slept_since(before));
+        }
+    }
 }

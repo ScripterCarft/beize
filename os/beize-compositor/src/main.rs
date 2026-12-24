@@ -276,6 +276,7 @@ fn run() -> Result<()> {
         })
         .map_err(|e| error(format!("session events: {}", e.error)))?;
 
+    state.lock_if_slept();
     if state.session.is_active() {
         state.activate()?;
     } else {

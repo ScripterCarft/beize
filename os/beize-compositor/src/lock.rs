@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 
-use beize_systemd::login::Lock as Word;
+use beize_systemd::login::{self, Lock as Word};
 use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::reexports::calloop::{LoopHandle, channel};
 use smithay::reexports::wayland_server::Resource;
@@ -114,7 +114,8 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
         .spawn(move || {
             let delays = !crate::login::greeter();
             let mut asleep = false;
-            while let Err(e) = beize_systemd::login::follow_locks(&session, delays, |word| {
+            let mut heard = login::slept_at_sign_in();
+            while let Err(e) = login::follow_locks(&session, delays, &mut heard, |word| {
                 match word {
                     Word::BeforeSleep(_) => asleep = true,
                     Word::Awake => asleep = false,
@@ -136,6 +137,16 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
 }
 
 impl State {
+    /// The computer slept since this session's password was given: whoever
+    /// woke it signs in. Asked as the session starts and as it comes to the
+    /// front the first time; `follow_logind` finds the same, but on a thread.
+    pub fn lock_if_slept(&mut self) {
+        if login::slept_since(login::slept_at_sign_in()) {
+            info!("the computer slept since the password was given");
+            self.lock();
+        }
+    }
+
     /// The computer may sleep once the screen is black and the lock screen
     /// has its picture: what it shows as it wakes is what it showed last, and
     /// the lock screen comes with the first frame after. Until 24.12. its

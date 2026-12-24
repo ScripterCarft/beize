@@ -6,9 +6,11 @@ use std::fs::{self, File};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
 use beize_login::{CONTROL, is_person, uid_of};
 use beize_systemd::bus::{Bus, Match, Value, Wait};
+use beize_systemd::login::SLEPT;
 use beize_varlink::{error_message, write_message};
 
 use crate::logic::{Phase, System, Unit};
@@ -240,7 +242,7 @@ impl Computer {
     /// The transient unit of a session: a login like any other – PAM's
     /// account and session, pam_systemd opens it at logind with these
     /// variables, the VT as its TTY (ADR 0036 §1.3).
-    fn start_unit(&self, unit: &str, name: &str, vt: u32) -> Result<(), String> {
+    fn start_unit(&self, unit: &str, name: &str, slept: Duration, vt: u32) -> Result<(), String> {
         let property =
             |key: &str, value: Value| Value::Struct(vec![Value::str(key), Value::variant(value)]);
         let environment = [
@@ -248,6 +250,7 @@ impl Computer {
             "XDG_SESSION_CLASS=user".to_owned(),
             "XDG_SEAT=seat0".to_owned(),
             format!("XDG_VTNR={vt}"),
+            format!("{SLEPT}={}", slept.as_nanos()),
         ];
         let properties = vec![
             property("Description", Value::str(&format!("Session of {name}"))),
@@ -384,11 +387,16 @@ impl System for Computer {
         self.unit_job("StartUnit", CONSOLE_LOGIN, "starting the console's login");
     }
 
-    fn start_session(&mut self, name: &str, taken: &[u32]) -> Result<Unit<Self>, String> {
+    fn start_session(
+        &mut self,
+        name: &str,
+        slept: Duration,
+        taken: &[u32],
+    ) -> Result<Unit<Self>, String> {
         let vt = vt::free(taken).map_err(|e| format!("a VT for {name}: {e}"))?;
         vt::graphics(vt).map_err(|e| format!("VT {vt} into graphics mode: {e}"))?;
         let unit = session_unit(name);
-        if let Err(e) = self.start_unit(&unit, name, vt) {
+        if let Err(e) = self.start_unit(&unit, name, slept, vt) {
             self.back_to_text(vt);
             return Err(format!("starting {unit}: {e}"));
         }

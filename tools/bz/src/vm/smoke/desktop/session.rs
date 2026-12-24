@@ -1674,15 +1674,64 @@ fn two_accounts(shell: &Shell, qmp: &Path) -> Result<()> {
     ))?;
     wait_for_login_status(shell, "the greeter shows")
         .context("the guest logged out: the greeter should come back")?;
-    // The owner again, as the first account.
-    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
-    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))
-        .context("after the guest, the owner should sign in again")?;
+    // The owner again, as the first account – and the computer sleeps before
+    // the session is there: it hears nothing of that sleep, and must not be
+    // open for whoever wakes the computer.
+    sleep_while_the_desktop_starts(shell, qmp)
+        .context("after the guest, the owner should sign in again, locked")?;
     log_out_from_the_shell(shell, "beize-test-out-owner-again")?;
     wait_for_login_status(shell, "the greeter shows")?;
     say!(
         "  ok: two accounts: the greeter listed both, the right arrow chose the guest, \
-         whose desktop came on VT {vt}; signed out, the owner signed in again"
+         whose desktop came on VT {vt}; signed out, the owner signed in again; asleep before \
+         that desktop was there, it came locked"
+    );
+    Ok(())
+}
+
+/// Signs in, and the computer sleeps while the session starts: held up by a
+/// drop-in, its compositor starts after waking. `core` plays the sleep up to
+/// where the clocks stand still, which the levels before do not.
+fn sleep_while_the_desktop_starts(shell: &Shell, qmp: &Path) -> Result<()> {
+    const HELD: &str = "/run/systemd/user/beize-compositor.service.d";
+    let lines = shell.capture(&format!(
+        "run0 sh -c 'echo 2 > /sys/module/suspend/parameters/pm_test_delay \
+         && echo core > /sys/power/pm_test && mkdir -p {HELD} \
+         && printf \"[Service]\\nExecStartPre=/usr/bin/sleep 3\\n\" > {HELD}/smoke.conf' \
+         && systemctl --user daemon-reload && echo BEIZE-SINCE-$({JOURNAL_HERE})"
+    ))?;
+    let since = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-SINCE-"))
+        .with_context(|| format!("no time to look from: {lines:?}"))?
+        .to_owned();
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    shell.capture(
+        "for i in $(seq 150); do s=$(systemctl --user show -P SubState beize-compositor.service); \
+         [ \"$s\" = start-pre ] && break; sleep 0.2; [ $i -lt 150 ]; done",
+    )?;
+    crate::vm::console::power_button(qmp)?;
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
+    let lines = shell.capture(&format!(
+        "echo BEIZE-SLEPT $(journalctl -k -q -o cat --after-cursor='{since}' \
+         | grep -c 'PM: suspend exit'); \
+         journalctl --user -q -o cat -u beize-compositor.service --after-cursor='{since}' \
+         | found -xE 'starting|locked|prepared: .*|the computer slept since .*' | sed 's/^/BEIZE-SAID /'; \
+         run0 sh -c 'echo none > /sys/power/pm_test && rm -r {HELD}' && systemctl --user daemon-reload"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-SLEPT 1"),
+        "the computer should have slept once: {lines:?}"
+    );
+    let at = |what: &str| {
+        lines.iter().position(|l| {
+            l.strip_prefix("BEIZE-SAID ")
+                .is_some_and(|l| l.starts_with(what))
+        })
+    };
+    ensure!(
+        at("locked").is_some_and(|locked| at("prepared").is_some_and(|p| locked < p)),
+        "the session should have been locked before it was prepared: {lines:?}"
     );
     Ok(())
 }

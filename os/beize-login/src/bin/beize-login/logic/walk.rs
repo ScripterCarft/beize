@@ -172,7 +172,12 @@ impl System for World {
     fn forget_greeter_starts(&mut self) {}
     fn start_console_login(&mut self) {}
 
-    fn start_session(&mut self, name: &str, taken: &[u32]) -> Result<Unit<Self>, String> {
+    fn start_session(
+        &mut self,
+        name: &str,
+        _: Duration,
+        taken: &[u32],
+    ) -> Result<Unit<Self>, String> {
         let uid = self.person(name).unwrap();
         assert!(
             self.desktops.iter().all(|d| d.uid != uid),
@@ -437,7 +442,7 @@ fn take(mut l: Login<World>, step: Step) -> Login<World> {
         }
         Step::SignsIn(who) => {
             l.system.waiting += 1;
-            l.open_session(PEOPLE[who].0, Caller::SignIn);
+            l.open_session(PEOPLE[who].0, Duration::ZERO, Caller::SignIn);
         }
         Step::LogsOut(uid) => l.system.words.push(Word::LogOut(uid)),
         Step::LockBreaks(uid) => {

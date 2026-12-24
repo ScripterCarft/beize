@@ -71,6 +71,7 @@ use std::time::{Duration, Instant};
 
 use beize_login::{CONTROL, GREETER_USER, MAX_MESSAGE, SESSION, is_person, peer, uid_of};
 use beize_systemd::bus::{Bus, Event, Value};
+use beize_systemd::login::slept;
 use beize_varlink::json::Json;
 use beize_varlink::{error_message, read_message, write_message};
 use rustix::event::{PollFd, PollFlags, poll};
@@ -495,8 +496,13 @@ impl Supervisor {
             .object("parameters")
             .and_then(|p| p.str("name"))
             .map(str::to_owned);
+        // As the password was given; unsaid, as of now.
+        let slept = object
+            .object("parameters")
+            .and_then(|p| p.str("slept")?.parse().ok())
+            .map_or_else(slept, Duration::from_nanos);
         match (beize_varlink::method(object, CONTROL), name) {
-            (Some("OpenSession"), Some(name)) => self.login.open_session(&name, stream),
+            (Some("OpenSession"), Some(name)) => self.login.open_session(&name, slept, stream),
             _ => {
                 let _ = write_message(
                     &mut stream,

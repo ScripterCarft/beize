@@ -22,7 +22,6 @@ Einzelheiten zu den Punkten stehen in STATUS und in den Issues; hier steht nur, 
 
 ## A. Sicherheit
 
-- **Lücke bei der Anmeldung:** Startet die Sitzung, während der Rechner einschläft, ist sie nach dem Aufwachen offen. Zuerst.
 - **Neues Passwort mit dem Recovery-Key** (ADR 0036 §8): Heute sperrt ein vergessenes Passwort aus.
 - **`beize-login`** ruft systemd und logind synchron auf (bis 25 s); ein hängendes PAM-Modul endet erst nach 120 s.
 - **Ältere signierte Version:** Jedes ältere signierte UKI öffnet das TPM (#15, Teil 3). Teil 1 ist mit den Updates erledigt, Teil 2 einordnen.

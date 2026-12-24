@@ -33,12 +33,26 @@ use beize_login::{
     CONTROL, CONTROL_SOCKET, GREETER_USER, LOGIN, MAX_MESSAGE, PAM_LOGIN, PAM_UNLOCK, is_person,
     name_of, peer, uid_of,
 };
+use beize_systemd::login::{slept, slept_since};
 use beize_varlink::json::{self, Json};
 use beize_varlink::{Secret, call_message, read_message, write_message};
 
 /// What a name that is no person's account costs, as a wrong password
 /// does (pam_faildelay): the greeter is no faster way to try names.
 const NOT_A_PERSON_DELAY: Duration = Duration::from_secs(2);
+
+/// The computer slept while the password was checked: whoever woke it is not
+/// known to be the one who typed it.
+const SLEPT_MEANWHILE: &str = "The computer was asleep. Please enter your password again.";
+
+/// A conversation with PAM.
+struct Talk {
+    pam: Conversation,
+    /// The account it is for.
+    name: String,
+    /// `slept` as it began: what it allows counts only without a sleep.
+    slept: Duration,
+}
 
 /// Who asks, and so what for.
 enum Caller {
@@ -76,7 +90,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut talk: Option<(Conversation, String)> = None;
+    let mut talk: Option<Talk> = None;
     loop {
         let request = match read_message(&mut stream, MAX_MESSAGE) {
             Ok(Some(request)) => request,
@@ -101,7 +115,7 @@ fn main() -> ExitCode {
 fn handle(
     stream: &mut UnixStream,
     caller: &Caller,
-    talk: &mut Option<(Conversation, String)>,
+    talk: &mut Option<Talk>,
     request: &str,
 ) -> Secret {
     let Ok(request) = Json::parse(request, true) else {
@@ -122,9 +136,14 @@ fn handle(
                 thread::sleep(NOT_A_PERSON_DELAY);
                 return denied(Denial::Wrong, &[]);
             }
+            let slept = slept();
             match Conversation::begin(service, name) {
-                Ok((conversation, step)) => {
-                    *talk = Some((conversation, name.to_owned()));
+                Ok((pam, step)) => {
+                    *talk = Some(Talk {
+                        pam,
+                        name: name.to_owned(),
+                        slept,
+                    });
                     after(stream, caller, talk, step)
                 }
                 Err(e) => {
@@ -134,13 +153,13 @@ fn handle(
             }
         }
         Some("Answer") => {
-            let Some((conversation, _)) = talk.as_mut() else {
+            let Some(talking) = talk.as_mut() else {
                 return error(&format!("{LOGIN}.NoConversation"), "Begin first", &[]);
             };
             let Some(text) = params.and_then(|p| p.str("text")) else {
                 return error("org.varlink.service.InvalidParameter", "text", &[]);
             };
-            let step = conversation.answer(Secret::new(text.to_owned()));
+            let step = talking.pam.answer(Secret::new(text.to_owned()));
             after(stream, caller, talk, step)
         }
         Some("Cancel") => {
@@ -156,12 +175,7 @@ fn handle(
 const OPENING: &str = r#"{"parameters":{"state":"opening"},"continues":true}"#;
 
 /// The reply to a step of PAM's; at its end, the session.
-fn after(
-    stream: &mut UnixStream,
-    caller: &Caller,
-    talk: &mut Option<(Conversation, String)>,
-    step: Step,
-) -> Secret {
+fn after(stream: &mut UnixStream, caller: &Caller, talk: &mut Option<Talk>, step: Step) -> Secret {
     match step {
         Step::Ask {
             secret,
@@ -173,8 +187,14 @@ fn after(
             strings(&notes)
         )),
         Step::Done { result, notes } => {
-            let asked = talk.take().map(|(_, name)| name).unwrap_or_default();
+            let (asked, began) = talk
+                .take()
+                .map_or_else(|| (String::new(), slept()), |t| (t.name, t.slept));
             match result {
+                Ok(name) if slept_since(began) => {
+                    eprintln!("beize-login-auth: the computer slept since {name}'s password");
+                    denied(Denial::NotNow, &[SLEPT_MEANWHILE.into()])
+                }
                 // The account PAM checked, by its name: it may differ from
                 // the one asked (a module's canonical name), and must still
                 // be a person's.
@@ -199,7 +219,7 @@ fn after(
                 Ok(name) => {
                     // A greeter gone meanwhile hears the end no more either.
                     let _ = write_message(stream, OPENING);
-                    match open_session(&name) {
+                    match open_session(&name, began) {
                         Ok(()) => {
                             eprintln!("beize-login-auth: {name} signed in");
                             Secret::new(format!(
@@ -231,14 +251,19 @@ fn denied(denial: Denial, notes: &[String]) -> Secret {
 }
 
 /// Asks the supervisor to open `name`'s session; it answers once the
-/// desktop shows its first frame, or why it did not.
-fn open_session(name: &str) -> Result<(), String> {
+/// desktop shows its first frame, or why it did not. `began`: `slept` as the
+/// password was given; the session starts locked if the computer slept since.
+fn open_session(name: &str, began: Duration) -> Result<(), String> {
     let mut stream =
         UnixStream::connect(CONTROL_SOCKET).map_err(|e| format!("{CONTROL_SOCKET}: {e}"))?;
     let call = call_message(
         CONTROL,
         "OpenSession",
-        &format!("\"name\":{}", json::string(name)),
+        &format!(
+            "\"name\":{},\"slept\":\"{}\"",
+            json::string(name),
+            began.as_nanos()
+        ),
     );
     write_message(&mut stream, call.expose()).map_err(|e| format!("asking: {e}"))?;
     let reply = read_message(&mut stream, MAX_MESSAGE)

@@ -13,6 +13,8 @@
 //! sign in and out and desktops come, crash and go (`walk`), in no time and
 //! without a screen.
 
+use std::time::Duration;
+
 use crate::vt;
 
 /// The computer, as the logic sees it.
@@ -49,8 +51,15 @@ pub trait System {
     /// The console's login on the greeter's VT; it ends this program.
     fn start_console_login(&mut self);
 
-    /// Starts a session on a VT that is free and not in `taken`.
-    fn start_session(&mut self, name: &str, taken: &[u32]) -> Result<Unit<Self>, String>;
+    /// Starts a session on a VT that is free and not in `taken`. `slept`:
+    /// how long the computer had slept as its password was given; the
+    /// session starts locked if it slept since.
+    fn start_session(
+        &mut self,
+        name: &str,
+        slept: Duration,
+        taken: &[u32],
+    ) -> Result<Unit<Self>, String>;
     /// Ends the desktop session `uid` has at logind, if there is one that
     /// is not ending already.
     fn end_session(&mut self, uid: u32);
@@ -115,6 +124,7 @@ pub struct Session<S: System> {
 struct Pending<C> {
     name: String,
     uid: u32,
+    slept: Duration,
     waiting: C,
 }
 
@@ -237,7 +247,7 @@ impl<S: System> Login<S> {
     /// Opens `name`'s session – or switches to it if it is there, waits for
     /// it if it starts, opens it after if it is logging out; `waiting`
     /// hears once its desktop shows.
-    pub fn open_session(&mut self, name: &str, waiting: S::Caller) {
+    pub fn open_session(&mut self, name: &str, slept: Duration, waiting: S::Caller) {
         let Some(uid) = self.system.person(name) else {
             return self.failed(waiting, &format!("{name} is no person's account"));
         };
@@ -250,6 +260,7 @@ impl<S: System> Login<S> {
                     self.pending.push(Pending {
                         name: name.to_owned(),
                         uid,
+                        slept,
                         waiting,
                     });
                     return;
@@ -269,7 +280,7 @@ impl<S: System> Login<S> {
             session.waiting.push(waiting);
         } else {
             let taken: Vec<u32> = self.sessions.iter().map(|s| s.vt).collect();
-            let started = match self.system.start_session(name, &taken) {
+            let started = match self.system.start_session(name, slept, &taken) {
                 Ok(started) => started,
                 Err(e) => return self.failed(waiting, &e),
             };
@@ -454,7 +465,7 @@ impl<S: System> Login<S> {
             .partition(|p| p.uid == session.uid);
         self.pending = later;
         for pending in now {
-            self.open_session(&pending.name, pending.waiting);
+            self.open_session(&pending.name, pending.slept, pending.waiting);
         }
     }
 

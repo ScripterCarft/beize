@@ -26,6 +26,7 @@ impl State {
                     // Switched to once prepared: once its first frame shows,
                     // it fades in and beize-login hears (`first_shown`).
                     Opening::Prepared => {
+                        self.lock_if_slept();
                         self.opening = Opening::Taken;
                         self.shown_again = true;
                         self.pointer_stays();

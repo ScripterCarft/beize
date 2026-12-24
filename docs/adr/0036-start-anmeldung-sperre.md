@@ -490,7 +490,11 @@ Besitzers), mit den Worten des Beize-Menüs: Anders als am Greeter enden hier di
 - **logind:** `Lock` (auch `loginctl lock-session`) sperrt, ebenso der Schlaf (§4): Er wartet (`Inhibit`, `delay`), bis
   alles schwarz und die Sperre dahinter gezeichnet ist, höchstens so lange, wie logind es zulässt. Bis logind sagt, dass der
   Schlaf vorbei ist, weckt keine Eingabe den Bildschirm, und nichts entsperrt: Ein Passwort, das noch geprüft wird, verfällt,
-  sonst stünde der Desktop für jeden offen, der den Rechner weckt. Auf `Unlock` hört der Compositor
+  sonst stünde der Desktop für jeden offen, der den Rechner weckt.
+  Eine Sitzung, die gerade erst startet, hört von diesem Schlaf nichts. Darum gilt ein Passwort nur ohne Schlaf dazwischen:
+  `beize-login-auth` merkt sich zu Beginn, wie lange der Rechner bisher schlief (`CLOCK_BOOTTIME` minus `CLOCK_MONOTONIC`, zählt der
+  Kernel selbst), und lehnt danach ab, wenn es mehr wurde. Der Wert geht mit in die Sitzung (`BEIZE_SLEPT`); schlief der
+  Rechner, bevor sie logind zuhört, startet sie gesperrt. Auf `Unlock` hört der Compositor
   nicht, denn das darf jeder Prozess des Benutzers schicken (`logind-session-dbus.c:273-287`).
 - **Gesperrt heißt:**
   - Nur die Flächen der Sperre sind zu sehen. Fenster, Popups, Overlays, Cursor der Clients und

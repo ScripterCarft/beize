@@ -45,7 +45,6 @@ Prüfungen grün). Der Besitzer: Schlafen „super smooth“, Aufwachen „direk
 - **Start: grau → schwarz → Anmeldung, bleibt so.** Das zweite Schwarz ist die Umstellung auf 2560×1440 @ 240 Hz, 0,13 s nach dem GSP. Der
   Monitor meldet nach 12 bis 17 ms ein gültiges Signal und bleibt trotzdem rund 1 s dunkel: Das ist seine eigene Zeit. Ihn wach zu halten
   (nouveau ohne D3) änderte für den Besitzer nichts, Schaden am Bild der Firmware (`consoleMemSize`) war keiner zu sehen: kein Patch.
-- **Eine Lücke bei der Anmeldung:** Startet die Sitzung gerade, während der Rechner einschläft, ist sie nach dem Aufwachen offen.
 - **Panik vom 24.12. 11:12 (Pinguin) erklärt:** `hung_task` beim Herunterfahren des Baus davor, der tote Tastatur-Empfänger hielt den Hub;
   `kernel/patches/0012` behebt es und war erst in 0.5.156.
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
