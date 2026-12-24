@@ -523,25 +523,28 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
         || {
             keys(qmp, &["ret"])?;
             poll_screen(machine, "goes-down", start::only_the_mark)?.map_err(|(_, e)| e)?;
-            // Until the machine is gone; at its very end the kernel takes the
-            // screen from the card.
+            // Until the machine is gone. At its very end the kernel takes the
+            // screen from the card, and nothing brings the mark back: gone for a
+            // moment only, it flickered.
             let file = machine.screens.join("goes-down.ppm");
             let until = Instant::now() + POWER_OFF_TIMEOUT;
             let mut other: Option<(Instant, anyhow::Error)> = None;
             while Instant::now() < until && screendump(qmp, &file).is_ok() {
                 let shown = Image::read_ppm(&fs::read(&file)?)?;
-                if other.is_none()
-                    && let Err(e) = start::only_the_mark(&shown)
-                {
-                    shown.write_png(&machine.screens.join("goes-down-other.png"))?;
-                    other = Some((Instant::now(), e));
+                match (start::only_the_mark(&shown), &other) {
+                    (Err(e), None) => {
+                        shown.write_png(&machine.screens.join("goes-down-other.png"))?;
+                        other = Some((Instant::now(), e));
+                    }
+                    (Ok(_), Some((_, e))) => {
+                        bail!("while the computer goes down, for a moment: {e:#}")
+                    }
+                    (Err(_), Some((since, e))) if since.elapsed() > Duration::from_secs(1) => {
+                        bail!("while the computer goes down: {e:#}")
+                    }
+                    _ => {}
                 }
-                if let Some((_, e)) =
-                    other.take_if(|(since, _)| since.elapsed() > Duration::from_secs(1))
-                {
-                    return Err(e.context("while the computer goes down"));
-                }
-                pause::look_again(Duration::from_millis(50));
+                pause::look_again(Duration::from_millis(5));
             }
             Ok(())
         },

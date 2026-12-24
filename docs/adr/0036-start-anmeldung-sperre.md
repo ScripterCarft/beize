@@ -117,7 +117,7 @@ etwas wert ist.
   Modus ein; Anschluss, Modus und CRTC wählt dieselbe Funktion wie im Compositor (`os/beize-screen`).
 - **Übergabe an den Greeter** wie beim Anmelden (§1.4): Er bereitet sich dahinter vor. Dafür steht VT 15 vorn, solange das
   Licht läuft, denn sonst wäre VT 1 des Greeters schon vorn und logind gäbe ihm sofort die Karte. Auf „vorbereitet“ hält der
-  Aufseher die Karten offen, beendet das Licht und schaltet erst um, wenn es geendet hat: Solange es Master ist, bekommt
+  Aufseher die Karten offen, beendet das Licht und schaltet erst um, wenn seine Unit geendet hat (nicht schon bei `deactivating`): Solange es Master ist, bekommt
   der Greeter die Karte nicht (`EBUSY`).
 - **Sein letztes Bild bleibt stehen**, auch wenn es getötet wird: Jedes Bild gibt es sofort an den Kernel ab
   (`DRM_IOCTL_MODE_CLOSEFB`, `beize_screen::leave`).
@@ -617,10 +617,11 @@ Ebenen, wiederhergestellte Konsole über `drm.debug`), nicht `screendump`.
 
 - **Startbild** (`greeter-start`): Das Licht läuft auf der Grafikkarte, von der initrd über den Wechsel der Wurzel, bis der
   Greeter dahinter fertig ist, im selben Modus wie er, und die Konsole nimmt den Bildschirm nie. Kommt der Treiber spät,
-  läuft es auf dem Bild der Firmware und wechselt mit ihm. Beendet lässt es sein Bild stehen. Text auf der Konsole
+  läuft es auf dem Bild der Firmware und wechselt mit ihm. Beendet lässt es sein Bild stehen. Braucht es dafür eine
+  Sekunde, wartet der Greeter und startet nur einmal. Text auf der Konsole
   beendet das Licht und ist zu sehen.
 - **Herunterfahren** (`desktop-lock`): Vom ersten Bild des Zeichens an zeigt `screendump` nichts anderes, auch wenn Dienste
-  noch Sekunden brauchen. Kommt das Ende nicht (systemd lehnt es ab), zeichnet der Desktop weiter.
+  noch Sekunden brauchen, auch nicht für einen Moment. Kommt das Ende nicht (systemd lehnt es ab), zeichnet der Desktop weiter.
 - **Aufseher und Master:** Nachdem der Aufseher eine Karte geöffnet hat, bekommt der Greeter den
   Master. Gegenprobe: ohne `DROP_MASTER` scheitert `TakeDevice`.
 - **Anmelden über QMP-Tasten:** Die Sitzung ist `wayland`, Klasse `user` und von Anfang an

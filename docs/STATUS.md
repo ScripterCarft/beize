@@ -44,7 +44,9 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
 `docs/berichte/start-anmeldung.md`; wie es jetzt gebaut ist: ADR 0036 §1.1).
 - **0.5.155, Schlaf** (Logs `~/hw-logs/results-20261224-111142-loop`): 20 von 20 echten Schlafversuchen gut, keiner abgelehnt. Der Empfänger
   starb beim 7. und blieb tot; das Aufwachen dauerte dann 12 statt 91 s, danach war alles andere da. Grafik ohne Fehler, Startpartition sauber.
-- Teil 2 (`hw-test.sh` noch einmal starten) fehlt: Maus, Zoom, Ton mit dem Schalter.
+- **Als Nächstes der Messbau 0.5.156** (zwei Runden mit einem Neustart dazwischen): Zeiten des Starts, Bild beim Start und Herunterfahren,
+  Zeiger, Schlaf über den Einschaltknopf, Mausruckler, Ton mit dem Schalter, Protokoll der Panik. In der VM nicht zu sehen und deshalb
+  zuerst anzusehen: nouveau lädt rund 1,8 s und damit wohl über den Wechsel von der initrd zum System hinweg (Firmware des GSP).
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
 - **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
@@ -56,7 +58,7 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   - **Ursache:** Der Tonchip des Mainboards (ALC4080, `0b05:1a52`) braucht 4,4 s, weil `snd-usb-audio` jede Einstellung einmal schaltet
     (`sound/usb/stream.c:1257`, 141 Anfragen); die anderen USB-Töne brauchen je 4 bis 15 ms. Alles andere wartet dahinter.
   - **Weg:** `QUIRK_FLAG_SKIP_IFACE_SETUP` für `0b05:1a52`. Gemessen (0.5.153, je 6 Starts): Ton nach 4,3 statt 8,3 s bereit. Ob Wiedergabe,
-    Aufnahme und Ratenwechsel damit gehen, prüft Teil 2 (`hw-sound.sh`); dann Zeile in `quirks.c`, upstream.
+    Aufnahme und Ratenwechsel damit gehen, prüft 0.5.156 (`hw-sound.sh`); dann Zeile in `quirks.c`, upstream.
   - **Dahinter:** Tonchip → `usb1` → alles darunter: udev las den Namen des Hubs, und der Kernel antwortet erst, wenn alle Anschlüsse durch
     sind. Behoben (`recipes/patches/systemd/0006`), am PC messen.
   - Nichts misst „Greeter sichtbar → Maus und Tastatur nutzbar“; gehört in Hardware-Test und Smoke.

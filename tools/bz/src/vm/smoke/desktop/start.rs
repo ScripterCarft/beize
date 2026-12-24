@@ -166,11 +166,12 @@ fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
         "run0 sh -c 'journalctl -b -q -o cat -u beize-login.service -u beize-splash.service \
          | grep -E \"^beize-login: the greeter (is prepared|shows)|^Stopped Beize.s light\" | sed \"s/^/BEIZE-ORDER /\"; \
          systemctl show beize-splash.service -P ExecStop | grep -o \"sleep 1\" | sort -u; \
-         systemctl show beize-greeter.service -p NRestarts'",
+         echo \"BEIZE-GREETERS $(journalctl -b -q -o cat -u beize-greeter.service \
+         | grep -c \"^Started Beize\")\"'",
     )?;
     ensure!(
-        order.iter().any(|l| l == "sleep 1") && order.iter().any(|l| l == "NRestarts=0"),
-        "the light should take its time to end, and the greeter wait for it: {order:?}"
+        order.iter().any(|l| l == "sleep 1") && order.iter().any(|l| l == "BEIZE-GREETERS 1"),
+        "the light should take its time to end, and the greeter wait for it and start once: {order:?}"
     );
     let order: Vec<&str> = order
         .iter()
