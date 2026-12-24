@@ -10,7 +10,7 @@
 //! each key set signs them ([`signed_modules`]), and its kernel has the key
 //! set's certificate built in ([`image_for`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -48,6 +48,12 @@ const TRUSTED_CERT: &str = "certs/beize-modules.pem";
 const GENERATED_KEY: &str = "certs/signing_key.pem";
 /// The certificate `out/vmlinuz` has built in: the test keys'.
 const LINKED_CERT: &str = "kernel-cert.pem";
+/// What `out/vmlinuz` is linked from: each object with its hash
+/// ([`linked_objects`]).
+const LINKED_OBJECTS: &str = "kernel-objects";
+/// The only ones that may differ with another certificate: it, and the count
+/// of links in the kernel's version.
+const OBJECTS_OF_A_LINK: [&str; 2] = ["certs/system_certificates.o", "init/version-timestamp.o"];
 /// The hash modules are signed with (`CONFIG_MODULE_SIG_HASH`).
 const SIGNATURE_HASH: &str = "sha512";
 /// What `sign-file` appends to a signed module.
@@ -78,6 +84,7 @@ pub fn build(paths: &Paths) -> Result<Kernel> {
 
     let image = paths.out.join("vmlinuz");
     let linked_cert = paths.out.join(LINKED_CERT);
+    let objects = paths.out.join(LINKED_OBJECTS);
     let release_file = paths.out.join("kernel.release");
     let modules_root = paths.out.join("modules");
     let unsigned_module = paths.out.join("unsigned-module.ko");
@@ -105,6 +112,7 @@ pub fn build(paths: &Paths) -> Result<Kernel> {
         &[
             &image,
             &linked_cert,
+            &objects,
             &release_file,
             &modules_root,
             &unsigned_module,
@@ -124,15 +132,7 @@ pub fn build(paths: &Paths) -> Result<Kernel> {
     stamp.clear()?;
 
     let src = recipe.unpack(paths)?;
-    // A build that stopped after patching left the shared source patched.
-    unpatch(&src)?;
-    for patch in &patches {
-        say!("  applying {}", patch.display());
-        git_apply(&src, patch, false, "kernel/patches")?;
-        let mut applied = fs::read_to_string(src.join(APPLIED)).unwrap_or_default();
-        applied.push_str(&format!("{}\n", patch.display()));
-        fs::write(src.join(APPLIED), applied)?;
-    }
+    patch(&src, &patches)?;
     fs::create_dir_all(&obj)?;
     util::step(&format!("Configuring linux {}", recipe.version));
     let all: Vec<PathBuf> = UPSTREAM_FRAGMENTS
@@ -203,6 +203,7 @@ pub fn build(paths: &Paths) -> Result<Kernel> {
 
     fs::copy(obj.join("arch/x86/boot/bzImage"), &image)?;
     fs::copy(&cert, &linked_cert)?;
+    fs::write(&objects, linked_objects(paths, &obj)?)?;
     fs::write(&release_file, &release)?;
     stamp.write()?;
     say!("  kernel {release} -> {}", image.display());
@@ -217,7 +218,10 @@ pub fn build(paths: &Paths) -> Result<Kernel> {
 /// The kernel for the key set whose module certificate is `cert`: the one
 /// the kernel step built if it has that certificate (the test keys), else
 /// that kernel linked again with `cert` into `out/vmlinuz`. Only the
-/// certificate's object and the link are redone.
+/// certificate's object and the link are redone, and what Beize's patches
+/// touch: with the source back to upstream, kbuild would compile that anew
+/// without them, and a release went out so (0.5.154, both USB patches). Every
+/// other object is proven to be the kernel step's.
 pub fn image_for(paths: &Paths, cert: &Path, out: &Path) -> Result<PathBuf> {
     let built = built(paths)?;
     if fs::read(cert)? == fs::read(paths.out.join(LINKED_CERT))? {
@@ -235,6 +239,7 @@ pub fn image_for(paths: &Paths, cert: &Path, out: &Path) -> Result<PathBuf> {
     fs::copy(cert, obj.join(TRUSTED_CERT))?;
     let jobs = jobserver::shared(paths)?;
     let token = jobs.acquire()?;
+    patch(&src, &patches(paths)?)?;
     let linked = util::run_logged(
         make(paths, &src, &obj)
             .env("MAKEFLAGS", jobs.makeflags())
@@ -243,11 +248,19 @@ pub fn image_for(paths: &Paths, cert: &Path, out: &Path) -> Result<PathBuf> {
         &paths.work.join("logs/linux-link.log"),
     );
     drop(token);
+    unpatch(&src)?;
     let image = out.join("vmlinuz");
     let copied = linked.and_then(|()| {
-        fs::copy(obj.join("arch/x86/boot/bzImage"), &image)
-            .map(drop)
-            .map_err(Into::into)
+        let step = fs::read_to_string(paths.out.join(LINKED_OBJECTS))?;
+        let differing = differing_objects(&step, &linked_objects(paths, &obj)?);
+        ensure!(
+            differing.is_empty(),
+            "linking the kernel with another certificate compiled something else than \
+             the kernel step: {}",
+            differing.join(", ")
+        );
+        fs::copy(obj.join("arch/x86/boot/bzImage"), &image)?;
+        Ok(())
     });
     // The object tree belongs to the kernel step: back to its certificate,
     // so that its next build there links what its stamp says.
@@ -384,6 +397,58 @@ pub fn module_name(file: &Path) -> String {
 /// The patches applied to the unpacked source, one path a line, until taken
 /// back: a build that stopped between leaves them for the next to take back.
 const APPLIED: &str = ".beize-patches-applied";
+
+/// Beize's patches on the source; [`unpatch`] takes them back.
+fn patch(src: &Path, patches: &[PathBuf]) -> Result<()> {
+    // A build that stopped after patching left the shared source patched.
+    unpatch(src)?;
+    for patch in patches {
+        say!("  applying {}", patch.display());
+        git_apply(src, patch, false, "kernel/patches")?;
+        let mut applied = fs::read_to_string(src.join(APPLIED)).unwrap_or_default();
+        applied.push_str(&format!("{}\n", patch.display()));
+        fs::write(src.join(APPLIED), applied)?;
+    }
+    Ok(())
+}
+
+/// Every object linked into the kernel, as `<sha256> <path in the object
+/// tree>` lines, from kbuild's thin archive of them.
+fn linked_objects(paths: &Paths, obj: &Path) -> Result<String> {
+    let listed = util::output(
+        Command::new(format!("{}ar", cross_compile(paths)))
+            .current_dir(obj)
+            .args(["t", "vmlinux.a"]),
+    )?;
+    let mut objects = String::new();
+    for object in listed.lines() {
+        // Absolute, or relative to the tree.
+        let file = obj.join(object);
+        let name = file.strip_prefix(obj)?.display();
+        objects.push_str(&format!("{} {name}\n", util::sha256_file(&file)?));
+    }
+    ensure!(!objects.is_empty(), "vmlinux.a lists no objects");
+    Ok(objects)
+}
+
+/// The objects of two kernels that differ, but for [`OBJECTS_OF_A_LINK`].
+fn differing_objects(one: &str, other: &str) -> Vec<String> {
+    let set = |text: &str| -> BTreeSet<String> {
+        text.lines()
+            .filter(|line| !OBJECTS_OF_A_LINK.iter().any(|name| line.ends_with(name)))
+            .map(str::to_owned)
+            .collect()
+    };
+    let names: BTreeSet<String> = set(one)
+        .symmetric_difference(&set(other))
+        .map(|line| {
+            line.split_once(' ')
+                .map_or(line.as_str(), |(_, n)| n)
+                .to_owned()
+        })
+        .collect();
+    names.into_iter().collect()
+}
 
 /// Takes back what `APPLIED` names, the last first.
 fn unpatch(src: &Path) -> Result<()> {
@@ -556,6 +621,20 @@ mod tests {
         verify_config(&[upstream.clone(), own], &config).unwrap();
         assert!(verify_config(&[upstream], &config).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_linked_kernel_may_differ_in_its_certificate_only() {
+        let step = "a1 certs/system_certificates.o\nb1 drivers/usb/core/hub.o\nc1 init/main.o\n";
+        let linked = "a2 certs/system_certificates.o\nb1 drivers/usb/core/hub.o\nc1 init/main.o\n";
+        assert!(differing_objects(step, linked).is_empty());
+        let without_a_patch = linked.replace("b1", "b2");
+        assert_eq!(
+            differing_objects(step, &without_a_patch),
+            ["drivers/usb/core/hub.o"]
+        );
+        let one_missing = linked.replace("c1 init/main.o\n", "");
+        assert_eq!(differing_objects(step, &one_missing), ["init/main.o"]);
     }
 
     #[test]
