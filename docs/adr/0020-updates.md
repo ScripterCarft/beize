@@ -108,7 +108,7 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
 | Ort | Was |
 |---|---|
 | Menüleiste | ein ruhiger Punkt am Beize-Zeichen: eine Version wartet, eine startete nicht, oder drei Tage Fehler. Nicht beim Laden |
-| Beize-Menü | „Update and Restart…“ statt „Restart…“, solange eine Version wartet. Steht der Punkt für einen Fehler: „Update failed“ rechts neben „About Beize“, damit man ihn findet |
+| Beize-Menü | „Update and Restart…“ statt „Restart…“, solange eine Version wartet, rechts mit einem blauen Punkt (Besitzer 24.12.): Er führt vom Zeichen zur Zeile. Keine Zeile verschiebt sich dafür. Steht der Punkt für einen Fehler: „Update failed“ rechts neben „About Beize“, damit man ihn findet |
 | About Beize | Version, letzte Prüfung, Fortschritt, „Check Now“ (wartet eine Version: „Restart…“), der Grund eines Fehlers in einem Satz. Der Knopf nimmt nach einem Wechsel seiner Aufgabe die Dauer eines Doppelklicks lang nichts an, ebenso die Frage danach: Ein zweiter Klick startet nicht neu. Wer den Hinweis „startete nicht“ gelesen und geschlossen hat, sieht ihn nicht wieder |
 | Gruß- und Sperrbildschirm | derselbe Wortlaut beim Neustart, kein Punkt |
 | Kontrollzentrum, Dock, Fenster | nichts |

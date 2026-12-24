@@ -11,23 +11,23 @@ use super::*;
 
 /// The Beize menu, as macOS' Apple menu has these: Beize itself, the
 /// computer's state, then the user's session. Log Out names the user, as
-/// macOS does. A version that waits changes Restart's words; what else the
-/// bar's dot stands for is said beside About Beize, where one reads more
-/// (macOS has its "1 update" there).
+/// macOS does. A version that waits changes Restart's words and gives it a
+/// dot, so that the bar's leads there; what else the bar's stands for is said
+/// beside About Beize, where one reads more (macOS has its "1 update" there).
 pub(super) fn beize_menu_entries(updates: &Status) -> Vec<Entry> {
     let mut about = Entry::item("About Beize");
     if updates.ready.is_none() && updates.wants_attention() {
         about = about.shortcut("Update failed");
     }
     let restart = match updates.ready {
-        Some(_) => "Update and Restart…",
-        None => "Restart…",
+        Some(_) => Entry::item("Update and Restart…").dot(),
+        None => Entry::item("Restart…"),
     };
     vec![
         about,
         Entry::Separator,
         Entry::item("Sleep"),
-        Entry::item(restart),
+        restart,
         Entry::item("Shut Down…"),
         Entry::Separator,
         Entry::item("Lock Screen"),

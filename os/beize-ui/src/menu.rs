@@ -60,6 +60,9 @@ const MARK_CENTRE: f32 = 26.5;
 const MARKED_TITLE: f32 = 45.0;
 /// The least space between a title and its shortcut.
 const SHORTCUT_GAP: f32 = 24.0;
+/// The dot where shortcuts stand (`Item::dot`), and the least space before it.
+const DOT_RADIUS: f32 = 3.0;
+const DOT_GAP: f32 = 14.0;
 
 /// What stands before a title in the inset, as macOS' lists of windows have
 /// it: the active window. A minimized one says so where shortcuts stand
@@ -85,6 +88,9 @@ pub struct Item {
     pub symbol: Option<&'static str>,
     /// It opens another menu instead of being chosen (`Menu::opening`).
     pub submenu: bool,
+    /// Something new waits behind it: a dot in the accent at the right. Not
+    /// with a shortcut or a submenu, which stand there.
+    pub dot: bool,
 }
 
 /// One entry of a menu.
@@ -105,6 +111,7 @@ impl Entry {
             mark: Mark::None,
             symbol: None,
             submenu: false,
+            dot: false,
         })
     }
 
@@ -128,6 +135,14 @@ impl Entry {
     pub fn submenu(mut self) -> Entry {
         if let Entry::Item(item) = &mut self {
             item.submenu = true;
+        }
+        self
+    }
+
+    /// `self` with a dot: something new waits behind it.
+    pub fn dot(mut self) -> Entry {
+        if let Entry::Item(item) = &mut self {
+            item.dot = true;
         }
         self
     }
@@ -269,6 +284,15 @@ impl Menu {
         }
     }
 
+    /// What a row's dot takes of its width.
+    fn dot_width(item: &Item) -> f32 {
+        if item.dot {
+            DOT_GAP + 2.0 * DOT_RADIUS
+        } else {
+            0.0
+        }
+    }
+
     /// The height of an entry.
     fn height(entry: &Entry) -> f32 {
         match entry {
@@ -295,7 +319,8 @@ impl Menu {
                     } else {
                         0.0
                     };
-                    Some(symbol + text.layout(&item.title, &style, None).width() + keys + caret)
+                    let title = text.layout(&item.title, &style, None).width();
+                    Some(symbol + title + keys + caret + Self::dot_width(item))
                 }
                 Entry::Separator => None,
             })
@@ -523,7 +548,8 @@ impl Menu {
                         0.0
                     };
                     let symbol_width = item.symbol.map_or(0.0, |_| SYMBOL as f32 + SYMBOL_GAP);
-                    let room = w - title_inset - inset - symbol_width - keys_width - caret_width;
+                    let signs = symbol_width + keys_width + caret_width + Self::dot_width(item);
+                    let room = w - title_inset - inset - signs;
                     let title = fitted(text, &item.title, &style, room);
                     let layout = text.layout(&title, &style, None);
                     let y = (row.y + (row.h - layout.height()) / 2.0).round();
@@ -546,6 +572,11 @@ impl Menu {
                     if item.submenu {
                         let x = w - inset - CARET as f32;
                         scene.symbol("caret-right-bold", x, centred(CARET), CARET, shown);
+                    }
+                    if item.dot {
+                        let centre = [w - inset - DOT_RADIUS, row.y + row.h / 2.0];
+                        let color = if lit { ON_ACCENT } else { palette.accent };
+                        scene.circle(centre, DOT_RADIUS, color);
                     }
                     if let Some(keys) = &item.shortcut {
                         // On the highlight as its title, as macOS'.
