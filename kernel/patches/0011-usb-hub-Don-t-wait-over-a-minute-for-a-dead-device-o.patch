@@ -1,0 +1,183 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joe Finzel <joe@sudmix.de>
+Date: Thu, 24 Dec 2026 08:12:06 +0100
+Subject: [PATCH] usb: hub: Don't wait over a minute for a dead device on
+ resume
+
+A device that needs a reset on resume, but no longer answers, is given
+all attempts of usb_reset_and_verify_device(): for a full-speed device
+these are twelve descriptor reads and four Set Address of 5 s each. All
+of them happen under address0_mutex, for which every other device of the
+bus that needs a reset waits, and user space stays frozen meanwhile. On
+a desktop whose xHCI loses its state in S3, the receiver of a wireless
+keyboard that hung kept the system from resuming for so long that
+CONFIG_DPM_WATCHDOG ended it, with its other devices, among them the
+mouse, still waiting.
+
+A device that worked before the suspend and now times out twice, with a
+reset in between, is most likely dead. Leave it to hub_wq then: it looks
+at the port again once user space runs, with all attempts, and releases
+address0_mutex between them.
+
+That costs the device its state, as usb-persist does not apply any more.
+Hence still wait for devices that may hold a mounted filesystem, i.e. for
+mass storage and for vendor specific interfaces, as many card readers have
+them, and for hubs, which may have one behind them.
+
+With dummy_hcd changed to ignore all requests from the suspend on, and a
+full-speed gadget, a suspend with pm_test=devices takes 12 s instead of
+87 s. The gadget is found again right after it answers.
+
+Assisted-by: Claude:claude-opus-5.6
+---
+ drivers/usb/core/hub.c | 58 ++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 53 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/usb/core/hub.c b/drivers/usb/core/hub.c
+index 0f77321..bac8855 100644
+--- a/drivers/usb/core/hub.c
++++ b/drivers/usb/core/hub.c
+@@ -4868,6 +4868,39 @@ static bool hub_port_left_for_wakeup(struct usb_hub *hub, int port1)
+ 	return true;
+ }
+ 
++/*
++ * While a device is reset as the system resumes, all other devices of the bus
++ * wait for address0_mutex, and user space for all of them.  Hence don't be as
++ * patient then with a device that no longer answers as with a new one: hub_wq
++ * looks for it again, with all the patience, once the system runs.  Drivers have
++ * to probe it anew then, so a device that may hold a mounted filesystem, or a
++ * hub above one, is still waited for.  Card readers are often vendor specific.
++ */
++static bool hub_reset_in_a_hurry(struct usb_device *udev)
++{
++	struct usb_host_config *config = udev->actconfig;
++	int i;
++
++	if (!udev->reset_resume || !READ_ONCE(hub_system_sleeps) || !config ||
++			udev->descriptor.bDeviceClass == USB_CLASS_HUB)
++		return false;
++
++	for (i = 0; i < config->desc.bNumInterfaces; i++) {
++		switch (config->interface[i]->cur_altsetting->desc.bInterfaceClass) {
++		case USB_CLASS_MASS_STORAGE:
++		case USB_CLASS_VENDOR_SPEC:
++			return false;
++		}
++	}
++
++	return true;
++}
++
++static bool hub_timed_out(int status)
++{
++	return status == -ETIMEDOUT || status == -ETIME;
++}
++
+ /*
+  * Get the bMaxPacketSize0 value during initialization by reading the
+  * device's device descriptor.  Since we don't already know this value,
+@@ -4888,7 +4921,7 @@ static bool hub_port_left_for_wakeup(struct usb_hub *hub, int port1)
+  */
+ static int get_bMaxPacketSize0(struct usb_device *udev,
+ 		struct usb_device_descriptor *buf, int size, bool first_time,
+-		struct usb_hub *hub)
++		struct usb_hub *hub, bool hurry)
+ {
+ 	int i, rc;
+ 
+@@ -4930,6 +4963,9 @@ static int get_bMaxPacketSize0(struct usb_device *udev,
+ 		if (rc > 0 || (rc == -ETIMEDOUT && first_time &&
+ 				udev->speed > USB_SPEED_FULL))
+ 			break;
++
++		if (hurry && hub_timed_out(rc))
++			break;
+ 	}
+ 	return rc;
+ }
+@@ -4966,7 +5002,7 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
+ 	const char		*speed;
+ 	int			devnum = udev->devnum;
+ 	const char		*driver_name;
+-	bool			do_new_scheme;
++	bool			do_new_scheme, hurry;
+ 	const bool		initial = !dev_descr;
+ 	int			maxp0;
+ 	struct usb_device_descriptor	*buf, *descr;
+@@ -5084,6 +5120,9 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
+ 	 */
+ 	do_new_scheme = use_new_scheme(udev, retry_counter, port_dev);
+ 
++	/* In a hurry each call gives up at the first timeout */
++	hurry = !initial && hub_reset_in_a_hurry(udev);
++
+ 	for (retries = 0; retries < GET_DESCRIPTOR_TRIES; (++retries, msleep(100))) {
+ 		if (hub_port_stop_enumerate(hub, port1, retries) ||
+ 				(initial && hub_port_left_for_wakeup(hub, port1))) {
+@@ -5102,7 +5141,7 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
+ 
+ 			maxp0 = get_bMaxPacketSize0(udev, buf,
+ 					GET_DESCRIPTOR_BUFSIZE, retries == 0,
+-					initial ? hub : NULL);
++					initial ? hub : NULL, hurry);
+ 			if (maxp0 > 0 && !initial &&
+ 					maxp0 != udev->descriptor.bMaxPacketSize0) {
+ 				dev_err(&udev->dev, "device reset changed ep0 maxpacket size!\n");
+@@ -5124,6 +5163,8 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
+ 					dev_err(&udev->dev, "device descriptor read/64, error %d\n",
+ 							maxp0);
+ 				retval = maxp0;
++				if (hurry && hub_timed_out(retval))
++					goto fail;
+ 				continue;
+ 			}
+ 		}
+@@ -5131,7 +5172,8 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
+ 		for (operations = 0; operations < SET_ADDRESS_TRIES; ++operations) {
+ 			retval = hub_set_address(udev, devnum);
+ 			if (retval >= 0 ||
+-					(initial && hub_port_left_for_wakeup(hub, port1)))
++					(initial && hub_port_left_for_wakeup(hub, port1)) ||
++					(hurry && hub_timed_out(retval)))
+ 				break;
+ 			msleep(200);
+ 		}
+@@ -5168,13 +5210,15 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
+ 			break;
+ 
+ 		maxp0 = get_bMaxPacketSize0(udev, buf, 8, retries == 0,
+-				initial ? hub : NULL);
++				initial ? hub : NULL, hurry);
+ 		if (maxp0 < 0) {
+ 			retval = maxp0;
+ 			if (retval != -ENODEV)
+ 				dev_err(&udev->dev,
+ 					"device descriptor read/8, error %d\n",
+ 					retval);
++			if (hurry && hub_timed_out(retval))
++				goto fail;
+ 		} else {
+ 			u32 delay;
+ 
+@@ -6285,6 +6329,7 @@ static int usb_reset_and_verify_device(struct usb_device *udev)
+ 	struct usb_interface		*intf;
+ 	struct usb_host_bos		*bos;
+ 	int				i, j, ret = 0;
++	int				timeouts = 0;
+ 	int				port1 = udev->portnum;
+ 
+ 	if (udev->state == USB_STATE_NOTATTACHED ||
+@@ -6324,6 +6369,9 @@ static int usb_reset_and_verify_device(struct usb_device *udev)
+ 		ret = hub_port_init(parent_hub, udev, port1, i, &descriptor);
+ 		if (ret >= 0 || ret == -ENOTCONN || ret == -ENODEV)
+ 			break;
++		if (hub_timed_out(ret) && ++timeouts >= 2 &&
++				hub_reset_in_a_hurry(udev))
++			break;
+ 	}
+ 	mutex_unlock(hcd->address0_mutex);
+ 
+-- 
+2.53.0
+

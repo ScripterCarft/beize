@@ -1,0 +1,243 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joe Finzel <joe@sudmix.de>
+Date: Thu, 24 Dec 2026 08:12:23 +0100
+Subject: [PATCH] usb: hub: Don't keep the system from sleeping for a dead
+ device
+
+hub_wq is freezable, but a work item has to end before it is frozen. The
+attempts to enumerate a device that is connected but doesn't answer take
+over a minute, more than the 20 s after which freezing the tasks fails:
+
+  usb 1-9: device descriptor read/64, error -110
+  Freezing remaining freezable tasks failed after 20.001 seconds
+    (0 tasks refusing to freeze, wq_busy=1)
+  workqueue usb_hub_wq: flags=0x104
+    in-flight: 27:hub_event for 34s
+
+Stop the attempts once a suspend begins, and look at the port again when
+the system is awake. This is only about new devices: one that hub_wq
+resets on a remote wakeup may still be waited for.
+
+With dummy_hcd changed to ignore all requests, a suspend with
+pm_test=freezer failed after 20 s. Now it succeeds, and the gadget is
+found once it answers, also if the suspend began during the last attempt.
+
+Assisted-by: Claude:claude-opus-5.6
+---
+ drivers/usb/core/hub.c | 105 ++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 98 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/usb/core/hub.c b/drivers/usb/core/hub.c
+index b446905..0f77321 100644
+--- a/drivers/usb/core/hub.c
++++ b/drivers/usb/core/hub.c
+@@ -31,6 +31,7 @@
+ #include <linux/minmax.h>
+ #include <linux/mutex.h>
+ #include <linux/random.h>
++#include <linux/suspend.h>
+ #include <linux/pm_qos.h>
+ #include <linux/kobject.h>
+ 
+@@ -88,6 +89,12 @@ static DEFINE_SPINLOCK(device_state_lock);
+ static struct workqueue_struct *hub_wq;
+ static void hub_event(struct work_struct *work);
+ 
++/*
++ * The system is about to sleep, or has not woken up entirely: from before user
++ * space is frozen until it runs again.
++ */
++static bool hub_system_sleeps;
++
+ /* synchronize hub-port add/remove and peering operations */
+ DEFINE_MUTEX(usb_port_peer_mutex);
+ 
+@@ -4838,6 +4845,29 @@ static int hub_enable_device(struct usb_device *udev)
+ 	return hcd->driver->enable_device(hcd, udev);
+ }
+ 
++/*
++ * All attempts with a device that doesn't answer take over a minute, and hub_wq
++ * would keep the system from sleeping meanwhile.  Leave the port for when it is
++ * awake: hub_pm_notify() has hub_wq look at it again.
++ */
++static bool hub_port_left_for_wakeup(struct usb_hub *hub, int port1)
++{
++	if (!READ_ONCE(hub_system_sleeps))
++		return false;
++
++	set_bit(port1, hub->change_bits);
++
++	/*
++	 * Pairs with the barrier in hub_pm_notify(): either it sees the bit, or
++	 * we see that the system is awake already.
++	 */
++	smp_mb__after_atomic();
++	if (!READ_ONCE(hub_system_sleeps))
++		kick_hub_wq(hub);
++
++	return true;
++}
++
+ /*
+  * Get the bMaxPacketSize0 value during initialization by reading the
+  * device's device descriptor.  Since we don't already know this value,
+@@ -4851,10 +4881,14 @@ static int hub_enable_device(struct usb_device *udev)
+  * which might not be kosher according to the USB spec but it's what
+  * Windows does and what many devices expect.
+  *
++ * @hub is that of a new device, whose attempts end when the system goes to
++ * sleep.
++ *
+  * Returns: bMaxPacketSize0 or a negative error code.
+  */
+ static int get_bMaxPacketSize0(struct usb_device *udev,
+-		struct usb_device_descriptor *buf, int size, bool first_time)
++		struct usb_device_descriptor *buf, int size, bool first_time,
++		struct usb_hub *hub)
+ {
+ 	int i, rc;
+ 
+@@ -4864,6 +4898,9 @@ static int get_bMaxPacketSize0(struct usb_device *udev,
+ 	 * 512 (WUSB1.0[4.8.1]).
+ 	 */
+ 	for (i = 0; i < GET_MAXPACKET0_TRIES; ++i) {
++		if (i > 0 && hub && hub_port_left_for_wakeup(hub, udev->portnum))
++			break;
++
+ 		/* Start with invalid values in case the transfer fails */
+ 		buf->bDescriptorType = buf->bMaxPacketSize0 = 0;
+ 		rc = usb_control_msg(udev, usb_rcvctrlpipe(udev, 0),
+@@ -5048,7 +5085,8 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
+ 	do_new_scheme = use_new_scheme(udev, retry_counter, port_dev);
+ 
+ 	for (retries = 0; retries < GET_DESCRIPTOR_TRIES; (++retries, msleep(100))) {
+-		if (hub_port_stop_enumerate(hub, port1, retries)) {
++		if (hub_port_stop_enumerate(hub, port1, retries) ||
++				(initial && hub_port_left_for_wakeup(hub, port1))) {
+ 			retval = -ENODEV;
+ 			break;
+ 		}
+@@ -5063,7 +5101,8 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
+ 			}
+ 
+ 			maxp0 = get_bMaxPacketSize0(udev, buf,
+-					GET_DESCRIPTOR_BUFSIZE, retries == 0);
++					GET_DESCRIPTOR_BUFSIZE, retries == 0,
++					initial ? hub : NULL);
+ 			if (maxp0 > 0 && !initial &&
+ 					maxp0 != udev->descriptor.bMaxPacketSize0) {
+ 				dev_err(&udev->dev, "device reset changed ep0 maxpacket size!\n");
+@@ -5091,7 +5130,8 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
+ 
+ 		for (operations = 0; operations < SET_ADDRESS_TRIES; ++operations) {
+ 			retval = hub_set_address(udev, devnum);
+-			if (retval >= 0)
++			if (retval >= 0 ||
++					(initial && hub_port_left_for_wakeup(hub, port1)))
+ 				break;
+ 			msleep(200);
+ 		}
+@@ -5127,7 +5167,8 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
+ 		if (do_new_scheme)
+ 			break;
+ 
+-		maxp0 = get_bMaxPacketSize0(udev, buf, 8, retries == 0);
++		maxp0 = get_bMaxPacketSize0(udev, buf, 8, retries == 0,
++				initial ? hub : NULL);
+ 		if (maxp0 < 0) {
+ 			retval = maxp0;
+ 			if (retval != -ENODEV)
+@@ -5474,7 +5515,8 @@ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
+ 	status = 0;
+ 
+ 	for (i = 0; i < PORT_INIT_TRIES; i++) {
+-		if (hub_port_stop_enumerate(hub, port1, i)) {
++		if (hub_port_stop_enumerate(hub, port1, i) ||
++				hub_port_left_for_wakeup(hub, port1)) {
+ 			status = -ENODEV;
+ 			break;
+ 		}
+@@ -5619,6 +5661,12 @@ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
+ 		if ((status == -ENOTCONN) || (status == -ENOTSUPP))
+ 			break;
+ 
++		/* The last attempt may have ended for this, too */
++		if (hub_port_left_for_wakeup(hub, port1)) {
++			status = -ENODEV;
++			break;
++		}
++
+ 		/* When halfway through our retry count, power-cycle the port */
+ 		if (i == (PORT_INIT_TRIES - 1) / 2) {
+ 			dev_info(&port_dev->dev, "attempt power cycle\n");
+@@ -6082,6 +6130,46 @@ static struct usb_driver hub_driver = {
+ 	.supports_autosuspend =	1,
+ };
+ 
++static int hub_look_again(struct usb_device *hdev, void *unused)
++{
++	struct usb_hub *hub;
++	unsigned long flags;
++
++	spin_lock_irqsave(&device_state_lock, flags);
++	hub = usb_hub_to_struct_hub(hdev);
++	if (hub && !bitmap_empty(hub->change_bits, USB_MAXCHILDREN + 1))
++		kick_hub_wq(hub);
++	spin_unlock_irqrestore(&device_state_lock, flags);
++
++	return 0;
++}
++
++static int hub_pm_notify(struct notifier_block *nb, unsigned long action,
++		void *unused)
++{
++	switch (action) {
++	case PM_HIBERNATION_PREPARE:
++	case PM_SUSPEND_PREPARE:
++	case PM_RESTORE_PREPARE:
++		WRITE_ONCE(hub_system_sleeps, true);
++		break;
++	case PM_POST_HIBERNATION:
++	case PM_POST_SUSPEND:
++	case PM_POST_RESTORE:
++		WRITE_ONCE(hub_system_sleeps, false);
++		/* Pairs with the barrier in hub_port_left_for_wakeup() */
++		smp_mb();
++		usb_for_each_dev(NULL, hub_look_again);
++		break;
++	}
++
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block hub_pm_nb = {
++	.notifier_call = hub_pm_notify,
++};
++
+ int usb_hub_init(void)
+ {
+ 	if (usb_register(&hub_driver) < 0) {
+@@ -6097,8 +6185,10 @@ int usb_hub_init(void)
+ 	 * over to the companion full-speed controller.
+ 	 */
+ 	hub_wq = alloc_workqueue("usb_hub_wq", WQ_FREEZABLE | WQ_PERCPU, 0);
+-	if (hub_wq)
++	if (hub_wq) {
++		register_pm_notifier(&hub_pm_nb);
+ 		return 0;
++	}
+ 
+ 	/* Fall through if kernel_thread failed */
+ 	usb_deregister(&hub_driver);
+@@ -6109,6 +6199,7 @@ int usb_hub_init(void)
+ 
+ void usb_hub_cleanup(void)
+ {
++	unregister_pm_notifier(&hub_pm_nb);
+ 	destroy_workqueue(hub_wq);
+ 
+ 	/*
+-- 
+2.53.0
+

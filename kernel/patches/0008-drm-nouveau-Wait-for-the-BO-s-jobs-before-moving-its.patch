@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joe Finzel <joe@sudmix.de>
+Date: Thu, 24 Dec 2026 08:09:31 +0100
+Subject: [PATCH] drm/nouveau: Wait for the BO's jobs before moving its
+ mappings
+
+nouveau_bo_move() points the mappings of a BO at its new place, and only
+then waits for the jobs that use the BO. Jobs that still run lose their
+pages meanwhile: the old mapping is gone, and in the new place nothing
+was copied yet. If the wait fails, as it does with no_wait_gpu and a busy
+BO, the mappings are moved there and back under a running job.
+
+It shows when suspend evicts all of VRAM while the GPU still draws. On a
+GA104 12 of 48 such evictions ended in MMU faults of the running job; with
+the wait first, none of about 80 did.
+
+Wait before anything is changed, so that there is nothing to undo either.
+
+Assisted-by: Claude:claude-opus-5.6
+---
+ drivers/gpu/drm/nouveau/nouveau_bo.c | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/nouveau/nouveau_bo.c b/drivers/gpu/drm/nouveau/nouveau_bo.c
+index 6dcb925..6709482 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_bo.c
++++ b/drivers/gpu/drm/nouveau/nouveau_bo.c
+@@ -1152,7 +1152,12 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
+ 	struct drm_gem_object *obj = &bo->base;
+ 	struct ttm_resource *old_reg = bo->resource;
+ 	struct nouveau_drm_tile *new_tile = NULL;
+-	int ret = 0;
++	int ret;
++
++	/* The GPU must be done with the BO before its mappings change. */
++	ret = ttm_bo_wait_ctx(bo, ctx);
++	if (ret)
++		return ret;
+ 
+ 	if (new_reg->mem_type == TTM_PL_TT) {
+ 		ret = nouveau_ttm_tt_bind(bo->bdev, bo->ttm, new_reg);
+@@ -1162,9 +1167,6 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
+ 
+ 	drm_gpuvm_bo_gem_evict(obj, evict);
+ 	nouveau_bo_move_ntfy(bo, new_reg);
+-	ret = ttm_bo_wait_ctx(bo, ctx);
+-	if (ret)
+-		goto out_ntfy;
+ 
+ 	if (drm->client.device.info.family < NV_DEVICE_INFO_V0_TESLA) {
+ 		ret = nouveau_bo_vm_bind(bo, new_reg, &new_tile);
+-- 
+2.53.0
+

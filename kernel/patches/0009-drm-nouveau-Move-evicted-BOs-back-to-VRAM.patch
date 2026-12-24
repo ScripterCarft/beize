@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joe Finzel <joe@sudmix.de>
+Date: Thu, 24 Dec 2026 08:09:31 +0100
+Subject: [PATCH] drm/nouveau: Move evicted BOs back to VRAM
+
+Suspend evicts all of VRAM. A BO that user space allows in VRAM and in
+GART, as NVK does for most of its memory, comes out of it in GART, and as
+nouveau_uvmm_bo_validate() passes both domains as equals, TTM finds it
+well placed there: it stays in system memory until it is freed. On a GA104
+the desktop draws nine times slower after the first suspend, until the
+next boot.
+
+Prefer VRAM, without evicting others for it, when the BO is idle and VRAM
+has room. If that fails, any allowed place will do, as before.
+
+Most BOs share the reservation object of their VM, so they are idle only
+when all jobs of the VM are done. A program that always has a job in
+flight keeps its BOs in GART, as before.
+
+Fixes: b88baab82871 ("drm/nouveau: implement new VM_BIND uAPI")
+Assisted-by: Claude:claude-opus-5.6
+---
+ drivers/gpu/drm/nouveau/nouveau_uvmm.c | 51 ++++++++++++++++++++++++--
+ 1 file changed, 47 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/nouveau/nouveau_uvmm.c b/drivers/gpu/drm/nouveau/nouveau_uvmm.c
+index 2026fe6..c08ae64 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_uvmm.c
++++ b/drivers/gpu/drm/nouveau/nouveau_uvmm.c
+@@ -1219,6 +1219,51 @@ bind_link_gpuvas(struct bind_job_op *bop)
+ 	}
+ }
+ 
++/* A BO allowed in VRAM and GART belongs in VRAM. With both domains as equals TTM
++ * leaves one that was evicted, as all of them are on suspend, in GART for good.
++ * Moving it back is optional: it waits for neither the GPU nor for room, but is
++ * tried again on the next exec, as long as the BO counts as evicted: until it was
++ * swapped out and came back to GART. A pinned BO, shared with another device for
++ * example, stays where it is.
++ */
++static bool
++nouveau_uvmm_bo_wants_vram(struct nouveau_bo *nvbo)
++{
++	const u32 both = NOUVEAU_GEM_DOMAIN_VRAM | NOUVEAU_GEM_DOMAIN_GART;
++	struct ttm_buffer_object *bo = &nvbo->bo;
++	struct ttm_resource_manager *vram = ttm_manager_type(bo->bdev, TTM_PL_VRAM);
++
++	if (bo->pin_count || (nvbo->valid_domains & both) != both)
++		return false;
++
++	if (!bo->resource || bo->resource->mem_type != TTM_PL_TT)
++		return true;
++
++	return ttm_resource_manager_usage(vram) + bo->base.size <= vram->size << PAGE_SHIFT &&
++	       dma_resv_test_signaled(bo->base.resv, DMA_RESV_USAGE_BOOKKEEP);
++}
++
++static int
++nouveau_uvmm_bo_place(struct nouveau_bo *nvbo)
++{
++	int ret;
++
++	if (nouveau_uvmm_bo_wants_vram(nvbo)) {
++		/* VRAM if there is room, GART else. */
++		nouveau_bo_placement_set(nvbo, NOUVEAU_GEM_DOMAIN_VRAM,
++					 NOUVEAU_GEM_DOMAIN_GART);
++		nvbo->placements[0].flags |= TTM_PL_FLAG_DESIRED;
++
++		ret = nouveau_bo_validate(nvbo, true, false);
++		if (!ret || ret == -ERESTARTSYS || ret == -EINTR)
++			return ret;
++		/* No reason to fail the job: any place will do. */
++	}
++
++	nouveau_bo_placement_set(nvbo, nvbo->valid_domains, 0);
++	return nouveau_bo_validate(nvbo, true, false);
++}
++
+ static int
+ bind_lock_validate(struct nouveau_job *job, struct drm_exec *exec,
+ 		   unsigned int num_fences)
+@@ -1255,8 +1300,7 @@ bind_lock_validate(struct nouveau_job *job, struct drm_exec *exec,
+ 			      (NOUVEAU_GEM_DOMAIN_VRAM | NOUVEAU_GEM_DOMAIN_GART)))
+ 				return -EINVAL;
+ 
+-			nouveau_bo_placement_set(nvbo, nvbo->valid_domains, 0);
+-			ret = nouveau_bo_validate(nvbo, true, false);
++			ret = nouveau_uvmm_bo_place(nvbo);
+ 			if (ret)
+ 				return ret;
+ 		}
+@@ -1887,8 +1931,7 @@ nouveau_uvmm_bo_validate(struct drm_gpuvm_bo *vm_bo, struct drm_exec *exec)
+ {
+ 	struct nouveau_bo *nvbo = nouveau_gem_object(vm_bo->obj);
+ 
+-	nouveau_bo_placement_set(nvbo, nvbo->valid_domains, 0);
+-	return nouveau_bo_validate(nvbo, true, false);
++	return nouveau_uvmm_bo_place(nvbo);
+ }
+ 
+ static const struct drm_gpuvm_ops gpuvm_ops = {
+-- 
+2.53.0
+
