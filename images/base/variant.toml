@@ -7,7 +7,7 @@
 name = "Basis"
 
 # The /usr image. All kernel modules go in (/usr/lib/modules).
-packages = ["gcc-runtime", "systemd", "dbus", "dbus-broker", "util-linux", "e2fsprogs", "bash", "coreutils", "beize-setup",
+packages = ["gcc-runtime", "systemd", "dbus", "dbus-broker", "util-linux", "e2fsprogs", "dosfstools", "bash", "coreutils", "beize-setup",
             "tzdata", "ca-certificates", "ntpd-rs", "kmod", "beize-tpm",
             # Wi-Fi's regulatory database, loaded by cfg80211 as firmware
             # (ADR 0035): every variant has the kernel's modules.

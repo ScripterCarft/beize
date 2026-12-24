@@ -161,6 +161,19 @@ pub(super) fn hanging_sleep(paths: &Paths, installed: &Installed) -> Result<()> 
         lines.iter().any(|l| l.starts_with("BEIZE-TRACE sd ")),
         "the next start has no log naming the device that hung: {lines:?}"
     );
+    // The crash left the boot partition marked as in use: checked, it is
+    // mounted clean. Without fsck.vfat it stayed marked for good.
+    let lines = shell.capture(
+        "ls /boot > /dev/null; journalctl -b -q -o cat | \
+         grep -oiE 'dirty bit is set|removing dirty bit|not properly unmounted\\. Some' | \
+         sed 's/^/BEIZE-FAT /'",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l.ends_with("emoving dirty bit"))
+            && !lines.iter().any(|l| l.ends_with(". Some")),
+        "the boot partition was not repaired after the crash: {lines:?}"
+    );
+    say!("  ok: the boot partition, in use as the computer crashed, was repaired");
     say!(
         "  ok: a device that hangs going to sleep restarts the computer, which then knows which one"
     );

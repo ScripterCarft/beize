@@ -23,6 +23,7 @@ Prüfen aller Quellen: `./bz verify`
 | `dbus` | Simon McVittie | `7A07 3AD1 AE69 4FA2 5BFF 62E5 235C 099D 3EB3 3076` | keyserver.ubuntu.com |
 | `dbus-broker` | David Rheinsberg | `BE5F BC8C 9C1C 9F60 A4F0 AEAE 7A4F 3A09 EBDE FF26` | keyserver.ubuntu.com |
 | `diffutils` | Jim Meyering | `155D 3FC5 00C8 3448 6D1E EA67 7FD9 FCCB 000B EEEE` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
+| `dosfstools` | Andreas Bombe | `2571 4AEC DBFD ACEE 1CE9  5FE7 7F60 2251 6E86 9F64` | keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys` |
 | `duktape` | duktape signiert weder Archive noch Tags (geprüft 2026-10-11) | Archiv per SHA-256 gepinnt; dasselbe, aus dem Arch Linux baut |
 | `e2fsprogs` | Theodore Ts'o | `2B69 B954 DBFE 0879 2881 37C9 F2F9 5956 950D 81A3` | keys.openpgp.org |
 | `elfutils` | Aaron Merey (Red Hat) | `6C2B 6315 63B8 D330 578D 3CB4 74FD 3FA2 779E 7073` | keyserver.ubuntu.com; deckungsgleich mit keys.openpgp.org und Arch Linux' `validpgpkeys` |

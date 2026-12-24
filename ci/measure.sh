@@ -57,6 +57,10 @@ start)
     git checkout -q -b "measure/desktop-$version"
     mkdir -p measure
     git show "refs/tags/$last:measure/hw-test.sh" | sed "s/0\.5\.[0-9]\+/$version/g" > measure/hw-test.sh
+    # What it runs besides, such as the sleep loop.
+    for script in $(git ls-tree --name-only "refs/tags/$last" measure/); do
+        [ "$script" = measure/hw-test.sh ] || git show "refs/tags/$last:$script" > "$script"
+    done
     # Its last word is the verdict (ci/hw-verdict.sh).
     grep -q '^ *hw_verdict' measure/hw-test.sh || cat >> measure/hw-test.sh <<'END'
 

@@ -20,6 +20,10 @@ systemd-bootctl.socket systemd-boot-random-seed.service systemd-random-seed.serv
 systemd-repart.service systemd-repart.socket systemd-growfs-root.service
 systemd-fsck-root.service systemd-remount-fs.service systemd-factory-reset.socket systemd-sysinstall.socket
 
+# The boot partition, checked before it is mounted (fsck.vfat; the test's
+# computer has one disk, the kernel's first).
+systemd-fsck@dev-disk-by\x2ddiskseq-1\x2dpart1.service
+
 # Logging and crash reports.
 systemd-journald.service systemd-journald.socket systemd-journald-dev-log.socket
 systemd-journal-flush.service systemd-journalctl.socket systemd-journalctl-metrics.socket
