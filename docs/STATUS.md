@@ -7,12 +7,13 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (24.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.157** (24.12.: 11 von 11 der festen Prüfungen grün).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.159** (24.12.: 21 von 21 Prüfungen grün).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
-  und die Sperre mit echtem Schlafen (0036 §1.5, 0.5.146: 11 grün, gesperrt 35 ms vor dem Schlaf).
-- **Gemessen mit 0.5.157** (24.12.): Greeter 4,7 s nach dem Kernel (0.5.155: 6,6), Sitzung → Desktop 0,6 s. Davor die
+  und die Sperre mit echtem Schlafen (0036 §1.5, 0.5.146: 11 grün, gesperrt 35 ms vor dem Schlaf), Updates
+  von selbst (0020, 0.5.158 → 0.5.159).
+- **Gemessen mit 0.5.157 und 0.5.159** (24.12.): Greeter 4,7 s nach dem Kernel (0.5.155: 6,6), Sitzung → Desktop 0,6 s. Davor die
   Firmware mit 16 bis 27 s. Der Besitzer: „startete sehr schnell, das wollen wir behalten“ – jede Änderung am Start misst sich daran.
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
@@ -38,13 +39,9 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
 
 **Start und Anmeldung sind fertig** (ADR 0036 §1.1; 0.5.157 am PC, 24.12., Logs `~/hw-logs/results-20261224-152315`: 11 von 11 der festen
 Prüfungen grün). Der Besitzer: Schlafen „super smooth“, Aufwachen „direkt da“, Maus und Tastatur an der Anmeldung „direkt“. Offen bleibt:
-- **Mit dem ersten Bau der Updates ansehen, kein eigener Messbau dafür** (Besitzer 24.12.):
-  - Zeiger beim Anmelden, geändert nach dem Test: Während die Eingabegeräte zum Desktop wechseln (rund 0,1 s), stand er still und sprang
-    dann. Jetzt verschwindet er mit dem ersten Tastendruck und kommt auf dem Desktop mit der ersten Bewegung wieder, an seiner Stelle; nach
-    dem Entsperren ebenso. Die Stelle liest der Desktop von der Zeigerebene, die es in der VM nicht gibt. In allen vier Starts war sie die
-    Mitte, in 0.5.156 nachweislich, weil die Maus ruhte. Also die Maus an der Anmeldung bewegen, dann tippen; im Journal steht „the pointer
-    stays at“.
-  - Ist die Bewegung zum Desktop weich? Sie kam ihm „mehr hart“ vor, er war sich nicht sicher.
+- **Zeiger beim Anmelden:** Er verschwindet mit dem ersten Tastendruck und kommt auf dem Desktop mit der ersten Bewegung wieder, an seiner Stelle.
+  Der Besitzer fand Zeiger und Bewegung mit 0.5.158 und 0.5.159 gut. In allen Starts ruhte die Maus in der Mitte (Journal: „the
+  pointer stays at 1280, 720“); mit bewegter Maus ist die Stelle nicht belegt. Nebenbei im nächsten Messbau.
 - **Start: grau → schwarz → Anmeldung, bleibt so.** Das zweite Schwarz ist die Umstellung auf 2560×1440 @ 240 Hz, 0,13 s nach dem GSP. Der
   Monitor meldet nach 12 bis 17 ms ein gültiges Signal und bleibt trotzdem rund 1 s dunkel: Das ist seine eigene Zeit. Ihn wach zu halten
   (nouveau ohne D3) änderte für den Besitzer nichts, Schaden am Bild der Firmware (`consoleMemSize`) war keiner zu sehen: kein Patch.
@@ -111,7 +108,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
-   0. **Start und Anmeldung: fertig** (oben). **Als Nächstes der Messbau mit den Updates (2).**
+   0. **Start und Anmeldung: fertig** (oben).
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
       (ADR 0036 §1.5). Gebaut wird er mit den Apps (4); bis dahin erreicht das Passwort kein PAM-Sitzungsmodul.
    2. Design-Agent für Greeter und Sperre, der Besitzer gibt frei. **Wünsche (17. und 19.12.):** Es
@@ -134,19 +131,14 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       Neustart des Aufsehers im falschen Moment. Derselbe Weg (Entscheidungen ohne Rechner, jede Reihenfolge
       durchgehen) steht seit dem 22.12. auch hinter der Sperre
       (`os/beize-compositor/src/lock/logic.rs`; Bildschirm-aus war schon so); als Nächstes die Fenster.
-2. **Updates übers Internet** (C4, #15; ADR 0020): **gebaut am 24.12., auf dem PC noch nicht gesehen.** Beize prüft täglich, lädt nur
-   das Fehlende und installiert im Hintergrund; neu gestartet wird nur auf Wunsch. Offen:
-   - **Zwei Messbauten, 0.5.158 und 0.5.159** (24.12., gebaut und im Smoke grün, gleicher Code): 0.5.158 kommt noch einmal vom Stick, weil
-     der Updater in 0.5.157 es nicht anders kann; 0.5.159 installiert dann das Testskript mit dem neuen, damit Punkt, Menü und
-     „Update and Restart…“ echt zu sehen sind. Dabei die zwei Punkte zur Anmeldung oben ansehen. Der Besitzer signiert beide:
-     `cd ~/beize-mess && git checkout -q measure/desktop-0.5.158 && ./bz release && git checkout -q measure/desktop-0.5.159 && ./bz release`,
-     danach auf jedem Zweig `ci/measure.sh stick`.
-   - „Check Now“ fragt dort zum ersten Mal wirklich GitHub; ohne Release ist die Antwort „up to date“.
+2. **Updates übers Internet** (C4, #15; ADR 0020): **gebaut und auf dem PC abgenommen** (24.12., Logs
+   `~/hw-logs/results-20261224-230929`). 0.5.159 kam mit dem neuen Updater: 11 von 249 MiB geholt, in 3,1 s installiert, Neustart aus dem Menü
+   ohne F8. „Check Now“ fragte GitHub und sagte „up to date“. Der blaue Punkt im Menü kam danach, auf dem PC noch nicht gesehen. Offen:
    - **Der Weg über GitHub** ist erst mit dem ersten Release des Besitzers prüfbar (Schritte: `docs/hardware.md`).
    - Messbauten kommen danach ohne Stick als Vorabversion (`--prerelease`, ein Befehl). Testskript und Logs brauchen ihn weiter.
-   - Stromausfall auf der ESP beim Ersetzen des Bootloaders: eigenes Szenario (ADR 0020, „Offen“).
    - Ein schlankeres Image (Größe je Paket).
-3. **Große Schlussprüfung** (Besitzer 19.12.), erst wenn 1 und 2 stehen: Bericht an ihn (was ist messbar
+3. **Als Nächstes, in einem eigenen Chat (Besitzer 24.12.): alles Offene, was vor den Apps sinnvoll ist**, auch Sicherheit, Passwort und
+   CI. Auftrag, Ablauf und Auswahl: `docs/vor-den-apps.md`. Darin die große Schlussprüfung (19.12.): Bericht an ihn (was ist messbar
    besser, welche Nachteile), dann Agenten über ganz Beize: Dokumente und ADRs gegen den Code,
    Architektur, Leistung, ob Ursachen behoben oder verdeckt sind, ob zu viel Eigenes da ist.
 4. **Apps installieren** (C3): vorher Optionen mit Abwägung, dann ADR. Kein Store-UI, sondern ein
@@ -250,8 +242,7 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   systemd-growfs `crypt_resize` EPERM bei jedem Start (harmlos, #22).
 - **Testlücken:** `hanging-restart` ruft `beize-hang-ends` von Hand auf; `lost_key` erzwingt die
   Wettläufe nicht (Antwort auf `RemoveDevice` zu früh, `AlreadyExists`, bluetoothd endet beim Koppeln).
-- **CI-Zeitbudget Start:** ab und zu ~1 s langsamer, wahrscheinlich der Runner. Die CPU steht seit 19.12.
-  im Log: nach zehn Läufen nach Modell ordnen, dann das Budget begründen.
+- **CI-Zeitbudget Start:** ab und zu rot, nur auf dem ältesten Modell der Runner. Zahlen und Vorgehen in `docs/vor-den-apps.md` (B).
 - **Seltenes, nur verfolgen, wenn es wiederkommt** (das Log bleibt in `build/work/logs/failed`): der
   Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.).
 - **Später am Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf). Bis dahin wird am
