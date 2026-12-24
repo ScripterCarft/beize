@@ -7,7 +7,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (24.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.154** (24.12., 10 Schlafversuche, dann abgebrochen; Teil 2 mit Maus und Ton fehlt).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.155** (24.12., Teil 1: 20 von 20 Mal geschlafen; Teil 2 mit Maus, Zoom und Ton fehlt).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
@@ -37,10 +37,11 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
   Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
 
-**Als Nächstes: Messbau 0.5.155** (2 Starts mit je 10 echten Schlafversuchen, Empfänger eingesteckt; Startbild; Maus und Ton).
-- **0.5.154 maß den Kernel ohne die beiden USB-Patches** (Logs `~/hw-logs/results-20261224-100659-loop`): Beim Signieren wird er mit dem
-  anderen Zertifikat neu gelinkt, aus einer Quelle ohne Patches. Betroffen war nur, was fest eingebaut ist, also 0010 und 0011; behoben,
-  `bz` vergleicht jetzt jedes Objekt. Belegt hat der Lauf trotzdem: 91 s Stillstand beim Aufwachen, und der Greeter lebte weiter (systemd-Patch).
+**Als Nächstes: der Plan „Start und Anmeldung fertig machen“** (unten, 1.0), in einem neuen Chat, bevor etwas gebaut wird. Der USB-Fehler beim
+Herunterfahren (unten, Funkempfänger) gehört dazu.
+- **0.5.155, Schlaf** (Logs `~/hw-logs/results-20261224-111142-loop`): 20 von 20 echten Schlafversuchen gut, keiner abgelehnt. Der Empfänger
+  starb beim 7. und blieb tot; das Aufwachen dauerte dann 12 statt 91 s, danach war alles andere da. Grafik ohne Fehler, Startpartition sauber.
+- Teil 2 (`hw-test.sh` noch einmal starten) fehlt: Maus, Zoom, Ton mit dem Schalter.
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
 - **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
@@ -58,14 +59,21 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   - Nichts misst „Greeter sichtbar → Maus und Tastatur nutzbar“; gehört in Hardware-Test und Smoke.
 - **Greeter und kaputte GPU:** `beize-devicesd` (`scan.rs`) hält eine GPU ohne Bild für „startet“, solange udev irgendetwas tut; der Greeter
   wartet ohne Zeitgrenze. Je GPU entscheiden.
-- **Der Funkempfänger der Tastatur stürzt ab** (`36b0:3002`, „Neo Code 75 2.4G“), beim Aufwachen aus S3 (1 von 3) und schon vorher (7 Starts am
-  23.12. mittags); am ST100 wie direkt am PC, also nicht der ST100. Er bleibt über Neustarts tot, nur Abziehen hilft: Der Controller des
+- **Der Funkempfänger der Tastatur stürzt ab** (`36b0:3002`, „Neo Code 75 2.4G“), beim Aufwachen aus S3 (etwa 1 von 7) und schon vorher (7 Starts
+  am 23.12. mittags); am ST100 wie direkt am PC, also nicht der ST100. Er bleibt über Neustarts tot, nur Abziehen hilft: Der Controller des
   Mainboards kann einem Anschluss den Strom nicht nehmen (HCCPARAMS1, PPC = 0). Warum er abstürzt, ist offen. Beize fängt die Folgen ab:
-  - Der Kernel gab einem toten Gerät beim Aufwachen 87 s, alle anderen am Controller warteten (ab 120 s Panic); jetzt 12 s. Speicher, Hubs
-    und herstellereigene Schnittstellen behalten die Geduld. Beim Einschlafen verhinderte die Suche nach ihm den Schlaf (20 s); jetzt sucht er danach weiter.
-  - systemd beendete Desktop und Greeter, sobald ein Schlaf über 20 s dauerte (`WatchdogSec=`), mit allen offenen Programmen; jetzt beginnt das
-    letzte Drittel der Frist erst, wenn wieder alles läuft.
+  - Schlafen und Aufwachen: `kernel/patches/0010` und `0011`, auf dem PC belegt (0.5.155). systemd beendet keinen Desktop mehr, nur weil ein
+    Schlaf lange dauerte (belegt mit 0.5.154: 91 s Stillstand überlebt).
+  - **Offen, Ursache belegt: Neustart und Ausschalten.** `hub_event` hält die Sperre des Hubs, solange es das tote Gerät sucht (bis 83 s);
+    `device_shutdown` wartet darauf, nach 60 s macht `beize-hang-ends` daraus eine Panik, und der PC startet neu, auch statt auszugehen
+    (Besitzer 24.12.: „kernel panic einer“; zwischen den beiden Starts 122 statt 30 s). In der VM: 83,0 s, mit der Korrektur 2,6 s (ein
+    Reboot-Notifier setzt `hub_system_sleeps`). Fertig, noch ohne Review und nicht in `main`:
+    `~/scratch/review-3/0012-usb-hub-Don-t-keep-the-system-from-shutting-down.patch`; nachstellen mit `~/scratch/usbt-run/downvm.sh`.
+  - **Offen:** Die Panik ließ nichts in pstore zurück (nächster Start: „Platform Persistent Storage Archival skipped“), obwohl ADR 0020 das
+    zusagt und der Smoke es prüft.
   - Offen: dem Nutzer sagen, dass ein Gerät nicht antwortet und abgezogen werden muss.
+  - Besitzer 24.12.: Nach einem Neustart aus Windows reagierte die Firmware nicht. Ungeklärt; vielleicht derselbe tote Empfänger (die Firmware
+    brauchte mit ihm 30,7 statt 16 bis 20 s).
 - **exFAT-Sticks prüft niemand** (kein `fsck.exfat`): mit dem Einhängen von Sticks bauen.
 - **Mausruckler nach der Anmeldung** (Besitzer: kurz etwa 3 Bilder pro Sekunde): Ursache offen. Widerlegt an den Logs: späte
   Eingabegeräte und die Helligkeitsabfrage über DDC/CI. Messbau 0.5.153 sagt je Sekunde mit Bewegung, ob die Ereignisse, die
@@ -104,17 +112,33 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
-   0. **Zuerst, in einem neuen Chat nach dem Test von 0.5.155: ein Plan „Start und Anmeldung fertig machen“** (Besitzer 24.12.). Den ganzen
-      Weg vom Einschalten bis zum Desktop, Abmelden, Sperre, Schlaf und Ausschalten einmal logisch durchgehen: Struktur, Übergänge, Animationen,
-      kleine Fehler. Was gut ist, bleibt. Er testet das Ergebnis, danach kommen die Updates (2). Darin:
-      - **Der Ladebildschirm springt nie, solange er zu sehen ist.** Umschalten darf der Monitor nur davor. Weg: GPU-Treiber schon in der
-        initrd (mit 5), das Licht läuft auf der GPU mit der endgültigen Bildrate, der Greeter übernimmt den Modus ohne Umschalten (wie Greeter →
-        Desktop, `say_mode`). Offen: Was zeigt der Bildschirm bis dahin, die stehenden Striche des Boot-Stubs oder nichts?
-      - **Für alle Rechner, nicht nur diesen:** Wo der Treiber das Bild der Firmware übernehmen kann, wird gar nicht umgeschaltet; wo nicht,
-        einmal und früh. nouveau kann es nicht: `nv50_display_read_hw_state` liest nur, welcher Ausgang läuft, nicht den Modus. Je Treiber
-        prüfen (i915/xe, amdgpu, NVIDIAs eigener, später nova), nicht annehmen.
-      - **Beim Anmelden wirkt die Animation seltsam:** Sie wartet kurz und läuft dann erst los (Besitzer). Messen, worauf sie wartet; der
-        Klick muss sofort sichtbar etwas tun.
+   0. **Zuerst, in einem neuen Chat: ein Plan „Start und Anmeldung fertig machen“** (Besitzer 24.12.). Erst neu draufschauen, alles zusammentragen,
+      was man haben will, jedes Szenario durchgehen und die beste Lösung wählen; dann bauen. Maßstab: bewährte Praxis, so schnell wie es
+      geht, angenehm für den Nutzer, nicht schön um jeden Preis. Was gut ist, bleibt. Der Weg: Einschalten, Ladebildschirm, Anmeldung,
+      Desktop, Abmelden, Sperre, Schlaf, Neustart, Ausschalten. Er testet das Ergebnis, danach kommen die Updates (2).
+      **Was er will:** Der Ladebildschirm springt nie, solange er zu sehen ist. Tastatur und Maus gehen, sobald man etwas eingeben kann. Der Nutzer
+      merkt von den Übergaben nichts. Und für alle Rechner, nicht nur diesen.
+      **Gemessen, 0.5.155, Sekunden ab dem Kernel** (drei Starts, auf 0,1 s gleich):
+      | Zeit | Was geschieht | Was er sieht |
+      | --- | --- | --- |
+      | 1,2 | `beize-splash` in der initrd | das Licht läuft |
+      | 4,1 | nouveau nimmt die Karte (`aperture_remove…`) | das Licht friert ein |
+      | 4,6 | Maus da | |
+      | 5,7 | nouveau fertig: 1,6 s, das meiste davon GSP | |
+      | 6,3 | Greeter hat die GPU, stellt auf 240 Hz um | etwa 0,7 s schwarz |
+      | 6,4 bis 6,6 | erstes Bild; Tastatur-Empfänger erst jetzt da | |
+      | 6,4 bis 7,3 | das Ende der Animation (`light.rs`) | nichts davon; vermutlich schaltet der Monitor noch um |
+
+      **Beim Anmelden** (0.5.155, zwei Mal): Klick, 0,6 s blendet der Greeter aus, dann 0,1 s nichts, bis der Desktop bereit ist (0,7 s). Beim
+      Wechsel steht das Bild samt Mauszeiger 170 ms: Der neue Compositor ist aktiv, öffnet erst alle Eingabegeräte (120 ms) und zeichnet dann.
+      Danach 1,6 s Einblenden. Der Besitzer: „hängt immer, weil er Programme wechselt mittendrin, also ruckelt die Maus“.
+      **Ansätze zum Prüfen, nicht entschieden:**
+      - GPU-Treiber schon in der initrd (mit 5): einmal früh umschalten, das Licht läuft auf der GPU mit der endgültigen Bildrate, der Greeter
+        übernimmt den Modus (wie Greeter → Desktop, `say_mode`). Offen: was bis dahin zu sehen ist, die Striche des Boot-Stubs oder nichts.
+      - Eingabegeräte öffnen, ohne das Zeichnen aufzuhalten; oder ein Compositor für Greeter und Sitzung, der nicht wechselt. Vorbilder lesen.
+      - Tonchip und udev, die Tastatur und Maus aufhalten (oben, „Tastatur, Maus und Bluetooth kommen spät“).
+      - Wo ein Treiber das Bild der Firmware übernehmen kann, gar nicht umschalten. nouveau kann es nicht: `nv50_display_read_hw_state` liest nur,
+        welcher Ausgang läuft, nicht den Modus. i915/xe, amdgpu und NVIDIAs eigenen prüfen, nicht annehmen; nova zeigt noch kein Bild.
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
       (ADR 0036 §1.5). Gebaut wird er mit den Apps (4); bis dahin erreicht das Passwort kein PAM-Sitzungsmodul.
    2. Design-Agent für Greeter und Sperre, der Besitzer gibt frei. **Wünsche (17. und 19.12.):** Es
@@ -131,11 +155,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung.
-   4. **Startbild: gebaut** (ADR 0036 §1.1, Entwurf `docs/entwuerfe/startbild.html`). Boot-Stub zeigt die grauen Striche, `beize-splash`
-      das Licht von der initrd bis zum GPU-Treiber, der Greeter das Ende. Auf dem PC (0.5.154) sah der Besitzer es nur kurz, dann dreimal
-      Schwarz: `beize-recovery-key` schrieb bei jedem Start Text, die Konsole nahm den Bildschirm nach 1,7 s, und nouveau stellte ihn
-      danach einmal mehr um. Behoben, der Smoke prüft es. Mit 0.5.155 ansehen: Bleibt es bis zum GPU-Treiber, und wird es nur noch einmal
-      dunkel (erwartet etwa 0,7 s, vom Treiber bis zum Greeter)? Danach das Bild zum Herunterfahren.
+   4. **Startbild: gebaut** (ADR 0036 §1.1, Entwurf `docs/entwuerfe/startbild.html`), auf dem PC noch nicht gut; die Zeiten stehen unter 0. Danach
+      das Bild zum Herunterfahren.
    5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd, Greeter-Manager vorab,
       GPU früher (Treiber schon in der initrd aus dem eingehängten `/usr`, etwa 1,2 s); der Greeter wartet auch auf eine zweite, langsame GPU.
       Danach Messbau und die Checkliste aus ADR 0036 gegen den Code.
