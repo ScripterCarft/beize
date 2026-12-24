@@ -97,6 +97,14 @@ impl Kept {
             .is_some_and(|since| now >= since && now - since >= PATIENCE)
     }
 
+    /// Whether installing `version` takes back that the owner left it: only
+    /// root's own request can, a check never brings it. It stays on the disk,
+    /// so the update succeeds and writes nothing – and until 25.12. the version
+    /// before it went on starting.
+    pub fn takes_back(&self, version: &str) -> bool {
+        self.left.as_deref() == Some(version)
+    }
+
     /// How a check or an update went. Without a network, or on trial still,
     /// nothing is learnt.
     pub fn learn(&mut self, now: u64, done: &Result<String, Refused>) {
@@ -145,6 +153,16 @@ mod tests {
         };
         assert_eq!(Kept::parse(&kept.to_json()), Ok(kept));
         assert_eq!(Kept::parse("{}"), Ok(Kept::default()));
+    }
+
+    #[test]
+    fn only_the_version_left_is_taken_back() {
+        let left = Kept {
+            left: Some("0.7".into()),
+            ..Kept::default()
+        };
+        assert!(left.takes_back("0.7"));
+        assert!(!left.takes_back("0.6") && !Kept::default().takes_back("0.7"));
     }
 
     #[test]

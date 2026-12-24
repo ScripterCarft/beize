@@ -206,6 +206,12 @@ fn install(source: &str, asked: Asked) -> Result<String, Refused> {
         return Err(Refused(error::NO_UPDATE, reason));
     }
     let done = bring_and_write(source, asked, &mut kept);
+    if let Ok(version) = &done
+        && kept.takes_back(version)
+    {
+        set_default("")?;
+        kept.left = None;
+    }
     kept.learn(now(), &done);
     if let Err(e) = kept.write() {
         eprintln!("{e}");
@@ -216,9 +222,9 @@ fn install(source: &str, asked: Asked) -> Result<String, Refused> {
 
 fn bring_and_write(source: &str, asked: Asked, kept: &mut Kept) -> Result<String, Refused> {
     let mut teller = know(kept)?;
-    refuse_on_trial()?;
-    teller.doing(Doing::Checking);
     let running = running()?;
+    refuse_on_trial(&running)?;
+    teller.doing(Doing::Checking);
     let than = match asked {
         Asked::Install => running,
         _ => Versions::read()?.newest(&running, kept.left.as_deref()),
@@ -254,7 +260,11 @@ fn know(kept: &mut Kept) -> Result<Teller, Refused> {
 
 fn refresh() -> Result<(), Refused> {
     match lock(Wait::No) {
-        Ok(_lock) => know(&mut Kept::read()).map(drop),
+        Ok(_lock) => {
+            // Nobody brings one now: the power went while one was brought.
+            let _ = fs::remove_dir_all(beize_update::VERIFIED);
+            know(&mut Kept::read()).map(drop)
+        }
         // Whoever holds it tells how far it is.
         Err(Refused(error::BUSY, _)) => Ok(()),
         Err(refused) => Err(refused),
@@ -265,9 +275,11 @@ fn refresh() -> Result<(), Refused> {
 /// if this one is on trial: with both bad, nothing would start. As Android's
 /// A/B and ChromeOS update only from a slot marked successful. After
 /// boot-complete.target systemd-bless-boot has marked this start good; the
-/// variable stays (`beize_tpm::trial`).
-fn refuse_on_trial() -> Result<(), Refused> {
-    if !versions::counted() {
+/// variable stays (`beize_tpm::trial`). Without a last good one, as after an
+/// installation, there is nothing to keep: a start that never counts as good
+/// needs the update that mends it.
+fn refuse_on_trial(running: &str) -> Result<(), Refused> {
+    if !versions::counted() || Versions::read()?.previous(running).is_none() {
         return Ok(());
     }
     let blessed = Command::new("systemctl")
