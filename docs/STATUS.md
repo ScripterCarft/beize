@@ -120,6 +120,9 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       was man haben will, jedes Szenario durchgehen und die beste Lösung wählen; dann bauen. Maßstab: bewährte Praxis, so schnell wie es
       geht, angenehm für den Nutzer, nicht schön um jeden Preis. Was gut ist, bleibt. Der Weg: Einschalten, Ladebildschirm, Anmeldung,
       Desktop, Abmelden, Sperre, Schlaf, Neustart, Ausschalten. Er testet das Ergebnis, danach kommen die Updates (2).
+      **Umfang (Besitzer 24.12.):** alles, was nicht der Desktop selbst ist, und die Übergänge zu ihm. Auch das Vorhandene prüfen: Ist es gut
+      gemacht, Struktur und Code? Agenten sind dafür erlaubt. Er gibt den Plan einmal frei, danach wird durchgebaut und geprüft; am Ende
+      bleibt für ihn nur der Test auf dem PC.
       **Was er will:** Der Ladebildschirm springt nie, solange er zu sehen ist. Tastatur und Maus gehen, sobald man etwas eingeben kann. Der Nutzer
       merkt von den Übergaben nichts. Und für alle Rechner, nicht nur diesen.
       **Gemessen, 0.5.155, Sekunden ab dem Kernel** (drei Starts, auf 0,1 s gleich):
