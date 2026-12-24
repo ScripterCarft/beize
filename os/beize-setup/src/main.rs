@@ -341,7 +341,10 @@ fn set_time_zone(zone: &str) -> Result<(), String> {
     let temporary = format!("{LOCALTIME}.beize-setup");
     let _ = fs::remove_file(&temporary);
     symlink(&target, &temporary).map_err(|e| format!("linking {temporary}: {e}"))?;
-    fs::rename(&temporary, LOCALTIME).map_err(|e| format!("replacing {LOCALTIME}: {e}"))
+    // On the disk before the setup counts as done: it does not ask again.
+    fs::rename(&temporary, LOCALTIME)
+        .and_then(|()| fs::File::open("/etc")?.sync_all())
+        .map_err(|e| format!("replacing {LOCALTIME}: {e}"))
 }
 
 fn read(path: impl AsRef<Path>) -> Result<String, String> {

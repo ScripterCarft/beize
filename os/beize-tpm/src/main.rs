@@ -162,9 +162,17 @@ fn reseal() -> Result<(), String> {
 
     let typed = keyring::cached_passphrases("cryptsetup")?;
     if typed.is_empty() {
-        // The TPM unlocked: it is the one the data is bound to.
-        if bound_srk.as_deref() != Some(current_srk.as_slice()) {
-            record_srk(&current_srk)?;
+        // The TPM unlocked: it is the one the data is bound to. Or the kernel
+        // forgot the recovery key by now (`keyring`, 2.5 minutes), after a long
+        // check of the file system: a TPM other than the one bound to is
+        // adopted only with the owner's yes, so it is not recorded here.
+        match bound_srk {
+            None => record_srk(&current_srk)?,
+            Some(bound) if bound != current_srk => println!(
+                "This is another security chip than the one the data is bound to, and the \
+                 recovery key is no longer known: the next start asks for it again."
+            ),
+            Some(_) => {}
         }
         return Ok(());
     }
