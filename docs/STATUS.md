@@ -229,6 +229,11 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   `~/scratch/1798058464-09-smoke-bluetooth.*`): Die Gegenseite verbindet sich mit dem alten Schlüssel, während Beize „found again, pairing“
   sagt. Danach schickt bluetoothd kein `Pair Device` an den Kernel, und 60 s lang kommt keine Antwort. Ob BlueZ den Aufruf
   verliert, ist nicht belegt. Zu prüfen: Beize braucht hier eine eigene Frist, sonst steht dort für immer „Pairing…“.
+- **Bluetooth, neu gekoppelt und 2 s später kurz getrennt** (`lost_key`, Gate 24.12., Log
+  `build/work/logs/failed/1798123661-07-smoke-bluetooth.*`): gekoppelt bei 42,05 s, bei 44,02 schickt Beizes Controller (`hci0`) ein
+  `Disconnect`, danach verbinden sich beide neu. bluetoothd fragt da gerade die Dienste ab und warnt (`record_cb() Unable to get
+  Hands-Free …`, „No matching connection for device“), der Test war mit `lost_key` schon fertig und wird rot. `record_cb` steht auch in
+  älteren roten Läufen. Zu klären, wer trennt (Kernel oder bluetoothd) und ob es echte Kopfhörer trifft; bis dahin im Test nicht ausnehmen.
 - **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
   Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
   (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).
