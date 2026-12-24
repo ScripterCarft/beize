@@ -1,6 +1,6 @@
 # 0020 – Updates: A/B mit Beizes Updater und systemd-sysupdate
 
-Status: angenommen · 2026-10-11 (Entscheidungen mit dem Besitzer abgestimmt)
+Status: angenommen · 2026-10-11, übers Internet und von selbst seit 2026-12-24 (Entscheidungen mit dem Besitzer abgestimmt)
 
 ## Kontext
 
@@ -24,12 +24,15 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
   `beize-update` ist sein Client (später die Einstellungen, M5). systemd-sysupdate ist das
   Werkzeug darunter, nicht die Schnittstelle (`sysupdated`/`updatectl` werden nicht gebaut).
 - **Ablauf:**
-  1. *Holen* – unprivilegiert (`DynamicUser`, nur Netz und ein Cache-Verzeichnis): Liste
-     `SHA256SUMS` und ihre Signatur `SHA256SUMS.sig`, dann die Dateien der neuesten Version.
+  1. *Liste holen* – `beize-update-fetch`, unprivilegiert (`DynamicUser`, nur Netz und ein
+     Cache-Verzeichnis): `SHA256SUMS`, ihre Signatur `SHA256SUMS.sig` und die Blocklisten.
   2. *Prüfen* – Signatur mit OpenSSL (libcrypto, schon im Image) gegen den öffentlichen
-     Update-Schlüssel in `/usr`; die Version muss höher sein als die laufende; jede Datei
-     muss ihrer SHA-256-Summe entsprechen. Erst dann sieht der privilegierte Teil sie.
-  3. *Schreiben* – `systemd-sysupdate` mit Beizes Definitionen in `/usr/lib/sysupdate.d`
+     Update-Schlüssel in `/usr`; die Version muss höher sein als die laufende.
+  3. *Nur das Fehlende holen* – siehe „Blocklisten“. `beize-updated` setzt jede Datei in seinem
+     eigenen Verzeichnis zusammen und bildet dabei ihre SHA-256-Summe. Stimmt sie nicht mit der
+     signierten Liste überein, wird die Datei einmal ganz geholt; stimmt sie dann nicht, ist das
+     Update abgelehnt. Erst danach wird geschrieben.
+  4. *Schreiben* – `systemd-sysupdate` mit Beizes Definitionen in `/usr/lib/sysupdate.d`
      und dem geprüften Verzeichnis als lokaler Quelle: `/usr`-Daten und verity-Baum in den
      freien Slot (Label `beize_<ver>`), danach das UKI als `beize_<ver>+3.efi`. Das UKI
      kommt zuletzt – ohne UKI wird kein halb geschriebener Slot gestartet. Fällt dabei der
@@ -42,10 +45,61 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
   (ADR 0015), im 1Password-Tresor des Besitzers; nur `bz release` (Besitzer) signiert. Eine
   Schlüsselart, eine Bibliothek: kein GnuPG im Image, keine OpenPGP-Pakete von Servern in
   einem Prozess mit Rechten.
-- **Quelle:** ein Verzeichnis oder eine URL (`file://`, `http(s)://`), z. B. ein USB-Stick
-  oder ein Rechner im Heimnetz; die Signatur macht den Weg dorthin unerheblich. Ein
-  öffentlicher Server wird vor M5 entschieden – dann prüft der Updater täglich selbst.
-  Bis dahin startet der Besitzer ein Update: `run0 beize-update install <Quelle>`.
+- **Blocklisten** (Vorbild KDE Linux: Blockindex neben dem Image, HTTP-Range). Neben `/usr` und dem
+  UKI liegt je eine Datei `<name>.blocks`: die Größe und je 4-KiB-Block die ersten 8 Byte seiner
+  SHA-256-Summe. `beize-updated` sucht jeden Block im laufenden `/usr` (`/dev/mapper/usr`, von verity
+  geprüft) und im laufenden UKI und lässt nur holen, was fehlt.
+  - Die Blockliste ist **nicht signiert und muss es nicht sein**: Eine falsche ergibt eine falsche
+    Datei, und die scheitert an der signierten Summe. Sie steht deshalb auch nicht in `SHA256SUMS`;
+    ältere Beize-Versionen, die dort genau drei Dateien verlangen, können sich weiter aktualisieren.
+  - Fehlt sie, oder kann der Server keine Ranges, kommt die ganze Datei.
+  - Ein abgebrochener Download geht dort weiter, wo er aufhörte.
+- **Quelle:** GitHub Releases des Repos (`releases/latest/download`), kein eigener Server. Signieren
+  und Veröffentlichen bleibt beim Besitzer (`bz release`). Ohne Release (404) gibt es kein Update,
+  keinen Fehler. `run0 beize-update install <Quelle>` nimmt weiter ein Verzeichnis oder eine URL,
+  z. B. einen Stick oder eine Vorabversion; die Signatur macht den Weg unerheblich.
+- **Von selbst:** `beize-update-check.timer` fragt zwei Minuten nach dem Start und danach stündlich;
+  gefragt wird im Netz nur, wenn die letzte gelungene Prüfung einen Tag her ist. Gibt es eine neuere
+  Version, wird sie geholt und in den freien Slot geschrieben, mit der niedrigsten Priorität
+  (`CPUWeight=idle`). Neu gestartet wird nie. GitHub erfährt dabei, was jeder Webserver erfährt
+  (Adresse, Zeit, „beize-update“), sonst nichts. Wer das nicht will, schaltet den Timer ab.
+- **Welche Version zählt:** neuer als die laufende *und* als eine schon wartende. Eine, die ihre
+  Versuche verbraucht hat, wird nicht noch einmal geholt, ebenso keine bis einschließlich der, von
+  der der Besitzer zurückging.
+- **Zustand** in `/run/beize-update/status` (JSON, für alle lesbar, atomar ersetzt): Zustand, Version,
+  Fortschritt, letzte Prüfung, Grund. Oberfläche, Gruß- und Sperrbildschirm lesen ihn; niemand läuft
+  dafür dauernd.
+- **Fehler:** Kein Netz oder kein Server ist keiner. Alles andere steht in „About Beize“ und wird mit
+  der nächsten Prüfung wieder versucht; der Punkt in der Leiste zeigt es erst nach drei Tagen ohne
+  Erfolg.
+- **Zurück zur vorigen Version:** `run0 beize-update rollback` macht sie in systemd-boot zur Vorgabe.
+  Das gilt, bis eine neuere Version als die verlassene erscheint.
+
+| Aktion (`io.beize.Update`) | Wer | Nachfrage? |
+|---|---|---|
+| `Install` aus beliebiger Quelle | root (`run0`) | Passwort, von `run0` |
+| `Rollback` | root (`run0`) | Passwort, von `run0` |
+| `Check`: feste Quelle prüfen und installieren | root; wer am Rechner sitzt (polkit `io.beize.update.check`) | nein: nur signierte, neuere Versionen |
+| `Restart`: `BootNext` auf den laufenden Boot-Eintrag | root; wer am Rechner sitzt, auch am Grußbildschirm (`io.beize.update.restart`) | nein: gilt für einen Start |
+| `Dismiss`: Hinweis „startete nicht“ gelesen | wie `Check` | nein |
+| Zustand lesen | alle | nein |
+
+Über SSH ist nur root erlaubt. Neu starten tut nicht der Updater, sondern logind nach seinen Regeln.
+- **BootNext nur auf Wunsch:** Wartet eine Version, heißt der Menüeintrag „Update and Restart…“. Nur
+  er setzt EFI `BootNext`, damit der Rechner ohne F8 zu Beize zurückkommt. Normales Neustarten und
+  Ausschalten setzen es nicht; die neue Version startet dann beim nächsten Start von Beize.
+- **Was wo steht:**
+
+| Ort | Was |
+|---|---|
+| Menüleiste | ein ruhiger Punkt am Beize-Zeichen: eine Version wartet, eine startete nicht, oder drei Tage Fehler. Nicht beim Laden |
+| Beize-Menü | „Update and Restart…“ statt „Restart…“, solange eine Version wartet |
+| About Beize | Version, letzte Prüfung, Fortschritt, „Check Now“, der Grund eines Fehlers |
+| Gruß- und Sperrbildschirm | derselbe Wortlaut beim Neustart, kein Punkt |
+| Kontrollzentrum, Dock, Fenster | nichts |
+
+  Mitteilungen lesen später denselben Zustand und melden nur zwei Fälle: ein Update wartet seit
+  Tagen, oder eines startete nicht.
 - **Ein Update wird beim nächsten Neustart aktiv**, nie durch einen erzwungenen Neustart
   (Vorbild ChromeOS: „Neu starten, um zu aktualisieren“).
 - **Wann ein Start gelungen ist:** `beize-boot-health.service` vor `boot-complete.target`
@@ -156,23 +210,13 @@ Liste, falsche Signatur, ältere Version und veränderte Datei werden abgelehnt,
 geschrieben; ohne Neustart-Regel, ohne die Bedingungen „auf Probe“ und „andere Version“ und
 ohne das verity-Drop-in wird der Test rot.
 
-## Noch zu bauen: Updates übers Internet (Besitzer 15.12.2026)
+## Offen
 
-- **Quelle GitHub Releases** des Repos, kein eigener Server. Signieren und Veröffentlichen bleibt beim
-  Besitzer (`bz release`). Abzuwägen: reproduzierbarer Bau aus der CI (#5), Herkunftsnachweis (GitHub
-  Attestations/SLSA), SBOM (gibt es), Ablaufdatum in der signierten Liste gegen eingefrorene Updates
-  (TUF), Deltas statt ~245 MB je Version (`/usr` 214 MB, UKI 29 MB), Fortsetzen abgebrochener
-  Downloads, im Hintergrund mit niedriger Priorität.
-- **Ablauf bleibt A/B:** im Betrieb schreiben, aktiv beim nächsten Start von Beize, egal wann, nie
-  erzwungen; ein Neustart reicht.
-- **BootNext nur auf Wunsch:** Wartet ein Update, heißt der Menüeintrag „Aktualisieren und neu starten“.
-  Nur er setzt EFI `BootNext` auf Beize, damit der Rechner ohne F8 zurückkommt; nur `beize-updated`
-  darf es setzen (Rechte-Tabelle). Normales Neustarten und Herunterfahren setzen es nicht.
-- Tägliche Prüfung; „Zurück zur vorigen Version“ durch den Nutzer (#15); Bedienung erst im Terminal
-  (`beize-update`), die Frage als Mitteilung.
-- **Stromausfall überall:** `/usr`-Slot und UKI sind belegt (Smoke `interrupted-update`). Ungeprüft ist
-  die ESP (FAT, ohne Journal) beim Ersetzen von systemd-boot (`bootctl update`) und `loader.conf`:
-  eigenes Szenario.
-- Messen: Dauer eines Updates (Holen, Prüfen, Schreiben) und „Update-Neustart bis wieder angemeldet“.
+- **Stromausfall auf der ESP** (FAT, ohne Journal) beim Ersetzen von systemd-boot (`bootctl update`)
+  und `loader.conf`: eigenes Szenario. `/usr`-Slot und UKI sind belegt (Smoke `interrupted-update`).
+- Abzuwägen: reproduzierbarer Bau aus der CI (#5), Herkunftsnachweis (GitHub Attestations/SLSA),
+  Ablaufdatum in der signierten Liste gegen eingefrorene Updates (TUF), Downgrade-Schutz im TPM (#15).
+- Der echte Weg über GitHub ist erst mit dem ersten Release des Besitzers prüfbar; bis dahin gegen
+  bz' Testserver.
 - **Selbst heilen** (Besitzer 12.12., keine stillen Fehler): `beize-boot-health` prüft, dass jeder
   Benutzer aus `sysusers.d` existiert, legt fehlende an und sagt es im Journal.
