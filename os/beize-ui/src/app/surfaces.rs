@@ -432,6 +432,14 @@ impl App {
         }
     }
 
+    /// No pointer over `id`'s content, or one again: gone while someone types
+    /// (AppKit's `setHiddenUntilMouseMoves`).
+    pub fn hide_cursor(&mut self, id: WindowId, hidden: bool) {
+        if let Some(window) = self.windows.iter_mut().find(|w| w.id == id) {
+            window.cursor_hidden = hidden;
+        }
+    }
+
     pub fn set_title(&mut self, id: WindowId, title: &str) {
         if let Some(window) = self.window(id) {
             window.set_title(title);

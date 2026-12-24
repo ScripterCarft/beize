@@ -326,7 +326,7 @@ pub(crate) struct State {
     /// The pointer's last enter, which naming its image answers, and the
     /// image named since.
     entered: u32,
-    cursor_shown: Option<CursorShape>,
+    cursor_shown: Option<Option<CursorShape>>,
     /// xdg-activation; none where the compositor lacks it.
     activation: Option<XdgActivationV1>,
     /// Drawing at the screen's scale (ADR 0034 §5): both, or none.
@@ -691,11 +691,15 @@ impl App {
         let shape = state
             .pointer_on
             .and_then(|id| self.windows.iter().find(|w| w.id == id))
-            .map(Window::cursor);
-        if let (Some(shape), Some(device)) = (shape, &state.cursor)
+            .map(|w| (!w.cursor_hidden).then(|| w.cursor()));
+        if let (Some(shape), Some(device), Some(pointer)) =
+            (shape, &state.cursor, &state.wl_pointer)
             && state.cursor_shown != Some(shape)
         {
-            device.set_shape(state.entered, shape);
+            match shape {
+                Some(shape) => device.set_shape(state.entered, shape),
+                None => pointer.set_cursor(state.entered, None, 0, 0),
+            }
             state.cursor_shown = Some(shape);
         }
         windows.retain(|(_, events)| events.any());

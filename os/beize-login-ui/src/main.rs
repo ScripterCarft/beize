@@ -330,6 +330,9 @@ impl Greeter {
         if self.done || self.waiting || key.state == KeyState::Released {
             return;
         }
+        // Who types looks at the field. Gone, the pointer cannot stand still
+        // as the devices go to the desktop, nor jump (the owner, 24.12.).
+        app.hide_cursor(window, true);
         match key.sym {
             Keysym::Return | Keysym::KP_Enter if key.state == KeyState::Pressed => {
                 self.sign_in();
@@ -387,7 +390,12 @@ impl Greeter {
     fn pointer(&mut self, app: &mut App, window: WindowId, pointer: &Pointer) {
         match *pointer {
             Pointer::Enter(x, y) | Pointer::Motion(x, y) => {
-                self.pointer = Some((x as f32, y as f32))
+                self.pointer = Some((x as f32, y as f32));
+                // Not once the password is on its way: the desktop shows the
+                // pointer as it moves there.
+                if !self.waiting && matches!(pointer, Pointer::Motion(..)) {
+                    app.hide_cursor(window, false);
+                }
             }
             Pointer::Leave => self.pointer = None,
             Pointer::Button {

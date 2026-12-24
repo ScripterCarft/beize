@@ -118,6 +118,8 @@ pub(crate) struct Window {
     in_content: bool,
     /// The pointer's image over the content (`App::set_cursor`).
     pub(crate) content_cursor: Shape,
+    /// None shows (`App::hide_cursor`).
+    pub(crate) cursor_hidden: bool,
     held_in_content: usize,
     vk_surface: vk::SurfaceKHR,
     swapchain: Option<Swapchain>,
@@ -156,6 +158,7 @@ impl Window {
             pointer_at: None,
             in_content: false,
             content_cursor: Shape::Default,
+            cursor_hidden: false,
             held_in_content: 0,
             vk_surface,
             swapchain: None,

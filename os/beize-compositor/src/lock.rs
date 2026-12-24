@@ -284,7 +284,9 @@ impl State {
                 .and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()))
         });
         self.set_keyboard(back);
-        self.pointer_rests = false;
+        // Typed a password: it shows as it moves, as after signing in
+        // (`State::pointer_stays`).
+        self.pointer_rests = true;
         self.idle_locked(false);
         let about = crate::animation::centre(self.screen_area(), self.scale());
         self.animations.arrive(about);

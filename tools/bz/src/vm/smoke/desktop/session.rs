@@ -2,6 +2,7 @@
 //! restarting, the layout, idling, the screen off, signing out; screenshots.
 
 use super::*;
+use crate::vm::console;
 
 /// The VM's screen, as the kernel and the compositor name its connector.
 pub(super) const VM_SCREEN: &str = "Virtual-1";
@@ -177,7 +178,9 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
          its dock floats along the bottom with round corners"
     );
     pointer_starts_in_the_middle(machine, qmp)?;
-    say!("  ok: the pointer started in the middle of the screen, as GNOME's and KDE's do");
+    say!(
+        "  ok: the pointer, hidden after signing in, showed in the middle of the screen as it moved"
+    );
     // In one piece: the desktop showed once the shell said its panels were
     // drawn, not without them after the wait (a warning, which fails).
     let shown = wait_for_compositor_line(
@@ -202,36 +205,84 @@ pub(super) fn sign_in(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()
 }
 
 /// The desktop's compositor started the pointer in the middle of the screen
-/// (it moved last while there was none): it shows there, and is gone from
-/// there once parked in the corner, where the tests keep it from now on.
+/// (it moved last while there was none), hidden until it moves: it shows there
+/// then, and is gone from there once parked in the corner, where the tests keep
+/// it from now on.
 fn pointer_starts_in_the_middle(machine: &Machine, qmp: &Path) -> Result<()> {
-    let screen = screen_size(machine)?;
-    let read = |name: &str| -> Result<Image> {
-        let file = machine.screens.join(format!("{name}.ppm"));
-        screendump(qmp, &file)?;
-        Image::read_ppm(&fs::read(&file)?)
-    };
-    let with = read("pointer-start")?;
-    park(qmp, screen)?;
-    let (x, y) = (screen.0 / 2, screen.1 / 2);
+    let size = screen_size(machine)?;
+    let middle = (size.0 / 2, size.1 / 2);
+    // Once what is behind it stands still.
+    let mut hidden = screen(machine, "pointer-start")?;
     let deadline = Instant::now() + DEADLINE;
     loop {
-        let without = read("pointer-parked")?;
-        let went = (y - POINTER_SIZE..y + POINTER_SIZE).any(|y| {
-            (x - POINTER_SIZE..x + POINTER_SIZE).any(|x| with.pixel(x, y) != without.pixel(x, y))
-        });
-        if went {
-            return Ok(());
+        pause::look_again(Duration::from_millis(300));
+        let now = screen(machine, "pointer-start")?;
+        let still = same_around(&hidden, &now, middle);
+        hidden = now;
+        if still {
+            break;
         }
         ensure!(
             Instant::now() < deadline,
-            "no pointer in the middle of the screen when the desktop showed: the compositor \
-             did not start it there (the screens are in the logs as pointer-start and \
-             pointer-parked)"
+            "the middle of the screen never stood still"
         );
-        // The frame without the pointer has not come yet.
-        pause::look_again(Duration::from_millis(300));
     }
+    console::mouse(qmp, 2, 0, false)?;
+    wait_until_screen(machine, "pointer-moved", |now| {
+        ensure!(
+            !same_around(&hidden, now, middle),
+            "no pointer in the middle of the screen as it first moved: the compositor did not \
+             start it there (the screens are in the logs as pointer-start and pointer-moved)"
+        );
+        Ok(())
+    })?;
+    park(qmp, size)?;
+    wait_until_screen(machine, "pointer-parked", |now| {
+        ensure!(
+            same_around(&hidden, now, middle),
+            "the pointer showed before it moved, or did not leave the middle (the screens are \
+             in the logs as pointer-start and pointer-parked)"
+        );
+        Ok(())
+    })
+}
+
+/// Whether two screens look the same around `at`, as far as a pointer there
+/// reaches.
+fn same_around(a: &Image, b: &Image, at: (usize, usize)) -> bool {
+    let near = |at: usize| at - POINTER_SIZE..at + POINTER_SIZE;
+    near(at.1).all(|y| near(at.0).all(|x| a.pixel(x, y) == b.pixel(x, y)))
+}
+
+/// At the greeter: the pointer goes with a key and comes back as it moves. The
+/// key is taken back.
+fn typing_hides_the_pointer(machine: &Machine, qmp: &Path) -> Result<()> {
+    let size = screen_size(machine)?;
+    let at = (size.0 / 8, size.1 / 2);
+    let (x, y) = (at.0 as i32, at.1 as i32);
+    let without = screen(machine, "greeter-pointer-away")?;
+    let shows = |name: &str| {
+        wait_until_screen(machine, name, |now| {
+            ensure!(
+                !same_around(&without, now, at),
+                "the greeter's pointer does not show where it moved to"
+            );
+            Ok(())
+        })
+    };
+    drag(qmp, size, (x + 60, y), (x, y), false)?;
+    shows("greeter-pointer-there")?;
+    keys(qmp, &["a"])?;
+    wait_until_screen(machine, "greeter-pointer-typed", |now| {
+        ensure!(
+            same_around(&without, now, at),
+            "the greeter's pointer still shows once someone types"
+        );
+        Ok(())
+    })?;
+    drag(qmp, size, (x + 60, y), (x, y), false)?;
+    shows("greeter-pointer-back")?;
+    keys(qmp, &["backspace"])
 }
 
 /// A screenshot equals the screen; Ctrl+Alt+T opens terminals, the typed
@@ -835,6 +886,8 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         .to_owned();
     // At the greeter again, as at the first sign-in.
     wait_for_login_status(shell, "the greeter shows")?;
+    typing_hides_the_pointer(machine, qmp)?;
+    say!("  ok: at the greeter a key hid the pointer, and moving brought it back");
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     let said =
         |line: &str, count: usize, within: Duration| said_since(shell, &since, line, count, within);

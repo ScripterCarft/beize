@@ -250,6 +250,7 @@ impl State {
     /// front: a desktop prepared behind began in the corner).
     fn pointer_starts(&mut self) {
         self.pointer = crate::input::start(self.screen_area());
+        self.pointer_rests = !crate::login::greeter();
         info!(
             "the pointer starts at {}, {}",
             self.pointer.x, self.pointer.y
@@ -260,7 +261,12 @@ impl State {
     /// shows it (the owner, 24.12.). Both sessions draw the same arrow at the
     /// same scale, so its hotspot is known. Where none stands, a screen that
     /// was off say, it stays where it is.
+    ///
+    /// A desktop shows it as it moves, as the greeter hid it when its person
+    /// typed: moved while the input devices change hands, it would stand
+    /// still, then jump. Signed out with a click, it stays in sight.
     fn pointer_stays(&mut self) {
+        self.pointer_rests = !crate::login::greeter();
         let Some(corner) = self.gpu.as_ref().and_then(Gpu::cursor_stands) else {
             return;
         };

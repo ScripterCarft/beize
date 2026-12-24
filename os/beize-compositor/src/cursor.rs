@@ -96,6 +96,11 @@ pub struct Cursor {
     since: Duration,
     /// The client's image, from its cursor surface's last commit.
     surface: Option<Image>,
+    /// The greeter's while its pointer is hidden: the arrow without a pixel,
+    /// so that the plane still says where it is to the desktop that takes
+    /// the screen over (`Output::cursor_stands`).
+    keeps_place: bool,
+    blank: Option<Image>,
     next_id: u64,
     /// The image drawn into the frame (`drawn`), by its id.
     drawn: Option<(u64, MemoryRenderBuffer)>,
@@ -104,13 +109,15 @@ pub struct Cursor {
 }
 
 impl Cursor {
-    pub fn new() -> Cursor {
+    pub fn new(keeps_place: bool) -> Cursor {
         let mut cursor = Cursor {
             status: CursorImageStatus::Hidden,
             theme: CursorTheme::load(THEME),
             named: HashMap::new(),
             since: Duration::ZERO,
             surface: None,
+            keeps_place,
+            blank: None,
             next_id: 1,
             drawn: None,
             scale: 1.0,
@@ -119,11 +126,11 @@ impl Cursor {
         cursor
     }
 
-    /// The image to show `now`, or none (hidden, or a client's surface
-    /// without a usable buffer yet).
+    /// The image to show `now`, or none (hidden, unless it keeps its place, or
+    /// a client's surface without a usable buffer yet).
     pub fn image(&self, now: Duration) -> Option<&Image> {
         match &self.status {
-            CursorImageStatus::Hidden => None,
+            CursorImageStatus::Hidden => self.blank.as_ref(),
             CursorImageStatus::Named(icon) => self
                 .frames(*icon)
                 .at(now.saturating_sub(self.since))
@@ -175,9 +182,33 @@ impl Cursor {
         self.status = status;
         self.since = now;
         self.surface = None;
+        self.leave_place();
         if let Some(surface) = surface {
             self.committed(&surface);
         }
+    }
+
+    /// The hidden pointer's image, if it is to have one.
+    fn leave_place(&mut self) {
+        self.blank = None;
+        if !self.keeps_place || self.status != CursorImageStatus::Hidden {
+            return;
+        }
+        if !self.named.contains_key(&CursorIcon::Default) {
+            let frames = self.load(CursorIcon::Default);
+            self.named.insert(CursorIcon::Default, frames);
+        }
+        let id = self.next_id;
+        let blank = self
+            .frames(CursorIcon::Default)
+            .at(Duration::ZERO)
+            .map(|(arrow, _)| Image {
+                id,
+                pixels: vec![0; arrow.pixels.len()],
+                ..*arrow
+            });
+        self.blank = blank;
+        self.next_id += 1;
     }
 
     /// For a screen of `scale`: the named images are read again at their
@@ -203,6 +234,7 @@ impl Cursor {
                 }
             }
         }
+        self.leave_place();
     }
 
     /// The theme's frames for `icon` at `SIZE` times the scale, by its name
@@ -451,6 +483,31 @@ fn shown(image: Image, points: i32, scale: f64) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The desktop that follows reads the place from the plane, with the
+    /// arrow's hotspot (`State::pointer_stays`).
+    #[test]
+    fn hidden_at_the_greeter_the_pointer_keeps_its_place() {
+        let mut cursor = Cursor::new(true);
+        let arrow = Image {
+            id: 7,
+            width: 2,
+            height: 2,
+            hotspot: (1, 0),
+            pixels: vec![255; 16],
+        };
+        let frames = Frames(vec![(arrow, Duration::ZERO)]);
+        cursor.named.insert(CursorIcon::Default, frames);
+        cursor.set(CursorImageStatus::Hidden, Duration::ZERO);
+        let image = cursor.image(Duration::ZERO).expect("an image");
+        assert_eq!((image.width, image.height, image.hotspot), (2, 2, (1, 0)));
+        assert_eq!(image.pixels, vec![0; 16]);
+        assert_ne!(image.id, 7);
+
+        let mut desktop = Cursor::new(false);
+        desktop.set(CursorImageStatus::Hidden, Duration::ZERO);
+        assert!(desktop.image(Duration::ZERO).is_none());
+    }
 
     #[test]
     fn made_smaller_each_pixel_is_the_mean_it_covers() {

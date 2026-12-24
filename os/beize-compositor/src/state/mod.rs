@@ -213,7 +213,7 @@ pub struct State {
     /// The window that had the keyboard as the computer went to sleep or the
     /// screen off (`State::keyboard_rests`).
     pub keyboard_rested: Option<WlSurface>,
-    /// Locked, the pointer shows once it moves.
+    /// Locked, and after a password, the pointer shows once it moves.
     pub pointer_rests: bool,
     /// Back in front after another session (a VT switch): beize-login
     /// hears so once the next frame shows (ADR 0036 §1.4).
@@ -498,7 +498,7 @@ impl State {
             pointer_under: None,
             revealed: None,
             fullscreen_front: false,
-            cursor: Cursor::new(),
+            cursor: Cursor::new(crate::login::greeter()),
             clock,
             redraw: false,
             changed_at: None,
