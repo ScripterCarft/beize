@@ -7,6 +7,8 @@
 # compiled-in fallback DNS or NTP servers – Beize contacts no third party the
 # network did not name. LLMNR is off (spoofable, superseded by mDNS).
 # No timesyncd: time comes from ntpd-rs with NTS (ADR 0012).
+# A service or app that does not end holds up shutting down for 45 s, not 90,
+# as in Fedora (wiki: Changes/Shorter_Shutdown_Timer).
 name = "systemd"
 version = "262.2"
 stage = "target"
@@ -57,6 +59,7 @@ meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
   -Ddefault-llmnr=no \
   -Dinstall-sysconfdir=false -Dfallback-hostname=beize \
   -Dfirstboot=false \
+  -Ddefault-timeout-sec=45 -Ddefault-user-timeout-sec=45 \
   -Dbootloader=enabled \
   -Dsysupdate=enabled -Dsysupdated=disabled -Dimportd=enabled \
   -Dlibcurl=enabled -Dxz=enabled -Dzlib=enabled -Dzstd=enabled -Ddefault-compression=zstd \
