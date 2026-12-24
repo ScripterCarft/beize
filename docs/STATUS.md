@@ -41,8 +41,7 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
   2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
   Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
 
-**Als Nächstes: der Plan „Start und Anmeldung fertig machen“** (unten, 1.0), in einem neuen Chat, bevor etwas gebaut wird. Der USB-Fehler beim
-Herunterfahren (unten, Funkempfänger) gehört dazu.
+**Als Nächstes: „Start und Anmeldung fertig machen“** (unten, 1.0; der Plan steht in `docs/berichte/start-anmeldung.md`).
 - **0.5.155, Schlaf** (Logs `~/hw-logs/results-20261224-111142-loop`): 20 von 20 echten Schlafversuchen gut, keiner abgelehnt. Der Empfänger
   starb beim 7. und blieb tot; das Aufwachen dauerte dann 12 statt 91 s, danach war alles andere da. Grafik ohne Fehler, Startpartition sauber.
 - Teil 2 (`hw-test.sh` noch einmal starten) fehlt: Maus, Zoom, Ton mit dem Schalter.
@@ -59,7 +58,7 @@ Herunterfahren (unten, Funkempfänger) gehört dazu.
   - **Weg:** `QUIRK_FLAG_SKIP_IFACE_SETUP` für `0b05:1a52`. Gemessen (0.5.153, je 6 Starts): Ton nach 4,3 statt 8,3 s bereit. Ob Wiedergabe,
     Aufnahme und Ratenwechsel damit gehen, prüft Teil 2 (`hw-sound.sh`); dann Zeile in `quirks.c`, upstream.
   - **Dahinter:** udev lässt die USB-Geräte aufeinander warten, belegt am Log („SEQNUM=2429 blocked by SEQNUM=2428“, `1-3` hinter dem davor), obwohl
-    sie Geschwister sind. Fenster offen seit `d188b29`.
+    sie Geschwister sind. Fenster offen seit `d188b29`. **Berichtigt 24.12.:** nicht Geschwister, sondern Tonchip → `usb1` → alles darunter (Plan, 2).
   - Nichts misst „Greeter sichtbar → Maus und Tastatur nutzbar“; gehört in Hardware-Test und Smoke.
 - **Greeter und kaputte GPU:** `beize-devicesd` (`scan.rs`) hält eine GPU ohne Bild für „startet“, solange udev irgendetwas tut; der Greeter
   wartet ohne Zeitgrenze. Je GPU entscheiden.
@@ -73,8 +72,6 @@ Herunterfahren (unten, Funkempfänger) gehört dazu.
     (Besitzer 24.12.: „kernel panic einer“; zwischen den beiden Starts 122 statt 30 s). In der VM: 83,0 s, mit der Korrektur 2,6 s (ein
     Reboot-Notifier setzt `hub_system_sleeps`). Fertig, noch ohne Review und nicht in `main`:
     `~/scratch/review-3/0012-usb-hub-Don-t-keep-the-system-from-shutting-down.patch`; nachstellen mit `~/scratch/usbt-run/downvm.sh`.
-  - **Offen:** Die Panik ließ nichts in pstore zurück (nächster Start: „Platform Persistent Storage Archival skipped“), obwohl ADR 0020 das
-    zusagt und der Smoke es prüft.
   - Offen: dem Nutzer sagen, dass ein Gerät nicht antwortet und abgezogen werden muss.
   - Besitzer 24.12.: Nach einem Neustart aus Windows reagierte die Firmware nicht. Ungeklärt; vielleicht derselbe tote Empfänger (die Firmware
     brauchte mit ihm 30,7 statt 16 bis 20 s).
@@ -116,36 +113,9 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
 
 1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
-   0. **Zuerst, in einem neuen Chat: ein Plan „Start und Anmeldung fertig machen“** (Besitzer 24.12.). Erst neu draufschauen, alles zusammentragen,
-      was man haben will, jedes Szenario durchgehen und die beste Lösung wählen; dann bauen. Maßstab: bewährte Praxis, so schnell wie es
-      geht, angenehm für den Nutzer, nicht schön um jeden Preis. Was gut ist, bleibt. Der Weg: Einschalten, Ladebildschirm, Anmeldung,
-      Desktop, Abmelden, Sperre, Schlaf, Neustart, Ausschalten. Er testet das Ergebnis, danach kommen die Updates (2).
-      **Umfang (Besitzer 24.12.):** alles, was nicht der Desktop selbst ist, und die Übergänge zu ihm. Auch das Vorhandene prüfen: Ist es gut
-      gemacht, Struktur und Code? Agenten sind dafür erlaubt. Er gibt den Plan einmal frei, danach wird durchgebaut und geprüft; am Ende
-      bleibt für ihn nur der Test auf dem PC.
-      **Was er will:** Der Ladebildschirm springt nie, solange er zu sehen ist. Tastatur und Maus gehen, sobald man etwas eingeben kann. Der Nutzer
-      merkt von den Übergaben nichts. Und für alle Rechner, nicht nur diesen.
-      **Gemessen, 0.5.155, Sekunden ab dem Kernel** (drei Starts, auf 0,1 s gleich):
-      | Zeit | Was geschieht | Was er sieht |
-      | --- | --- | --- |
-      | 1,2 | `beize-splash` in der initrd | das Licht läuft |
-      | 4,1 | nouveau nimmt die Karte (`aperture_remove…`) | das Licht friert ein |
-      | 4,6 | Maus da | |
-      | 5,7 | nouveau fertig: 1,6 s, das meiste davon GSP | |
-      | 6,3 | Greeter hat die GPU, stellt auf 240 Hz um | etwa 0,7 s schwarz |
-      | 6,4 bis 6,6 | erstes Bild; Tastatur-Empfänger erst jetzt da | |
-      | 6,4 bis 7,3 | das Ende der Animation (`light.rs`) | nichts davon; vermutlich schaltet der Monitor noch um |
-
-      **Beim Anmelden** (0.5.155, zwei Mal): Klick, 0,6 s blendet der Greeter aus, dann 0,1 s nichts, bis der Desktop bereit ist (0,7 s). Beim
-      Wechsel steht das Bild samt Mauszeiger 170 ms: Der neue Compositor ist aktiv, öffnet erst alle Eingabegeräte (120 ms) und zeichnet dann.
-      Danach 1,6 s Einblenden. Der Besitzer: „hängt immer, weil er Programme wechselt mittendrin, also ruckelt die Maus“.
-      **Ansätze zum Prüfen, nicht entschieden:**
-      - GPU-Treiber schon in der initrd (mit 5): einmal früh umschalten, das Licht läuft auf der GPU mit der endgültigen Bildrate, der Greeter
-        übernimmt den Modus (wie Greeter → Desktop, `say_mode`). Offen: was bis dahin zu sehen ist, die Striche des Boot-Stubs oder nichts.
-      - Eingabegeräte öffnen, ohne das Zeichnen aufzuhalten; oder ein Compositor für Greeter und Sitzung, der nicht wechselt. Vorbilder lesen.
-      - Tonchip und udev, die Tastatur und Maus aufhalten (oben, „Tastatur, Maus und Bluetooth kommen spät“).
-      - Wo ein Treiber das Bild der Firmware übernehmen kann, gar nicht umschalten. nouveau kann es nicht: `nv50_display_read_hw_state` liest nur,
-        welcher Ausgang läuft, nicht den Modus. i915/xe, amdgpu und NVIDIAs eigenen prüfen, nicht annehmen; nova zeigt noch kein Bild.
+   0. **In Arbeit: „Start und Anmeldung fertig machen“**, freigegeben am 24.12. Plan, Funde und was davon erledigt ist:
+      `docs/berichte/start-anmeldung.md`. Maßstab des Besitzers: bewährte Praxis, so schnell wie es geht, angenehm für den Nutzer;
+      er merkt von den Übergaben nichts, auf jedem Rechner. Am Ende testet er nur noch auf dem PC, danach kommen die Updates (2).
    1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
       (ADR 0036 §1.5). Gebaut wird er mit den Apps (4); bis dahin erreicht das Passwort kein PAM-Sitzungsmodul.
    2. Design-Agent für Greeter und Sperre, der Besitzer gibt frei. **Wünsche (17. und 19.12.):** Es
