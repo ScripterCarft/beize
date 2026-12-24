@@ -31,7 +31,8 @@ const UNCONFIRMED_TYPE: &str = "beize-recovery-unconfirmed";
 
 /// `beize-tpm recovery-unconfirmed set|clear|check DEVICE`, on the volume
 /// itself: it goes with the disk, and is gone when a new installation writes
-/// a new header. `check` succeeds if the mark is there.
+/// a new header. `check` says `yes` or `no`: that the mark is not there is
+/// the ordinary start, no failure to be told on the screen.
 pub fn recovery_unconfirmed(command: Option<&str>, device: Option<&str>) -> Result<(), String> {
     let device = device.ok_or("no device")?;
     let path = CString::new(device).map_err(|_| format!("{device} is not a valid path"))?;
@@ -80,11 +81,8 @@ pub fn recovery_unconfirmed(command: Option<&str>, device: Option<&str>) -> Resu
                         && std::ffi::CStr::from_ptr(json)
                             .to_string_lossy()
                             .contains(UNCONFIRMED_TYPE);
-                    if marked {
-                        Ok(())
-                    } else {
-                        Err(format!("{device} has no unconfirmed recovery key"))
-                    }
+                    println!("{}", if marked { "yes" } else { "no" });
+                    Ok(())
                 }
                 _ => Err("usage: beize-tpm recovery-unconfirmed set|clear|check DEVICE".into()),
             }

@@ -24,7 +24,10 @@ has_key=false
 while read -r _ type; do
     [[ $type == recovery ]] && has_key=true
 done < <(systemd-cryptenroll "$device")
-if $has_key && ! /usr/lib/beize/beize-tpm recovery-unconfirmed check "$device"; then
+# Nothing to do, on every start but the first, has to be silent: any text here
+# takes the start picture off the screen (ADR 0036 §1.1).
+unconfirmed=$(/usr/lib/beize/beize-tpm recovery-unconfirmed check "$device")
+if $has_key && [[ $unconfirmed == no ]]; then
     exit 0
 fi
 

@@ -147,6 +147,18 @@ fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
         "the light should run from the initrd until the GPU's driver came, and no text should \
          take the screen: {lines:?}"
     );
+    // On a real computer the console is the screen, here it is the serial port:
+    // what a unit says there would take the picture away unseen by the above
+    // (the recovery key's did, on every start of the owner's PC).
+    let (status, said) = shell.attempt(
+        "run0 sh -c 'journalctl -b -q -o cat _TRANSPORT=stdout \
+         _SYSTEMD_UNIT=beize-boot-check.service _SYSTEMD_UNIT=beize-recovery-key.service \
+         _SYSTEMD_UNIT=beize-tpm.service _SYSTEMD_UNIT=beize-setup.service | sed \"s/^/BEIZE-TEXT /\"; true'",
+    )?;
+    ensure!(
+        status == 0 && !said.iter().any(|l| l.starts_with("BEIZE-TEXT")),
+        "an ordinary start should write nothing on the screen: {said:?}"
+    );
     let end = lines.iter().find(|l| l.contains("light went"));
     ensure!(
         end.is_some(),
