@@ -136,7 +136,12 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       (`os/beize-compositor/src/lock/logic.rs`; Bildschirm-aus war schon so); als Nächstes die Fenster.
 2. **Updates übers Internet** (C4, #15; ADR 0020): **gebaut am 24.12., auf dem PC noch nicht gesehen.** Beize prüft täglich, lädt nur
    das Fehlende und installiert im Hintergrund; neu gestartet wird nur auf Wunsch. Offen:
-   - **Messbau 0.5.158, noch einmal vom Stick** (der Updater in 0.5.157 kann es nicht anders); dabei die zwei Punkte zur Anmeldung oben ansehen.
+   - **Zwei Messbauten, 0.5.158 und 0.5.159** (24.12., gebaut und im Smoke grün, gleicher Code): 0.5.158 kommt noch einmal vom Stick, weil
+     der Updater in 0.5.157 es nicht anders kann; 0.5.159 installiert dann das Testskript mit dem neuen, damit Punkt, Menü und
+     „Update and Restart…“ echt zu sehen sind. Dabei die zwei Punkte zur Anmeldung oben ansehen. Der Besitzer signiert beide:
+     `cd ~/beize-mess && git checkout -q measure/desktop-0.5.158 && ./bz release && git checkout -q measure/desktop-0.5.159 && ./bz release`,
+     danach auf jedem Zweig `ci/measure.sh stick`.
+   - „Check Now“ fragt dort zum ersten Mal wirklich GitHub; ohne Release ist die Antwort „up to date“.
    - **Der Weg über GitHub** ist erst mit dem ersten Release des Besitzers prüfbar (Schritte: `docs/hardware.md`).
    - Messbauten kommen danach ohne Stick als Vorabversion (`--prerelease`, ein Befehl). Testskript und Logs brauchen ihn weiter.
    - Stromausfall auf der ESP beim Ersetzen des Bootloaders: eigenes Szenario (ADR 0020, „Offen“).
