@@ -81,15 +81,23 @@ pub enum Lock {
     /// `loginctl lock-session`.
     Asked,
     /// The computer sleeps once this is dropped, or after logind's
-    /// `InhibitDelayMaxSec=`.
-    BeforeSleep(OwnedFd),
+    /// `InhibitDelayMaxSec=`. None: logind gave no delay, and does not wait.
+    BeforeSleep(Option<OwnedFd>),
+    /// It woke, or did not sleep after all.
+    Awake,
 }
 
 /// Tells `lock` when logind wants `session` locked, until it says no
 /// more or the bus is gone: for a thread of its own. Between two sleeps it
-/// holds logind's delay, as GNOME's shell does (`Inhibit`). logind's
-/// `Unlock` is not heard: any program of the user may send it.
-pub fn follow_locks(session: &str, mut lock: impl FnMut(Lock) -> bool) -> Result<(), String> {
+/// holds logind's delay if it `delays`, as GNOME's shell does (`Inhibit`):
+/// not the greeter, which has nothing to lock, and logind asks polkit for
+/// it, which each start would then wait for. logind's `Unlock` is not heard:
+/// any program of the user may send it.
+pub fn follow_locks(
+    session: &str,
+    delays: bool,
+    mut lock: impl FnMut(Lock) -> bool,
+) -> Result<(), String> {
     let mut bus = Bus::system()?;
     let manager = (LOGIN, LOGIN_PATH, LOGIN_MANAGER);
     let path = bus.call(
@@ -109,6 +117,9 @@ pub fn follow_locks(session: &str, mut lock: impl FnMut(Lock) -> bool) -> Result
         Some("PrepareForSleep"),
     )?;
     let delay = |bus: &Bus| {
+        if !delays {
+            return None;
+        }
         let args = ["sleep", "Beize", "Locks the screen", "delay"].map(Value::str);
         bus.call_for_fd(manager, "Inhibit", &args)
             .inspect_err(|e| tracing::warn!("sleep will not wait for the lock: {e}"))
@@ -123,14 +134,11 @@ pub fn follow_locks(session: &str, mut lock: impl FnMut(Lock) -> bool) -> Result
             let on = match signal.member.as_str() {
                 "Lock" => lock(Lock::Asked),
                 "PrepareForSleep" if signal.args.first().and_then(Value::as_bool) == Some(true) => {
-                    // Without the delay it locks all the same, only sleep does
-                    // not wait.
-                    lock(held.take().map_or(Lock::Asked, Lock::BeforeSleep))
+                    lock(Lock::BeforeSleep(held.take()))
                 }
-                // Awake again.
                 "PrepareForSleep" => {
                     held = delay(&bus);
-                    true
+                    lock(Lock::Awake)
                 }
                 _ => true,
             };
@@ -140,7 +148,7 @@ pub fn follow_locks(session: &str, mut lock: impl FnMut(Lock) -> bool) -> Result
         }
         // A sleep that failed to start gives no word that it is over: the
         // delay is asked for again.
-        bus.wait_at_most(held.is_none().then_some(DELAY_AGAIN))?;
+        bus.wait_at_most((delays && held.is_none()).then_some(DELAY_AGAIN))?;
         if held.is_none() {
             held = delay(&bus);
         }

@@ -63,6 +63,9 @@ impl Animations {
             cover.started = false;
             cover.moving = true;
         }
+        if self.cover_hurries && here {
+            self.finish_cover();
+        }
     }
 
     /// The desktop's panels land about `about`, the screen's centre, from
@@ -200,6 +203,14 @@ impl Animations {
             cover.say();
         }
         self.arrival = None;
+    }
+
+    /// The cover, or one that comes, is there without arriving: `before` sleep.
+    pub fn cover_at_once(&mut self, before: bool) {
+        self.cover_hurries = before;
+        if before {
+            self.finish_cover();
+        }
     }
 
     pub fn cover_moves(&self) -> bool {

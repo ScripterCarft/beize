@@ -34,6 +34,7 @@ impl State {
     /// input starts anew, a fade is taken back, a screen gone off comes on
     /// – drawn in full, which sets its mode.
     pub fn input_came(&mut self) {
+        self.keyboard_returns();
         let now = self.now();
         match self.idle.input(now) {
             Woken::Nothing => {}
@@ -48,6 +49,22 @@ impl State {
                 }
                 self.changed();
             }
+        }
+        self.set_idle_timer();
+    }
+
+    /// Whether the last frame showed `surface`.
+    pub fn was_drawn(&self, surface: &WlSurface) -> bool {
+        self.drawn.element_was_presented(surface)
+    }
+
+    /// Locked or unlocked, the screen goes off after another time
+    /// (`Idle::lock`): the timer is set for it.
+    pub fn idle_locked(&mut self, locked: bool) {
+        let now = self.now();
+        self.idle.lock(locked, now);
+        if let Some(timer) = self.idle_timer.take() {
+            crate::sources::retire(&self.handle, timer);
         }
         self.set_idle_timer();
     }
@@ -121,6 +138,7 @@ impl State {
         self.idle.sleep();
         // As macOS and GNOME: who comes back to a dark screen signs in.
         self.lock();
+        self.keyboard_rests();
     }
 
     /// The idle inhibitors (`idle`): those of surfaces gone are dropped; one

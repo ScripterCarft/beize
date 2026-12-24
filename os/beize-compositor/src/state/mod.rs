@@ -210,6 +210,11 @@ pub struct State {
     pub lock: crate::lock::Lock,
     /// Sleep waits for the lock to show (`State::sleep_may_come`).
     pub sleep_waits: Option<std::os::fd::OwnedFd>,
+    /// The window that had the keyboard as the computer went to sleep or the
+    /// screen off (`State::keyboard_rests`).
+    pub keyboard_rested: Option<WlSurface>,
+    /// Locked, the pointer shows once it moves.
+    pub pointer_rests: bool,
     /// Back in front after another session (a VT switch): beize-login
     /// hears so once the next frame shows (ADR 0036 §1.4).
     pub shown_again: bool,
@@ -452,6 +457,8 @@ impl State {
             overlay_keyboard: None,
             lock: crate::lock::unlocked(),
             sleep_waits: None,
+            keyboard_rested: None,
+            pointer_rests: false,
             shown_again: false,
             last_key: None,
             last_release: None,

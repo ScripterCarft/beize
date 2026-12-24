@@ -341,7 +341,10 @@ impl State {
                 _ => scene::veil_over(&self.veil_id, self.veil_commit, screen, alpha),
             });
         }
-        if !on_plane && let Some((buffer, hotspot)) = self.cursor.drawn(began) {
+        if !on_plane
+            && !self.pointer_rests
+            && let Some((buffer, hotspot)) = self.cursor.drawn(began)
+        {
             let location = (at - Point::from(hotspot)).to_f64();
             // Pixel for pixel, as the cursor plane shows it: the image is
             // read at the screen's scale already (`Cursor::set_scale`).
@@ -461,11 +464,13 @@ impl State {
             (screen, scale),
             self.appearance,
         );
-        // The pointer shows with the desktop.
+        // The pointer shows with the first picture of the desktop, while that
+        // still fades in: hidden until it had, it was gone for 0.85 s of each
+        // sign-in (24.12.).
         let cursor = self
             .cursor
             .image(began)
-            .filter(|_| on_plane && veil == Veil::None)
+            .filter(|_| on_plane && veil != Veil::Black && !self.pointer_rests)
             .map(|image| (image, at));
         // Until the desktop shows, the black alone: it sets the mode.
         let drawn = if veil == Veil::Black {

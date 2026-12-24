@@ -23,6 +23,7 @@ impl State {
                     Opening::Prepared => {
                         self.opening = Opening::Taken;
                         self.shown_again = true;
+                        self.pointer_stays();
                         self.take_over();
                     }
                     // In front before it was ready (found starting by a
@@ -33,6 +34,7 @@ impl State {
                     // greeter let back in.
                     _ => {
                         self.shown_again = true;
+                        self.pointer_stays();
                         if !self.locked() {
                             self.arrive_after_greeter();
                         }
@@ -246,6 +248,29 @@ impl State {
             "the pointer starts at {}, {}",
             self.pointer.x, self.pointer.y
         );
+    }
+
+    /// The pointer goes on where the session before left it: the plane still
+    /// shows it (the owner, 24.12.). Both sessions draw the same arrow at the
+    /// same scale, so its hotspot is known. Where none stands, a screen that
+    /// was off say, it stays where it is.
+    fn pointer_stays(&mut self) {
+        let Some(corner) = self.gpu.as_ref().and_then(Gpu::cursor_stands) else {
+            return;
+        };
+        let scale = self.scale();
+        self.cursor.set_scale(scale.x);
+        let hotspot = self
+            .cursor
+            .image(self.clock.now().into())
+            .map_or((0, 0), |image| image.hotspot);
+        let at = (corner + Point::from(hotspot)).to_f64().to_logical(scale);
+        let Some(at) = crate::input::on_screen(self.screen_area().to_f64(), at) else {
+            return;
+        };
+        self.pointer = at;
+        info!("the pointer stays at {:.0}, {:.0}", at.x, at.y);
+        crate::input::refresh_pointer(self);
     }
 
     /// The desktop shows once the shell is ready, at most SHELL_WAIT from

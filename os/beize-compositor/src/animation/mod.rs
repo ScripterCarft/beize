@@ -154,6 +154,8 @@ pub struct Animations {
     preview: Motion,
     /// The greeter's cover, and the desktop's panels landing (`cover`).
     cover: Option<cover::Cover>,
+    /// The next cover is there at once (`cover_at_once`).
+    cover_hurries: bool,
     arrival: Option<cover::Arrival>,
 }
 
@@ -320,6 +322,7 @@ impl Animations {
             reshapes: Vec::new(),
             preview: Motion::new(1.0, UNSEEN),
             cover: None,
+            cover_hurries: false,
             arrival: None,
         }
     }

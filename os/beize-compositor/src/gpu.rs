@@ -749,6 +749,11 @@ impl Gpu {
         ))
     }
 
+    /// Where the pointer of the session before stands (`Output::cursor_stands`).
+    pub fn cursor_stands(&self) -> Option<Point<i32, Physical>> {
+        each!(self.screen.as_ref()?, o => o.cursor_stands())
+    }
+
     /// The GPU is ours again: the screen is set anew; the caller draws and
     /// looks whether it is still there (`scan`).
     pub fn resume(&mut self) -> Result<()> {

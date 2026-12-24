@@ -12,6 +12,8 @@
 //! its idle time when inhibition ends. Visible is what the last frame
 //! showed (the damage tracker skips what is covered), as niri decides.
 //!
+//! Locked, it goes off after `LOCKED`: nobody is at work there.
+//!
 //! Input only notes its time: one timer, set for the moment the time runs
 //! out and only then looking whether input came since (`due`) – nothing
 //! is woken per input event, nothing at all while still.
@@ -23,6 +25,9 @@ use std::time::Duration;
 /// never) in the desktop's environment sets it (tests), and
 /// `BEIZE_SCREEN_FADE` (seconds) the fade (the smoke test's 2 s).
 const AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// While locked: Windows' time for its lock screen (GNOME: 30 s).
+const LOCKED: Duration = Duration::from_secs(60);
 
 /// GNOME's fade to black before the screen blanks.
 pub const FADE: Duration = Duration::from_secs(10);
@@ -56,6 +61,8 @@ pub enum Woken {
 pub struct Idle {
     /// None: never off.
     after: Option<Duration>,
+    /// Then no later than `LOCKED`.
+    locked: bool,
     /// How long the fade to black takes (`FADE`).
     fade: Duration,
     /// The last use: input, or an inhibitor seen.
@@ -88,6 +95,7 @@ impl Idle {
     fn new(after: Option<Duration>, now: Duration) -> Idle {
         Idle {
             after,
+            locked: false,
             fade: FADE,
             used: now,
             phase: Phase::Awake,
@@ -95,7 +103,22 @@ impl Idle {
     }
 
     pub fn after(&self) -> Option<Duration> {
-        self.after
+        let locked = |after: Duration| {
+            if self.locked {
+                after.min(LOCKED)
+            } else {
+                after
+            }
+        };
+        self.after.map(locked)
+    }
+
+    /// Locked or no more, at `now`: its time starts anew.
+    pub fn lock(&mut self, locked: bool, now: Duration) {
+        self.locked = locked;
+        if self.phase == Phase::Awake {
+            self.used = now;
+        }
     }
 
     /// Input at `now`.
@@ -129,7 +152,7 @@ impl Idle {
     /// is off or never goes off.
     pub fn due(&self) -> Option<Duration> {
         match self.phase {
-            Phase::Awake => self.after.map(|after| self.used + after),
+            Phase::Awake => self.after().map(|after| self.used + after),
             _ => None,
         }
     }
@@ -268,6 +291,24 @@ mod tests {
             frames += 1;
         }
         assert_eq!((frames, t), (255, s(610)));
+    }
+
+    #[test]
+    fn locked_the_screen_goes_off_sooner() {
+        let mut idle = Idle::new(Some(s(600)), s(0));
+        idle.lock(true, s(100));
+        assert_eq!(idle.due(), Some(s(160)));
+        assert_eq!(idle.input(s(130)), Woken::Nothing);
+        assert_eq!(idle.due(), Some(s(190)));
+        idle.lock(false, s(200));
+        assert_eq!(idle.due(), Some(s(800)));
+        // Never stays never, and a shorter time stays.
+        let mut never = Idle::new(None, s(0));
+        never.lock(true, s(0));
+        assert_eq!(never.due(), None);
+        let mut short = Idle::new(Some(s(8)), s(0));
+        short.lock(true, s(0));
+        assert_eq!(short.due(), Some(s(8)));
     }
 
     #[test]

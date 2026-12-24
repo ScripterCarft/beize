@@ -441,6 +441,9 @@ struct CursorPlane {
     front: usize,
     /// On the screen (or committed for the next vblank); None: hidden.
     shown: Option<Placement>,
+    /// What is on the plane is another session's, the greeter's pointer say:
+    /// the next commit sets it, even to hidden.
+    foreign: bool,
     /// Commited, not yet confirmed: becomes `front` and `shown`.
     pending: Option<(usize, Option<Placement>)>,
 }
@@ -455,6 +458,7 @@ impl CursorPlane {
                 buffers: [a, b],
                 front: 0,
                 shown: None,
+                foreign: true,
                 pending: None,
             }),
             (Err(e), _) | (_, Err(e)) => {
@@ -481,7 +485,7 @@ impl CursorPlane {
                 image.id,
             )
         });
-        if wanted == self.shown {
+        if wanted == self.shown && !self.foreign {
             return Ok(None);
         }
         let Some(((at, id), image)) = wanted.zip(cursor.map(|(image, _)| image)) else {
@@ -516,6 +520,7 @@ impl CursorPlane {
         if let Some((front, shown)) = self.pending.take() {
             self.front = front;
             self.shown = shown;
+            self.foreign = false;
         }
     }
 }
@@ -826,6 +831,27 @@ where
                 None
             }
         }
+    }
+
+    /// Where the cursor plane stands that another session left on this
+    /// screen: its top-left corner. None if it shows none.
+    pub fn cursor_stands(&self) -> Option<Point<i32, Physical>> {
+        let plane = self.cursor.as_ref()?.handle;
+        let shows = self.fd.get_plane(plane).ok()?;
+        if shows.crtc() != Some(self.crtc()) || shows.framebuffer().is_none() {
+            return None;
+        }
+        let props = self.fd.get_properties(plane).ok()?;
+        let (handles, values) = props.as_props_and_values();
+        let value = |name: &[u8]| {
+            handles.iter().zip(values).find_map(|(&handle, &value)| {
+                let info = self.fd.get_property(handle).ok()?;
+                // A signed range, in the kernel's 64 bits.
+                (info.name().to_bytes() == name).then_some(value as i64)
+            })
+        };
+        let at = |name: &[u8]| i32::try_from(value(name)?).ok();
+        Some(Point::from((at(b"CRTC_X")?, at(b"CRTC_Y")?)))
     }
 
     /// The cursor plane can show `image`; otherwise it is drawn.
@@ -1342,6 +1368,7 @@ where
         self.modeset = true;
         self.last = None;
         if let Some(plane) = &mut self.cursor {
+            plane.foreign = true;
             plane.shown = None;
             plane.pending = None;
         }

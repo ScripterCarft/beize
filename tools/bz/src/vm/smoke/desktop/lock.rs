@@ -4,6 +4,7 @@
 //! desktop back.
 
 use super::*;
+use crate::vm::console;
 
 /// What is typed wrongly at the lock screen.
 const WRONG: &str = "wrong-pw2";
@@ -214,15 +215,20 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     let before = shell.capture(ran)?;
     shell.capture(
         "run0 sh -c 'echo 25 > /sys/module/suspend/parameters/pm_test_delay && \
-         echo freezer > /sys/power/pm_test && systemctl suspend'",
+         echo freezer > /sys/power/pm_test'",
     )?;
+    // The power button's short press sleeps (beize-login.logind.conf); logind
+    // would switch the computer off.
+    console::power_button(qmp)?;
     said("locked before sleep", 1)?;
     let lines = shell.capture(
         "for i in $(seq 150); do s=$(journalctl -k -b -q -o short-monotonic \
          | grep -m 1 'PM: suspend entry' || true); [ -n \"$s\" ] && break; sleep 0.2; \
          [ $i -lt 150 ]; done; echo \"BEIZE-SLEPT $s\"; \
          echo \"BEIZE-LOCKED $(journalctl --user -b -q -o short-monotonic -u beize-compositor.service \
-         | grep 'locked before sleep' | tail -n 1)\"",
+         | grep 'locked before sleep' | tail -n 1)\"; \
+         echo \"BEIZE-SCREEN $(journalctl --user -b -q -o short-monotonic -u beize-compositor.service \
+         | grep 'panel shown lock' | tail -n 1)\"",
     )?;
     let at = |what: &str| -> Option<f64> {
         let line = lines.iter().find_map(|l| l.strip_prefix(what))?;
@@ -234,14 +240,18 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
             .parse()
             .ok()
     };
-    let (Some(locked), Some(slept)) = (at("BEIZE-LOCKED"), at("BEIZE-SLEPT")) else {
+    let (Some(locked), Some(shown), Some(slept)) =
+        (at("BEIZE-LOCKED"), at("BEIZE-SCREEN"), at("BEIZE-SLEPT"))
+    else {
         bail!("no time of the lock or of the sleep: {lines:?}");
     };
-    ensure!(
-        locked <= slept,
-        "the computer slept at {slept} s, before the lock showed at {locked} s"
-    );
+    // The lock screen itself, not the background alone: what was typed on
+    // waking was lost until its program had started (24.12.).
     lock_screen_shows(shell, &since, 5)?;
+    ensure!(
+        shown <= locked && locked <= slept,
+        "the computer slept at {slept} s, the lock screen showed at {shown} s and let it at {locked} s"
+    );
     unlock(shell, qmp, &since, 3)?;
     said("animation: desktop arrived", 3)?;
     // Its watchdog's last step is over by now, had it counted the 25 s.
@@ -265,8 +275,9 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     said("animation: desktop arrived", 4)?;
     wait_for_panels(machine)?;
     say!(
-        "  ok: loginctl lock-session and the Beize menu locked, and before sleep the lock showed {:.0} ms ahead",
-        (slept - locked) * 1000.0
+        "  ok: loginctl lock-session and the Beize menu locked; the power button slept, and the lock \
+         screen showed {:.0} ms before",
+        (slept - shown) * 1000.0
     );
 
     // One that starts while not locked, as after a crash on its way out,

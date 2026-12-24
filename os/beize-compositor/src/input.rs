@@ -55,10 +55,12 @@ pub fn handle(state: &mut State, event: InputEvent<LibinputInputBackend>) {
         InputEvent::DeviceRemoved { device } => state.keyboards.retain(|k| *k != device),
         InputEvent::Keyboard { event } => key::<LibinputInputBackend>(state, &event),
         InputEvent::PointerMotion { event } => {
+            state.pointer_rests = false;
             let to = state.pointer + event.delta();
             move_to(state, to, event.time_msec());
         }
         InputEvent::PointerMotionAbsolute { event } => {
+            state.pointer_rests = false;
             let area = state.screen_area();
             let to = event.position_transformed(area.size) + area.loc.to_f64();
             move_to(state, to, event.time_msec());
@@ -306,12 +308,10 @@ pub(crate) fn on_screen(
     )))
 }
 
-/// Where the pointer starts: in the middle of the screen, on a whole pixel,
-/// as GNOME (mutter's `init_pointer_position`, the primary monitor's middle)
-/// and KDE (KWin's `PointerInputRedirection::init`) start it. Each
-/// compositor starts it there – the greeter's and the desktop's – and none
-/// hands its place on: a pointer in the corner is hard to find, one in the
-/// middle is where the eye already is.
+/// Where the pointer starts if no session before left one on the screen
+/// (`State::pointer_stays`): in the middle, on a whole pixel, as KDE (KWin's
+/// `PointerInputRedirection::init`) starts it. A pointer in the corner is hard
+/// to find, one in the middle is where the eye already is.
 pub(crate) fn start(area: Rectangle<i32, Logical>) -> Point<f64, Logical> {
     Point::from((
         f64::from(area.loc.x + area.size.w / 2),

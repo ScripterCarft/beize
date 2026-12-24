@@ -349,6 +349,11 @@ pub(super) fn screendump(socket: &Path, file: &Path) -> Result<()> {
     ))
 }
 
+/// Presses the machine's power button (ACPI), shortly.
+pub(super) fn power_button(socket: &Path) -> Result<()> {
+    Keyboard::connect(socket)?.execute(r#"{"execute": "system_powerdown"}"#)
+}
+
 /// How many events of a device the kernel keeps for a program that does not
 /// read just now (evdev's EVDEV_MIN_BUFFER_SIZE, less the one it keeps
 /// free). Beyond them it drops all: a compositor drawing for 0.8 s on the

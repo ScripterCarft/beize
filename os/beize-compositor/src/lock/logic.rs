@@ -66,7 +66,8 @@ impl<S: PartialEq, C: PartialEq> Lock<S, C> {
         self.period
     }
 
-    fn cover(&self) -> Option<&S> {
+    /// The lock screen's cover, once it asked for the keyboard.
+    pub fn cover(&self) -> Option<&S> {
         self.screen.as_ref()?.cover.as_ref()
     }
 

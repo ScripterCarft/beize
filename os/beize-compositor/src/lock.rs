@@ -10,6 +10,8 @@
 //! what lies under the pointer is asked in `surface_under`, `window_under`
 //! and `edge_under`, which know no window while locked.
 
+use std::time::Duration;
+
 use beize_systemd::login::Lock as Word;
 use smithay::reexports::calloop::{LoopHandle, channel};
 use smithay::reexports::wayland_server::Resource;
@@ -43,24 +45,38 @@ pub fn is_locks(surface: &WlSurface) -> bool {
         .unwrap_or(false)
 }
 
+/// The bus went away: how long until it is tried again.
+const BUS_AGAIN: Duration = Duration::from_secs(5);
+
 /// Locks when logind says so: before sleep, and for `loginctl
-/// lock-session`.
+/// lock-session`. The greeter, which has nothing to lock, hears of sleep too:
+/// a password half typed goes, and waking turns its screen on.
 pub fn follow_logind(handle: &LoopHandle<'static, State>) {
     let Ok(session) = std::env::var("XDG_SESSION_ID") else {
         return;
     };
-    if crate::login::greeter() {
-        return;
-    }
     let (says, said) = channel::channel();
     let heard = handle.insert_source(said, |event, _, state| {
-        if let channel::Event::Msg(word) = event {
-            state.lock();
-            if let Word::BeforeSleep(held) = word {
-                state.sleep_waits = Some(held);
+        match event {
+            channel::Event::Msg(Word::Asked) => state.lock(),
+            channel::Event::Msg(Word::BeforeSleep(held)) => {
+                state.lock();
+                state.keyboard_rests();
+                // No time for the lock screen to arrive: it is there.
+                state.animations.cover_at_once(true);
+                state.sleep_waits = held;
+                state.changed();
                 // At once if nothing is to be drawn.
                 state.sleep_may_come();
             }
+            // Whoever woke the computer wants to see it: the screen comes on,
+            // and the time until it goes off starts anew.
+            channel::Event::Msg(Word::Awake) => {
+                state.sleep_waits = None;
+                state.animations.cover_at_once(false);
+                state.input_came();
+            }
+            channel::Event::Closed => {}
         }
     });
     if let Err(e) = heard {
@@ -70,10 +86,12 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
     let follows = std::thread::Builder::new()
         .name("logind".into())
         .spawn(move || {
-            if let Err(e) =
-                beize_systemd::login::follow_locks(&session, |word| says.send(word).is_ok())
+            let delays = !crate::login::greeter();
+            while let Err(e) =
+                beize_systemd::login::follow_locks(&session, delays, |word| says.send(word).is_ok())
             {
-                warn!("logind's word to lock is not heard: {e}");
+                warn!("logind's word to lock is not heard, tried again: {e}");
+                std::thread::sleep(BUS_AGAIN);
             }
         });
     if let Err(e) = follows {
@@ -82,12 +100,21 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
 }
 
 impl State {
-    /// The computer may sleep once the screen shows the lock: what it
-    /// shows as it wakes is what it showed last.
+    /// The computer may sleep once the screen shows the lock screen: what it
+    /// shows as it wakes is what it showed last. The background alone is not
+    /// enough: until 24.12. the lock screen's program came only after waking,
+    /// and what was typed meanwhile was lost. As GNOME's shell, which lets go
+    /// of its delay once its lock dialog shows (`_syncInhibitor`). One that
+    /// does not come holds sleep up no longer than logind allows (5 s).
     pub fn sleep_may_come(&mut self) {
+        if self.sleep_waits.is_none() {
+            return;
+        }
         // Drawn, it may still wait for the GPU or its vblank.
         let on_its_way = self.gpu.as_ref().is_some_and(|g| g.flip_since().is_some());
-        let to_come = self.on_screen() && (self.redraw || on_its_way);
+        let covered =
+            !self.locked() || self.lock.cover().is_some_and(|cover| self.was_drawn(cover));
+        let to_come = self.on_screen() && (self.redraw || on_its_way || !covered);
         if !to_come && self.sleep_waits.take().is_some() {
             info!("locked before sleep");
         }
@@ -124,6 +151,10 @@ impl State {
         let what = self.lock.lock();
         self.lock_does(what);
         self.set_keyboard(None);
+        // Nothing to point at until someone does, as GNOME's.
+        self.pointer_rests = true;
+        // Locked, the screen goes off sooner (`idle`).
+        self.idle_locked(true);
         crate::input::refresh_pointer(self);
         self.changed();
     }
@@ -159,6 +190,8 @@ impl State {
                 .and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()))
         });
         self.set_keyboard(back);
+        self.pointer_rests = false;
+        self.idle_locked(false);
         let about = crate::animation::centre(self.screen_area(), self.scale());
         self.animations.arrive(about);
         crate::input::refresh_pointer(self);
@@ -175,6 +208,26 @@ impl State {
         };
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, to, SERIAL_COUNTER.next_serial());
+    }
+
+    /// Before sleep, and as the screen goes off: the window with the keyboard
+    /// loses it, and a password field empties itself (`beize-login-ui`), as
+    /// no one is there to finish it. `input_came` gives it back.
+    pub fn keyboard_rests(&mut self) {
+        if let Some(had) = self.keyboard.current_focus() {
+            self.keyboard_rested = Some(had);
+            let keyboard = self.keyboard.clone();
+            keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+        }
+    }
+
+    /// Someone is there again: the keyboard goes back.
+    pub fn keyboard_returns(&mut self) {
+        if let Some(had) = self.keyboard_rested.take()
+            && self.keyboard.current_focus().is_none()
+        {
+            self.set_keyboard(Some(had).filter(Resource::is_alive));
+        }
     }
 
     /// The lock screen's `surface` asks for the keyboard.
