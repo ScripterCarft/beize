@@ -207,8 +207,15 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     unlock(shell, qmp, &since, 2)?;
     said("animation: desktop arrived", 2)?;
     // Before sleep, which the kernel only plays here (pm_test): it freezes
-    // every process and thaws them 5 s later.
-    shell.capture("run0 sh -c 'echo freezer > /sys/power/pm_test && systemctl suspend'")?;
+    // every process and thaws them 25 s later, longer than WatchdogSec=, as
+    // a USB device does that no longer answers. systemd once ended the
+    // desktop then, before it could say that it runs.
+    let ran = "echo BEIZE-RAN $(systemctl --user show -P MainPID beize-compositor.service)";
+    let before = shell.capture(ran)?;
+    shell.capture(
+        "run0 sh -c 'echo 25 > /sys/module/suspend/parameters/pm_test_delay && \
+         echo freezer > /sys/power/pm_test && systemctl suspend'",
+    )?;
     said("locked before sleep", 1)?;
     let lines = shell.capture(
         "for i in $(seq 150); do s=$(journalctl -k -b -q -o short-monotonic \
@@ -237,6 +244,14 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     lock_screen_shows(shell, &since, 5)?;
     unlock(shell, qmp, &since, 3)?;
     said("animation: desktop arrived", 3)?;
+    // Its watchdog's last step is over by now, had it counted the 25 s.
+    let after = shell.capture(&format!(
+        "{ran}; journalctl --user -b -q -o cat | grep 'Watchdog timeout' | sed 's/^/BEIZE-DOG /'"
+    ))?;
+    ensure!(
+        before == after,
+        "the desktop did not survive a sleep that took 25 s: {before:?}, then {after:?}"
+    );
     wait_for_panels(machine)?;
     // The Beize menu's entry.
     let (beize, _) = bar_buttons(shell)?;

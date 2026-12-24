@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Thu, 24 Dec 2026 07:46:30 +0100
+Subject: [PATCH] core: let the watchdog timeout elapse in steps
+
+While the kernel freezes user space, i.e. while the system goes to sleep,
+wakes up or fails to sleep, CLOCK_MONOTONIC goes on, except for the time
+the system really sleeps. That usually takes a moment, but a device that
+no longer answers can make it take long: 20 s until the kernel gives up
+to freeze its tasks, and over a minute until a dead USB device is given
+up on resume. Once thawed, the watchdog timeout of a service is over
+right away, and the service manager, which was frozen just the same,
+kills a service that had no chance to send its keep-alive. For a
+compositor with WatchdogSec=20 this ends the user's session.
+
+Let the timeout elapse in three steps, each of which starts only when
+the manager saw the end of the one before. However long both were
+frozen, that counts as a single step, and the service has the rest of
+the timeout to send its keep-alive. A service that hangs is still
+killed after the configured time.
+---
+ src/core/service.c | 30 ++++++++++++++++++++++++++++--
+ src/core/service.h |  1 +
+ 2 files changed, 29 insertions(+), 2 deletions(-)
+
+diff --git a/src/core/service.c b/src/core/service.c
+index 5c097c1..0f4b820 100644
+--- a/src/core/service.c
++++ b/src/core/service.c
+@@ -330,6 +330,13 @@ static void service_stop_watchdog(Service *s) {
+         s->watchdog_timestamp = DUAL_TIMESTAMP_NULL;
+ }
+ 
++/* The watchdog timeout elapses in this many steps, see service_dispatch_watchdog(). */
++#define WATCHDOG_STEPS 3U
++
++static usec_t watchdog_step_usec(usec_t watchdog_usec) {
++        return MAX(watchdog_usec / WATCHDOG_STEPS, 1U);
++}
++
+ static void service_start_watchdog(Service *s) {
+         usec_t watchdog_usec;
+         int r;
+@@ -342,8 +349,10 @@ static void service_start_watchdog(Service *s) {
+                 return;
+         }
+ 
++        s->watchdog_steps = 0;
++
+         if (s->watchdog_event_source) {
+-                r = sd_event_source_set_time(s->watchdog_event_source, usec_add(s->watchdog_timestamp.monotonic, watchdog_usec));
++                r = sd_event_source_set_time(s->watchdog_event_source, usec_add(s->watchdog_timestamp.monotonic, watchdog_step_usec(watchdog_usec)));
+                 if (r < 0) {
+                         log_unit_warning_errno(UNIT(s), r, "Failed to reset watchdog timer: %m");
+                         return;
+@@ -355,7 +364,7 @@ static void service_start_watchdog(Service *s) {
+                                 UNIT(s)->manager->event,
+                                 &s->watchdog_event_source,
+                                 CLOCK_MONOTONIC,
+-                                usec_add(s->watchdog_timestamp.monotonic, watchdog_usec), 0,
++                                usec_add(s->watchdog_timestamp.monotonic, watchdog_step_usec(watchdog_usec)), 0,
+                                 service_dispatch_watchdog, s);
+                 if (r < 0) {
+                         log_unit_warning_errno(UNIT(s), r, "Failed to add watchdog timer: %m");
+@@ -5358,11 +5367,28 @@ static int service_dispatch_timer(sd_event_source *source, usec_t usec, void *us
+ static int service_dispatch_watchdog(sd_event_source *source, usec_t usec, void *userdata) {
+         Service *s = ASSERT_PTR(SERVICE(userdata));
+         usec_t watchdog_usec;
++        int r;
+ 
+         assert(source == s->watchdog_event_source);
+ 
+         watchdog_usec = service_get_watchdog_usec(s);
+ 
++        /* While the kernel freezes user space, i.e. while the system goes to sleep, wakes up, or fails to
++         * sleep, CLOCK_MONOTONIC goes on, but neither the service nor we run. If that takes long, the timeout
++         * is over the moment we are thawed, before the service had a chance to send its keep-alive. Hence
++         * let the timeout elapse in steps, each of which starts only once we saw the end of the previous one:
++         * however long we were frozen, that counts as a single step. */
++        s->watchdog_steps++;
++        if (s->watchdog_steps < WATCHDOG_STEPS) {
++                r = sd_event_source_set_time_relative(source, watchdog_step_usec(watchdog_usec));
++                if (r >= 0)
++                        r = sd_event_source_set_enabled(source, SD_EVENT_ONESHOT);
++                if (r >= 0)
++                        return 0;
++
++                log_unit_warning_errno(UNIT(s), r, "Failed to continue watchdog timer, considering the timeout elapsed: %m");
++        }
++
+         if (UNIT(s)->manager->service_watchdogs) {
+                 log_unit_error(UNIT(s), "Watchdog timeout (limit %s)!",
+                                FORMAT_TIMESPAN(watchdog_usec, 1));
+diff --git a/src/core/service.h b/src/core/service.h
+index c6002eb..1e84ff3 100644
+--- a/src/core/service.h
++++ b/src/core/service.h
+@@ -173,6 +173,7 @@ typedef struct Service {
+         usec_t watchdog_override_usec;   /* the watchdog timeout requested by the service itself through sd_notify() */
+         bool watchdog_override_enable;
+         sd_event_source *watchdog_event_source;
++        unsigned watchdog_steps; /* how many steps of the watchdog timeout elapsed since the last keep-alive */
+ 
+         ExecContext exec_context;
+         KillContext kill_context;
