@@ -92,7 +92,7 @@ wenn alles daraus erledigt ist. „Belegt“ heißt: am Quelltext oder Log nachg
 
 ## 6. Abschluss
 
-- [x] Jede Prüfung mit Gegenprobe (12), volles Gate, unabhängiger Prüf-Agent, ADR 0036/0020 und STATUS berichtigt. Dabei gefunden und
+- [x] Jede Prüfung mit Gegenprobe (12), volles Gate, CI, unabhängiger Prüf-Agent, ADR 0036/0020 und STATUS berichtigt. Dabei gefunden und
       behoben: Nach einem abgebrochenen Herunterfahren stand der Desktop; der Greeter kam manchmal, bevor das Licht die Karte losließ, und
       startete zweimal; das Zeichen beim Herunterfahren gab manchmal auf.
 - [ ] Messbau mit kurzer Anleitung: Zeiten, Bild beim Start und Herunterfahren, Zeiger, Ton, das Protokoll der Panik.

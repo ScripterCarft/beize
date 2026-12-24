@@ -15,9 +15,6 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 - **Gemessen mit 0.5.147** (22.12.: 10 grün, 1 rot): ab dem Kernel 10,1 s (Kernel 1,1, initrd 4,0, System 4,9), Greeter
   nach 8,5 s, er wartet auf nouveau. Davor Firmware 18 bis 27 s, je nach Zeit im F8-Menü. Passwort → Desktop
   1,28 s, schwankt um 0,3 s (0.5.146: 1,22 s am selben Tag, davor 0,98 bis 1,08 s): ein einzelner Lauf belegt keinen Gewinn.
-- **CI rot am 24.12.** (Lauf 51557227695, `ebf163d`; der volle Lauf 51564562608 danach grün): Systemphase des Desktops 4,41 s, erlaubt sind 4,00. Es war der langsamere Runner (EPYC 7763);
-  sonst 2,82 bis 3,90 s. Wahrscheinliche Ursache (auf dem PC belegt): systemd ließ nach fünf Mounts in einer Sekunde alle weiteren bis zu deren Ende warten. Behoben
-  (`SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST`); der nächste Lauf zeigt, ob der Abstand reicht.
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
@@ -44,9 +41,10 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
 `docs/berichte/start-anmeldung.md`; wie es jetzt gebaut ist: ADR 0036 §1.1).
 - **0.5.155, Schlaf** (Logs `~/hw-logs/results-20261224-111142-loop`): 20 von 20 echten Schlafversuchen gut, keiner abgelehnt. Der Empfänger
   starb beim 7. und blieb tot; das Aufwachen dauerte dann 12 statt 91 s, danach war alles andere da. Grafik ohne Fehler, Startpartition sauber.
-- **Als Nächstes der Messbau 0.5.156** (zwei Runden mit einem Neustart dazwischen): Zeiten des Starts, Bild beim Start und Herunterfahren,
+- **Messbau 0.5.156 ist gebaut und geprüft (24.12.), wartet auf `./bz release` des Besitzers** (`docs/hardware.md`, A2; zwei Runden mit einem Neustart dazwischen): Zeiten des Starts, Bild beim Start und Herunterfahren,
   Zeiger, Schlaf über den Einschaltknopf, Mausruckler, Ton mit dem Schalter, Protokoll der Panik. In der VM nicht zu sehen und deshalb
   zuerst anzusehen: nouveau lädt rund 1,8 s und damit wohl über den Wechsel von der initrd zum System hinweg (Firmware des GSP).
+- **Mit der nächsten Codeänderung:** `beize-compositor` in `images/desktop/sizes.toml` auf 8075 KiB (2,96 % über dem Eintrag, erlaubt sind 3).
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
 - **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
