@@ -49,7 +49,11 @@ hw_common() {
     want "Desktop erschienen" "$out/system-journal.log" "beize-login: .*'s desktop shows"
     want "Bild von der Grafikkarte (nouveau)" "$out/user-journal.log" 'GPU /dev/dri/card[0-9]+ \(nouveau\)'
     want "Monitor mit 240 Hz" "$out/user-journal.log" 'at 240 Hz'
-    want "Start als gut vermerkt" "$out/system-journal.log" "Marked boot as 'good'"
+    # Only the first start of a new system is counted, and marked; a test in
+    # two rounds collects the logs in the second.
+    local marked=$out/system-journal.log
+    if grep -aqs "Marked boot as 'good'" "$out/previous-boot.log"; then marked=$out/previous-boot.log; fi
+    want "Start als gut vermerkt" "$marked" "Marked boot as 'good'"
     never "kein Dienst gescheitert" "$out/system-journal.log" 'systemd\[1\]: .*(Failed with result|Failed to start)'
     never "kein Dienst des Desktops gescheitert" "$out/user-journal.log" 'systemd\[[0-9]+\]: .*(Failed with result|Failed to start)'
     never "kein Absturz" "$out/system-journal.log" 'code=dumped|segfault at|dumped core'
