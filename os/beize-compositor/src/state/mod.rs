@@ -143,6 +143,22 @@ const PACING_CHECK: Duration = Duration::from_millis(500);
 /// (wl_global_remove, as Mutter, wlroots and niri wait).
 const GLOBAL_GRACE: Duration = Duration::from_secs(10);
 
+/// Holds sleep up until the lock screen shows (`State::sleep_may_come`).
+pub struct SleepWaits {
+    _held: std::os::fd::OwnedFd,
+    /// The last frame showed it.
+    pub drawn: bool,
+}
+
+impl SleepWaits {
+    pub fn new(held: std::os::fd::OwnedFd) -> SleepWaits {
+        SleepWaits {
+            _held: held,
+            drawn: false,
+        }
+    }
+}
+
 pub struct State {
     pub display: DisplayHandle,
     pub handle: LoopHandle<'static, State>,
@@ -209,7 +225,7 @@ pub struct State {
     /// The session is locked, and what is its lock screen (`lock`).
     pub lock: crate::lock::Lock,
     /// Sleep waits for the lock to show (`State::sleep_may_come`).
-    pub sleep_waits: Option<std::os::fd::OwnedFd>,
+    pub sleep_waits: Option<SleepWaits>,
     /// The window that had the keyboard as the computer went to sleep or the
     /// screen off (`State::keyboard_rests`).
     pub keyboard_rested: Option<WlSurface>,

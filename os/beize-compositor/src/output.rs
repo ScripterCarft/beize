@@ -1284,7 +1284,7 @@ where
     /// last frame until the next, which needs no modeset; taken anew it went
     /// dark for seconds (0.5.147 on hardware).
     pub fn new_renderer(&mut self) {
-        self.swapchain.reset_buffers();
+        self.new_buffers();
         self.drawing = None;
         self.planned = None;
         if let Some(pending) = &mut self.pending {
@@ -1292,6 +1292,11 @@ where
             pending.submission = u64::MAX;
             pending.learn = false;
         }
+    }
+
+    /// The next frame goes into a buffer of its own, drawn in full.
+    pub fn new_buffers(&mut self) {
+        self.swapchain.reset_buffers();
         self.damage = self.tracker();
     }
 

@@ -677,7 +677,16 @@ impl Gpu {
         }
     }
 
-    /// What the screen shows stays there when this program ends.
+    /// The screen goes on after its picture was left (`leave_picture`).
+    pub fn new_buffers(&mut self) {
+        if let Some(screen) = &mut self.screen {
+            each!(screen, o => o.new_buffers());
+        }
+    }
+
+    /// What the screen shows stays there when this program ends. Nothing may
+    /// be drawn after it but on `new_buffers`: the kernel forgets the
+    /// framebuffer as soon as the screen shows another.
     pub fn leave_picture(&self) -> std::io::Result<()> {
         match &self.screen {
             Some(screen) => {

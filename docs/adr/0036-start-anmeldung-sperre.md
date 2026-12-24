@@ -111,6 +111,8 @@ etwas wert ist.
   lädt nach den Aliasen der Geräte wie udev, zuerst die Karte, auf der die Firmware zeigt. Nicht das udev der initrd: Es
   endet erst, wenn sein letzter Treiber steht, und der Wechsel zum System wartet darauf. Scheitert es, lädt udev den
   Treiber wie bei anderen Systemen.
+- **Zwei Grafikkarten:** Das Licht läuft auf der mit Bildschirm (`status` ihrer Anschlüsse in `/sys`); hat keine einen, wartet
+  es, bis alle Treiber da sind.
 - **Ein Modus, einmal gesetzt:** Bis der Treiber da ist, steht das Zeichen still. Dann stellt `beize-splash` den endgültigen
   Modus ein; Anschluss, Modus und CRTC wählt dieselbe Funktion wie im Compositor (`os/beize-screen`).
 - **Übergabe an den Greeter** wie beim Anmelden (§1.4): Er bereitet sich dahinter vor. Dafür steht VT 15 vorn, solange das
@@ -138,7 +140,8 @@ zum grauen Zeichen auf Schwarz, dem Bild, mit dem der nächste Start beginnt. Bi
 (`FileDescriptorStorePreserve=yes`), sonst stellte der Kernel mit dem letzten Schließen die Konsole her. Sind die Sitzungen
 beendet, übernimmt `beize-splash --down` (`beize-splash-down.service`); mit dem `@` in `argv[0]` überlebt es systemds letztes
 Töten und hält Karte und Bild, bis der Rechner aus ist. Hat systemd etwas zu sagen (eine Unit hängt), erscheint sein Text.
-Wird das Herunterfahren abgebrochen, kommt der Desktop zurück.
+Nach diesem Bild zeichnet der Compositor nicht mehr; der Kernel vergisst es, sobald ein anderes zu sehen ist. Kommt das
+Herunterfahren doch nicht, zeichnet er in neue Puffer weiter, und der Desktop ist zurück.
 
 #### 1.2 `beize-login`: ein Aufseher und Prüfer je Anfrage
 
@@ -617,7 +620,7 @@ Ebenen, wiederhergestellte Konsole über `drm.debug`), nicht `screendump`.
   läuft es auf dem Bild der Firmware und wechselt mit ihm. Beendet lässt es sein Bild stehen. Text auf der Konsole
   beendet das Licht und ist zu sehen.
 - **Herunterfahren** (`desktop-lock`): Vom ersten Bild des Zeichens an zeigt `screendump` nichts anderes, auch wenn Dienste
-  noch Sekunden brauchen.
+  noch Sekunden brauchen. Kommt das Ende nicht (systemd lehnt es ab), zeichnet der Desktop weiter.
 - **Aufseher und Master:** Nachdem der Aufseher eine Karte geöffnet hat, bekommt der Greeter den
   Master. Gegenprobe: ohne `DROP_MASTER` scheitert `TakeDevice`.
 - **Anmelden über QMP-Tasten:** Die Sitzung ist `wayland`, Klasse `user` und von Anfang an

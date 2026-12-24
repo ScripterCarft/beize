@@ -948,6 +948,16 @@ impl Session {
         Ok((ended, seen.console))
     }
 
+    /// As `power_off_within`, with the journal the machine wrote.
+    pub(super) fn off_with_journal(self, grace: Duration) -> Result<(bool, String)> {
+        let (off, seen) = self.finish(grace)?;
+        let journal = match seen.journal {
+            Some(path) => String::from_utf8_lossy(&fs::read(path)?).into_owned(),
+            None => String::new(),
+        };
+        Ok((off, journal))
+    }
+
     fn stop(&mut self) {
         let mut child = self.lock();
         if matches!(child.try_wait(), Ok(None)) {

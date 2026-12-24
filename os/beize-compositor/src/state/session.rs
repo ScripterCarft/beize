@@ -11,6 +11,11 @@ impl State {
         match &mut self.gpu {
             Some(gpu) => {
                 gpu.resume()?;
+                // Its buffers are new, and the screen showed another's: the
+                // mark is drawn and left once more.
+                if let Some(down) = &mut self.down {
+                    down.left = false;
+                }
                 // The screens may have changed meanwhile; prepared in the
                 // background, the screen is taken only now. What it was
                 // prepared for is a moment old: the screens are asked again

@@ -221,15 +221,16 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     // would switch the computer off.
     console::power_button(qmp)?;
     said("locked before sleep", 1)?;
-    let lines = shell.capture(
+    let lines = shell.capture(&format!(
         "for i in $(seq 150); do s=$(journalctl -k -b -q -o short-monotonic \
          | grep -m 1 'PM: suspend entry' || true); [ -n \"$s\" ] && break; sleep 0.2; \
          [ $i -lt 150 ]; done; echo \"BEIZE-SLEPT $s\"; \
          echo \"BEIZE-LOCKED $(journalctl --user -b -q -o short-monotonic -u beize-compositor.service \
          | grep 'locked before sleep' | tail -n 1)\"; \
-         echo \"BEIZE-SCREEN $(journalctl --user -b -q -o short-monotonic -u beize-compositor.service \
-         | grep 'panel shown lock' | tail -n 1)\"",
-    )?;
+         for i in $(seq 25); do s=$(journalctl --user -q -o short-monotonic -u beize-compositor.service \
+         --after-cursor='{since}' | grep 'panel shown lock' | sed -n 5p); [ -n \"$s\" ] && break; \
+         sleep 0.2; [ $i -lt 25 ] || echo BEIZE-IN-VAIN; done; echo \"BEIZE-SCREEN $s\"",
+    ))?;
     let at = |what: &str| -> Option<f64> {
         let line = lines.iter().find_map(|l| l.strip_prefix(what))?;
         line.trim()
@@ -245,9 +246,8 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     else {
         bail!("no time of the lock or of the sleep: {lines:?}");
     };
-    // The lock screen itself, not the background alone: what was typed on
-    // waking was lost until its program had started (24.12.).
-    lock_screen_shows(shell, &since, 5)?;
+    // The lock screen itself, the fifth, not the background alone: what was
+    // typed on waking was lost until its program had started (24.12.).
     ensure!(
         shown <= locked && locked <= slept,
         "the computer slept at {slept} s, the lock screen showed at {shown} s and let it at {locked} s"
@@ -400,6 +400,25 @@ pub(super) fn lock_breaks(shell: &Shell, qmp: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The end that logind announced does not come, as when systemd refuses it:
+/// what was drawn last was left on the screen for good, and the desktop has to
+/// go on drawing all the same – more pictures than it has buffers.
+fn stays_up(shell: &Shell, said: &dyn Fn(&str, usize) -> Result<usize>) -> Result<()> {
+    let refuse = "/run/systemd/system/poweroff.target.d";
+    shell.capture(&format!(
+        "run0 sh -c 'mkdir -p {refuse} && printf \"[Unit]\\nRefuseManualStart=yes\\n\" \
+         > {refuse}/beize-smoke.conf && systemctl daemon-reload && \
+         busctl call org.freedesktop.login1 /org/freedesktop/login1 \
+         org.freedesktop.login1.Manager PowerOff b false'"
+    ))?;
+    said("the mark shows: the computer may go down", 1)?;
+    said("the computer stays up", 1)?;
+    shell.capture(&format!(
+        "run0 sh -c 'rm -r {refuse} && systemctl daemon-reload'"
+    ))?;
+    Ok(())
+}
+
 /// Locked, the power button's Shut Down… asks first: Escape keeps the
 /// session locked and the machine on, and the password typed right after it,
 /// without a click, unlocks (until 22.12. the compositor took the dialog for
@@ -458,6 +477,7 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
             .with_context(|| format!("locked, the power button opened no menu: {lines:?}"))?;
         Ok((right - 60, bottom - 60 - inset))
     };
+    stays_up(&shell, &said)?;
     let at = shut_down(1)?;
     click(qmp, (w, h), at, 1)?;
     lock_said("lock: asks: ShutDown", 1)?;
@@ -473,6 +493,11 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
     );
     unlock(&shell, qmp, &since, 1)?;
     lock_screen_ended(&shell)?;
+    // Drawn since the end that did not come: a dialog, menus, two animations.
+    ensure!(
+        said("a frame failed.*", 0)? == 0,
+        "a frame failed after a shutdown that did not come"
+    );
     keys(qmp, &["meta_l+l"])?;
     said("locked", 2)?;
     lock_screen_shows(&shell, &since, 2)?;
@@ -487,7 +512,7 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
     )?;
     // The desktop goes to the mark on black, and from its first picture on
     // nothing else shows, while the compositor ends and after.
-    let off = shell.off_after(
+    let (off, journal) = shell.off_after(
         || {
             keys(qmp, &["ret"])?;
             poll_screen(machine, "goes-down", start::only_the_mark)?.map_err(|(_, e)| e)?;
@@ -520,6 +545,16 @@ pub(super) fn lock_shuts_down(shell: Shell, machine: &Machine, qmp: &Path) -> Re
         "locked, Shut Down… confirmed should have powered the machine off within {}s",
         POWER_OFF_TIMEOUT.as_secs()
     );
+    // The picture is nobody's then: the light holds it when all else has ended.
+    for line in [
+        "the mark shows: the computer may go down",
+        "beize-splash: the mark stays until the computer is off",
+    ] {
+        ensure!(
+            journal.lines().any(|l| l.ends_with(line)),
+            "the journal should say \"{line}\""
+        );
+    }
     say!(
         "  ok: locked, Shut Down… asked first: Escape kept the session locked, the password \
          after it unlocked without a click, and locked again, Return powered the machine off, \

@@ -64,7 +64,7 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
                 state.keyboard_rests();
                 // No time for the lock screen to arrive: it is there.
                 state.animations.cover_at_once(true);
-                state.sleep_waits = held;
+                state.sleep_waits = held.map(crate::state::SleepWaits::new);
                 state.changed();
                 // At once if nothing is to be drawn.
                 state.sleep_may_come();
@@ -78,6 +78,7 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
             }
             channel::Event::Msg(Word::GoesDown(held)) => {
                 let now = state.now();
+                state.stays_up();
                 state.down = Some(crate::light::Down::new(now, held));
                 state.input_came();
                 state.changed();
@@ -85,8 +86,8 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
                 state.may_go_down();
             }
             channel::Event::Msg(Word::StaysUp) => {
-                state.down = None;
-                state.changed();
+                info!("the computer stays up");
+                state.stays_up();
             }
             channel::Event::Closed => {}
         }
@@ -119,17 +120,41 @@ impl State {
     /// of its delay once its lock dialog shows (`_syncInhibitor`). One that
     /// does not come holds sleep up no longer than logind allows (5 s).
     pub fn sleep_may_come(&mut self) {
-        if self.sleep_waits.is_none() {
-            return;
-        }
         // Drawn, it may still wait for the GPU or its vblank.
         let on_its_way = self.gpu.as_ref().is_some_and(|g| g.flip_since().is_some());
-        let covered =
-            !self.locked() || self.lock.cover().is_some_and(|cover| self.was_drawn(cover));
-        let to_come = self.on_screen() && (self.redraw || on_its_way || !covered);
-        if !to_come && self.sleep_waits.take().is_some() {
+        let on_screen = self.on_screen();
+        if self
+            .sleep_waits
+            .take_if(|waits| !on_screen || waits.drawn && !on_its_way)
+            .is_some()
+        {
             info!("locked before sleep");
         }
+    }
+
+    /// A frame was drawn: whether it is the one sleep or the end waits for.
+    /// Asked of the frame, not of what is still to draw: an app that draws
+    /// without a pause always has something, behind it all.
+    pub fn drawn_before_rest(&mut self, all_black: bool) {
+        let covered =
+            !self.locked() || self.lock.cover().is_some_and(|cover| self.was_drawn(cover));
+        if let Some(waits) = &mut self.sleep_waits {
+            waits.drawn = covered;
+        }
+        if let Some(down) = &mut self.down {
+            down.drawn = all_black;
+        }
+    }
+
+    /// The end does not come, or anew: what was left on the screen is no
+    /// longer this program's, and its buffers are made anew.
+    fn stays_up(&mut self) {
+        if self.down.take().is_some_and(|down| down.left)
+            && let Some(gpu) = &mut self.gpu
+        {
+            gpu.new_buffers();
+        }
+        self.changed();
     }
 
     /// The mark shows, all of it: it stays on the screen when this ends
@@ -137,14 +162,14 @@ impl State {
     pub fn may_go_down(&mut self) {
         let on_its_way = self.gpu.as_ref().is_some_and(|g| g.flip_since().is_some());
         let on_screen = self.on_screen();
-        let to_come = on_screen && (self.redraw || on_its_way);
         let Some(down) = &mut self.down else {
             return;
         };
-        // Without a screen nothing moves it on.
-        if to_come || on_screen && down.moving() {
+        // Without a screen nothing is drawn.
+        if down.left || on_screen && (on_its_way || !down.drawn) {
             return;
         }
+        down.left = on_screen;
         let waited = down.shown();
         if let Some(gpu) = self.gpu.as_ref().filter(|_| on_screen)
             && let Err(e) = gpu.leave_picture()

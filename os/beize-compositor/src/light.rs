@@ -122,6 +122,10 @@ pub struct Down {
     buffer: MemoryRenderBuffer,
     /// Holds the computer up until it shows (logind's delay).
     waits: Option<OwnedFd>,
+    /// The last frame was the mark on black, all of it.
+    pub drawn: bool,
+    /// It is on the screen and left there: nothing is drawn any more.
+    pub left: bool,
 }
 
 impl Down {
@@ -149,6 +153,8 @@ impl Down {
                 None,
             ),
             waits,
+            drawn: false,
+            left: false,
         }
     }
 

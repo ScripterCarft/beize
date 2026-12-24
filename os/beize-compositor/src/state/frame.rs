@@ -196,7 +196,7 @@ impl State {
 
     /// Draws what changed and places the cursor.
     pub(super) fn render(&mut self) {
-        if !self.session.is_active() {
+        if !self.session.is_active() || self.picture_left() {
             return;
         }
         // An inhibitor shown until now takes a fade back before it draws.
@@ -499,6 +499,7 @@ impl State {
             ..Parts::default()
         };
         gpu.set_scale(scale.x);
+        let all_black = self.down.as_ref().is_some_and(|down| !down.moving());
         let frame = gpu.render(drawn, cursor, requested, began, parts);
         scene::take_back(source, &mut elements, lower);
         scene::take_back(source, &mut elements, upper);
@@ -529,6 +530,7 @@ impl State {
                     self.never_shown(old);
                 }
                 self.drawn = shown;
+                self.drawn_before_rest(all_black);
                 self.unblock(lift(hidden));
             }
             Ok(Frame::Deferred) => self.redraw = true,
@@ -545,6 +547,7 @@ impl State {
                 let (taken, hidden) = self.take_shown(&shown);
                 self.unchanged.push(taken);
                 self.drawn = shown;
+                self.drawn_before_rest(all_black);
                 self.unblock(lift(hidden));
                 self.frame_done_later();
             }
@@ -798,7 +801,14 @@ impl State {
     /// that waited for the last one to show: an app with Mesa's FIFO mode
     /// stood still, events and all, until one switched back.
     pub fn on_screen(&self) -> bool {
-        self.session.is_active() && self.gpu.as_ref().is_some_and(Gpu::shows)
+        self.session.is_active()
+            && !self.picture_left()
+            && self.gpu.as_ref().is_some_and(Gpu::shows)
+    }
+
+    /// The computer goes down, and its last picture is on the screen.
+    fn picture_left(&self) -> bool {
+        self.down.as_ref().is_some_and(|down| down.left)
     }
 
     /// Each surface of the pointer's image, if an app drew it: no element of

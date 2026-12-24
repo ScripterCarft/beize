@@ -120,8 +120,33 @@ impl Places {
             .is_some_and(|f| f.metadata().is_ok_and(|m| m.len() == 0))
     }
 
-    /// The card to draw on: a graphics card, else, once none comes, the
-    /// firmware's picture. The firmware's lies on the platform bus, no
+    /// No screen is connected to `card`: another card may have it. One whose
+    /// driver has not looked yet says "unknown".
+    fn without_screen(&self, card: &str) -> bool {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let Ok(entries) =
+            rustix::fs::openat(&self.sys, format!("class/drm/{card}"), flags, Mode::empty())
+                .and_then(Dir::read_from)
+        else {
+            return false;
+        };
+        let connectors = format!("{card}-");
+        entries
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name().to_str().ok()?.to_owned();
+                name.starts_with(&connectors).then_some(name)
+            })
+            .all(|connector| {
+                let path = format!("class/drm/{card}/{connector}/status");
+                let mut status = [0; 16];
+                rustix::fs::openat(&self.sys, path, OFlags::RDONLY, Mode::empty())
+                    .and_then(|file| rustix::io::read(file, &mut status))
+                    .is_ok_and(|n| status[..n].trim_ascii() == b"disconnected")
+            })
+    }
+
+    /// The card to draw on: a graphics card with a screen, else, once none
+    /// comes, the firmware's picture, else any. The firmware's lies on the platform bus, no
     /// graphics card does. Told without opening it: whoever opens a card last
     /// brings the console back.
     fn card(&self) -> Result<Option<(String, bool)>, Failed> {
@@ -131,7 +156,7 @@ impl Places {
             Err(Errno::NOENT) => return Ok(None),
             Err(e) => return Err(format!("/dev/dri: {e}").into()),
         };
-        let mut firmwares = None;
+        let (mut firmwares, mut other) = (None, None);
         let mut cards: Vec<String> = Dir::read_from(&dri)?
             .filter_map(|entry| {
                 let entry = entry.ok()?;
@@ -149,14 +174,18 @@ impl Places {
             );
             match bus {
                 Ok(bus) if bus.to_bytes().ends_with(b"/platform") => firmwares = Some(card),
-                Ok(_) => return Ok(Some((card, false))),
+                Ok(_) if !self.without_screen(&card) => return Ok(Some((card, false))),
+                Ok(_) => {
+                    other.get_or_insert(card);
+                }
                 // It went while it was looked at.
                 Err(_) => {}
             }
         }
         Ok(firmwares
-            .filter(|_| !self.drivers_come())
-            .map(|card| (card, true)))
+            .map(|card| (card, true))
+            .or(other.map(|card| (card, false)))
+            .filter(|_| !self.drivers_come()))
     }
 
     fn open_card(&self, name: &str) -> rustix::io::Result<Card> {
@@ -345,6 +374,33 @@ impl Picture {
     }
 }
 
+/// While it lives, SIGTERM waits.
+struct Whole(libc::sigset_t);
+
+impl Whole {
+    fn begin() -> std::io::Result<Whole> {
+        // SAFETY: a signal set is plain data, set up by sigemptyset(); all
+        // three calls only read and write the two sets here.
+        unsafe {
+            let mut term: libc::sigset_t = std::mem::zeroed();
+            let mut before = term;
+            libc::sigemptyset(&mut term);
+            libc::sigaddset(&mut term, libc::SIGTERM);
+            match libc::pthread_sigmask(libc::SIG_BLOCK, &term, &mut before) {
+                0 => Ok(Whole(before)),
+                e => Err(std::io::Error::from_raw_os_error(e)),
+            }
+        }
+    }
+}
+
+impl Drop for Whole {
+    fn drop(&mut self) {
+        // SAFETY: the set pthread_sigmask() gave.
+        unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &self.0, std::ptr::null_mut()) };
+    }
+}
+
 /// Whether `e` says that the card is gone; any call to it may.
 fn went(e: &(dyn std::error::Error + 'static)) -> bool {
     e.downcast_ref::<std::io::Error>()
@@ -409,7 +465,9 @@ fn on_a_graphics_card(places: &Places, card: &Card, light: &mut Light) -> Result
         // Just after the picture before the one it is for.
         let sleep = (shown_at + refresh * (every - 1)).saturating_sub(now());
         std::thread::sleep(sleep);
-        // One of its own each time: given to the kernel once it shows.
+        // One of its own each time: given to the kernel once it shows. Ended in
+        // between, this would take the picture with it.
+        let whole = Whole::begin()?;
         let framebuffer = card.add_framebuffer(&picture.buffer, 24, 32)?;
         let shown = if turn == 0 {
             card.set_crtc(crtc, Some(framebuffer), (0, 0), &[connector], Some(mode))
@@ -418,6 +476,7 @@ fn on_a_graphics_card(places: &Places, card: &Card, light: &mut Light) -> Result
         };
         shown?;
         beize_screen::leave(card, framebuffer)?;
+        drop(whole);
         if turn == 0 {
             say_runs(card, &mode);
             shown_at = now();
