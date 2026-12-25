@@ -128,7 +128,8 @@ pub enum Target {
 /// answer, in the initrd and after switching root – `bz` answers nothing,
 /// and an answer after that wait would end up as typed input. So the size
 /// is on the command line, as systemd-vmspawn passes it to its VMs: 80×24,
-/// what systemd assumes for a terminal that does not say.
+/// what systemd assumes for a terminal that does not say. And so is its type,
+/// which systemd asks for in the same way (DCS + q) and waits as long.
 fn kernel_cmdline(root_hash: &str, target: Target) -> String {
     let common = format!(
         "usrhash={root_hash} mount.usr=/dev/mapper/usr mount.usrfstype=erofs \
@@ -139,7 +140,8 @@ fn kernel_cmdline(root_hash: &str, target: Target) -> String {
         Target::Vm => format!(
             "{common} console=tty0 console=ttyS0,115200 \
              systemd.tty.columns.console=80 systemd.tty.rows.console=24 \
-             systemd.tty.columns.ttyS0=80 systemd.tty.rows.ttyS0=24"
+             systemd.tty.columns.ttyS0=80 systemd.tty.rows.ttyS0=24 \
+             systemd.tty.term.console=vt220 systemd.tty.term.ttyS0=vt220"
         ),
         // The screen alone (ADR 0010): a serial console printed every kernel
         // message synchronously to a COM port nothing listens on, and
@@ -580,6 +582,7 @@ mod tests {
         assert_eq!(consoles(&hardware), ["console=tty0"]);
         // Only the VM's serial console gets its size from the command line.
         assert!(vm.contains(" systemd.tty.columns.console=80 systemd.tty.rows.console=24 "));
+        assert!(vm.contains(" systemd.tty.term.console=vt220 systemd.tty.term.ttyS0=vt220"));
         assert!(!hardware.contains("systemd.tty."));
         assert!(hardware.ends_with("systemd.import_credentials=no"));
         assert!(!vm.contains("import_credentials"));
