@@ -10,8 +10,9 @@ Documentation=man:bootctl(1)
 # And an entry "Beize" in the firmware's boot menu, last in its order: `bz`
 # writes the disk elsewhere and cannot make one, so the menu named only the
 # disk, and a firmware that forgets what it finds by itself had nothing left.
-# What starts first stays as the owner has it. bootctl keeps the boot loader it
-# replaces and names it behind that: "Fallback Beize".
+# What starts first stays as the owner has it. Behind it bootctl names
+# "Fallback Beize", the boot loader it keeps when it replaces one: there from
+# the first update of the boot loader on.
 # No default dependencies: multi-user.target must not wait for it (it is
 # ordered after boot-complete.target, which is after multi-user.target).
 DefaultDependencies=no

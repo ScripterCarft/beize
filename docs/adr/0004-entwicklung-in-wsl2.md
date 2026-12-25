@@ -30,6 +30,5 @@ Gebaut wird im Buildroot (ADR 0021), der bringt seine Programme mit. Dem Rechner
 - **Den Buildroot anlegen:** `ci/buildroot/create.sh` braucht `mmdebstrap`, `apt` und Sub-UIDs. Auf
   Beize stattdessen das fertige Image der CI aus GHCR auspacken (Digest geprüft).
 - **Kernel:** `CONFIG_KVM` mit `KVM_INTEL`/`KVM_AMD` ist aus; ohne läuft kein `bz smoke`.
-  `CONFIG_OVERLAY_FS` ist aus; `ci/counter-check.sh` braucht es. `USER_NS` ist an.
 - **Nur unter Windows:** `ci/measure.sh stick` hängt den Stick mit `drvfs` ein; 1Password läuft über
   `op.exe` (`$BZ_OP` nimmt auch ein `op` für Linux).
