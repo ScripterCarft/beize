@@ -63,6 +63,7 @@ use smithay::wayland::compositor::with_states;
 use tracing::{info, warn};
 
 use crate::backdrop::{Backdrop, Ghost};
+use crate::content::Content;
 use crate::corners::{Effects, Shadow};
 use crate::error::{Result, error};
 use crate::genie::{self, END};
@@ -761,6 +762,8 @@ pub struct Posed<E> {
     element: E,
     origin: Point<f64, Physical>,
     scale: f64,
+    /// Where it has content (`content`).
+    content: Content,
 }
 
 /// A picture on the screen.

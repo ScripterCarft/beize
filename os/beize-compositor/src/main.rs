@@ -28,6 +28,7 @@ mod animation;
 mod app_menu;
 mod apps;
 mod backdrop;
+mod content;
 mod corners;
 mod cursor;
 mod decorations;

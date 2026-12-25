@@ -127,6 +127,9 @@ impl App {
             &self.state.desktop,
         ) {
             desktop.cover(&wl, here);
+            if let Some(window) = self.windows.iter_mut().find(|w| w.id == id) {
+                window.sparse = Some(desktop.shell());
+            }
         }
     }
 

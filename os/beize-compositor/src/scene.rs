@@ -535,13 +535,19 @@ fn surface_with_glass(
         pose.opacity,
         Kind::Unspecified,
     );
-    if pose.is_still() {
+    // Of the surface itself: what tells of its content has no subsurfaces.
+    let content = if surfaces.len() == 1 {
+        crate::content::of(surface)
+    } else {
+        crate::content::Content::default()
+    };
+    if pose.is_still() && content.0.is_empty() {
         elements.extend(surfaces.into_iter().map(Element::Surface));
     } else {
         elements.extend(
             surfaces
                 .into_iter()
-                .map(|s| Element::Moved(crate::animation::Posed::new(s, &pose))),
+                .map(|s| Element::Moved(crate::animation::Posed::new(s, &pose, content.clone()))),
         );
     }
     if let Some((parts, shadows)) = backdrop.and_then(|b| b.glass(surface, at, pose)) {

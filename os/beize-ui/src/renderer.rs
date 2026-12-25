@@ -69,7 +69,7 @@ pub(crate) struct Kept<'a> {
 /// (`Renderer::place`).
 pub(crate) struct Placed<'a> {
     pub quads: Vec<Quad>,
-    blend: &'a [bool],
+    pub blend: &'a [bool],
     /// The atlases'.
     pub generation: u64,
     took: std::time::Duration,

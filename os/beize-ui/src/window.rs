@@ -26,8 +26,10 @@
 use std::time::Instant;
 
 use ash::vk;
+use beize_protocols::shell::client::beize_shell_v1::BeizeShellV1;
 use beize_vulkan::error::{Context, Result, error};
 use beize_vulkan::image::{self, Sampled, own_image};
+use beize_vulkan::pipeline::Quad;
 use tracing::debug;
 use wayland_client::protocol::{wl_compositor::WlCompositor, wl_region::WlRegion, wl_seat::WlSeat};
 use wayland_client::{Proxy, QueueHandle};
@@ -127,6 +129,9 @@ pub(crate) struct Window {
     stale: bool,
     /// Shows what is below where it is transparent.
     translucent: bool,
+    /// Transparent for the most part: each frame tells the compositor where
+    /// it is not (`content_of`).
+    pub(crate) sparse: Option<BeizeShellV1>,
     /// The content's size where the compositor leaves the choice to the
     /// app.
     pub(crate) preferred: (u32, u32),
@@ -139,6 +144,75 @@ pub(crate) struct Window {
 fn pixels((w, h): (u32, u32), scale: u32) -> (u32, u32) {
     let at = |v: u32| ((u64::from(v) * u64::from(scale) + 60) / 120).max(1) as u32;
     (at(w), at(h))
+}
+
+/// How close to each other what a sparse window draws counts as one: the
+/// letters of a line, the lines of a text.
+const TOGETHER: f32 = 24.0;
+/// The most rectangles told of.
+const MOST: usize = 8;
+
+/// The rectangles, apart from each other, that hold all of `quads` that is
+/// seen: (x, y, width, height) in whole pixels.
+fn content_of(quads: &[Quad], blend: &[bool]) -> Vec<[i32; 4]> {
+    // Left, top, right, bottom.
+    type Edges = [f32; 4];
+    let near = |a: &Edges, b: &Edges| {
+        a[0] - TOGETHER < b[2]
+            && b[0] - TOGETHER < a[2]
+            && a[1] - TOGETHER < b[3]
+            && b[1] - TOGETHER < a[3]
+    };
+    let both = |a: &Edges, b: &Edges| -> Edges {
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]
+    };
+    let mut parts: Vec<Edges> = Vec::new();
+    let mut add = |mut part: Edges| {
+        // What it joins may reach others.
+        while let Some(i) = parts.iter().position(|p| near(p, &part)) {
+            part = both(&parts.swap_remove(i), &part);
+        }
+        parts.push(part);
+    };
+    for (quad, blend) in quads.iter().zip(blend) {
+        let ([x, y], [w, h]) = (quad.pos, quad.size);
+        // The transparent ground, as `Scene::clear` draws it, is not seen.
+        let clear = quad.color[3] == 0.0 && !blend;
+        if !clear && w > 0.0 && h > 0.0 {
+            add([x, y, x + w, y + h]);
+        }
+    }
+    while parts.len() > MOST {
+        // The two that take the least more as one; they may reach others.
+        let area = |e: &Edges| (e[2] - e[0]) * (e[3] - e[1]);
+        let mut least = (f32::INFINITY, 0, 1);
+        for i in 0..parts.len() {
+            for j in i + 1..parts.len() {
+                let more = area(&both(&parts[i], &parts[j])) - area(&parts[i]) - area(&parts[j]);
+                if more < least.0 {
+                    least = (more, i, j);
+                }
+            }
+        }
+        let b = parts.swap_remove(least.2);
+        let mut part = both(&parts.swap_remove(least.1), &b);
+        while let Some(i) = parts.iter().position(|p| near(p, &part)) {
+            part = both(&parts.swap_remove(i), &part);
+        }
+        parts.push(part);
+    }
+    parts
+        .iter()
+        .map(|e| {
+            let (x, y) = (e[0].floor() as i32, e[1].floor() as i32);
+            [x, y, e[2].ceil() as i32 - x, e[3].ceil() as i32 - y]
+        })
+        .collect()
 }
 
 impl Window {
@@ -164,6 +238,7 @@ impl Window {
             swapchain: None,
             stale: false,
             translucent,
+            sparse: None,
             preferred: DEFAULT_SIZE,
             points: (0, 0),
         }
@@ -483,6 +558,13 @@ impl Window {
             ask_for_next(surface, qh);
             surface.wl.commit();
             return Ok(true);
+        }
+        // With the present's commit.
+        if let Some(shell) = &self.sparse {
+            shell.clear_content(&surface.wl);
+            for [x, y, w, h] in content_of(&placed.quads, placed.blend) {
+                shell.content(&surface.wl, x, y, w, h);
+            }
         }
         let acquired = renderer.next(Some(self.id))?;
         let format = self.format();
@@ -832,6 +914,49 @@ pub(crate) fn title_sent(title: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_is_told_apart_and_holds_all_that_is_seen() {
+        let quad = |x: f32, y: f32, w: f32, h: f32, alpha: f32| Quad {
+            pos: [x, y],
+            size: [w, h],
+            color: [alpha; 4],
+            ..Quad::default()
+        };
+        // The ground, two letters of a clock, a field far below.
+        let quads = [
+            quad(0.0, 0.0, 2560.0, 1440.0, 0.0),
+            quad(1000.5, 200.0, 90.0, 120.0, 1.0),
+            quad(1100.0, 200.0, 90.0, 120.0, 1.0),
+            quad(1130.0, 1100.0, 300.0, 35.0, 0.1),
+        ];
+        let blend = [false, true, true, true];
+        assert_eq!(
+            content_of(&quads, &blend),
+            [[1000, 200, 190, 120], [1130, 1100, 300, 35]]
+        );
+        // A crowd becomes a few, none over another, all of it inside.
+        let crowd: Vec<Quad> = (0..60)
+            .map(|i| {
+                quad(
+                    (i * 397 % 2500) as f32,
+                    (i * 811 % 1400) as f32,
+                    9.0,
+                    9.0,
+                    1.0,
+                )
+            })
+            .collect();
+        let told = content_of(&crowd, &[true; 60]);
+        assert!(!told.is_empty() && told.len() <= MOST);
+        for q in &crowd {
+            let (x, y) = (q.pos[0] as i32, q.pos[1] as i32);
+            let holds = |r: &&[i32; 4]| {
+                r[0] <= x && r[1] <= y && x + 9 <= r[0] + r[2] && y + 9 <= r[1] + r[3]
+            };
+            assert_eq!(told.iter().filter(holds).count(), 1);
+        }
+    }
 
     #[test]
     fn a_long_title_is_cut_between_characters() {

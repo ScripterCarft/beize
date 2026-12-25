@@ -153,11 +153,13 @@ impl Picture {
 }
 
 impl<E: Element> Posed<E> {
-    pub fn new(element: E, pose: &Pose) -> Posed<E> {
+    /// `element` as `pose` shows it, blended only where it has `content`.
+    pub fn new(element: E, pose: &Pose, content: Content) -> Posed<E> {
         Posed {
             element,
             origin: pose.origin().to_f64(),
             scale: pose.scale,
+            content,
         }
     }
 }
@@ -218,7 +220,11 @@ impl<R: smithay::backend::renderer::Renderer, E: RenderElement<R>> RenderElement
         damage: &[Rectangle<i32, Physical>],
         opaque_regions: &[Rectangle<i32, Physical>],
     ) -> std::result::Result<(), R::Error> {
-        self.element.draw(frame, src, dst, damage, opaque_regions)
+        let damage = crate::content::within(&self.content, src.size, dst.size, damage);
+        if damage.is_empty() {
+            return Ok(());
+        }
+        self.element.draw(frame, src, dst, &damage, opaque_regions)
     }
 }
 

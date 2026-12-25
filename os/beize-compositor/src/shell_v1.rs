@@ -507,6 +507,21 @@ impl Dispatch<BeizeShellV1, ()> for State {
             beize_shell_v1::Request::ClearThumbnails { surface } => {
                 crate::switcher::set_pending(&surface, |t| t.0.clear());
             }
+            beize_shell_v1::Request::ClearContent { surface } => {
+                crate::content::set_pending(&surface, |content| content.0.clear());
+            }
+            beize_shell_v1::Request::Content {
+                surface,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                let rect = Rectangle::new((x, y).into(), (width.max(0), height.max(0)).into());
+                crate::content::set_pending(&surface, |content| {
+                    crate::content::add(content, rect);
+                });
+            }
             beize_shell_v1::Request::ClearDockIcons { surface } => {
                 crate::genie::set_pending(&surface, |icons| icons.0.clear());
             }

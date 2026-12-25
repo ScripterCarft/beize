@@ -261,6 +261,12 @@ impl Desktop {
         }
     }
 
+    /// To tell where a surface has content with its next buffer
+    /// (`beize_shell_v1.content`).
+    pub(crate) fn shell(&self) -> BeizeShellV1 {
+        self.shell.clone()
+    }
+
     /// `surface` is a dialog: it appears and goes as one (ADR 0032).
     pub(crate) fn dialog(&self, surface: &WlSurface) {
         self.shell.dialog(surface);

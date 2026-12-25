@@ -257,6 +257,29 @@
       <arg name="fade" type="uint" enum="fade"/>
     </request>
 
+    <request name="clear_content">
+      <description summary="the surface's content may be anywhere">
+        Forgets what content told of the surface. Double-buffered, applied
+        with wl_surface.commit.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+
+    <request name="content">
+      <description summary="where a mostly transparent surface has content">
+        A rectangle of the surface's buffer, in its pixels. Outside of all
+        those told since clear_content the buffer is transparent, and the
+        compositor need not blend it: the greeter's cover lies over the whole
+        screen and shows little. The rectangles must not overlap.
+        Double-buffered, applied with wl_surface.commit.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
     <request name="hold_outside">
       <description summary="a press outside the popup goes to the shell">
         While held (1), a press outside the shell's grabbing popup on this
