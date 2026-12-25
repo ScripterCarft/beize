@@ -20,7 +20,7 @@ use crate::recipe::Recipe;
 use crate::{debuginfo, say, tree, util};
 
 /// Files that cannot carry the CET properties, with the reason.
-const NO_CET: [(&str, &str); 21] = [
+const NO_CET: [(&str, &str); 20] = [
     // Stable Rust cannot generate CET code yet (ADR 0014).
     ("usr/lib/beize/beize-setup", "Rust"),
     ("usr/lib/beize/beize-tpm", "Rust"),
@@ -41,7 +41,6 @@ const NO_CET: [(&str, &str); 21] = [
     ("usr/lib/beize/beize-login-auth", "Rust"),
     ("usr/lib/beize/beize-login-ui", "Rust"),
     ("usr/bin/ntp-daemon", "Rust"),
-    ("usr/bin/ntp-ctl", "Rust"),
     // NVK's shader compiler (NAK) is Rust, linked into the driver.
     ("usr/lib/libvulkan_nouveau.so", "Rust"),
 ];
