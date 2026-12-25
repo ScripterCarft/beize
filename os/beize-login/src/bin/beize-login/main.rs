@@ -157,6 +157,9 @@ fn run() -> Result<(), String> {
         login: Login::new(Computer::new(bus, stored), greeter_uid),
     };
     supervisor.adopt();
+    if supervisor.login.sessions().is_empty() {
+        supervisor.login.system.prepare(greeter_uid);
+    }
 
     // The session socket's connections are read on threads of their own:
     // a slow or silent caller never holds up the rest. They hand what was

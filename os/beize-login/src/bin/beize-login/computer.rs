@@ -103,6 +103,13 @@ impl Computer {
         );
     }
 
+    /// Has systemd start the greeter's service manager before its session,
+    /// which logind would have start it: it is there by the time the GPU is.
+    pub fn prepare(&mut self, uid: u32) {
+        let unit = format!("user@{uid}.service");
+        self.unit_job("StartUnit", &unit, "starting the greeter's manager");
+    }
+
     pub fn is_greeter(&self, path: &str) -> bool {
         self.greeter.as_ref().is_some_and(|g| g.path == path)
     }
