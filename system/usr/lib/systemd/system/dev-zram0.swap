@@ -3,11 +3,9 @@ Description=Swap into compressed memory
 Documentation=file:/usr/lib/beize/zram
 Requires=beize-zram.service
 After=beize-zram.service
-# The start waits for nothing of it (by default it belongs before
-# swap.target, early): nobody has filled the memory yet. And shutting down
-# stops neither it nor its device: what is in it would have to fit back into
-# the memory while apps still save. systemd-shutdown switches it off once
-# every process has ended.
+# The start waits for nothing of it (by default it belongs before swap.target,
+# early): nobody has filled the memory yet. Nor does a shutdown stop it
+# (swap.d/beize.conf).
 DefaultDependencies=no
 
 [Swap]
