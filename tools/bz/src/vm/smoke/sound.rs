@@ -924,6 +924,15 @@ fn brightness(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         let at = slider(shell, SCREEN, "brightness", percent)?;
         click(qmp, SCREEN, at, 1)
     };
+    // Dragged out of its tile to below the control center and let go there:
+    // it followed all the way, and heard the release – the shell says the
+    // level only then (0.5.160: it stood still beside each tile).
+    until_shell_says(shell, "brightness: DP-1 50 %", || {
+        let from = slider(shell, SCREEN, "brightness", 75)?;
+        let (x, _) = slider(shell, SCREEN, "brightness", 50)?;
+        drag(qmp, SCREEN, from, (x, BELOW_CONTROL_CENTER), true)
+    })?;
+    say!("  ok: a slider followed a drag out of the control center and its release there");
     until_shell_says(shell, quarter, || press(25))?;
     let lines = shell.capture(&format!(
         "for i in $(seq 300); do [ \"$(cat {MONITOR})\" = 25 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
@@ -1355,6 +1364,8 @@ fn shell_line(shell: &Shell, start: &str) -> Result<String> {
 
 /// The screen of the test's machine (QEMU's).
 pub(super) const SCREEN: (usize, usize) = (1280, 800);
+/// Nothing of the shell's: below the open control center, above the dock.
+const BELOW_CONTROL_CENTER: i32 = 600;
 
 /// The shell's last `sound:` line once it holds `part` (os/beize-shell,
 /// `sound`): `<volume> %[ muted] on <output>`.

@@ -292,6 +292,49 @@ pub fn follow_pointer(state: &mut State) {
     }
 }
 
+/// A press on an open menu: its button, the menu's surface and where that
+/// lies.
+pub struct MenuPress {
+    button: u32,
+    surface: WlSurface,
+    at: Point<f64, Logical>,
+}
+
+/// Whether `surface` is a menu of the app whose menu holds the pointer.
+fn is_open_menu(state: &State, surface: &WlSurface) -> bool {
+    state
+        .popup_grab
+        .as_ref()
+        .filter(|grab| !grab.has_ended())
+        .and_then(|grab| grab.current_grab())
+        .is_some_and(|menu| menu.client() == surface.client())
+        && state.popups.find_popup(surface).is_some()
+}
+
+/// What has the pointer, `under` it as it lies: while a button pressed on an
+/// open menu is held, that menu, wherever the pointer goes, as KWin – a
+/// slider of the control center follows a drag that leaves its tile, and
+/// hears the release out there. Smithay holds a press on a window or panel
+/// itself (`ClickGrab`), but not one while a menu has its grab: the slider
+/// lost the pointer beside each tile and jumped when it came back (0.5.160).
+/// Another menu of the app still takes it: from a menu into its submenu.
+fn held_by_menu(
+    state: &State,
+    under: Option<(WlSurface, Point<f64, Logical>)>,
+) -> Option<(WlSurface, Point<f64, Logical>)> {
+    match &state.menu_press {
+        Some(press)
+            if is_open_menu(state, &press.surface)
+                && !under
+                    .as_ref()
+                    .is_some_and(|(surface, _)| is_open_menu(state, surface)) =>
+        {
+            Some((press.surface.clone(), press.at))
+        }
+        _ => under,
+    }
+}
+
 /// `to` kept on the screen: the last pixel is the limit, the cursor never
 /// leaves it. Without a screen (`area` empty) the pointer is nowhere, which a
 /// clamp to an empty range would make a panic.
@@ -326,7 +369,7 @@ fn move_to(state: &mut State, to: Point<f64, Logical>, time: u32) {
     state.pointer = to;
     let revealed = state.reveal();
     let hovered = state.bar_hover(to);
-    let under = under_pointer(state);
+    let under = held_by_menu(state, under_pointer(state));
     state.pointer_under.clone_from(&under);
     let own = under.is_none();
     let entered = under.as_ref().map(|(surface, _)| surface.clone());
@@ -410,6 +453,16 @@ fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {
         // The press: a menu opening on its release names it, too.
         if pressed {
             state.last_button = client.as_ref().map(|client| (serial, client.id()));
+            if state.menu_press.is_none()
+                && let Some((surface, at)) = state.pointer_under.clone()
+                && is_open_menu(state, &surface)
+            {
+                state.menu_press = Some(MenuPress {
+                    button: event.button_code(),
+                    surface,
+                    at,
+                });
+            }
         }
         pointer.button(
             state,
@@ -423,6 +476,14 @@ fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {
         pointer.frame(state);
     }
     if !pressed {
+        if state
+            .menu_press
+            .take_if(|press| press.button == event.button_code())
+            .is_some()
+        {
+            // Now to what lies under it.
+            refresh_pointer(state);
+        }
         state.bar_release(event.button_code());
     }
 }

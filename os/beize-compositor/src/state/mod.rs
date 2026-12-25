@@ -202,6 +202,9 @@ pub struct State {
     /// The buttons whose presses the shell's held popup took: their
     /// releases are taken too (`input::button`).
     pub taken_buttons: Vec<u32>,
+    /// The press an open menu got, until its button is let go: until then
+    /// the pointer is the menu's (`input::held_by_menu`).
+    pub menu_press: Option<crate::input::MenuPress>,
     /// Alt+Tab, while it is open (`switcher`).
     pub switcher: Option<crate::switcher::Switcher>,
     /// The overlay with the keyboard (`layers`).
@@ -487,6 +490,7 @@ impl State {
             popups: PopupManager::default(),
             popup_grab: None,
             taken_buttons: Vec::new(),
+            menu_press: None,
             switcher: None,
             overlay_keyboard: None,
             lock: crate::lock::unlocked(),
