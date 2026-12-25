@@ -1,0 +1,31 @@
+# xorgproto: the headers of the X11 protocol, read while building the X11
+# libraries below. Beize has no X server: Chromium's binaries name these
+# libraries even when they draw through Wayland (ADR 0039 §7).
+name = "xorgproto"
+version = "2026.1"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 17190 }
+url = "https://www.x.org/releases/individual/proto/xorgproto-{version}.tar.xz"
+sha256 = "f9bfe4a9ed8c8ab9d2a3b0d49797f046052dadd06b7a8b45dbffaffb137e8290"
+signature = "https://www.x.org/releases/individual/proto/xorgproto-{version}.tar.xz.sig"
+keyring = "libx11"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "BSD-2-Clause AND HPND AND HPND-sell-variant AND ICU AND MIT AND MIT-open-group AND SMLNJ AND X11"
+# No CPE: the NVD lists no product for it.
+cpe = []
+
+[files]
+build = []

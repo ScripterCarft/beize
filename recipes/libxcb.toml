@@ -1,0 +1,35 @@
+# libxcb: the X11 protocol's client side. Only the core library: Chromium and
+# libX11 link it, the extensions nothing. No XDMCP (logins over the network).
+name = "libxcb"
+version = "1.17.0"
+stage = "target"
+deps = ["gcc", "glibc", "xorgproto", "xcb-proto", "libxau"]
+
+[source]
+latest = { release-monitoring = 1767 }
+url = "https://www.x.org/releases/individual/lib/libxcb-{version}.tar.xz"
+sha256 = "599ebf9996710fea71622e6e184f3a8ad5b43d0e5fa8c4e407123c88a59a6d55"
+signature = "https://www.x.org/releases/individual/lib/libxcb-{version}.tar.xz.sig"
+keyring = "libxcb"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --disable-static \
+  --disable-devel-docs --without-doxygen --disable-selective-werror
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "X11"
+cpe = ["cpe:2.3:a:x:libxcb"]
+
+[files]
+image = [
+  "usr/lib/libxcb.so.*",
+]
+build = [
+  { path = "usr/lib/libxcb-*.so*", why = "the extensions: nothing in the image links them" },
+]

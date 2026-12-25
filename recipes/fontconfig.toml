@@ -1,0 +1,112 @@
+# Fontconfig: which font file an app gets for a name and a script. Beize's
+# own programs name their fonts themselves; the rules for apps are at the end
+# (ADR 0039 §7).
+name = "fontconfig"
+version = "2.18.4"
+stage = "target"
+deps = ["gcc", "glibc", "expat", "freetype"]
+
+[source]
+latest = { release-monitoring = 827 }
+url = "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/{version}/fontconfig-{version}.tar.xz"
+sha256 = "95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3"
+unsigned = "the archive has no signature, but the release tag has (Akira TAGOH): every file of the tag is the same in the archive, which adds generated ones (compared 2026-12-25)"
+
+[build]
+script = '''
+# configure, not Meson: 2.18 asks for a newer Meson than the buildroot has.
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --sysconfdir=/etc --localstatedir=/var \
+  --disable-static --disable-docs --disable-nls --disable-cache-build \
+  --with-default-fonts=/usr/share/fonts --without-add-fonts \
+  --with-cache-dir=/var/cache/fontconfig --with-baseconfigdir=/usr/share/fontconfig \
+  --with-configdir=/usr/share/fontconfig/conf.d
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+# The fonts apps get: Beize's own for the generic names, as its interface
+# has them; for Han characters the shapes of the text's language. Before
+# Fontconfig's own rules, whose order counts.
+cat > "$PKG/usr/share/fontconfig/conf.d/30-beize.conf" <<'XML'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <match>
+    <test name="lang" compare="contains"><string>zh-tw</string></test>
+    <test name="family"><string>sans-serif</string></test>
+    <edit name="family" mode="append"><string>Noto Sans CJK TC</string></edit>
+  </match>
+  <match>
+    <test name="lang" compare="contains"><string>zh-hk</string></test>
+    <test name="family"><string>sans-serif</string></test>
+    <edit name="family" mode="append"><string>Noto Sans CJK HK</string></edit>
+  </match>
+  <match>
+    <test name="lang" compare="contains"><string>zh</string></test>
+    <test name="family"><string>sans-serif</string></test>
+    <edit name="family" mode="append"><string>Noto Sans CJK SC</string></edit>
+  </match>
+  <match>
+    <test name="lang" compare="contains"><string>ko</string></test>
+    <test name="family"><string>sans-serif</string></test>
+    <edit name="family" mode="append"><string>Noto Sans CJK KR</string></edit>
+  </match>
+  <match>
+    <test name="lang" compare="contains"><string>ja</string></test>
+    <test name="family"><string>sans-serif</string></test>
+    <edit name="family" mode="append"><string>Noto Sans CJK JP</string></edit>
+  </match>
+  <alias>
+    <family>system-ui</family>
+    <prefer><family>Inter Variable</family></prefer>
+  </alias>
+  <alias>
+    <family>sans-serif</family>
+    <prefer><family>Inter Variable</family></prefer>
+  </alias>
+  <alias>
+    <family>serif</family>
+    <prefer><family>Liberation Serif</family></prefer>
+  </alias>
+  <alias>
+    <family>monospace</family>
+    <prefer><family>JetBrains Mono</family></prefer>
+  </alias>
+  <alias binding="same">
+    <family>Inter</family>
+    <accept><family>Inter Variable</family></accept>
+  </alias>
+</fontconfig>
+XML
+# After all rules: a name no font has becomes Inter. Without it the first
+# font in the list served, JetBrains Mono.
+cat > "$PKG/usr/share/fontconfig/conf.d/99-beize.conf" <<'XML'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <match target="pattern">
+    <edit name="family" mode="append_last"><string>Inter Variable</string></edit>
+  </match>
+</fontconfig>
+XML
+# Chromium brings a Fontconfig of its own, which knows only /etc/fonts.
+install -d "$PKG/usr/lib/tmpfiles.d"
+echo 'L /etc/fonts - - - - ../usr/share/fontconfig' > "$PKG/usr/lib/tmpfiles.d/fontconfig.conf"
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "HPND AND LicenseRef-Public-Domain AND Unicode-DFS-2016"
+cpe = ["cpe:2.3:a:fontconfig_project:fontconfig"]
+
+[files]
+image = [
+  "usr/lib/libfontconfig.so.*",
+  "usr/lib/tmpfiles.d/fontconfig.conf",
+  "usr/share/fontconfig/conf.avail/**",
+  "usr/share/fontconfig/conf.d/**",
+  "usr/share/fontconfig/fonts.conf",
+]
+build = [
+  { path = "usr/bin/fc-*", why = "development tools" },
+  { path = "usr/share/xml/**", why = "describes the settings, for editors" },
+]

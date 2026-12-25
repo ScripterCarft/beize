@@ -1,0 +1,32 @@
+# libXext: X11 extensions Chromium's binaries link (see libx11).
+name = "libxext"
+version = "1.3.7"
+stage = "target"
+deps = ["gcc", "glibc", "xorgproto", "libx11"]
+
+[source]
+latest = { release-monitoring = 1774 }
+url = "https://www.x.org/releases/individual/lib/libXext-{version}.tar.xz"
+sha256 = "6c643c7035cdacf67afd68f25d01b90ef889d546c9fcd7c0adf7c2cf91e3a32d"
+signature = "https://www.x.org/releases/individual/lib/libXext-{version}.tar.xz.sig"
+keyring = "libx11"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --disable-static \
+  --disable-specs --without-xmlto --without-fop --without-xsltproc \
+  --disable-malloc0returnsnull
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "MIT-open-group AND X11 AND HPND AND HPND-doc AND HPND-doc-sell AND HPND-sell-variant AND MIT AND NTP AND ISC AND SMLNJ"
+cpe = ["cpe:2.3:a:x:libxext"]
+
+[files]
+image = [
+  "usr/lib/libXext.so.*",
+]

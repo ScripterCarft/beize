@@ -1,0 +1,30 @@
+# libXrandr: an X11 extension Chromium's binaries link (see libx11).
+name = "libxrandr"
+version = "1.5.5"
+stage = "target"
+deps = ["gcc", "glibc", "xorgproto", "libx11", "libxext", "libxrender"]
+
+[source]
+latest = { release-monitoring = 1788 }
+url = "https://www.x.org/releases/individual/lib/libXrandr-{version}.tar.xz"
+sha256 = "72b922c2e765434e9e9f0960148070bd4504b288263e2868a4ccce1b7cf2767a"
+signature = "https://www.x.org/releases/individual/lib/libXrandr-{version}.tar.xz.sig"
+keyring = "libx11"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --disable-static --disable-malloc0returnsnull
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "HPND-sell-variant"
+cpe = ["cpe:2.3:a:x:libxrandr"]
+
+[files]
+image = [
+  "usr/lib/libXrandr.so.*",
+]

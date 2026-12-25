@@ -1,0 +1,33 @@
+# libepoxy: finds OpenGL's functions, for GTK. EGL only: there is no GLX.
+name = "libepoxy"
+version = "1.5.10"
+stage = "target"
+deps = ["gcc", "glibc", "mesa"]
+
+[source]
+latest = { release-monitoring = 6090 }
+git = "https://github.com/anholt/libepoxy.git"
+tag = "{version}"
+commit = "c84bc9459357a40e46e2fec0408d04fbdde2c973"
+unsigned = "libepoxy signs neither its release tags nor its archives (checked 2026-12-25); pinned to the commit of the release tag"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled \
+  -Degl=yes -Dglx=no -Dx11=false -Dtests=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "MIT"
+# No CPE: the NVD lists no product for it.
+cpe = []
+
+[files]
+image = [
+  "usr/lib/libepoxy.so.*",
+]

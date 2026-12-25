@@ -1,0 +1,36 @@
+# NSPR: the portable layer under NSS.
+name = "nspr"
+version = "4.41"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 7953 }
+url = "https://ftp.mozilla.org/pub/nspr/releases/v{version}/src/nspr-{version}.tar.gz"
+sha256 = "c562b8ddfe93704b7dc077be013f01448fdc6c124b1821c0f10471a71cb2e9e6"
+unsigned = "Mozilla publishes checksums beside the archive, no signature (checked 2026-12-25)"
+
+[build]
+script = '''
+"$SRC/nspr/configure" \
+  --host="$TARGET" --target="$TARGET" --build="$("$SRC/nspr/build/autoconf/config.guess")" \
+  --prefix=/usr --libdir=/usr/lib --includedir=/usr/include/nspr \
+  --enable-64bit --enable-optimize --disable-debug HOST_CC=gcc
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "MPL-2.0"
+cpe = ["cpe:2.3:a:mozilla:netscape_portable_runtime"]
+
+[files]
+image = [
+  "usr/lib/libnspr4.so",
+  "usr/lib/libplc4.so",
+  "usr/lib/libplds4.so",
+]
+build = [
+  { path = "usr/bin/**", why = "build tools" },
+]

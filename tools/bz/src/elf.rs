@@ -20,7 +20,7 @@ use crate::recipe::Recipe;
 use crate::{debuginfo, say, tree, util};
 
 /// Files that cannot carry the CET properties, with the reason.
-const NO_CET: [(&str, &str); 21] = [
+const NO_CET: [(&str, &str); 23] = [
     // Stable Rust cannot generate CET code yet (ADR 0014).
     ("usr/lib/beize/beize-setup", "Rust"),
     ("usr/lib/beize/beize-tpm", "Rust"),
@@ -44,6 +44,10 @@ const NO_CET: [(&str, &str); 21] = [
     ("usr/bin/ntp-ctl", "Rust"),
     // NVK's shader compiler (NAK) is Rust, linked into the driver.
     ("usr/lib/libvulkan_nouveau.so", "Rust"),
+    // Mozilla's hand-written assembly does not state it. Only vendors' apps
+    // load the two (ADR 0039 §7).
+    ("usr/lib/libfreeblpriv3.so", "assembly"),
+    ("usr/lib/libnspr4.so", "assembly"),
 ];
 
 /// Where ELF files are firmware: code for the processors of devices (the

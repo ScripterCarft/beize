@@ -1,0 +1,32 @@
+# FriBidi: text from right to left (Arabic, Hebrew), for Pango.
+name = "fribidi"
+version = "1.0.18"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 857 }
+git = "https://github.com/fribidi/fribidi.git"
+tag = "v{version}"
+commit = "15393e4937aa95bcf865d92143735746aeb654fa"
+keyring = "fribidi"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled -Ddefault_library=shared \
+  -Ddocs=false -Dbin=false -Dtests=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "LGPL-2.1-or-later AND Unicode-DFS-2016"
+cpe = ["cpe:2.3:a:gnu:fribidi"]
+
+[files]
+image = [
+  "usr/lib/libfribidi.so.*",
+]

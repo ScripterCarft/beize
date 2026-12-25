@@ -1,0 +1,52 @@
+# NSS: the user's own certificates in Chromium's browsers, which bring their
+# own list of authorities. No old DBM databases and no test programs.
+name = "nss"
+version = "3.135"
+stage = "target"
+deps = ["gcc", "glibc", "zlib", "nspr", "sqlite"]
+
+[source]
+latest = { release-monitoring = 2503 }
+url = "https://ftp.mozilla.org/pub/security/nss/releases/NSS_3_135_RTM/src/nss-{version}.tar.gz"
+sha256 = "47d7eee0f01d71180545ab3f20b55bbfafca7420ae764b2e0ef3cf5fbf93f819"
+unsigned = "Mozilla publishes checksums beside the archive, no signature (checked 2026-12-25)"
+
+[build]
+script = '''
+# NSS builds only in its own directory, with its own make rules. As a cross
+# build it signs none of its libraries: only its FIPS mode asks for that. Its rules
+# link shared libraries without LDFLAGS, so the compiler carries them.
+cp -r "$SRC/nss" .
+cd nss
+MAKEFLAGS="$JOBSERVER" make all \
+  BUILD_OPT=1 USE_64=1 CROSS_COMPILE=1 NATIVE_CC=gcc OPTIMIZER="$CFLAGS" \
+  CC="$CC $LDFLAGS" CCC="$CXX $LDFLAGS" AR="$TARGET-ar cr \$@" RANLIB="$TARGET-ranlib" \
+  OS_TEST=x86_64 \
+  NSPR_INCLUDE_DIR="$SYSROOT/usr/include/nspr" NSPR_LIB_DIR="$SYSROOT/usr/lib" \
+  NSS_USE_SYSTEM_SQLITE=1 USE_SYSTEM_ZLIB=1 ZLIB_LIBS=-lz \
+  NSS_DISABLE_GTESTS=1 NSS_DISABLE_DBM=1 NSS_ENABLE_WERROR=0
+cd ../dist
+install -d "$PKG/usr/lib"
+for lib in nss3 nssutil3 smime3 ssl3 softokn3 freebl3 freeblpriv3 nssckbi; do
+  install -m755 -t "$PKG/usr/lib" */lib/lib$lib.so
+done
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "MPL-2.0"
+cpe = ["cpe:2.3:a:mozilla:network_security_services", "cpe:2.3:a:mozilla:nss"]
+
+[files]
+image = [
+  "usr/lib/libfreebl3.so",
+  "usr/lib/libfreeblpriv3.so",
+  "usr/lib/libnss3.so",
+  "usr/lib/libnssckbi.so",
+  "usr/lib/libnssutil3.so",
+  "usr/lib/libsmime3.so",
+  "usr/lib/libsoftokn3.so",
+]
+build = [
+  { path = "usr/lib/libssl3.so", why = "NSS's TLS: Chromium has its own" },
+]

@@ -1,0 +1,31 @@
+# libXau: reads X11's authority file, for libxcb.
+name = "libxau"
+version = "1.0.12"
+stage = "target"
+deps = ["gcc", "glibc", "xorgproto"]
+
+[source]
+latest = { release-monitoring = 1765 }
+url = "https://www.x.org/releases/individual/lib/libXau-{version}.tar.xz"
+sha256 = "74d0e4dfa3d39ad8939e99bda37f5967aba528211076828464d2777d477fc0fb"
+signature = "https://www.x.org/releases/individual/lib/libXau-{version}.tar.xz.sig"
+keyring = "xorg"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --disable-static
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "MIT-open-group"
+# No CPE: the NVD lists no product for it.
+cpe = []
+
+[files]
+image = [
+  "usr/lib/libXau.so.*",
+]

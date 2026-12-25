@@ -1,0 +1,28 @@
+# Noto Sans CJK: Chinese, Japanese and Korean for apps (ADR 0039 §7), one
+# variable file for all three. The release's file as it is, as for Inter
+# (see recipes/inter.toml).
+name = "noto-sans-cjk"
+version = "2.004"
+stage = "target"
+
+[source]
+latest = { release-monitoring = 380392 }
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans{version}/Sans/Variable/OTC/NotoSansCJK-VF.otf.ttc"
+sha256 = "d3d8256cdec8dbcb3552284bc6b20c734dd60c2ee9df83b5758e34807c4bac32"
+unsigned = "Noto signs neither releases nor tags (checked 2026-12-25); pinned by SHA-256, from the release tag"
+
+[build]
+script = '''
+install -Dm644 "$SRC/NotoSansCJK-VF.otf.ttc" -t "$PKG/usr/share/fonts/noto-sans-cjk"
+'''
+
+[sbom]
+# As Fedora's packages state it.
+license = "OFL-1.1"
+# No CPE: a font (data); the NVD lists no product for it.
+cpe = []
+
+[files]
+image = [
+  "usr/share/fonts/noto-sans-cjk/**",
+]

@@ -21,8 +21,9 @@ use skrifa::{FontRef, MetadataProvider};
 use crate::draw::{Color, face};
 use crate::glyphs::Face;
 
-/// Where the image keeps its fonts.
-pub const FONTS: &str = "/usr/share/fonts";
+/// Where the image keeps the interface's fonts. Those beside them are for
+/// apps (ADR 0039 §7): reading every one would slow each start.
+pub const FONTS: [&str; 2] = ["/usr/share/fonts/inter", "/usr/share/fonts/jetbrains-mono"];
 
 /// The families the generic names stand for.
 const SANS: &str = "Inter Variable";
@@ -53,10 +54,12 @@ pub struct Text {
 }
 
 impl Text {
-    /// The system's fonts (`FONTS`).
+    /// The interface's fonts (`FONTS`).
     pub fn new() -> Result<Text> {
         let mut files = Vec::new();
-        collect(Path::new(FONTS), &mut files)?;
+        for fonts in FONTS {
+            collect(Path::new(fonts), &mut files)?;
+        }
         files.sort();
         let fonts = files
             .iter()

@@ -1,0 +1,37 @@
+# HarfBuzz: turns text into positioned glyphs, for Pango and GTK.
+name = "harfbuzz"
+version = "15.2.0"
+stage = "target"
+deps = ["gcc", "glibc", "gcc-runtime", "glib", "freetype"]
+
+[source]
+latest = { release-monitoring = 1299 }
+git = "https://github.com/harfbuzz/harfbuzz.git"
+tag = "{version}"
+commit = "ed51d202cfd0c29372d3ee056eb0dc715688a410"
+keyring = "harfbuzz"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled -Ddefault_library=shared \
+  -Dglib=enabled -Dfreetype=enabled -Dgobject=disabled -Dcairo=disabled -Dicu=disabled \
+  -Dgraphite2=disabled -Dintrospection=disabled -Ddocs=disabled -Dtests=disabled \
+  -Dutilities=disabled -Dbenchmark=disabled -Dwith_libstdcxx=true
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "MIT-Modern-Variant"
+cpe = ["cpe:2.3:a:harfbuzz_project:harfbuzz"]
+
+[files]
+image = [
+  "usr/lib/libharfbuzz.so.*",
+]
+build = [
+  { path = "usr/lib/libharfbuzz-*.so*", why = "more than text: nothing in the image links them" },
+]

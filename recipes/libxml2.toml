@@ -1,0 +1,34 @@
+# libxml2: at-spi2-core asks for it while building. Nothing in the image
+# links it.
+name = "libxml2"
+version = "2.15.4"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 1783 }
+git = "https://gitlab.gnome.org/GNOME/libxml2.git"
+tag = "v{version}"
+commit = "96498992efa48d52b0e8b83058bd88dbdaf153c1"
+keyring = "libxml2"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled -Ddefault_library=static \
+  -Dminimum=false -Dpython=disabled -Dzlib=disabled -Dreadline=disabled -Dhistory=disabled \
+  -Dicu=disabled -Dhttp=disabled -Dmodules=disabled -Ddocs=disabled
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "MIT"
+cpe = ["cpe:2.3:a:xmlsoft:libxml2"]
+
+[files]
+build = [
+  { path = "usr/bin/xml*", why = "development tools" },
+]

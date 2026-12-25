@@ -1,0 +1,53 @@
+# GTK 3: 1Password links it, and Chromium takes the look of its window
+# buttons and tab strip from its theme (ADR 0039 §6). Wayland only.
+name = "gtk3"
+version = "3.24.52"
+stage = "target"
+deps = ["gcc", "glibc", "glib", "pango", "cairo", "gdk-pixbuf",
+        "at-spi2-core", "libepoxy", "fribidi", "harfbuzz", "fontconfig",
+        "wayland", "wayland-scanner", "wayland-protocols", "libxkbcommon"]
+
+[source]
+latest = { release-monitoring = 10018 }
+git = "https://gitlab.gnome.org/GNOME/gtk.git"
+tag = "{version}"
+commit = "6a0b360d473f7c546314738c0c8dd9829eb9d3c2"
+unsigned = "GTK signs neither its release tags nor its archives (checked 2026-12-25); pinned to the commit of the release tag"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  -Dbuild.pkg_config_path="$TOOLS/lib/pkgconfig" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled \
+  -Dx11_backend=false -Dwayland_backend=true -Dbroadway_backend=false \
+  -Dprint_backends=file -Dcolord=no -Dcloudproviders=false -Dtracker3=false -Dprofiler=false \
+  -Dbuiltin_immodules=wayland -Dintrospection=false -Ddemos=false -Dexamples=false -Dtests=false \
+  -Dgtk_doc=false -Dman=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+# Settings of an input method nobody uses.
+rm -r "$PKG/etc"
+# GTK ends the app without its settings' compiled descriptions.
+glib-compile-schemas "$PKG/usr/share/glib-2.0/schemas"
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "LGPL-2.0-or-later"
+cpe = ["cpe:2.3:a:gnome:gtk"]
+
+[files]
+image = [
+  "usr/lib/libgdk-3.so.*",
+  "usr/lib/libgtk-3.so.*",
+  "usr/share/glib-2.0/schemas/**",
+]
+build = [
+  { path = "usr/bin/gtk-*", why = "development tools" },
+  { path = "usr/lib/gtk-3.0/**", why = "input methods for single scripts and printing to a file: the Wayland one is built in" },
+  { path = "usr/lib/libgailutil-3.so*", why = "nothing links it" },
+  { path = "usr/share/gtk-3.0/**", why = "GTK's own emoji chooser and development files" },
+  { path = "usr/share/locale/**", why = "translations: Beize speaks English for now" },
+  { path = "usr/share/themes/**", why = "other key bindings" },
+]

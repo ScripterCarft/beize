@@ -1,0 +1,30 @@
+# libXrender: an X11 extension, for libXrandr.
+name = "libxrender"
+version = "0.9.13"
+stage = "target"
+deps = ["gcc", "glibc", "xorgproto", "libx11"]
+
+[source]
+latest = { release-monitoring = 1789 }
+url = "https://www.x.org/releases/individual/lib/libXrender-{version}.tar.xz"
+sha256 = "3fe88c609df6782e1e7af2e4de36b2563d70cd70ff7dcb1cda561ad64912bb64"
+signature = "https://www.x.org/releases/individual/lib/libXrender-{version}.tar.xz.sig"
+keyring = "libx11"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --disable-static --disable-malloc0returnsnull
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "HPND-sell-variant"
+cpe = ["cpe:2.3:a:x:libxrender"]
+
+[files]
+image = [
+  "usr/lib/libXrender.so.*",
+]

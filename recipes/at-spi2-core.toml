@@ -1,0 +1,50 @@
+# at-spi2-core: ATK, the interface apps describe themselves by to a screen
+# reader; GTK and Chromium link it. Beize has no screen reader yet, so its
+# bus stays out.
+name = "at-spi2-core"
+version = "2.62.2"
+stage = "target"
+deps = ["gcc", "glibc", "glib", "dbus", "libxkbcommon",
+        "libxml2"]
+
+[source]
+latest = { release-monitoring = 7841 }
+git = "https://gitlab.gnome.org/GNOME/at-spi2-core.git"
+tag = "{version}"
+commit = "8306f40025ca7e766ce4a11fd5b281fbedc826ed"
+keyring = "at-spi2-core"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled \
+  -Dx11=disabled -Dintrospection=disabled -Duse_systemd=true -Ddefault_bus=dbus-broker \
+  -Ddbus_broker=/usr/bin/dbus-broker-launch -Ddocs=false -Dgtk2_atk_adaptor=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+# Starts the bus at login: see above.
+rm -r "$PKG/etc"
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "LGPL-2.1-or-later"
+# No CPE: the NVD lists no product for it.
+cpe = []
+
+[files]
+image = [
+  "usr/lib/libatk-1.0.so.*",
+  "usr/lib/libatk-bridge-2.0.so.*",
+  "usr/lib/libatspi.so.*",
+]
+build = [
+  { path = "usr/lib/gnome-settings-daemon-3.0/**", why = "for GNOME" },
+  { path = "usr/lib/python3*/**", why = "Python bindings" },
+  { path = "usr/lib/systemd/user/**", why = "the screen readers' bus: Beize has no screen reader yet" },
+  { path = "usr/libexec/**", why = "the screen readers' bus: Beize has no screen reader yet" },
+  { path = "usr/share/dbus-1/**", why = "the screen readers' bus: Beize has no screen reader yet" },
+  { path = "usr/share/defaults/**", why = "the screen readers' bus: Beize has no screen reader yet" },
+  { path = "usr/share/locale/**", why = "translations: Beize speaks English for now" },
+]

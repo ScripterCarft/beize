@@ -1,0 +1,40 @@
+# libX11: Chromium's binaries link it even when they draw through Wayland
+# (ADR 0039 §7). Its Compose tables are the package libx11-compose's.
+name = "libx11"
+version = "1.8.14"
+stage = "target"
+deps = ["gcc", "glibc", "xorgproto", "xtrans", "libxcb"]
+
+[source]
+latest = { release-monitoring = 1764 }
+url = "https://www.x.org/releases/individual/lib/libX11-{version}.tar.xz"
+sha256 = "bbc78c46217174655c2b32b138ad119f3ac15f50808b4d0b3a2677a4b1afc950"
+signature = "https://www.x.org/releases/individual/lib/libX11-{version}.tar.xz.sig"
+keyring = "libx11"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --disable-static \
+  --disable-specs --without-xmlto --without-fop --without-xsltproc \
+  --without-perl --disable-malloc0returnsnull \
+  --with-keysymdefdir="$SYSROOT/usr/include/X11"
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+# The Compose tables are libx11-compose's.
+rm -r "$PKG/usr/share/X11/locale"
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "MIT AND X11 AND HPND AND HPND-sell-variant AND MIT-open-group"
+cpe = ["cpe:2.3:a:x.org:libx11"]
+
+[files]
+image = [
+  "usr/lib/libX11.so.*",
+]
+build = [
+  { path = "usr/lib/libX11-xcb.so*", why = "nothing in the image links it" },
+  { path = "usr/share/X11/**", why = "names of X11's errors, for X11 programs" },
+]

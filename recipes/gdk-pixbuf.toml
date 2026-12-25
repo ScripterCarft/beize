@@ -1,0 +1,41 @@
+# gdk-pixbuf: images for GTK. Its own PNG reader, built in: the default since
+# 2.44 (glycin) starts a sandboxed helper per image, which an app's sandbox
+# does not let it do.
+name = "gdk-pixbuf"
+version = "2.44.8"
+stage = "target"
+deps = ["gcc", "glibc", "glib", "libpng"]
+
+[source]
+latest = { release-monitoring = 9533 }
+git = "https://gitlab.gnome.org/GNOME/gdk-pixbuf.git"
+tag = "{version}"
+commit = "0bd66153abb6bd548febb82337db79cbefe694b0"
+unsigned = "gdk-pixbuf signs neither its release tags nor its archives (checked 2026-12-25); pinned to the commit of the release tag"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled \
+  -Dglycin=disabled -Dpng=enabled -Djpeg=disabled -Dtiff=disabled -Dgif=disabled \
+  -Dothers=disabled -Dbuiltin_loaders=all -Dgio_sniffing=false -Dthumbnailer=disabled \
+  -Dintrospection=disabled -Dman=false -Ddocumentation=false -Dtests=false \
+  -Dinstalled_tests=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "LGPL-2.1-or-later"
+cpe = ["cpe:2.3:a:gnome:gdk-pixbuf"]
+
+[files]
+image = [
+  "usr/lib/libgdk_pixbuf-2.0.so.*",
+]
+build = [
+  { path = "usr/bin/gdk-pixbuf-*", why = "build tools: the readers are built in" },
+  { path = "usr/share/locale/**", why = "translations: Beize speaks English for now" },
+]

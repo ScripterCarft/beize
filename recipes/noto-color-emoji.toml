@@ -1,0 +1,27 @@
+# Noto Color Emoji: emoji in apps' text (ADR 0039 §7), as outlines (COLRv1):
+# sharp at every size and half the bytes of the bitmap font.
+name = "noto-color-emoji"
+version = "2.051"
+stage = "target"
+
+[source]
+latest = { release-monitoring = 10556 }
+url = "https://raw.githubusercontent.com/googlefonts/noto-emoji/v{version}/fonts/Noto-COLRv1.ttf"
+sha256 = "0ae57fe58645638523ba35f388d93739d292539a9acb84df5700c81b1e1a28d2"
+unsigned = "Noto signs neither releases nor tags (checked 2026-12-25); pinned by SHA-256, from the release tag"
+
+[build]
+script = '''
+install -Dm644 "$SRC/Noto-COLRv1.ttf" "$PKG/usr/share/fonts/noto-color-emoji/NotoColorEmoji.ttf"
+'''
+
+[sbom]
+# As Fedora's packages state it.
+license = "OFL-1.1"
+# No CPE: a font (data); the NVD lists no product for it.
+cpe = []
+
+[files]
+image = [
+  "usr/share/fonts/noto-color-emoji/**",
+]

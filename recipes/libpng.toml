@@ -1,0 +1,34 @@
+# libpng: PNG images, for FreeType's colour fonts, cairo and GTK.
+name = "libpng"
+version = "1.6.59"
+stage = "target"
+deps = ["gcc", "glibc", "zlib"]
+
+[source]
+latest = { release-monitoring = 1705 }
+git = "https://github.com/pnggroup/libpng.git"
+tag = "v{version}"
+commit = "cd952f49f95bb27154ae77dbb103032d95f6e580"
+keyring = "libpng"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib \
+  --disable-static --disable-tests --disable-tools --enable-hardware-optimizations
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "libpng-2.0"
+cpe = ["cpe:2.3:a:libpng:libpng"]
+
+[files]
+image = [
+  "usr/lib/libpng16.so.*",
+]
+build = [
+  { path = "usr/bin/libpng*-config", why = "build tool" },
+]

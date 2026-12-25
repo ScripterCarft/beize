@@ -1,0 +1,41 @@
+# Pango: lays text out, for GTK and Chromium's own dialogs. No Thai word
+# breaking (libthai) and no X11.
+name = "pango"
+version = "1.58.3"
+stage = "target"
+deps = ["gcc", "glibc", "glib", "fribidi", "harfbuzz", "freetype",
+        "fontconfig", "cairo"]
+
+[source]
+latest = { release-monitoring = 11783 }
+git = "https://gitlab.gnome.org/GNOME/pango.git"
+tag = "{version}"
+commit = "61c582cf16f8fffc94ce213f36e27b46fefed4bb"
+unsigned = "Pango signs neither its release tags nor its archives (checked 2026-12-25); pinned to the commit of the release tag"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled \
+  -Dfontconfig=enabled -Dfreetype=enabled -Dcairo=enabled -Dlibthai=disabled -Dxft=disabled \
+  -Dsysprof=disabled -Dintrospection=disabled -Dman-pages=false -Ddocumentation=false \
+  -Dbuild-testsuite=false -Dbuild-examples=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "LGPL-2.0-or-later"
+cpe = ["cpe:2.3:a:gnome:pango"]
+
+[files]
+image = [
+  "usr/lib/libpango-1.0.so.*",
+  "usr/lib/libpangocairo-1.0.so.*",
+  "usr/lib/libpangoft2-1.0.so.*",
+]
+build = [
+  { path = "usr/bin/pango-*", why = "development tools" },
+]

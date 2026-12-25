@@ -1,0 +1,41 @@
+# cairo: 2D drawing on the CPU, for GTK and Chromium's printing. No X11.
+name = "cairo"
+version = "1.18.6"
+stage = "target"
+deps = ["gcc", "glibc", "zlib", "libpng", "freetype", "fontconfig", "pixman",
+        "glib"]
+
+[source]
+latest = { release-monitoring = 247 }
+git = "https://gitlab.freedesktop.org/cairo/cairo.git"
+tag = "{version}"
+commit = "018b3424a10ecd37450360f21454ecf0f3007e17"
+keyring = "cairo"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled \
+  -Dfontconfig=enabled -Dfreetype=enabled -Dpng=enabled -Dzlib=enabled -Dglib=enabled \
+  -Dxcb=disabled -Dxlib=disabled -Dxlib-xcb=disabled -Dtee=disabled -Dtests=disabled \
+  -Dlzo=disabled -Dspectre=disabled -Dsymbol-lookup=disabled -Dgtk_doc=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "LGPL-2.1-only OR MPL-1.1"
+cpe = ["cpe:2.3:a:cairographics:cairo"]
+
+[files]
+image = [
+  "usr/lib/libcairo-gobject.so.*",
+  "usr/lib/libcairo.so.*",
+]
+build = [
+  { path = "usr/lib/libcairo-script-interpreter.so*", why = "development tool" },
+  { path = "usr/lib/cairo/**", why = "development tools" },
+  { path = "usr/bin/cairo-trace", why = "development tool" },
+]

@@ -1,0 +1,28 @@
+# Liberation: as wide as Arial, Times New Roman and Courier New, which web
+# pages and documents name (ADR 0039 §7): their lines break where the author
+# saw them break. Fontconfig's own rules put them in their place.
+name = "liberation-fonts"
+version = "2.1.5"
+stage = "target"
+
+[source]
+latest = { release-monitoring = 16833 }
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-{version}.tar.gz"
+sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+unsigned = "the project signs neither archives nor tags (checked 2026-12-25); pinned by SHA-256"
+
+[build]
+script = '''
+install -Dm644 "$SRC"/*.ttf -t "$PKG/usr/share/fonts/liberation"
+'''
+
+[sbom]
+# As Fedora's packages state it.
+license = "OFL-1.1"
+# No CPE: a font (data); the NVD lists no product for it.
+cpe = []
+
+[files]
+image = [
+  "usr/share/fonts/liberation/**",
+]

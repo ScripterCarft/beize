@@ -1,0 +1,33 @@
+# pixman: pixel operations on the CPU, for cairo.
+name = "pixman"
+version = "0.46.4"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 3648 }
+git = "https://gitlab.freedesktop.org/pixman/pixman.git"
+tag = "pixman-{version}"
+commit = "9cc163c9da0fb4da430641715313d95a6ec466d9"
+keyring = "libxcb"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled \
+  -Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled \
+  -Dmmx=enabled -Dsse2=enabled -Dssse3=enabled
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "MIT"
+cpe = ["cpe:2.3:a:pixman:pixman"]
+
+[files]
+image = [
+  "usr/lib/libpixman-1.so.*",
+]

@@ -1,0 +1,28 @@
+# xtrans: the transport code libX11 compiles into itself. Headers only.
+name = "xtrans"
+version = "1.6.0"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 13651 }
+url = "https://www.x.org/releases/individual/lib/xtrans-{version}.tar.xz"
+sha256 = "faafea166bf2451a173d9d593352940ec6404145c5d1da5c213423ce4d359e92"
+signature = "https://www.x.org/releases/individual/lib/xtrans-{version}.tar.xz.sig"
+keyring = "xorg"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "HPND AND HPND-sell-variant AND MIT AND MIT-open-group AND X11"
+# No CPE: the NVD lists no product for it.
+cpe = []
+
+[files]

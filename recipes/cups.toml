@@ -1,0 +1,40 @@
+# libcups: Chromium's binaries link it to print. Only the library: printing
+# itself comes later, with a service of its own.
+name = "cups"
+version = "2.4.21"
+stage = "target"
+deps = ["gcc", "glibc", "openssl", "zlib"]
+
+[source]
+latest = { release-monitoring = 380 }
+url = "https://github.com/OpenPrinting/cups/releases/download/v{version}/cups-{version}-source.tar.gz"
+sha256 = "7ec48cf2a818266a31f8c38cb4c986c689f7776605de83b352a55e7281bea70f"
+signature = "https://github.com/OpenPrinting/cups/releases/download/v{version}/cups-{version}-source.tar.gz.sig"
+keyring = "cups"
+
+[build]
+script = '''
+# CUPS builds only in its own directory.
+cp -r "$SRC/." .
+./configure \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --sbindir=/usr/bin \
+  --with-components=libcups --with-tls=openssl --with-dnssd=no \
+  --disable-gssapi --disable-dbus --disable-pam --disable-acl --disable-libusb \
+  --with-languages=none DSOFLAGS="$LDFLAGS"
+MAKEFLAGS="$JOBSERVER" make
+make DSTROOT="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "Apache-2.0 WITH LLVM-exception AND BSD-3-Clause AND Zlib"
+cpe = ["cpe:2.3:a:openprinting:cups"]
+
+[files]
+image = [
+  "usr/lib/libcups.so.*",
+]
+build = [
+  { path = "usr/bin/cups-config", why = "build tool" },
+  { path = "usr/share/locale/**", why = "translations: Beize speaks English for now" },
+]

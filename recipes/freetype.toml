@@ -1,0 +1,35 @@
+# FreeType: draws font outlines, for apps through cairo and Pango (Beize's own
+# text is Parley's). PNG for colour fonts, zlib and its own bzip2-free
+# reader; no HarfBuzz, which needs FreeType itself, and no Brotli (web fonts:
+# browsers bring their own).
+name = "freetype"
+version = "2.15.0"
+stage = "target"
+deps = ["gcc", "glibc", "zlib", "libpng"]
+
+[source]
+latest = { release-monitoring = 854 }
+url = "https://download.savannah.gnu.org/releases/freetype/freetype-{version}.tar.xz"
+sha256 = "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5"
+signature = "https://download.savannah.gnu.org/releases/freetype/freetype-{version}.tar.xz.sig"
+keyring = "freetype"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dauto_features=disabled -Ddefault_library=shared \
+  -Dpng=enabled -Dzlib=system -Dbzip2=disabled -Dbrotli=disabled -Dharfbuzz=disabled
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "(FTL OR GPL-2.0-or-later) AND BSD-3-Clause AND MIT AND MIT-Modern-Variant AND Zlib"
+cpe = ["cpe:2.3:a:freetype:freetype"]
+
+[files]
+image = [
+  "usr/lib/libfreetype.so.*",
+]

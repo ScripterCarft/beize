@@ -1,0 +1,34 @@
+# xcb-proto: the X11 protocol as XML, and the Python module that turns it
+# into libxcb's code while building.
+name = "xcb-proto"
+version = "1.17.0"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 13646 }
+url = "https://xorg.freedesktop.org/archive/individual/proto/xcb-proto-{version}.tar.xz"
+sha256 = "2c1bacd2110f4799f74de6ebb714b94cf6f80fb112316b1219480fd22562148c"
+signature = "https://xorg.freedesktop.org/archive/individual/proto/xcb-proto-{version}.tar.xz.sig"
+keyring = "libxcb"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib \
+  am_cv_python_pythondir=/usr/lib/python3/site-packages
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "X11"
+# No CPE: the NVD lists no product for it.
+cpe = []
+
+[files]
+build = [
+  { path = "usr/lib/python3*/**", why = "turns the protocol into libxcb while building" },
+  { path = "usr/share/xcb/**", why = "the protocol, turned into code while building" },
+]
