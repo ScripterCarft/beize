@@ -116,7 +116,11 @@ pub fn windows(
         let origin = geometry.loc - window.geometry().loc;
         // Popups in front, never cut by the corners (as Smithay's
         // `Window` places them).
-        for (popup, offset) in PopupManager::popups_for_surface(toplevel.wl_surface()) {
+        // One that comes out of its symbol has them once it is there: they
+        // would stand alone where it is not yet.
+        let popups = (!animations.comes_back(window))
+            .then(|| PopupManager::popups_for_surface(toplevel.wl_surface()));
+        for (popup, offset) in popups.into_iter().flatten() {
             let at = origin + window.geometry().loc + offset - popup.geometry().loc;
             popup_glass += 1;
             surface_with_glass(

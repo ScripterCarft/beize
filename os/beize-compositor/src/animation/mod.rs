@@ -533,6 +533,11 @@ impl Animations {
         }
     }
 
+    /// Whether `window` is on its way out of its symbol.
+    pub fn comes_back(&self, window: &Window) -> bool {
+        self.genies.iter().any(|g| g.live && g.window == *window)
+    }
+
     /// The pictures of closed windows, and of those going into their
     /// symbols, a frame shown `at` draws in front of `window` – or, with
     /// None, of all windows left –, each once.
