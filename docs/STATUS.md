@@ -21,7 +21,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
-- **1Password läuft auf Beize noch nicht:** kein Weg, Apps zu installieren (C3).
+- **1Password läuft auf Beize nur im Versuch:** noch kein Weg, Apps zu installieren (C3, ADR 0039).
 
 ## Als Nächstes
 
@@ -125,15 +125,13 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - **Der Weg über GitHub** ist erst mit dem ersten Release des Besitzers prüfbar (Schritte: `docs/hardware.md`).
    - Messbauten kommen danach ohne Stick als Vorabversion (`--prerelease`, ein Befehl). Testskript und Logs brauchen ihn weiter.
    - Ein schlankeres Image (Größe je Paket).
-3. **Vor den Apps: erledigt** (25.12.). Mit den Apps zu entscheiden: Xwayland (VISION gegen ADR 0034), Einfügen mit der mittleren
+3. **Vor den Apps: erledigt** (25.12.). Mit den Apps zu entscheiden: Einfügen mit der mittleren
    Taste, Eingabemethoden (`text-input-v3`), Bilder in der Zwischenablage behalten. Nur entworfen: der Schutz gegen ältere signierte
    Versionen (ADR 0020, „Epoche“).
-4. **Apps installieren** (C3): vorher Optionen mit Abwägung, dann ADR. Kein Store-UI, sondern ein
-   verlässliches System: saubere Deinstallation, überwachte Updates, erkannte Lücken. **Nur offizielle
-   Quellen der Hersteller.** Seine Apps: Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher,
-   Bruno, 1Password, Docker (Systemdienst). Zum Prüfen: Rezepte wie `recipes/*.toml`, Sandbox und
-   Identität je App-Unit (`wp_security_context_v1` vor der cgroup-Erkennung), xdg-desktop-portal mit
-   Beize-Backend, SBOM/CVE wie `bz cve`; schreiben wie beim Update: erst daneben, dann umschalten.
+4. **Apps installieren** (C3): **ADR 0039 ist vorgeschlagen und wartet auf die Freigabe des Besitzers**, gebaut ist nichts. Brave
+   Origin und 1Password liefen in der VM (25.12.): Hersteller-Pakete, Sandbox und Kopplung gehen zusammen. Seine Apps:
+   Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker (Systemdienst) danach, mit eigenem ADR.
+   Versuche und Skripte in `~/scratch/apps`, Bilder in `build/trial-apps`, zwei VMs `trial-apps*`: nach Stufe 2 löschen.
    Mit dieser Stufe: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des
    Klicks oder aus einem Menü, relative-pointer und pointer-constraints, gezogene Symbole
    (Drag-and-drop), Klick auf die Medien-Kachel holt die App, echte Spieler und Apps mit eigenem
