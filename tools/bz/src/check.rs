@@ -149,7 +149,7 @@ fn slower(took: u64) -> bool {
 
 /// The tree a commit of everything here would have, without touching the
 /// real index: a commit may come after the gate.
-fn working_tree(paths: &Paths) -> Result<String> {
+pub fn working_tree(paths: &Paths) -> Result<String> {
     let index = paths.work.join("gate-index");
     let real = util::output(Command::new("git").args(["rev-parse", "--git-path", "index"]))?;
     fs::copy(paths.root.join(real), &index).context("copying git's index")?;
@@ -162,9 +162,61 @@ fn working_tree(paths: &Paths) -> Result<String> {
     Ok(tree)
 }
 
+/// Where the tree is written that `out/` was built from.
+fn built(paths: &Paths) -> PathBuf {
+    paths.image.join("built-from")
+}
+
+/// Runs `build`, the whole of it, and remembers the tree it built. Without
+/// git, or with an edit made meanwhile, it is not known and nothing of it can
+/// be signed.
+pub fn remembered(paths: &Paths, build: impl FnOnce() -> Result<()>) -> Result<()> {
+    let record = built(paths);
+    if record.exists() {
+        fs::remove_file(&record)?;
+    }
+    let tree = working_tree(paths).ok();
+    build()?;
+    match tree {
+        Some(tree) if working_tree(paths).is_ok_and(|now| now == tree) => {
+            Ok(fs::write(record, tree)?)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Before anything is signed with the production keys: everything is
+/// committed, and the build is of that commit. Otherwise a computer would get
+/// something nobody can look up.
+pub fn may_sign(paths: &Paths) -> Result<()> {
+    let head = util::output(Command::new("git").args(["rev-parse", "HEAD^{tree}"]))?;
+    let built = fs::read_to_string(built(paths)).ok();
+    signable(&working_tree(paths)?, &head, built.as_deref())
+}
+
+fn signable(tree: &str, committed: &str, built: Option<&str>) -> Result<()> {
+    ensure!(
+        tree == committed,
+        "there are changes that are not committed (`git status`): commit them, build and try again"
+    );
+    ensure!(
+        built == Some(tree),
+        "what is built is not this commit: run `./bz build` first"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_build_of_the_commit_is_signed() {
+        assert!(signable("a", "a", Some("a")).is_ok());
+        assert!(signable("b", "a", Some("b")).is_err(), "not committed");
+        assert!(signable("a", "a", Some("b")).is_err(), "built before");
+        assert!(signable("a", "a", None).is_err(), "not built");
+    }
 
     #[test]
     fn a_slower_smoke_test_is_said() {

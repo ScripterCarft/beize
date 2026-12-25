@@ -328,6 +328,7 @@ fn main() -> Result<()> {
             &secureboot::production_public_dir(&paths),
         ),
         Command::Release => {
+            check::may_sign(&paths)?;
             let store = secureboot::Store::one_password()?;
             let dir = release::release(&paths, &store)?;
             say!(
@@ -343,6 +344,7 @@ fn main() -> Result<()> {
             reinstall,
         } => installer::install(&paths, &disk, &guid, reinstall),
         Command::Sign => {
+            check::may_sign(&paths)?;
             let store = secureboot::Store::one_password()?;
             let disk = image::sign(&paths, &store)?;
             say!(
@@ -408,7 +410,7 @@ fn build_toolchain(paths: &Paths) -> Result<()> {
 /// Builds the image. When that fails, the image of the state before goes
 /// too, so nothing can test it believing it is this one (`bz debug`, `bz run`).
 fn build_all(paths: &Paths) -> Result<()> {
-    let built = build_steps(paths);
+    let built = check::remembered(paths, || build_steps(paths));
     if built.is_err() {
         let _ = std::fs::remove_file(paths.image.join("disk.img"));
     }
