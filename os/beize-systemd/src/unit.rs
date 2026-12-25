@@ -61,27 +61,38 @@ fn sub_state(signal: &Signal) -> Option<&str> {
         .flatten()
 }
 
-/// Whether the unit was ready since it last started.
+/// What came of the unit's last start.
 #[derive(Default)]
 struct Start {
+    /// It was ready.
     ready: bool,
+    /// It ended, and whether it failed was said.
+    ended: bool,
 }
 
 impl Start {
-    /// Its SubState is `state` now: whether a start failed with it.
-    /// systemd may leave out states that lasted only a moment, so it counts
-    /// what it comes to rest in, not each step.
+    /// Its SubState is `state` now: whether a start failed with it. A unit
+    /// that ends passes several states until it starts again
+    /// (`failed-before-auto-restart`, `auto-restart`, `auto-restart-queued`),
+    /// and systemd may leave out those that last only a moment: the first it
+    /// tells of counts, the others not.
     fn is(&mut self, state: &str) -> bool {
-        match state {
-            "running" => {
-                self.ready = true;
-                false
-            }
-            "dead" | "failed" => !std::mem::take(&mut self.ready),
-            // Started again by itself; then the state before says it.
-            _ if state.starts_with("auto-restart") => !std::mem::take(&mut self.ready),
-            _ => false,
+        if state == "running" {
+            *self = Start {
+                ready: true,
+                ended: false,
+            };
+        } else if state == "condition" || state.starts_with("start") {
+            *self = Start::default();
+        } else if ["dead", "failed", "auto-restart"]
+            .iter()
+            .any(|end| state.starts_with(end))
+        {
+            let failed = !self.ready && !self.ended;
+            self.ended = true;
+            return failed;
         }
+        false
     }
 }
 
@@ -101,13 +112,21 @@ mod tests {
         let crash = [
             "start",
             "running",
-            "stop-sigterm",
+            "failed-before-auto-restart",
             "auto-restart",
+            "auto-restart-queued",
             "start",
             "running",
         ];
         assert_eq!(failures(&crash), 0);
         assert_eq!(failures(&["start", "auto-restart", "start", "running"]), 1);
+        let twice = [
+            "start",
+            "failed-before-auto-restart",
+            "auto-restart",
+            "auto-restart-queued",
+        ];
+        assert_eq!(failures(&[twice, twice].concat()), 2);
         assert_eq!(failures(&["auto-restart", "start", "auto-restart"]), 2);
         assert_eq!(failures(&["start", "stop-watchdog", "failed"]), 1);
         assert_eq!(
