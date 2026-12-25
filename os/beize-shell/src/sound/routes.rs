@@ -238,6 +238,12 @@ impl Routes {
         std::mem::take(&mut self.wanted)
     }
 
+    /// Asked too early: what [`take_wanted`](Routes::take_wanted) gave is
+    /// given again.
+    pub fn keep_wanted(&mut self, wanted: HashSet<Place>) {
+        self.wanted.extend(wanted);
+    }
+
     /// The messages read whole.
     fn handle(&mut self) -> io::Result<()> {
         let mut answers = Vec::new();

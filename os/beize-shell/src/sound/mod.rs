@@ -328,10 +328,13 @@ impl Sound {
         if wanted.is_empty() {
             return false;
         }
-        let plays = self
-            .default()
-            .and_then(|sink| sink.place)
-            .is_some_and(|place| wanted.contains(&place));
+        // The two servers tell of an output on their own: which one plays may
+        // be known only after its level changed.
+        let Some(place) = self.default().and_then(|sink| sink.place) else {
+            self.routes.keep_wanted(wanted);
+            return false;
+        };
+        let plays = wanted.contains(&place);
         if !plays {
             info!("sound routes: changed by the user, but not the output that plays");
         }
