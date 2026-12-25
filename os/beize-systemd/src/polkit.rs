@@ -100,6 +100,11 @@ pub enum Event {
     /// The action with this cookie no longer waits: polkitd answers it
     /// itself (the app gave up).
     Cancel(String),
+    /// polkitd takes this one as the session's agent.
+    Registered,
+    /// polkitd ended, and with it all it asked; the next one hears of the
+    /// agent once it is there.
+    Gone,
 }
 
 /// What the agent answers a request.
@@ -117,11 +122,16 @@ pub struct Agent {
     /// polkitd's calls not answered yet, by their cookie.
     waiting: Vec<(String, Incoming)>,
     session: String,
+    /// The registration polkitd has not answered yet.
+    registering: Option<u64>,
 }
 
 impl Agent {
-    /// Registers with polkitd for the user's display session.
-    pub fn register() -> Result<Agent, String> {
+    /// Registers with polkitd for the user's display session, and with each
+    /// that takes its place, as libpolkit-agent-1 does
+    /// (`polkitagentlistener.c`, `on_notify_authority_owner`): a new one
+    /// knows no agent. Nothing waits for the answer ([`Event::Registered`]).
+    pub fn new() -> Result<Agent, String> {
         let mut session = ptr::null_mut();
         // SAFETY: valid out pointer; the result is ours (`take`).
         let r = unsafe { sd_uid_get_display(getuid(), &mut session) };
@@ -133,6 +143,22 @@ impl Agent {
         let mut bus = Bus::system()?;
         bus.export(AGENT_PATH, AGENT_INTERFACE)
             .map_err(|e| format!("the agent's object: {e}"))?;
+        bus.add_match(&format!(
+            "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus',\
+             interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='{AUTHORITY}'"
+        ))
+        .map_err(|e| format!("following polkit: {e}"))?;
+        let mut agent = Agent {
+            bus,
+            waiting: Vec::new(),
+            session,
+            registering: None,
+        };
+        agent.register()?;
+        Ok(agent)
+    }
+
+    fn register(&mut self) -> Result<(), String> {
         // English, as Beize's text (ADR 0017); polkitd translates actions'
         // messages into it.
         let locale = std::env::var("LANG").unwrap_or_else(|_| "C.UTF-8".into());
@@ -141,21 +167,32 @@ impl Agent {
         // interface says `s` (org.freedesktop.PolicyKit1.Authority.xml).
         let subject = Value::Struct(vec![
             Value::str("unix-session"),
-            Value::dict(vec![("session-id", Value::str(&session))]),
+            Value::dict(vec![("session-id", Value::str(&self.session))]),
         ]);
-        bus.call(
-            AUTHORITY,
-            AUTHORITY_PATH,
-            AUTHORITY_INTERFACE,
-            "RegisterAuthenticationAgent",
-            &[subject, Value::str(&locale), Value::str(AGENT_PATH)],
-        )
-        .map_err(|e| format!("registering: {e}"))?;
-        Ok(Agent {
-            bus,
-            waiting: Vec::new(),
-            session,
-        })
+        let cookie = self
+            .bus
+            .call_async(
+                (AUTHORITY, AUTHORITY_PATH, AUTHORITY_INTERFACE),
+                "RegisterAuthenticationAgent",
+                &[subject, Value::str(&locale), Value::str(AGENT_PATH)],
+                Wait::Default,
+            )
+            .map_err(|e| format!("registering: {e}"))?;
+        self.registering = Some(cookie);
+        Ok(())
+    }
+
+    /// polkitd's name has an owner, or none any more. While a registration is
+    /// on its way that call brought the owner, which gets it.
+    fn owner_changed(&mut self, there: bool) -> Result<Option<Event>, String> {
+        if !there {
+            self.waiting.clear();
+            return Ok(Some(Event::Gone));
+        }
+        if self.registering.is_none() {
+            self.register()?;
+        }
+        Ok(None)
     }
 
     /// The session it is the agent of.
@@ -179,7 +216,8 @@ impl Agent {
         self.bus.timeout()
     }
 
-    /// Handles what arrived; what polkitd asked, in order.
+    /// Handles what arrived; what polkitd asked, in order. Fails once the
+    /// connection is gone, or if polkitd does not take the agent.
     pub fn process(&mut self) -> Result<Vec<Event>, String> {
         let arrived = self
             .bus
@@ -187,8 +225,23 @@ impl Agent {
             .map_err(|e| format!("the system bus: {e}"))?;
         let mut events = Vec::new();
         for event in arrived {
-            let BusEvent::Call(call) = event else {
-                continue;
+            let call = match event {
+                BusEvent::Call(call) => call,
+                BusEvent::Reply { cookie, result } => {
+                    if self.registering == Some(cookie) {
+                        self.registering = None;
+                        result.map_err(|e| format!("registering: {e}"))?;
+                        events.push(Event::Registered);
+                    }
+                    continue;
+                }
+                BusEvent::Signal(signal) => {
+                    if let [_, _, owner] = signal.args.as_slice() {
+                        let there = owner.as_str().is_some_and(|o| !o.is_empty());
+                        events.extend(self.owner_changed(there)?);
+                    }
+                    continue;
+                }
             };
             match call.member.as_str() {
                 "BeginAuthentication" => match begin(&call.args) {

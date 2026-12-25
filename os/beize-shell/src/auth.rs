@@ -21,6 +21,7 @@ use beize_ui::Watch;
 use beize_ui::dialog::{self, Badge, Dialog, Note, Symbol};
 use beize_ui::field::Field;
 use beize_ui::{App, AppIcon, Appearance, Events, IconFiles, Overlay, WindowId};
+use beize_varlink::retry::Retry;
 use tracing::{info, warn};
 use zeroize::Zeroizing;
 
@@ -57,7 +58,11 @@ struct Asking {
 
 /// The agent, the request on screen and those that wait.
 pub struct Auth {
-    agent: Agent,
+    /// None while the system bus or polkitd fails; asked again by [`Retry`].
+    /// Without one, actions that need a password are declined, which the log
+    /// says.
+    agent: Option<Agent>,
+    retry: Retry,
     waiting: VecDeque<Request>,
     asking: Option<Asking>,
 }
@@ -71,22 +76,43 @@ pub struct Watched {
 }
 
 impl Auth {
-    /// Registers the agent; without it actions that need a password are
-    /// declined, as before, which the log says.
-    pub fn new() -> Option<Auth> {
-        match Agent::register() {
+    pub fn new() -> Auth {
+        let mut auth = Auth {
+            agent: None,
+            retry: Retry::new(),
+            waiting: VecDeque::new(),
+            asking: None,
+        };
+        auth.connect();
+        auth
+    }
+
+    /// The agent, if there is none and it is time to ask again.
+    fn connect(&mut self) {
+        if self.agent.is_some() || !self.retry.due() {
+            return;
+        }
+        match Agent::new() {
             Ok(agent) => {
-                info!("polkit agent for session {}", agent.session());
-                Some(Auth {
-                    agent,
-                    waiting: VecDeque::new(),
-                    asking: None,
-                })
+                self.agent = Some(agent);
+                self.retry.began();
             }
-            Err(e) => {
-                warn!("no polkit agent: {e}");
-                None
-            }
+            Err(e) => warn!("no polkit agent: {e}{}", self.retry.failed()),
+        }
+    }
+
+    /// Tells polkitd what became of the request with `cookie`.
+    fn answer(&mut self, cookie: &str, answer: Answer) {
+        if let Some(agent) = &mut self.agent {
+            agent.answer(cookie, answer);
+        }
+    }
+
+    /// No one waits for an answer any more: the dialog goes, and what waits.
+    fn forget(&mut self, app: &mut App) {
+        self.waiting.clear();
+        if let Some(asking) = self.asking.take() {
+            app.close(asking.window);
         }
     }
 
@@ -103,10 +129,10 @@ impl Auth {
             helper: None,
             paste: None,
         };
-        if let Some(bus) = self.agent.fd() {
+        if let Some((agent, bus)) = self.agent.as_ref().and_then(|a| Some((a, a.fd()?))) {
             watched.agent.push(first + fds.len());
             fds.push(Watch::Read(bus));
-            if self.agent.wants_write() {
+            if agent.wants_write() {
                 watched.agent.push(first + fds.len());
                 fds.push(Watch::Write(bus));
             }
@@ -124,15 +150,17 @@ impl Auth {
         (fds, watched)
     }
 
-    /// When the agent's bus must be looked at even if nothing arrives.
+    /// When the agent's bus must be looked at even if nothing arrives, or
+    /// asked for again.
     pub fn timeout(&self) -> Option<std::time::Duration> {
-        self.agent.timeout()
+        match &self.agent {
+            Some(agent) => agent.timeout(),
+            None => self.retry.timeout(),
+        }
     }
 
     /// Handles what happened: polkitd's calls, the helper's lines, a paste,
-    /// and the dialog's input in `events`. False once the system bus is
-    /// gone: polkitd forgets the agent with its name, and the shell drops it
-    /// (libpolkit-agent-1 does not register again either).
+    /// and the dialog's input in `events`.
     pub fn handle(
         &mut self,
         app: &mut App,
@@ -140,12 +168,18 @@ impl Auth {
         watched: &Watched,
         events: Option<Events>,
         names: &mut impl FnMut(&str) -> apps::App,
-    ) -> bool {
-        // A timeout that ran out wakes no fd: the agent is looked at then
-        // too (sd-bus has messages read already, or a call timed out).
-        let due = self.agent.timeout().is_some_and(|t| t.is_zero());
-        if due || watched.agent.is_empty() || watched.agent.iter().any(|i| ready.contains(i)) {
-            match self.agent.process() {
+    ) {
+        self.connect();
+        if let Some(agent) = &mut self.agent {
+            // A timeout that ran out wakes no fd: the agent is looked at then
+            // too (sd-bus has messages read already, or a call timed out).
+            let due = agent.timeout().is_some_and(|t| t.is_zero());
+            let woken = watched.agent.is_empty() || watched.agent.iter().any(|i| ready.contains(i));
+            match if due || woken {
+                agent.process()
+            } else {
+                Ok(Vec::new())
+            } {
                 Ok(events) => {
                     for event in events {
                         match event {
@@ -154,15 +188,24 @@ impl Auth {
                                 self.waiting.push_back(request);
                             }
                             Event::Cancel(cookie) => self.cancelled(app, &cookie),
+                            Event::Registered => {
+                                self.retry.answered();
+                                let session = self.agent.as_ref().map_or("", Agent::session);
+                                info!("polkit agent for session {session}");
+                            }
+                            Event::Gone => {
+                                info!("polkit ended");
+                                self.forget(app);
+                            }
                         }
                     }
                 }
                 Err(e) => {
-                    warn!("polkit agent ends: {e}");
-                    if let Some(asking) = self.asking.take() {
-                        app.close(asking.window);
-                    }
-                    return false;
+                    let worked = !self.retry.failing();
+                    let again = self.retry.ended(worked).err().unwrap_or_default();
+                    warn!("polkit agent ends: {e}{again}");
+                    self.agent = None;
+                    self.forget(app);
                 }
             }
         }
@@ -183,7 +226,6 @@ impl Auth {
         {
             asking.redraw = true;
         }
-        true
     }
 
     /// The dialog drawn, if it waits to be.
@@ -220,7 +262,7 @@ impl Auth {
                 Ok(asking) => self.asking = Some(asking),
                 Err(e) => {
                     warn!("authentication for {action} declined: {e}");
-                    self.agent.answer(&cookie, Answer::Cancelled);
+                    self.answer(&cookie, Answer::Cancelled);
                 }
             }
         }
@@ -237,7 +279,7 @@ impl Auth {
             self.close(app, Answer::Cancelled);
         } else if let Some(i) = self.waiting.iter().position(|r| r.cookie == cookie) {
             self.waiting.remove(i);
-            self.agent.answer(cookie, Answer::Cancelled);
+            self.answer(cookie, Answer::Cancelled);
         }
     }
 
@@ -245,7 +287,7 @@ impl Auth {
     fn close(&mut self, app: &mut App, answer: Answer) {
         if let Some(asking) = self.asking.take() {
             app.close(asking.window);
-            self.agent.answer(&asking.request.cookie, answer);
+            self.answer(&asking.request.cookie, answer);
             // The helper's conversation ends with its socket.
         }
     }

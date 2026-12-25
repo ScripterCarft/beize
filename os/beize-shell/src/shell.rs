@@ -216,7 +216,7 @@ pub(crate) struct Shell {
     switching: Option<(WindowId, Switcher)>,
     redraw_switching: bool,
     // polkit's agent and its dialog (ADR 0031).
-    auth: Option<auth::Auth>,
+    auth: auth::Auth,
 }
 
 impl Shell {
@@ -407,24 +407,17 @@ impl Shell {
             watches.push(Watch::Read(fd));
             updates_at.push(watches.len() - 1);
         }
-        let (auth_fds, auth_watched) = match &self.auth {
-            Some(auth) => {
-                let (fds, watched) = auth.watches(watches.len());
-                (fds, Some(watched))
-            }
-            None => (Vec::new(), None),
-        };
+        let (auth_fds, auth_watched) = self.auth.watches(watches.len());
         watches.extend(auth_fds);
         watches.push(Watch::Read(self.refused.fd()));
         let refused_at = watches.len() - 1;
-        let auth_timeout = self.auth.as_ref().and_then(auth::Auth::timeout);
         let timeout = [
             self.sound.timeout(),
             self.network_watch.timeout(),
             self.scroll_timeout(),
             self.bluetooth.timeout(),
             self.media.timeout(),
-            auth_timeout,
+            self.auth.timeout(),
             self.hud_timeout(),
             self.devices.timeout(),
             self.wifi.timeout(),
@@ -450,11 +443,7 @@ impl Shell {
             asking: self.asking.as_ref().map(|(id, ..)| dispatched.take(*id)),
             switching: self.switching.as_ref().map(|(id, _)| dispatched.take(*id)),
             hud: self.hud.map(|id| dispatched.take(id)),
-            auth: self
-                .auth
-                .as_ref()
-                .and_then(auth::Auth::window)
-                .map(|id| dispatched.take(id)),
+            auth: self.auth.window().map(|id| dispatched.take(id)),
             bluetooth: self.bluetooth.window().map(|id| dispatched.take(id)),
             wifi: self.wifi.window().map(|id| dispatched.take(id)),
             ready: std::mem::take(&mut dispatched.ready),
@@ -519,18 +508,14 @@ impl Shell {
             self.wifi_browsing = browse;
             self.wifi.browse(browse);
         }
-        if let (Some(agent), Some(watched)) = (&mut self.auth, &auth_watched) {
-            let known = &mut self.known;
-            if !agent.handle(
-                &mut self.app,
-                &turn.ready,
-                watched,
-                turn.auth.take(),
-                &mut |id: &str| names(known, id),
-            ) {
-                self.auth = None;
-            }
-        }
+        let known = &mut self.known;
+        self.auth.handle(
+            &mut self.app,
+            &turn.ready,
+            &auth_watched,
+            turn.auth.take(),
+            &mut |id: &str| names(known, id),
+        );
         self.bar_input(&turn, was, &mut opening);
         // A press beside the control center while a module is open: back
         // to its grid, as macOS' (the compositor took the press).
@@ -695,9 +680,7 @@ impl Shell {
             self.redraw_bar = true;
             self.redraw_dock = true;
             self.redraw_open = self.open.is_some();
-            if let Some(auth) = &mut self.auth {
-                auth.appearance_changed();
-            }
+            self.auth.appearance_changed();
             self.bluetooth.appearance_changed();
             self.wifi.appearance_changed();
         }
@@ -1466,9 +1449,7 @@ impl Shell {
             let scene = dialog.draw(self.app.text(), size, self.appearance);
             self.app.draw(id, &scene).map_err(|e| e.to_string())?;
         }
-        if let Some(auth) = &mut self.auth {
-            auth.draw(&mut self.app, self.appearance)?;
-        }
+        self.auth.draw(&mut self.app, self.appearance)?;
         self.bluetooth.draw(&mut self.app, self.appearance)?;
         self.wifi.draw(&mut self.app, self.appearance)?;
         self.draw_switcher()?;
