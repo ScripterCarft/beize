@@ -37,6 +37,8 @@ So machen es andere:
   Neustart).
 - Antworten auf Multicast-Fragen (mDNS) erkennt der Kernel nicht als Antwort; das gehört in den ADR, der mDNS bringt.
 - Neu im Image: `nft` (mit libmnl und libnftnl darin).
+- `nf_tables` ist damit für jedes Programm erreichbar, das sich einen eigenen User-Namespace anlegt (`USER_NS`), und dort fand man
+  immer wieder Kernel-Lücken. Eine Sperre nähme Containern ohne root ihr Netz; der App-ADR entscheidet, wer Namespaces anlegen darf.
 
 ## Verworfen
 

@@ -13,9 +13,11 @@
 packages = ["gcc-runtime", "systemd", "util-linux", "e2fsprogs", "bash", "beize-tpm", "kmod", "kbd",
             "libseccomp", "beize-splash"]
 
-# Kernel modules: the disk controllers (ADR 0015); udev loads the one the
-# machine has. Everything else needed before the root is built in.
-modules = ["nvme", "ahci", "sd_mod", "vmd", "virtio_pci", "virtio_blk"]
+# Kernel modules: the disk controllers (ADR 0015), eMMC's of small computers
+# among them; udev loads the one the machine has. Everything else needed before
+# the root is built in.
+modules = ["nvme", "ahci", "sd_mod", "vmd", "mmc_block", "sdhci_pci", "sdhci_acpi", "virtio_pci",
+           "virtio_blk"]
 
 [functions.service-manager]
 why = "systemd as PID 1 with the initrd targets, the journal, switch-root, emergency, reboot and power-off"
