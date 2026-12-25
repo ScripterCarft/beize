@@ -222,15 +222,20 @@ const INK_FROM: u8 = 0x40;
 /// warning fails.
 /// Of the compositor's warnings, those that say something here. A page flip
 /// later than its watch, 1 s, that did arrive is a slow VM (1079 ms on 1.11.), no driver's fault; one that never arrives stays red.
+/// The one app that hands over buffers without end (`frames::syncobj`) is ended,
+/// and no other.
 fn unexpected_warnings(lines: &[String]) -> Vec<&String> {
     let arrived = lines
         .iter()
         .any(|l| l.starts_with("page flip arrived after all"));
+    let ended = |l: &str| l.ends_with(": it holds more pictures than one app may");
+    let hoarders = lines.iter().filter(|l| ended(l)).count();
     lines
         .iter()
         .filter(|l| {
             !l.is_empty()
                 && !KNOWN_WARNINGS.contains(&l.as_str())
+                && !(hoarders == 1 && ended(l))
                 && !(arrived
                     && (l.starts_with("page flip timed out")
                         || l.starts_with("page flip arrived after all")))
