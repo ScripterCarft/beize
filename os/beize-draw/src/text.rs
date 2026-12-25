@@ -13,8 +13,8 @@ use beize_vulkan::error::{Context, Result, error};
 pub use parley::Layout;
 use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
 use parley::{
-    FontContext, FontData, FontFamily, FontFamilyName, FontWeight, LayoutContext,
-    PositionedLayoutItem, StyleProperty,
+    Alignment, AlignmentOptions, FontContext, FontData, FontFamily, FontFamilyName, FontWeight,
+    LayoutContext, PositionedLayoutItem, StyleProperty,
 };
 use skrifa::{FontRef, MetadataProvider};
 
@@ -111,6 +111,14 @@ impl Text {
     /// `text` set in `style`, broken into lines no wider than `width`.
     pub fn layout(&mut self, text: &str, style: &Style, width: Option<f32>) -> Layout<Color> {
         self.spaced(text, style, width, 0.0)
+    }
+
+    /// `text` broken at `width`, each of its lines in the middle of it.
+    pub fn centred(&mut self, text: &str, style: &Style, width: f32) -> Layout<Color> {
+        let mut layout = self.layout(text, style, Some(width));
+        layout.set_alignment(Alignment::Center, AlignmentOptions::default());
+        layout.break_all_lines(Some(width));
+        layout
     }
 
     /// One line of `text` at a display size, its letters `spacing` em

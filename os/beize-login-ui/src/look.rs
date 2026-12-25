@@ -41,6 +41,7 @@ const NOTE_TOP: f32 = 88.0;
 const NOTE_WIDTH: f32 = 360.0;
 /// The offer of the recovery key below it, clear of a note of two lines.
 const FORGOTTEN_TOP: f32 = 44.0;
+const FORGOTTEN_WIDTH: f32 = 480.0;
 const FORGOTTEN: &str = "Forgot your password? Press Tab to use your recovery key.";
 /// The accounts' discs: the chosen one's, the others', between them.
 const ACCOUNT: f32 = 80.0;
@@ -104,9 +105,9 @@ pub fn power((w, h): (f32, f32)) -> Rect {
 /// The line that offers the recovery key: a click there takes it.
 pub fn forgotten((w, h): (f32, f32)) -> Rect {
     Rect {
-        x: (w - NOTE_WIDTH) / 2.0,
+        x: (w - FORGOTTEN_WIDTH) / 2.0,
         y: h - FORGOTTEN_TOP - GAP / 2.0,
-        w: NOTE_WIDTH,
+        w: FORGOTTEN_WIDTH,
         h: LINE + GAP,
     }
 }
@@ -219,7 +220,7 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
     }
     if shown.forgotten {
         let look = style(tokens::TEXT_SMALL, tokens::MEDIUM, INK);
-        let within = (w / 2.0, NOTE_WIDTH);
+        let within = (w / 2.0, FORGOTTEN_WIDTH);
         line(
             &mut scene,
             text,
@@ -313,7 +314,7 @@ fn busy(scene: &mut Scene, (x, y): (f32, f32), there: f32, turned: f32, ink: Col
 }
 
 /// `words` centred about `middle`, no wider than `width`, in a line of
-/// `LINE` at `y`; more lines follow below it.
+/// `LINE` at `y`; more lines follow below it, each centred too.
 fn line(
     scene: &mut Scene,
     text: &mut Text,
@@ -322,14 +323,19 @@ fn line(
     (middle, width): (f32, f32),
     y: f32,
 ) {
-    let layout = text.layout(words, style, Some(width));
+    let mut layout = text.layout(words, style, Some(width));
+    let mut wide = layout.width();
+    if layout.len() > 1 {
+        layout = text.centred(words, style, width);
+        wide = width;
+    }
     let first = layout
         .lines()
         .next()
         .map_or(LINE, |l| l.metrics().line_height);
     scene.text(
         &layout,
-        (middle - layout.width() / 2.0).round(),
+        (middle - wide / 2.0).round(),
         (y + (LINE - first) / 2.0).round(),
     );
 }
