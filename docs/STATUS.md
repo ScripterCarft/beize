@@ -7,7 +7,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (25.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.159** (24.12.: 21 von 21 Prüfungen grün).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.160** (25.12.: 24 von 24 Prüfungen grün,
+  Logs `~/hw-logs/results-20261225-205248`).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
@@ -15,8 +16,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   von selbst (0020, 0.5.158 → 0.5.159).
 - **Gemessen mit 0.5.157 und 0.5.159** (24.12.): Greeter 4,7 s nach dem Kernel (0.5.155: 6,6), Sitzung → Desktop 0,6 s. Davor die
   Firmware mit 16 bis 27 s. Der Besitzer: „startete sehr schnell, das wollen wir behalten“ – jede Änderung am Start misst sich daran.
-- **Vor den Apps** (Besitzer 24./25.12.): alles Offene an Sicherheit, CI, Unterbau und Hängern ist gebaut oder unten eingeordnet, dazu
-  die Funde von zwölf Leseagenten über ganz Beize. In der VM geprüft, **noch nicht am PC** („Nächster Messbau“).
+- **Vor den Apps: fertig** (Besitzer 24./25.12.): alles Offene an Sicherheit, CI, Unterbau und Hängern ist gebaut oder unten eingeordnet,
+  dazu die Funde von zwölf Leseagenten über ganz Beize; am PC mit 0.5.160 gemessen. **Als Nächstes die Apps (4), in einem neuen Chat.**
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
@@ -41,9 +42,6 @@ waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2
 
 **Start und Anmeldung sind fertig** (ADR 0036 §1.1; 0.5.157 am PC, 24.12., Logs `~/hw-logs/results-20261224-152315`: 11 von 11 der festen
 Prüfungen grün). Der Besitzer: Schlafen „super smooth“, Aufwachen „direkt da“, Maus und Tastatur an der Anmeldung „direkt“. Offen bleibt:
-- **Zeiger beim Anmelden:** Er verschwindet mit dem ersten Tastendruck und kommt auf dem Desktop mit der ersten Bewegung wieder, an seiner Stelle.
-  Der Besitzer fand Zeiger und Bewegung mit 0.5.158 und 0.5.159 gut. In allen Starts ruhte die Maus in der Mitte (Journal: „the
-  pointer stays at 1280, 720“); mit bewegter Maus ist die Stelle nicht belegt. Nebenbei im nächsten Messbau.
 - **Start: grau → schwarz → Anmeldung, bleibt so.** Das zweite Schwarz ist die Umstellung auf 2560×1440 @ 240 Hz, 0,13 s nach dem GSP. Der
   Monitor meldet nach 12 bis 17 ms ein gültiges Signal und bleibt trotzdem rund 1 s dunkel: Das ist seine eigene Zeit. Ihn wach zu halten
   (nouveau ohne D3) änderte für den Besitzer nichts, Schaden am Bild der Firmware (`consoleMemSize`) war keiner zu sehen: kein Patch.
@@ -159,7 +157,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
 dem Release für Firmen (heute tut ein Klick nichts, `wifi.rs` `press`).
 
 **Eintrag „Beize“ im BIOS:** gebaut (`beize-boot-update.service`), steht zuletzt in der Reihenfolge und verdrängt nichts; `BOOTX64.EFI`
-bleibt als Rückfall. Nach dem ersten neuen Bootloader kommt „Fallback Beize“ dazu, der vorige (systemd hält ihn). In der VM geprüft, auf dem ASUS-Board anzusehen.
+bleibt als Rückfall. Nach dem ersten neuen Bootloader kommt „Fallback Beize“ dazu, der vorige (systemd hält ihn). Auf dem ASUS-Board da (0.5.160), der PC startete ohne F8 zu Beize.
 
 **Treiber (Besitzer 25.12.):** Webcams, Gamepads, Netz- und Seriell-Adapter, MIDI, Kartenleser, eMMC, dazu Netzwerkkarten, Touchpads und
 AMD-Chipsätze fremder Rechner (`kernel/config/85-more-hardware.config`, 2,0 MB). Bewusst nicht dabei, mit #17: Ton von Notebooks (SOF) und
@@ -167,12 +165,15 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.160 ist gebaut** (25.12., in der VM 32 von 32 grün) und wartet auf den Besitzer: `~/beize-mess`, dort `./bz release`, dann
-`ci/measure.sh stick`. Das Skript geht in zwei Runden (Update von 0.5.159, dann Messen) durch alles unter „Neu seit 0.5.159“.
+Keiner wartet. 0.5.160 (25.12.): Update mit „Update and Restart…“, Start ohne F8, Zeiger bleibt in der Ecke, kein Flackern bei Menüs und
+Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14 s), Schlafen: alles gut.
 
-- **Neu seit 0.5.159, am PC anzusehen:** Zeile „Forgot your password?“ am Greeter und neues Passwort mit dem Recovery-Key; Auswahl
-  des Admins im Anmeldedialog; Eintrag „Beize“ im BIOS; Firewall mit den eigenen Geräten im Netz (Bluetooth-Ton, Drucken gibt es noch nicht);
-  Ton nach der Härtung von PipeWire und rtkit, auch das Mikrofon eines Bluetooth-Headsets; eine App, die den Speicher füllt; Webcam und Gamepad, falls vorhanden.
+- **Am PC noch nicht gesehen:**
+  - Regler im Kontrollzentrum aus der Blase heraus ziehen: ruckte in 0.5.160 (Besitzer), behoben (`input::held_by_menu`), in der VM belegt.
+  - „Forgot your password?“ am Greeter und neues Passwort mit dem Recovery-Key. Die Zeile kommt erst nach drei falschen Passwörtern; das
+    Testskript sagte das nicht.
+  - Ton nach der Härtung von PipeWire und rtkit, auch über Bluetooth und mit dessen Mikrofon: erst mit einer App, die Ton spielt.
+  - Webcam und Gamepad; Auswahl des Admins im Anmeldedialog (nur bei mehreren Admins).
 - **Neu, zu messen:** GPU-Zeit beim Bewegen der Maus und von Greeter und Sperre (die Abdeckung wird nur gemischt, wo etwas steht).
 
 - **Grafik nach dem Schlafen:** zwei Fehler, zwei Patches, umschaltbar im Messbau (oben, „Als Nächstes“). Dreimal langsamer bis zum
@@ -186,8 +187,6 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
   - Beim Anmelden fror das zoomende Hintergrundbild kurz ein und sprang. Belegt: Der Greeter ließ es in 1,2 s zurück, der
     Desktop übernahm schon nach 0,6 bis 0,75 s, stand 110 bis 170 ms und begann ohne Zoom. Behoben (Besitzer 22.12.: Der
     Zoom darf mit dem Desktop beginnen): Es bleibt nah stehen, bis das erste Bild des Desktops da ist. Am PC ansehen.
-  - Beim Abmelde-Dialog vielleicht ein kurzes Flackern oben und unten. Wahrscheinlich, weil jedes Menü und jeder Dialog den ganzen
-    Bildschirm neu zeichnete (3,7 MP); behoben in unserem Smithay (`Cargo.toml`). Am PC ansehen.
 - **Messbau 2** misst die Funde aus „Last und Größe von ganz Beize“. Passwort → Desktop mindestens fünfmal je Bau
   am selben Tag, sonst verdeckt die Schwankung den Gewinn.
 
@@ -235,7 +234,8 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
   connected_profiles` in `bluez5-dbus.c` (13.12., zweimal); PipeWires 200 ms bei AVRCP
   (`TRANSPORT_VOLUME_TIMEOUT_MSEC`); logind speichert nach `session_stop()` das neue Display nicht;
   systemd-growfs `crypt_resize` EPERM bei jedem Start (harmlos, #22).
-- **Absturzbilder:** Greeter und Sperre schreiben keine mehr (Passwort, Recovery-Key); ein Hänger dort steht nur noch im Journal. Die
+- **Absturzbilder:** Greeter und Sperre schreiben im Release keine (Passwort, Recovery-Key); ein Hänger dort steht nur im Journal. Im Messbau
+  schreiben sie welche (`ci/measure.sh start`). Die
   Shell schreibt weiter welche, in ihnen kann ein gerade getipptes Passwort stehen: Der Puffer von `beize-ui/src/field.rs` bräuchte
   `MADV_DONTDUMP`.
 - **Firewall lädt nicht:** Der Start gilt dann nicht als gut; eine schon bewährte Version läuft aber offen weiter, ohne es zu sagen. Mit den
