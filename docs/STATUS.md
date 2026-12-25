@@ -4,7 +4,7 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs` (ausgewertete in `archiv/`). Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (24.12.2026)
+## Stand (25.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
   2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.159** (24.12.: 21 von 21 Prüfungen grün).
@@ -15,6 +15,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   von selbst (0020, 0.5.158 → 0.5.159).
 - **Gemessen mit 0.5.157 und 0.5.159** (24.12.): Greeter 4,7 s nach dem Kernel (0.5.155: 6,6), Sitzung → Desktop 0,6 s. Davor die
   Firmware mit 16 bis 27 s. Der Besitzer: „startete sehr schnell, das wollen wir behalten“ – jede Änderung am Start misst sich daran.
+- **Vor den Apps** (Besitzer 24./25.12.): alles Offene an Sicherheit, CI, Unterbau und Hängern ist gebaut oder unten eingeordnet, dazu
+  die Funde von zwölf Leseagenten über ganz Beize. In der VM geprüft, **noch nicht am PC** („Nächster Messbau“).
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
@@ -60,7 +62,8 @@ Prüfungen grün). Der Besitzer: Schlafen „super smooth“, Aufwachen „direk
     an dem auch die Tastatur hängt.
   - Was bleibt: 1,9 s, bis der Chip sich beschrieben hat (erster am Hub, alle anderen warten), dann ein Gerät nach dem anderen; die Tastatur
     hängt drei Hubs tief und ist die letzte.
-  - Offen: das Format der Rückmeldung am Chip; der Kernel nannte in 0.5.157 keines. Nichts misst „Greeter sichtbar → Tastatur nutzbar“; gehört in den Smoke.
+  - Offen: das Format der Rückmeldung am Chip; der Kernel nannte in 0.5.157 keines. Mehr als 2,5 s vom Greeter bis zur Tastatur
+    macht das Testskript am PC rot (`ci/hw-verdict.sh`).
 - **Der Funkempfänger der Tastatur stürzt ab** (`36b0:3002`, „Neo Code 75 2.4G“), beim Aufwachen aus S3 (etwa 1 von 7) und schon vorher (7 Starts
   am 23.12. mittags); am ST100 wie direkt am PC, also nicht der ST100. Er bleibt über Neustarts tot, nur Abziehen hilft: Der Controller des
   Mainboards kann einem Anschluss den Strom nicht nehmen (HCCPARAMS1, PPC = 0). Warum er abstürzt, ist offen. Beize fängt die Folgen ab:
@@ -73,18 +76,6 @@ Prüfungen grün). Der Besitzer: Schlafen „super smooth“, Aufwachen „direk
   - Besitzer 24.12.: Nach einem Neustart aus Windows reagierte die Firmware nicht. Ungeklärt; vielleicht derselbe tote Empfänger (die Firmware
     brauchte mit ihm 30,7 statt 16 bis 20 s).
 - **exFAT-Sticks prüft niemand** (kein `fsck.exfat`): mit dem Einhängen von Sticks bauen.
-- **Compositor, Funde vom 23.12.** Der Zoom ist billig: 0,20 ms von 4,17 (389 Bilder, 4 spät); auf UHD 620 gerechnet 1,5 ms bei 1440p,
-  mit Abdeckung und Überblendung 3,7. Offen, nach Gewinn:
-  - Die Abdeckung von Greeter und Sperre ist eine fast leere, durchsichtige Fläche über den ganzen Bildschirm: 73,7 → etwa 32 MB
-    je Bild, wenn der Client seine benutzten Rechtecke nennt (mit Pixelvergleich).
-  - Jede Mausbewegung baut die ganze Szene (`input.rs` `move_to`); ein kurzer Weg für die Zeigerebene.
-  - Helligkeit schon beim Start abgefragt, abgelehnt und
-    wiederholt statt erst beim Öffnen des Kontrollzentrums. Endet der Greeter, dauert ein Commit manchmal 4,1 ms (ein Bild).
-- **Nach dem Hänger, vom Besitzer freigegeben (23.12.): Agenten durchsuchen ganz Beize** (auch das Testprogramm) nach Code, der Hänger, Ruckler oder
-  späte Geräte verursachen kann. Sie bekommen Hänger, Mausruckler und Tastatur als Beispiele mit. Falscher Code wird
-  verbessert, auch wenn er nicht als Ursache bewiesen ist. „Mit Absicht so“ im Code oder in den Dokumenten entlastet
-  nicht: Was bringt es dem Nutzer, was kostet es ihn, geht beides ohne den Nachteil?
-Danach schneller Start (1.5).
 
 0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
    - **Tests:** Entscheidungen prüft man ohne VM, in jeder Reihenfolge (belegt an `beize-login`, 1.6). Offen: ob das
@@ -119,12 +110,12 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
       Vorbilder `~/hw-logs/stick-20261223/beize-ref/` (`Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg`).
    3. Greeter und Sperre stehen, vom Besitzer auf Hardware abgenommen (21.12.; Uhr danach von 196 auf
       168 pt bei 1440). Offen:
-      - Danach Passwort neu setzen mit dem Recovery-Key (§8); Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
+      - Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
       wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
       Anmeldung.
    4. **Startbild und Bild beim Herunterfahren: gebaut** (ADR 0036 §1.1). Auf dem PC ansehen.
-   5. Schneller Start: gemeinsamer Pipeline-Cache, Wayland-Socket per systemd (die Shell startet neben dem Compositor, bis 0,18 s),
-      Greeter-Manager vorab (0,2 s). Nichts davon verkürzt das Schwarz beim Start.
+   5. Schneller Start, offen: gemeinsamer Pipeline-Cache. Der Greeter-Manager startet vorab. Verworfen: Wayland-Socket per systemd
+      (bis 0,18 s); es bräche die Erkennung einer Shell, die nicht startet, und eine Shell ohne Bildschirm liefe in ihre Frist.
    6. **`beize-login` arbeitet auf ein Ziel hin** (22.12., ADR 0036 §1.2). Vorher entschied jede Meldung für sich;
       der neue Test fand darin fünf Abläufe mit totem Bildschirm oder einer Anmeldung ohne Ende, alle mit einem
       Neustart des Aufsehers im falschen Moment. Derselbe Weg (Entscheidungen ohne Rechner, jede Reihenfolge
@@ -136,10 +127,9 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - **Der Weg über GitHub** ist erst mit dem ersten Release des Besitzers prüfbar (Schritte: `docs/hardware.md`).
    - Messbauten kommen danach ohne Stick als Vorabversion (`--prerelease`, ein Befehl). Testskript und Logs brauchen ihn weiter.
    - Ein schlankeres Image (Größe je Paket).
-3. **Als Nächstes, in einem eigenen Chat (Besitzer 24.12.): alles Offene, was vor den Apps sinnvoll ist**, auch Sicherheit, Passwort und
-   CI. Auftrag, Ablauf und Auswahl: `docs/vor-den-apps.md`. Darin die große Schlussprüfung (19.12.): Bericht an ihn (was ist messbar
-   besser, welche Nachteile), dann Agenten über ganz Beize: Dokumente und ADRs gegen den Code,
-   Architektur, Leistung, ob Ursachen behoben oder verdeckt sind, ob zu viel Eigenes da ist.
+3. **Vor den Apps: erledigt** (25.12.). Mit den Apps zu entscheiden: Xwayland (VISION gegen ADR 0034), Einfügen mit der mittleren
+   Taste, Eingabemethoden (`text-input-v3`), Bilder in der Zwischenablage behalten. Nur entworfen: der Schutz gegen ältere signierte
+   Versionen (ADR 0020, „Epoche“).
 4. **Apps installieren** (C3): vorher Optionen mit Abwägung, dann ADR. Kein Store-UI, sondern ein
    verlässliches System: saubere Deinstallation, überwachte Updates, erkannte Lücken. **Nur offizielle
    Quellen der Hersteller.** Seine Apps: Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher,
@@ -165,16 +155,22 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Entscheidung des Besitzers).
 7. **Phase D, Facelift:** Auftrag und gesammelte Wünsche in `docs/facelift.md`, eigener Chat.
 
-**Basis, mit dem Besitzer für M3 vereinbart:** BTF im Kernel (#14), Hardware-Unterstützung (#17), zram
-und systemd-oomd (#34), nftables (#35). Für M4/M5: #16, #18, #19, #36, #38. WPA2/WPA3-Enterprise vor
+**Basis:** Hardware-Unterstützung (#17); BTF im Kernel (#14) nicht jetzt (Besitzer 25.12.). Für M4/M5: #19, #36, #38. WPA2/WPA3-Enterprise vor
 dem Release für Firmen (heute tut ein Klick nichts, `wifi.rs` `press`).
 
-**Eigener Eintrag im BIOS (Besitzer 20.12., nach der Abnahme des Testsystems):** Beize startet nur über
-den allgemeinen Pfad `EFI/BOOT/BOOTX64.EFI` („UEFI OS“); der bleibt als Rückfall. Dazu ein Eintrag
-„Beize“: aus dem laufenden System, nur wenn er fehlt, Windows nicht ungefragt verdrängt, ein Fehler hält
-den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
+**Eintrag „Beize“ im BIOS:** gebaut (`beize-boot-update.service`), steht zuletzt in der Reihenfolge und verdrängt nichts; `BOOTX64.EFI`
+bleibt als Rückfall. Nach dem ersten neuen Bootloader kommt „Fallback Beize“ dazu, der vorige (systemd hält ihn). In der VM geprüft, auf dem ASUS-Board anzusehen.
 
-## Nächster Messbau (Besitzer misst, mit 1.2 oder später)
+**Treiber (Besitzer 25.12.):** Webcams, Gamepads, Netz- und Seriell-Adapter, MIDI, Kartenleser, eMMC, dazu Netzwerkkarten, Touchpads und
+AMD-Chipsätze fremder Rechner (`kernel/config/85-more-hardware.config`, 2,0 MB). Bewusst nicht dabei, mit #17: Ton von Notebooks (SOF) und
+WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit dem iPhone (braucht `usbmuxd`).
+
+## Nächster Messbau (Besitzer misst)
+
+- **Neu seit 0.5.159, am PC anzusehen:** Zeile „Forgot your password?“ am Greeter und neues Passwort mit dem Recovery-Key; Auswahl
+  des Admins im Anmeldedialog; Eintrag „Beize“ im BIOS; Firewall mit den eigenen Geräten im Netz (Bluetooth-Ton, Drucken gibt es noch nicht);
+  Ton nach der Härtung von PipeWire und rtkit, auch das Mikrofon eines Bluetooth-Headsets; eine App, die den Speicher füllt; Webcam und Gamepad, falls vorhanden.
+- **Neu, zu messen:** GPU-Zeit beim Bewegen der Maus und von Greeter und Sperre (die Abdeckung wird nur gemischt, wo etwas steht).
 
 - **Grafik nach dem Schlafen:** zwei Fehler, zwei Patches, umschaltbar im Messbau (oben, „Als Nächstes“). Dreimal langsamer bis zum
   Neustart ist belegt: ein Buchstabe im Terminal 0,09 ms GPU vor dem Schlaf, 0,30 ms danach (0.5.146).
@@ -187,14 +183,16 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   - Beim Anmelden fror das zoomende Hintergrundbild kurz ein und sprang. Belegt: Der Greeter ließ es in 1,2 s zurück, der
     Desktop übernahm schon nach 0,6 bis 0,75 s, stand 110 bis 170 ms und begann ohne Zoom. Behoben (Besitzer 22.12.: Der
     Zoom darf mit dem Desktop beginnen): Es bleibt nah stehen, bis das erste Bild des Desktops da ist. Am PC ansehen.
-  - Beim Abmelde-Dialog vielleicht ein kurzes Flackern oben und unten. Ursache offen.
+  - Beim Abmelde-Dialog vielleicht ein kurzes Flackern oben und unten. Wahrscheinlich, weil jedes Menü und jeder Dialog den ganzen
+    Bildschirm neu zeichnete (3,7 MP): Smithay zählte alles dahinter als geändert. Der Patch ist fertig und getestet
+    (`~/upstream/quellen/smithay`, Branch `damage-z-from-behind`); er muss in den Fork, dann `rev` in `Cargo.toml` heben.
 - **Messbau 2** misst die Funde aus „Last und Größe von ganz Beize“. Passwort → Desktop mindestens fünfmal je Bau
   am selben Tag, sonst verdeckt die Schwankung den Gewinn.
 
 - **Netze gegen Hänger** (ADR 0020), noch zu messen: echte Wächterfrist (iTCO startet evtl. erst beim zweiten Ablauf neu), ob der
   Timer nach einem guten Neustart weiterläuft (er träfe Windows).
 - Wirkung von: RAM-Löschen parallel (0,66 s), iwd ohne feste Sekunde, `udevd`-Stopp ohne `usb_id`
-  (Vorschlag an udev nach Beleg). TPM: „NV index space is exhausted“ in jedem Start, NV-Belegung prüfen.
+  (Vorschlag an udev nach Beleg).
 - AirPods: Lautstärke im Ruhezustand (PipeWire hält sie bis zum Abspielen zurück; nehmen die AirPods
   `Volume` am ruhenden Transport an?), mit verlorenem Schlüssel neu koppeln (Kernel-Patches 0006 und 0007).
   Weggehen (Ton zurück auf den EDIFIER) erst vor dem Release.
@@ -204,18 +202,15 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
 
 ## Offen, mit Ort
 
-- **Compositor:** Popups eines Fensters liegen während des Trichters ungebogen am Ziel (`scene.rs`).
-  Das Warten auf die Shell beim Start hat eine feste Grenze statt eines Konzepts (#40, mit 1.5).
-- **Anmeldedialog:** Auswahl zwischen mehreren Admins fehlt (ADR 0031); der Cursor blinkt nicht. Nicht im
+- **Anmeldedialog:** Der Cursor blinkt nicht. Nicht im
   Smoke: `CancelAuthentication` und die Warteschlange.
 - **Ton:** gehaltene Lautstärketasten wiederholen nicht; pipewire-alsa ungeprüft (keine ALSA-App im
-  Image); Exposition wie die Units kommen (rtkit 7,0, pipewire 7,4, pipewire-pulse 6,7, wireplumber
-  7,4), eigene Härtung wäre ein eigener Schritt. libsndfile 1.2.2 hat zwei Lücken (IRCAM, IMA-ADPCM),
-  erreichbar erst, wenn ein Programm im Image Dateien darüber öffnet.
+  Image); gehärtet sind die Tondienste (`images/*/security.toml`).
 - **Lautstärke-Anzeige bleibt selten aus**, wenn eine App die Lautstärke ändert (Gate 20.12., `sound`,
   einmal; Ursache offen). Rund 230 Versuche fanden es nicht: dazwischen fragendes Programm, frisches
   Gerät, frischer Server, Last. Die Shell nennt jetzt den Grund (`sound routes: …` im Journal); steht
-  dort nichts, hat PipeWire die Route nicht gemeldet. Beim nächsten Rot zuerst dort lesen.
+  dort nichts, hat PipeWire die Route nicht gemeldet. Seit dem 25.12. behält die
+  Anzeige den gewünschten Wert, bis PipeWire ihn hat. Beim nächsten Rot zuerst dort lesen.
 - **Bluetooth:** „Gerät vergessen“ mit den Einstellungen; eingehendes Koppeln prüft der Smoke nicht;
   kein Akkustand (kein UPower). In BlueZ vergisst `device_bonding_complete` (`device.c:7571`) die
   Anfrage, wenn das Gerät schon gekoppelt ist: nach einem Beleg upstream.
@@ -224,8 +219,7 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   etwa 8 ganzen Läufen, danach 9 von 9 Verbindungen unter Last gut (ohne Gegenprobe im selben Lauf). Offen: Review-Agent, dann upstream.
 - **Bluetooth, neu koppeln bleibt stehen** (`bluetooth`, `lost_key`, einmal am 23.12. im Messbau, Logs
   `~/scratch/1798058464-09-smoke-bluetooth.*`): Die Gegenseite verbindet sich mit dem alten Schlüssel, während Beize „found again, pairing“
-  sagt. Danach schickt bluetoothd kein `Pair Device` an den Kernel, und 60 s lang kommt keine Antwort. Ob BlueZ den Aufruf
-  verliert, ist nicht belegt. Zu prüfen: Beize braucht hier eine eigene Frist, sonst steht dort für immer „Pairing…“.
+  sagt; danach kam 60 s lang keine Antwort, die Ursache ist nicht belegt. Beize beendet ein solches Koppeln jetzt selbst mit „Couldn't Pair“.
 - **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
   Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
   (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).
@@ -239,9 +233,15 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
   connected_profiles` in `bluez5-dbus.c` (13.12., zweimal); PipeWires 200 ms bei AVRCP
   (`TRANSPORT_VOLUME_TIMEOUT_MSEC`); logind speichert nach `session_stop()` das neue Display nicht;
   systemd-growfs `crypt_resize` EPERM bei jedem Start (harmlos, #22).
+- **Absturzbilder:** Greeter und Sperre schreiben keine mehr (Passwort, Recovery-Key); ein Hänger dort steht nur noch im Journal. Die
+  Shell schreibt weiter welche, in ihnen kann ein gerade getipptes Passwort stehen: Der Puffer von `beize-ui/src/field.rs` bräuchte
+  `MADV_DONTDUMP`.
+- **Firewall lädt nicht:** Der Start gilt dann nicht als gut; eine schon bewährte Version läuft aber offen weiter, ohne es zu sagen. Mit den
+  Mitteilungen (5).
+- **rustup im Buildroot** (`ci/buildroot/create.sh`) prüft die Toolchain nur gegen die Liste, die es selbst lädt. Eine eigene Prüfsumme
+  ändert den Namen des Buildroots: mit seiner nächsten Erneuerung.
 - **Testlücken:** `hanging-restart` ruft `beize-hang-ends` von Hand auf; `lost_key` erzwingt die
   Wettläufe nicht (Antwort auf `RemoveDevice` zu früh, `AlreadyExists`, bluetoothd endet beim Koppeln).
-- **CI-Zeitbudget Start:** ab und zu rot, nur auf dem ältesten Modell der Runner. Zahlen und Vorgehen in `docs/vor-den-apps.md` (B).
 - **Seltenes, nur verfolgen, wenn es wiederkommt** (das Log bleibt in `build/work/logs/failed`): der
   Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.).
 - **Später am Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf). Bis dahin wird am
@@ -254,10 +254,9 @@ den Start nicht auf. Prüfen in der VM und auf dem ASUS-Board.
     vor `&&` oder einer Pipe. Am besten, wenn die Stellen ohnehin angefasst werden.
   - Echte Grafikkarte in der VM: In WSL ist `renderD128` nur ein Ersatzgerät (`faux_driver`), und dem QEMU
     des Buildroots fehlen die GL-Module. Es bleibt beim Prozessor.
-  - 21 Issues einzeln: beheben, begründet schließen oder einer Stufe zuordnen. Anfangen mit #10, #39, #41
-    (Eigenheiten der VM), #4, #5, #22; #12, #13, #20, #21 gehören zu Upstream.
-- **Anmeldung, mit 1.3:** `beize-login` ruft systemd und logind synchron auf (bis 25 s je Aufruf). Ein hängendes
-  PAM-Modul endet nach 120 s mit seinem Gespräch (`pam::STEP_LIMIT`, nur als Unit-Test geprüft).
+  - #5 (derselbe Bau aus der CI): Es bleiben `libdevmapper.so.1.02` und `libncursesw.so.6.6`; #12, #13, #20, #21 gehören zu Upstream.
+- **Anmeldung:** `beize-login` fragt systemd synchron (bis 25 s je Aufruf): Antwortet PID 1 nicht, startet ohnehin keine Sitzung.
+  Ein hängendes PAM-Modul endet nach 120 s mit seinem Gespräch (`pam::STEP_LIMIT`, nur als Unit-Test geprüft).
 - **Issues:** `gh issue list`. xkeyboard-config bleibt 2.48, bis es ein signiertes Archiv gibt (#20).
 
 ## Beim Besitzer
