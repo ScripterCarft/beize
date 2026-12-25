@@ -325,6 +325,10 @@ impl Shell {
     /// open, it takes its new size where it is, drawn once the compositor
     /// configures it.
     pub(super) fn control_center_changed(&mut self) {
+        // What a module shows went (the sound server): back to the grid.
+        if self.shown_module().is_none() {
+            self.module_open = None;
+        }
         let brightness = self.brightness.level().is_some();
         let control_center = ControlCenter::new(self.shown_module().as_ref(), brightness);
         let resized = control_center.size() != self.control_center.size();

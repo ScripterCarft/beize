@@ -134,6 +134,13 @@ impl Keyboard {
         self.mods
     }
 
+    /// No key repeats any more: the keyboard is elsewhere. A window closed
+    /// while a key is held hears neither its release nor that it lost the
+    /// keyboard.
+    pub(crate) fn release(&mut self) {
+        self.repeat = None;
+    }
+
     /// When the held key repeats next.
     pub(crate) fn next_repeat(&self) -> Option<Instant> {
         self.repeat.as_ref().map(|r| r.next)
@@ -166,7 +173,10 @@ impl Keyboard {
         use wl_keyboard::Event;
         match event {
             Event::Keymap { format, fd, size } => self.keymap(format, fd, size),
-            Event::Enter { .. } => out.push(Input::Focus(true)),
+            Event::Enter { .. } => {
+                self.release();
+                out.push(Input::Focus(true));
+            }
             Event::Leave { .. } => {
                 self.repeat = None;
                 if let Some(compose) = &mut self.compose {

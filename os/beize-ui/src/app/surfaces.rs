@@ -288,6 +288,7 @@ impl App {
         }
         if self.state.keyboard_on == Some(id) {
             self.state.keyboard_on = None;
+            self.state.keyboard.release();
         }
         if self.state.pointer_on == Some(id) {
             self.state.pointer_on = None;

@@ -123,6 +123,8 @@ struct Greeter {
     asked: bool,
     open: Motion,
     wrong: Motion,
+    /// Caps Lock as last drawn.
+    caps_lock: bool,
     aside: Motion,
     noted: Motion,
     since: Instant,
@@ -187,6 +189,7 @@ fn run(lock: bool) -> Result<(), String> {
         size: (0.0, 0.0),
         glass: None,
         asked: false,
+        caps_lock: false,
         open: Motion::new(0.0, UNSEEN),
         wrong: Motion::new(0.0, UNSEEN),
         aside: Motion::new(0.0, 0.25),
@@ -241,6 +244,11 @@ fn run(lock: bool) -> Result<(), String> {
         if let Some(status) = greeter.network.changed(changed, answered) {
             greeter.redraw |= status.connected != greeter.online;
             greeter.online = status.connected;
+        // The key itself types nothing: its sign comes and goes with it.
+        if app.modifiers().caps_lock != greeter.caps_lock {
+            greeter.caps_lock = !greeter.caps_lock;
+            greeter.redraw = true;
+        }
         }
         if let Some((id, _)) = greeter.menu {
             let events = dispatched.take(id);

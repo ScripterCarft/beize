@@ -232,20 +232,23 @@ pub fn draw<T: EventListener>(
                 .flags
                 .intersects(Flags::ALL_UNDERLINES | Flags::STRIKEOUT)
         {
-            let y = PADDING
-                + row as f32 * ch
-                + if cell.flags.contains(Flags::STRIKEOUT) {
-                    (cells.baseline * 0.65).round()
-                } else {
-                    cells.baseline + 2.0
+            let strike = (cells.baseline * 0.65).round();
+            for (drawn, at) in [
+                (Flags::ALL_UNDERLINES, cells.baseline + 2.0),
+                (Flags::STRIKEOUT, strike),
+            ] {
+                if !cell.flags.intersects(drawn) {
+                    continue;
+                }
+                let y = PADDING + row as f32 * ch + at;
+                let line = Rect {
+                    x: PADDING + column as f32 * cw,
+                    y: y.min(PADDING + (row + 1) as f32 * ch - 1.0),
+                    w: width as f32 * cw,
+                    h: 1.0,
                 };
-            let line = Rect {
-                x: PADDING + column as f32 * cw,
-                y: y.min(PADDING + (row + 1) as f32 * ch - 1.0),
-                w: width as f32 * cw,
-                h: 1.0,
-            };
-            lines.push((line, fg));
+                lines.push((line, fg));
+            }
         }
     }
     flush(&mut scene, &mut run);

@@ -291,7 +291,7 @@ impl Wifi {
         let connected = w
             .connected()
             .filter(|_| w.connection == Connection::Connected)
-            .map(|n| (n.name.clone(), n.signal));
+            .map(|n| (printable(&n.name), n.signal));
         let mut rows = Vec::new();
         if !w.powered {
             rows.push(line("Wi-Fi is off."));
