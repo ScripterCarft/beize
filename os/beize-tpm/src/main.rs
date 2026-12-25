@@ -151,8 +151,8 @@ fn power_off() -> ! {
 }
 
 fn reseal() -> Result<(), String> {
-    // No TPM to bind to: the recovery start skips its setup on purpose, and a
-    // computer may have none. What the data is bound to stays as it was.
+    // No TPM to bind to: a computer may have none. What the data is bound to
+    // stays as it was.
     if !Path::new(CURRENT_SRK).exists() {
         println!("No TPM in this start: nothing to bind the data to.");
         return Ok(());

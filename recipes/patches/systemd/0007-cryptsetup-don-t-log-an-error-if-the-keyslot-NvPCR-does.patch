@@ -1,0 +1,49 @@
+From cf5d855c8e9f9431205bff6444c5ba9fe95c6514 Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Fri, 25 Dec 2026 14:47:53 +0100
+Subject: [PATCH] cryptsetup: don't log an error if the keyslot NvPCR doesn't
+ exist
+
+systemd-gpt-auto-generator sets tpm2-measure-keyslot-nvpcr=yes whenever the
+OS is measured. If no "cryptsetup" NvPCR is defined (/usr/lib/nvpcr/ is
+empty), or the TPM had no space for it, systemd-cryptsetup logs "Could not
+extend NvPCR" as an error on every boot, although nothing failed.
+
+Tell this case apart and log it at debug level.
+---
+ src/cryptsetup/cryptsetup.c | 4 ++++
+ src/shared/pcrextend-util.c | 3 +++
+ 2 files changed, 7 insertions(+)
+
+diff --git a/src/cryptsetup/cryptsetup.c b/src/cryptsetup/cryptsetup.c
+index 425fc7be32..d26cc8fc8a 100644
+--- a/src/cryptsetup/cryptsetup.c
++++ b/src/cryptsetup/cryptsetup.c
+@@ -1081,6 +1081,10 @@ static int measure_keyslot(
+                 return log_oom();
+ 
+         r = pcrextend_nvpcr_now(arg_tpm2_measure_keyslot_nvpcr, s, "keyslot");
++        if (r == -ENXIO) {
++                log_debug_errno(r, "NvPCR '%s' is not defined, not measuring unlock keyslot.", arg_tpm2_measure_keyslot_nvpcr);
++                return 0;
++        }
+         if (r < 0)
+                 return log_error_errno(r, "Could not extend NvPCR: %m");
+ 
+diff --git a/src/shared/pcrextend-util.c b/src/shared/pcrextend-util.c
+index 4f2a75626b..ef7b848b8c 100644
+--- a/src/shared/pcrextend-util.c
++++ b/src/shared/pcrextend-util.c
+@@ -106,6 +106,9 @@ int pcrextend_nvpcr_now(const char *nvpcr, const char *word, const char *event)
+         if (r < 0)
+                 return log_debug_errno(r, "Failed to issue io.systemd.PCRExtend.Extend() varlink call: %m");
+         if (error_id) {
++                if (streq(error_id, "io.systemd.PCRExtend.NoSuchNvPCR"))
++                        return log_debug_errno(SYNTHETIC_ERRNO(ENXIO), "NvPCR '%s' does not exist, not measuring.", nvpcr);
++
+                 r = sd_varlink_error_to_errno(error_id, reply);
+                 if (r != -EBADR)
+                         return log_debug_errno(r, "Failed to issue io.systemd.PCRExtend.Extend() varlink call: %m");
+-- 
+2.53.0
+

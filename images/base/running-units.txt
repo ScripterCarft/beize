@@ -12,7 +12,7 @@ beize-boot-report.service beize-save-clock.timer ntpd-rs.service beize-keymap.pa
 # Verified /usr, measured boot and the TPM (ADR 0008–0010).
 systemd-veritysetup@usr.service systemd-tpm2-setup.service
 systemd-pcrphase-sysinit.service systemd-pcrphase.service systemd-pcrfs-root.service
-systemd-pcrmachine.service systemd-pcrproduct.service systemd-pcrextend.socket
+systemd-pcrmachine.service systemd-pcrextend.socket
 systemd-pcrlock.socket systemd-cryptenroll.socket systemd-creds.socket
 systemd-bootctl.socket systemd-boot-random-seed.service systemd-random-seed.service
 

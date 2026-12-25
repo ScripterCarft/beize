@@ -49,7 +49,6 @@ pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> 
     let shell = boot(&machine)?;
     checked(&shell, on_the_gpu)?;
     checked(&shell, light_from_the_initrd_on)?;
-    checked(&shell, measured_before_the_unlock)?;
     light_leaves_its_picture(&shell, &machine)?;
     shell.power_off()?;
     machine.smbios = vec![LATE_GPU.to_owned()];
@@ -224,25 +223,6 @@ fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
         "the greeter's compositor should go on with the light the initrd began: {end:?}"
     );
     say!("  ok: {}; {}", start[0], end.map_or("", String::as_str));
-    Ok(())
-}
-
-/// The TPM's measurements that go before the data are done before it is
-/// unlocked (`systemd-pcrnvdone.service`).
-fn measured_before_the_unlock(shell: &Shell) -> Result<()> {
-    let (_, lines) = shell.attempt(
-        "run0 sh -c 'journalctl -b -q -o cat _PID=1 | grep -oE \
-         \"^(Finished TPM PCR NvPCR Initialization Separator|Starting Cryptography Setup for root)\" \
-         | sed \"s/^/BEIZE-UNLOCK /\"'",
-    )?;
-    let order: Vec<&str> = lines
-        .iter()
-        .filter_map(|l| l.strip_prefix("BEIZE-UNLOCK "))
-        .collect();
-    ensure!(
-        matches!(order[..], [measured, _] if measured.starts_with("Finished")),
-        "the root should be unlocked after the TPM's measurements: {lines:?}"
-    );
     Ok(())
 }
 

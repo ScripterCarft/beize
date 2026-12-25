@@ -43,10 +43,15 @@ mit intaktem Secure Boot.
   `systemd-cryptenroll --unlock-tpm2-device=auto --wipe-slot=recovery --recovery-key`.
   Die initrd enthält dafür bash (keine coreutils, das Skript nutzt nur Builtins).
 - **Signierte PCR-11-Richtlinie im UKI** (`.pcrsig` + `.pcrpkey`, ukify
-  `--pcr-private-key … --sign-initrd-pcrs`). systemd 262 braucht sie zusätzlich, um
-  die NvPCRs des TPM einzurichten (`systemd-tpm2-setup-early`). Signiert wird mit einem
+  `--pcr-private-key … --sign-initrd-pcrs`). Signiert wird mit einem
   eigenen PCR-Schlüssel (RSA-2048): in Tests ein Wegwerf-Schlüssel, für echte Hardware
   der Produktionsschlüssel des Besitzers (ADR 0010).
+- **Keine NvPCRs** (Besitzer, 25.12.): systemd 262 legt im Speicher des TPM vier weitere
+  PCRs an und misst dort Verity-Hash, Schlüsselplatz, Gerätenummer und Anmeldung. Das ist für
+  einen Server, der von außen prüft, was gestartet ist; bei Beize liest sie niemand. Auf dem PC
+  des Besitzers wartete das Entsperren jedes Mal 0,6 s darauf, und der Speicher seines
+  TPM reicht nicht für alle vier (#16). Ohne ihre Definitionen (`/usr/lib/nvpcr`) legt
+  systemd keine an. An die normalen PCRs (7, 11, 12) sind die Daten gebunden wie zuvor.
 - **ukify und systemd-measure kommen aus unserem eigenen systemd-Build**, nicht vom
   Build-Host: Sie müssen zur Version von Stub und systemd im Image passen. ukify liegt
   im Sysroot unter `usr/lib/beize-build/` (wird nie ausgeliefert), systemd-measure

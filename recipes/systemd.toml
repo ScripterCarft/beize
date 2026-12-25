@@ -98,8 +98,17 @@ DESTDIR="$PKG" meson install --no-rebuild --quiet
   # can disable it). beize-updated is the one way to update the system; a
   # second interface around it would bypass its checks.
   rm lib/systemd/system/sockets.target.wants/systemd-sysupdate.socket
+  # Measurements into NvPCRs, PCRs in the TPM's memory (ADR 0009): nobody reads
+  # them, the start waited 0.6 s for them on the owner's PC, and its TPM has
+  # no room for all four. Without their definitions systemd-tpm2-setup makes
+  # none; what is left of them goes too.
+  rm -r lib/nvpcr
+  rm lib/systemd/system/sysinit.target.wants/systemd-pcrproduct.service \
+    lib/systemd/system/sysinit.target.wants/systemd-pcrnvdone.service \
+    lib/systemd/system/systemd-pcrproduct.service lib/systemd/system/systemd-pcrnvdone.service \
+    lib/systemd/system/systemd-pcrlogin@.service
   # Volumes by name and system extensions: nothing in Beize uses either.
-  # Their links are in the image, no preset asks.
+  # Enabled the same way.
   rm lib/systemd/system/sockets.target.wants/systemd-storage-block.socket \
     lib/systemd/system/sockets.target.wants/systemd-storage-fs.socket \
     lib/systemd/system/sockets.target.wants/systemd-sysext.socket \
@@ -187,7 +196,6 @@ image = [
   "usr/lib/libsystemd.so.*",
   "usr/lib/libudev.so.*",
   "usr/lib/modprobe.d/**",
-  "usr/lib/nvpcr/**",
   "usr/lib/pam.d/**",
   "usr/lib/pcrlock.d/**",
   "usr/lib/security/**",

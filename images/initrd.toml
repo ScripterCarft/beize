@@ -102,18 +102,16 @@ generated = ["systemd-cryptsetup@root.service", "systemd-fsck-root.service", "sy
 dlopen = ["cryptsetup", "fdisk", "libcrypto", "tpm"]
 
 [functions.tpm]
-why = "TPM: storage root key, measurements into PCR 11 and the NvPCRs (ADR 0009, ADR 0010)"
+why = "TPM: storage root key, measurements into PCR 11 (ADR 0009, ADR 0010)"
 units = [
     "tpm2.target", "systemd-tpm2-setup-early.service", "systemd-pcrphase-initrd.service",
-    "systemd-pcrosseparator.service", "systemd-pcrnvdone.service", "systemd-pcrextend.socket",
+    "systemd-pcrosseparator.service", "systemd-pcrextend.socket",
     # Copies what the UKI hands over in /.extra (PCR signature and public
     # key, profile, boot secret) to /run, where systemd and the system look.
     "systemd-tmpfiles-setup.service",
 ]
 files = [
     "usr/lib/systemd/system-generators/systemd-tpm2-generator",
-    # The NvPCRs systemd-tpm2-setup-early allocates; the system extends them.
-    "usr/lib/nvpcr",
     "usr/lib/tmpfiles.d/20-systemd-stub.conf",
 ]
 dlopen = ["tpm", "libcrypto"]

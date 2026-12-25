@@ -52,8 +52,6 @@ Rezepte (`--disable-makeinstall-setuid`, Installation ohne root), nicht abgesich
   - PCR 12 kennt den Wiederherstellungs-Start genau: systemd-boot misst die Ladeoptionen
     `@1`, systemd-stub die Profilnummer `1`. `beize-tpm check-boot` lässt nur diesen
     Wert neben dem unveränderten Start durch; `reseal` bindet das TPM nie daran.
-  - NvPCR-Einrichtung und -Messungen entfallen in der Wiederherstellung: Sie brauchen
-    die signierte initrd-Richtlinie, die dieses Profil absichtlich nicht hat.
   - Erreichbar beim Start über das Menü von systemd-boot (Taste gedrückt halten);
     das Zurücksetzen des Passworts dort bringt ADR 0019.
 - **Keine Datei verleiht Rechte – geprüft und erzwungen:**

@@ -81,9 +81,7 @@ os-release. Beides sind Varianten eines Baus, keine Forks.
   eines normalen Starts gebunden (ADR 0009/0010). Ein anderes Profil verändert PCR 12
   (`@2`), also verweigert das TPM. `beize-tpm` erkennt Profil 2 wie die Recovery als
   legitim, fragt nach dem Recovery-Key und bindet danach nichts neu. Seine
-  PCR-11-Richtlinie ist signiert wie die von Beize selbst. Das braucht systemd, um die
-  NvPCRs des TPM einzurichten (sonst schlagen systemd-tpm2-setup-early und
-  systemd-pcrproduct fehl, gemessen am 17.10.). Die Daten öffnet das nicht, denn ihr
+  PCR-11-Richtlinie ist signiert wie die von Beize selbst. Die Daten öffnet das nicht, denn ihr
   Schlüssel hängt zusätzlich an PCR 12. Ob es einen eigenen TPM-Schlüssel bekommt,
   wird erst entschieden, wenn PCR-Richtlinie, Wiederherstellung bei misslungenem
   Neubinden und Tests beschrieben und freigegeben sind.

@@ -62,9 +62,7 @@ const RECOVERY_PARAMETERS: &str = "systemd.unit=rescue.target beize.recovery";
 /// graphical.target, so this runs exactly the base – to tell a fault of
 /// the base from one of the desktop without reinstalling, as the safe mode
 /// of macOS and Windows. The same signed UKI and `/usr`, only another
-/// systemd target. Its PCR 11 policy is signed like Beize's own, so systemd
-/// sets up the TPM's NvPCRs as in an ordinary start (without it,
-/// systemd-tpm2-setup-early and systemd-pcrproduct fail). That does not open
+/// systemd target. Its PCR 11 policy is signed like Beize's own. That does not open
 /// the data: it is bound to the PCR 12 of an ordinary start too, which this
 /// profile changes (`@2`), so the recovery key opens it here (beize-tpm
 /// knows the profile as profile 2). A TPM binding of its own needs its own
@@ -364,8 +362,7 @@ pub fn boot_chain(
             .arg(format!("--os-release=@{}", os_release.display()))
             .arg(format!("--uname={}", release.trim()))
             // Signed PCR 11 policies (.pcrsig) and their public key (.pcrpkey).
-            // The extra initrd-only policies authorise systemd to set up the
-            // TPM's NvPCRs (systemd-tpm2-setup-early).
+            // The data is bound to the one that holds in the initrd only.
             .arg("--pcr-private-key")
             .arg(&pcr_private)
             .arg("--pcr-public-key")
