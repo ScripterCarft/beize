@@ -23,6 +23,10 @@ omit = [
   # (570.144 before 535.113.01, nvkm/subdev/gsp/*.c); measured on the
   # owner's RTX 3070 Ti (ADR 0027). Remove this when nouveau drops 535.
   { path = "nvidia/*/gsp/*-535.113.01.bin", why = "older GSP release, never loaded beside 570.144 (59 MiB)" },
+  # Realtek's 5 and 10 Gbit/s USB adapters run without these patches of their
+  # PHY, which the driver names and nobody has published.
+  { path = "rtl_nic/rtl8157-*", why = "not in linux-firmware; r8152 goes on without it" },
+  { path = "rtl_nic/rtl8159-*", why = "not in linux-firmware; r8152 goes on without it" },
 ]
 # What modinfo does not tell (ADR 0035 §4).
 descend = [
