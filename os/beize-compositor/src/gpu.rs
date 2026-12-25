@@ -37,7 +37,7 @@ use tracing::{info, warn};
 
 use crate::cursor;
 use crate::error::{Context, Result, error};
-use crate::output::{self, DmabufExporter, DumbExporter, Frame, Info, Output};
+use crate::output::{self, DmabufExporter, DumbExporter, Frame, Info, Moved, Output};
 use crate::pacing::Parts;
 use crate::render::{VkRenderer, VkTexture};
 
@@ -569,6 +569,17 @@ impl Gpu {
                 each!(screen, o => o.render(renderer, elements, cursor, requested, began, parts))
             }
             _ => Ok(Frame::Unchanged(RenderElementStates::default())),
+        }
+    }
+
+    /// Moves the pointer alone (`Output::move_cursor`); None: a frame is due.
+    pub fn move_cursor(
+        &mut self,
+        cursor: Option<(&cursor::Image, Point<i32, Physical>)>,
+    ) -> Result<Option<Moved>> {
+        match &mut self.screen {
+            Some(screen) if !self.asleep => each!(screen, o => o.move_cursor(cursor)),
+            _ => Ok(None),
         }
     }
 

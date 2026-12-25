@@ -182,7 +182,9 @@ impl State {
 
     /// The pointer moved to `at`: the button under it lights up, the others
     /// go out.
-    pub fn bar_hover(&mut self, at: Point<f64, Logical>) {
+    /// Whether a bar looks different now.
+    pub fn bar_hover(&mut self, at: Point<f64, Logical>) -> bool {
+        let mut changed = false;
         let top = self
             .window_under(at)
             .filter(|(_, hit)| *hit == Hit::Bar)
@@ -197,9 +199,11 @@ impl State {
             with_bar(window, |bar| {
                 if bar.bar.hover(geometry.size.w as f32, on) {
                     bar.stale = true;
+                    changed = true;
                 }
             });
         }
+        changed
     }
 
     /// A press on `window`'s bar, already active: a drag moves it, a double

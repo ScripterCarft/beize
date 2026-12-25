@@ -555,6 +555,18 @@ pub enum Frame {
     Taken,
 }
 
+/// What `Output::move_cursor` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moved {
+    /// It waits for its vblank.
+    Queued,
+    /// The plane is there already.
+    Not,
+    /// As `Frame::Deferred` and `Frame::Taken`.
+    Deferred,
+    Taken,
+}
+
 /// The kernel refused a commit because this compositor is no longer the
 /// GPU's master: logind took the screen for another session (a VT switch)
 /// between the frame's start and its commit, and says so (PauseDevice)
@@ -1001,6 +1013,37 @@ where
         } else {
             Frame::Taken
         })
+    }
+
+    /// Only the pointer moved: its plane, in a commit without a frame. None
+    /// if that is not enough – the mode is still to be set, which takes a
+    /// frame.
+    pub fn move_cursor(
+        &mut self,
+        cursor: Option<(&cursor::Image, Point<i32, Physical>)>,
+    ) -> Result<Option<Moved>> {
+        if self.modeset {
+            return Ok(None);
+        }
+        if self.busy() {
+            return Ok(Some(Moved::Deferred));
+        }
+        let Some(plane) = &mut self.cursor else {
+            return Ok(None);
+        };
+        let Some(state) = plane.update(cursor)? else {
+            return Ok(Some(Moved::Not));
+        };
+        match self.surface.page_flip([state], true) {
+            Ok(()) => {}
+            Err(e) if taken(&e) => return Ok(Some(Moved::Taken)),
+            Err(e) => return Err(e).context("page flip"),
+        }
+        plane.committed();
+        self.flipping = true;
+        self.flip_committed = self.clock.now().into();
+        self.planned = None;
+        Ok(Some(Moved::Queued))
     }
 
     /// The frame that was still being drawn, if it is finished now, goes to

@@ -129,7 +129,7 @@ impl State {
     /// turn a lasting failure (a lost device, a refused commit) into a loop
     /// on one CPU that fills the journal.
     pub(super) fn retry_frame(&mut self) {
-        self.redraw = true;
+        self.redraw_all();
         if self.draw_timer.is_some() {
             return;
         }
@@ -200,6 +200,9 @@ impl State {
         if !self.session.is_active() || self.picture_left() {
             return;
         }
+        if self.only_pointer && self.pointer_alone() {
+            return;
+        }
         // An inhibitor shown until now takes a fade back before it draws.
         self.look_at_inhibitors();
         // A window came to the front or left it: the panels over fullscreen,
@@ -238,6 +241,7 @@ impl State {
             return;
         };
         self.redraw = false;
+        self.only_pointer = false;
         let began: Duration = self.clock.now().into();
         let requested = self.changed_at.unwrap_or(began);
         let Some(area) = self.space.output_geometry(output) else {
@@ -551,14 +555,14 @@ impl State {
                 self.drawn_before_rest(dark, all_black);
                 self.unblock(lift(hidden));
             }
-            Ok(Frame::Deferred) => self.redraw = true,
+            Ok(Frame::Deferred) => self.redraw_all(),
             // Another session came to the front between drawing and
             // showing (`output::taken`): drawn anew once this one is back.
             Ok(Frame::Taken) => {
                 info!("a frame was not shown: the screen went to another session");
                 // It reached the GPU: all it could have read.
                 self.hold_read(None);
-                self.redraw = true;
+                self.redraw_all();
             }
             Ok(Frame::Unchanged(mut shown)) => {
                 shown.states.extend(offscreen.states);
@@ -588,7 +592,7 @@ impl State {
         // The background's tone comes back from the GPU with this frame at
         // the latest: the next frame takes it, even if nothing else changes.
         if measuring {
-            self.redraw = true;
+            self.redraw_all();
             self.schedule_render();
         }
         self.animate_cursor(began);
@@ -600,6 +604,54 @@ impl State {
         self.lock_screen_leaves();
     }
 
+    /// The pointer moved, and nothing else changed since the last frame: its
+    /// plane goes there without a look at the scene, which on a full desktop is
+    /// every window's surfaces, up to a thousand times a second. False if a
+    /// frame is due after all: something moves by itself, or the pointer is
+    /// drawn into it.
+    fn pointer_alone(&mut self) -> bool {
+        let now: Duration = self.clock.now().into();
+        let still = matches!(self.opening, Opening::Open)
+            && !self.animations.moving()
+            && self.idle.black(now).is_none()
+            && self.standing.is_none()
+            && self.light.is_none()
+            && self.rest.is_none()
+            && self.down.is_none();
+        let at = self.pointer.to_physical(self.scale()).to_i32_round();
+        let Some(gpu) = self.gpu.as_mut().filter(|_| still) else {
+            return false;
+        };
+        let cursor = match self.cursor.image(now) {
+            _ if self.pointer_rests => None,
+            Some(image) if gpu.cursor_fits(image) => Some((image, at)),
+            Some(_) => return false,
+            None => None,
+        };
+        match gpu.move_cursor(cursor) {
+            Ok(Some(Moved::Queued)) => {}
+            Ok(Some(Moved::Not)) => self.frame_done_later(),
+            // Its vblank asks again.
+            Ok(Some(Moved::Deferred)) => return true,
+            Ok(Some(Moved::Taken)) => {
+                self.redraw_all();
+                return true;
+            }
+            Ok(None) => return false,
+            // A frame tries it anew, and says what fails.
+            Err(e) => {
+                warn!("moving the pointer: {e:#}");
+                return false;
+            }
+        }
+        self.redraw = false;
+        self.only_pointer = false;
+        self.changed_at = None;
+        self.watch_flip();
+        self.animate_cursor(now);
+        true
+    }
+
     /// A frame that was still being drawn when `render` ended is finished
     /// (`Gpu::wake_with`): it goes to KMS now.
     pub(super) fn frame_drawn(&mut self) {
@@ -608,7 +660,7 @@ impl State {
             // As in `render`: drawn anew once this session is back.
             Some(Ok(false)) => {
                 info!("a frame was not shown: the screen went to another session");
-                self.redraw = true;
+                self.redraw_all();
             }
             Some(Err(e)) => {
                 warn!("a frame failed: {e:#}");
@@ -630,7 +682,7 @@ impl State {
             Timer::from_duration(next.saturating_sub(now)),
             |_, _, state| {
                 state.cursor_timer = None;
-                state.changed();
+                state.pointer_moved();
                 TimeoutAction::Drop
             },
         );

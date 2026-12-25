@@ -52,7 +52,7 @@ impl State {
         }
         // Coming back to the session is use: a screen gone off comes on.
         self.input_came();
-        self.redraw = true;
+        self.redraw_all();
         self.schedule_render();
         Ok(())
     }

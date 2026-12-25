@@ -324,8 +324,8 @@ fn move_to(state: &mut State, to: Point<f64, Logical>, time: u32) {
         return;
     };
     state.pointer = to;
-    state.reveal();
-    state.bar_hover(to);
+    let revealed = state.reveal();
+    let hovered = state.bar_hover(to);
     let under = under_pointer(state);
     state.pointer_under.clone_from(&under);
     let own = under.is_none();
@@ -355,8 +355,17 @@ fn move_to(state: &mut State, to: Point<f64, Logical>, time: u32) {
         // one, a resize arrow from the edge the pointer came over.
         state.default_cursor();
     }
-    // Only the cursor plane moves; nothing is drawn.
-    state.changed();
+    // Its plane moves and nothing is drawn, unless something follows it: a
+    // window or a picture that is dragged, a button of a title bar.
+    let held = state
+        .seat
+        .get_pointer()
+        .is_some_and(|pointer| pointer.is_grabbed());
+    if held || revealed || hovered {
+        state.changed();
+    } else {
+        state.pointer_moved();
+    }
 }
 
 fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {

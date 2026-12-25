@@ -111,7 +111,7 @@ use crate::idle::{Idle, Woken};
 use crate::keyboard::Layout;
 use crate::layers::{Side, side};
 use crate::opening::{Opening, Veil};
-use crate::output::{FLIP_TIMEOUT, Frame, Info};
+use crate::output::{FLIP_TIMEOUT, Frame, Info, Moved};
 use crate::pacing::Parts;
 use crate::render::VkTexture;
 use crate::scene::{self, Element};
@@ -290,6 +290,8 @@ pub struct State {
     clock: Clock<Monotonic>,
     /// Something on the screen may have changed.
     pub redraw: bool,
+    /// All there is to draw is the pointer elsewhere (`pointer_moved`).
+    only_pointer: bool,
     /// When the first change since the last frame arrived (`Pacing`).
     changed_at: Option<Duration>,
     /// Draws at the deadline of the next vblank.
@@ -500,6 +502,7 @@ impl State {
             cursor: Cursor::new(crate::login::greeter()),
             clock,
             redraw: false,
+            only_pointer: false,
             changed_at: None,
             draw_timer: None,
             pacing_timer: None,
@@ -565,6 +568,24 @@ impl State {
     /// Something on the screen changed; it is drawn at the deadline of the
     /// next vblank.
     pub fn changed(&mut self) {
+        self.only_pointer = false;
+        self.draw_soon();
+    }
+
+    /// Only the pointer is elsewhere (`pointer_alone`).
+    pub fn pointer_moved(&mut self) {
+        // Something else is to be drawn already: it takes the pointer along.
+        self.only_pointer |= !self.redraw;
+        self.draw_soon();
+    }
+
+    /// The next frame is drawn, whatever asked for it.
+    fn redraw_all(&mut self) {
+        self.redraw = true;
+        self.only_pointer = false;
+    }
+
+    fn draw_soon(&mut self) {
         self.redraw = true;
         if self.changed_at.is_none() {
             self.changed_at = Some(self.clock.now().into());
