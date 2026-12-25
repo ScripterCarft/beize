@@ -275,12 +275,10 @@ impl VkRenderer {
         Ok(submission)
     }
 
-    /// Ends a frame: submits it and hands out its end.
     /// A picture drawn (`frame::Canvas`): recorded with the next frame for
-    /// the screen; one drawn again before replaces it.
+    /// the screen. One drawn again before that is recorded twice, in order:
+    /// the second time only what changed was drawn.
     pub(super) fn queue_canvas(&mut self, canvas: frame::Canvas) {
-        self.canvases
-            .retain(|c| !Arc::ptr_eq(&c.picture.0, &canvas.picture.0));
         self.canvases.push(canvas);
     }
 
@@ -292,6 +290,7 @@ impl VkRenderer {
 
     pub(super) fn finish_frame(&mut self, frame: &mut frame::Recorded<'_>) -> Result<SyncPoint> {
         let submission = self.submit(Some(frame), None)?;
+    /// Ends a frame: submits it and hands out its end.
         let target = &mut *frame.target;
         target.filled = true;
         target.last_used = submission;

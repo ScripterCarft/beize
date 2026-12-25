@@ -1103,7 +1103,8 @@ pub(super) fn record_frame(
     draws
 }
 
-/// A picture drawn whole (`Canvas`), then ready to be sampled by the frame.
+/// A picture (`Canvas`), then ready to be sampled by the frame. Drawn again,
+/// only what changed is (`Picture::draw`): the rest it keeps.
 fn record_canvas(
     d: &ash::Device,
     commands: vk::CommandBuffer,
@@ -1116,13 +1117,18 @@ fn record_canvas(
         return 0;
     };
     let image = canvas.picture.0.gpu.image;
-    // Drawn whole: what it held goes, once earlier reads are done.
+    let filled = canvas.picture.0.filled.load(Ordering::Relaxed);
+    // Once earlier reads are done.
     barriers(
         d,
         commands,
         &[barrier(
             image,
-            vk::ImageLayout::UNDEFINED,
+            if filled {
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+            } else {
+                vk::ImageLayout::UNDEFINED
+            },
             vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
             SHADER_READ,
             COLOR_WRITE,
@@ -1133,7 +1139,11 @@ fn record_canvas(
     let attachment = Attachment {
         view,
         size: (size.w as u32, size.h as u32),
-        load: vk::AttachmentLoadOp::DONT_CARE,
+        load: if filled {
+            vk::AttachmentLoadOp::LOAD
+        } else {
+            vk::AttachmentLoadOp::DONT_CARE
+        },
     };
     // SAFETY: the picture is in COLOR_ATTACHMENT_OPTIMAL (above), the
     // pipelines are its format's; the quads live in this frame's buffer and
