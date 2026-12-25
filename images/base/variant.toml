@@ -20,6 +20,8 @@ packages = ["gcc-runtime", "systemd", "dbus", "dbus-broker", "util-linux", "e2fs
             "beize-accounts",
             # Network diagnosis without privileges (ADR 0018): ping, tracepath.
             "iputils",
+            # The firewall's rules (ADR 0037).
+            "nftables",
             # Block devices with labels and file systems, for every user.
             "lsblk",
             # The base tools every distribution has (POSIX and alike): text,

@@ -1,0 +1,46 @@
+[Unit]
+Description=Firewall
+Documentation=file:/usr/lib/beize/firewall.nft
+# Before any network card is set up. If it fails, the start does not count as
+# good (beize-boot-health).
+DefaultDependencies=no
+After=systemd-tmpfiles-setup-dev-early.service
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+# systemd gives a oneshot no limit.
+TimeoutStartSec=90
+RemainAfterExit=yes
+ExecStart=/usr/bin/nft -f /usr/lib/beize/firewall.nft
+ExecReload=/usr/bin/nft -f /usr/lib/beize/firewall.nft
+# Stopped, the rules stay: they go only with `nft delete table inet beize`.
+# Sandbox (images/security.toml): it speaks netlink, and nothing else.
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_NETLINK
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=disconnected
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=sysinit.target

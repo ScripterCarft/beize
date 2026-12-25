@@ -49,6 +49,7 @@ pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> 
     let shell = boot(&machine)?;
     checked(&shell, on_the_gpu)?;
     checked(&shell, light_from_the_initrd_on)?;
+    checked(&shell, firewall)?;
     light_leaves_its_picture(&shell, &machine)?;
     shell.power_off()?;
     machine.smbios = vec![LATE_GPU.to_owned()];
@@ -223,6 +224,43 @@ fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
         "the greeter's compositor should go on with the light the initrd began: {end:?}"
     );
     say!("  ok: {}; {}", start[0], end.map_or("", String::as_str));
+    Ok(())
+}
+
+/// Nobody comes in from outside who was not asked (ADR 0037), here a computer
+/// of its own at the other end of a cable: a port that listens is reached from
+/// this computer and not from there, answers pass, and so does a ping.
+fn firewall(shell: &Shell) -> Result<()> {
+    let (_, lines) = shell.attempt(
+        "run0 sh -c 'ip netns add far; ip link add near0 type veth peer name far0 netns far; \
+         ip addr add 198.51.100.1/24 dev near0; ip link set near0 up; \
+         ip -n far addr add 198.51.100.2/24 dev far0; ip -n far link set far0 up; \
+         systemd-run -q --unit=smoke-near systemd-socket-activate -l 0.0.0.0:7777 cat; \
+         systemd-run -q --unit=smoke-far ip netns exec far systemd-socket-activate -l 0.0.0.0:7777 cat; \
+         for i in $(seq 50); do ss -Hltn | grep -q :7777 \
+         && ip netns exec far ss -Hltn | grep -q :7777 && break; sleep 0.1; done; \
+         try() { name=$1; shift; \"$@\" >/dev/null 2>&1 && echo BEIZE-$name yes || echo BEIZE-$name no; }; \
+         try HERE timeout 2 bash -c \": <>/dev/tcp/198.51.100.1/7777\"; \
+         try OUT timeout 2 bash -c \": <>/dev/tcp/198.51.100.2/7777\"; \
+         try IN ip netns exec far timeout 1 bash -c \": <>/dev/tcp/198.51.100.1/7777\"; \
+         try PING ip netns exec far ping -c 1 -W 2 198.51.100.1; \
+         systemctl stop smoke-near smoke-far; ip netns del far'",
+    )?;
+    let said: Vec<&str> = lines
+        .iter()
+        .map(String::as_str)
+        .filter(|l| l.starts_with("BEIZE-"))
+        .collect();
+    ensure!(
+        said == [
+            "BEIZE-HERE yes",
+            "BEIZE-OUT yes",
+            "BEIZE-IN no",
+            "BEIZE-PING yes"
+        ],
+        "from outside only answers and a ping should come in: {lines:?}"
+    );
+    say!("  ok: a port that listens is not reached from outside; answers and a ping pass");
     Ok(())
 }
 

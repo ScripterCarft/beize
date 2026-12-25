@@ -1,0 +1,40 @@
+# nft (ADR 0037): loads the firewall's rules at the start. Whatever brings
+# containers later uses the same program (netavark, Docker). One program with
+# its libraries in it; without its shell (needs readline), JSON and the Python
+# module.
+name = "nftables"
+version = "1.1.7"
+stage = "target"
+deps = ["gcc", "glibc", "libmnl", "libnftnl"]
+
+[source]
+latest = { release-monitoring = 2082 }
+url = "https://www.netfilter.org/pub/nftables/nftables-{version}.tar.xz"
+sha256 = "a6fbf060d8d4fff001517a2b94f356bb4366bfbf0ba366366f9d27cc38caa58f"
+signature = "https://www.netfilter.org/pub/nftables/nftables-{version}.tar.xz.sig"
+keyring = "netfilter"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib --sbindir=/usr/bin --sysconfdir=/etc \
+  --disable-shared --enable-static --disable-man-doc \
+  --with-mini-gmp --without-cli --without-json --without-xtables
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+# Examples, and the operating systems' fingerprints for a match nobody uses.
+rm -rf "$PKG/etc"
+'''
+
+[sbom]
+# As Fedora's package states it (2026-12-25).
+license = "GPL-2.0-only"
+cpe = ["cpe:2.3:a:netfilter:nftables"]
+
+[files]
+image = [
+  "usr/bin/nft",
+]
+build = [
+  { path = "usr/share/nftables/**", why = "example rules; Beize has its own" },
+]

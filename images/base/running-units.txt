@@ -66,6 +66,9 @@ systemd-tmpfiles-setup-dev-early.service systemd-tmpfiles-clean.timer
 # The disk hears what is free (TRIM).
 fstrim.timer
 
+# The firewall (ADR 0037).
+beize-firewall.service
+
 # Network (ADR 0011).
 systemd-networkd.service systemd-networkd.socket systemd-networkd-varlink.socket
 systemd-networkd-varlink-metrics.socket systemd-networkd-resolve-hook.socket

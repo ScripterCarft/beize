@@ -72,6 +72,7 @@ Prüfen aller Quellen: `./bz verify`
 | `nano` | Benno Schulenberg | `168E 6F42 97BF D7A7 9AFD 4496 514B BE2E B8E1 961F` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
 | `ncurses` | Thomas E. Dickey | `1988 2D92 DDA4 C400 C22C 0D56 CC2A F447 2167 BE03` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
 | `ntpd-rs` | David Venhoek (Tweede golf), SSH | `SHA256:xQQw30dT1YTuj8KC9IC7tJ9pGtcKOReK54ClMRIEABc` (RSA) | GitHub-Signaturschlüssel des Maintainers (seit 2023, Hardware-Token); signiert die Release-Commits, die Tags sind leichtgewichtig |
+| `netfilter` | Netfilter Core Team (signiert libmnl, libnftnl und nftables). Der ältere Schlüssel lief am 2024-10-13 ab, die Signatur von libmnl 1.0.5 ist vom 2022-04-05 (gültig) | `8C5F 7146 A175 7A65 E242 2A94 D70D 1A66 6ACF 2B21` (seit 2024), `37D9 64AC C049 81C7 5500 FB9B D55D 978A 8A14 20E4` (libmnl) | keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys` |
 | `openssl` | OpenSSL | `C46E D3F2 CBEF DA1F DAAD A442 64ED 7B1D CCE7 1CB2` | openssl-library.org/source/pubkeys.asc |
 | `pcre2` | Nicholas Wilson | `A955 3620 4A3B B489 7152 3128 2A98 E77E B6F2 4CA8` | keyserver.ubuntu.com; deckungsgleich mit `SECURITY.md` des Projekts; signiert mit Unterschlüssel `BACF 71F1 0404 D576 1C09 D392 021D E40B FB63 B406` |
 | `pipewire` | PipeWire signiert weder Tags (leichtgewichtig) noch Commits und veröffentlicht keine eigenen Archive (PipeWire, WirePlumber; geprüft 2026-11-29) | Commit des Release-Tags gepinnt; derselbe Tag, aus dem Arch Linux baut |

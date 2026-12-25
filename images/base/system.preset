@@ -29,6 +29,8 @@ enable beize-keymap.path
 # one instance per request, instead of a setuid program. polkitd itself is
 # started by D-Bus on first use.
 enable polkit-agent-helper.socket
+# The firewall (ADR 0037).
+enable beize-firewall.service
 # Time with NTS (ADR 0012).
 enable ntpd-rs.service
 # The disk hears once a week what is free (TRIM).

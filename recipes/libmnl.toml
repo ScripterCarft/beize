@@ -1,0 +1,30 @@
+# libmnl, netlink for nftables (ADR 0037). Static and built only: nft links it in,
+# nothing else in the image uses it.
+name = "libmnl"
+version = "1.0.5"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { release-monitoring = 1663 }
+url = "https://www.netfilter.org/pub/libmnl/libmnl-{version}.tar.bz2"
+sha256 = "274b9b919ef3152bfb3da3a13c950dd60d6e2bcd54230ffeca298d03b40d0525"
+signature = "https://www.netfilter.org/pub/libmnl/libmnl-{version}.tar.bz2.sig"
+keyring = "netfilter"
+
+[build]
+script = '''
+"$SRC/configure" \
+  --host="$TARGET" --prefix=/usr --libdir=/usr/lib \
+  --disable-shared --enable-static --with-pic
+MAKEFLAGS="$JOBSERVER" make
+make DESTDIR="$PKG" install
+'''
+
+[sbom]
+license = "LGPL-2.1-or-later"
+cpe = []
+
+[files]
+image = []
+build = []

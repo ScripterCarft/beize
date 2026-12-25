@@ -1,0 +1,27 @@
+# Who may reach this computer from outside (ADR 0037): nobody who was not
+# asked. What it asks for itself, and the answers, pass. A table of its own:
+# what containers and VPNs add lies in theirs.
+#
+# In one transaction, so that no packet passes between the old and the new.
+table inet beize
+delete table inet beize
+table inet beize {
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        ct state vmap { established : accept, related : accept, invalid : drop }
+        iif lo accept
+
+        # Without these a network does not work, IPv6 least of all: neighbours,
+        # routers, group membership, and what a packet that got lost says. A
+        # ping is answered, as macOS and Fedora do.
+        icmpv6 type { echo-request, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, nd-redirect, mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report, destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept
+        icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept
+        ip protocol igmp accept
+
+        # The address: a DHCP server answers from another address than the one
+        # that was asked, so no packet is known as the answer.
+        udp sport 67 udp dport 68 accept
+        ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+    }
+}
