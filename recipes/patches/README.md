@@ -2,7 +2,9 @@
 
 Beize's own fixes for a package other than the kernel, sent upstream (the
 owner sends them, `~/upstream/`), carried until upstream has them. Nothing from
-third parties. The kernel's lie in `kernel/patches`, under the same rules.
+third parties, with one exception the owner made (25.12.2026): libsndfile's own
+fixes of known holes, from its main branch, until it has a release with them – its
+last is from 2023. The kernel's lie in `kernel/patches`, under the same rules.
 
 - `recipes/patches/<package>/`, one patch per fix, as sent (`git format-patch`),
   applied in name order to the unpacked source before the build.
@@ -32,6 +34,7 @@ Where each one stands upstream: `docs/upstream.md`.
 | pipewire | 0004 | `pipewire-pulse.socket` legt `%t/pulse` mit 0700 an (`DirectoryMode=`), wie libpulse es verlangt: libpulse ändert den Modus sonst vor dem Verbinden selbst (`pa_make_secure_dir`, `fchmod`) und scheitert, wo `/run/user` schreibgeschützt ist – in der Sandbox der Shell (`ProtectHome=read-only`, ADR 0035 §5). Anderswo bessert es der erste Client ohne Sandbox still nach. Master (1.12.) unverändert |
 | pipewire | 0005 | Der Pulse-Server meldet ein Gerät, das noch aushandelt (neuer Bluetooth-Knoten ohne Format), nicht mehr als Warnung, sondern im Debug-Log (`fill_sink_info`, `fill_source_info`): Ein Pulse-Client, der alle Senken listet, während ein Bluetooth-Gerät verbindet, traf es (Smoke `sound` unter Last, 2.12.). Master (5eda524) unverändert |
 | glib | 0001 | GDBus' Objektmanager gibt Proxys aus `InterfacesAdded` ein Ziel, auch kurz nach einem Eigentümerwechsel: bis `GetManagedObjects()` antwortet, war der Eigentümer NULL, und Aufrufe gingen an den Bus selbst – PipeWires BLE-MIDI-Server bekam von dbus-broker „Invalid method call“, wenn bluetoothd nach PipeWire startete (Smoke `sound`). Main (1.12.) unverändert |
+| libsndfile | 0001–0004 | Upstreams eigene Commits [5d531930](https://github.com/libsndfile/libsndfile/commit/5d5319300587e3d4a146332a2f48674ceb8a0257), [9a829113](https://github.com/libsndfile/libsndfile/commit/9a829113c88a51e57c1e46473e90609e4b7df151), 3d63704f und 7ff854d1 (IRCAM, IMA-ADPCM: CVE-2022-33065, CVE-2025-52194, CVE-2026-37555): eine präparierte Tondatei. Fallen mit der nächsten Version weg |
 | bluez | 0001 | Ausschalten über D-Bus (`Powered=false`) meldet ohne den „Adv Monitor Manager“ keinen Fehler mehr: Den gibt es nur mit experimentellen Funktionen (`-E`), `btd_adv_monitor_power_down()` schrieb bei jedem Ausschalten „Unexpected NULL btd_adv_monitor_manager object“ (Kachel-Knopf, ADR 0035 §2, Smoke `sound`). Nur im Log, ohne Folgen für die Funktion. Getroffen, weil Beize vorerst über `Powered` ausschaltet; GNOME schaltet über rfkill und kommt nie an diese Stelle (bluetoothctl `power off` schon). Kommt rfkill über einen Dienst (Schritt 4.5), fällt der Patch weg. Master (1.12.) unverändert |
 | bluez | 0002 | Legt eine Verbindung eines externen Profils auf, nimmt die Debug-Zeile die Adresse vom Gerät statt vom Socket: Der Kernel hat nach dem Auflegen keine Gegenadresse mehr (`getpeername` → ENOTCONN), und jede gehende Freisprech-Verbindung schrieb „Unable to get io data for Hands-Free unit“ als Fehler (Ausschalten mit verbundenem Gerät, Smoke `sound`). Trifft jede Distribution bei jedem Auflegen einer Freisprech-Verbindung (`rfcomm_sock_getname`/`l2cap_sock_getname`: ENOTCONN außerhalb von „verbunden“); nur im Log, das Aufräumen danach ist dasselbe. Master (1.12.) unverändert |
 | bluez | 0003 | btvirt answers Read and Write Link Supervision Timeout: the smoke test sees the kernel set a link's timeout (kernel patch 0005) |
