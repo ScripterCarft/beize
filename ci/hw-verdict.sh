@@ -48,15 +48,17 @@ at() {
 }
 
 # The keyboard works soon after the password field shows. It hangs off a hub
-# behind a hub: 1.9 to 2.3 s, once 6 (24.12.). The last to call itself one
-# counts, as mice and headsets do, too.
+# behind a hub: 1.9 to 2.3 s, once 6 (24.12.). The owner's by its name, for
+# mice call themselves keyboards too, and where it first appears: one that
+# never does is the failure looked for.
 keyboard_in_time() {
     local what="Tastatur höchstens 2,5 s nach der Anmeldung" shows types
     shows=$(at "$2" 'beize-login: the greeter shows$')
-    types=$(grep -aE 'kernel: input: .* Keyboard as /devices/.*/usb' "$1" 2> /dev/null \
-        | tail -n 1 | sed -nE 's/^\[ *([0-9]+)\.([0-9]{3}).*/\1\2/p')
-    if [ -z "$shows" ] || [ -z "$types" ]; then
-        hw_open+=("$what (keine USB-Tastatur im Protokoll)")
+    types=$(at "$1" 'kernel: input: .*Neo Code 75.* as /devices/.*/usb')
+    if [ -z "$shows" ]; then
+        hw_open+=("$what (keine Anmeldung im Protokoll)")
+    elif [ -z "$types" ]; then
+        hw_red+=("$what: die Tastatur kam nie")
     elif [ $((10#$types - 10#$shows)) -le 2500 ]; then
         hw_green+=("$what")
     else
