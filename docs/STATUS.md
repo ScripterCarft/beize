@@ -243,7 +243,12 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 - **Testlücken:** `hanging-restart` ruft `beize-hang-ends` von Hand auf; `lost_key` erzwingt die
   Wettläufe nicht (Antwort auf `RemoveDevice` zu früh, `AlreadyExists`, bluetoothd endet beim Koppeln).
 - **Seltenes, nur verfolgen, wenn es wiederkommt** (das Log bleibt in `build/work/logs/failed`): der
-  Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.).
+  Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.);
+  das Startlicht hart beendet, danach 10 s ein schwarzer Schirm statt seines letzten Bildes (`greeter-start`, einmal am 25.12.). Nicht
+  wiedergekommen in 200 Beendigungen mit SIGKILL (100 unter Last) und 24-mal derselben Folge; Beize beendet es mit SIGTERM. Beim nächsten Mal zuerst
+  `logs/boot/smoke-greeter-start/light-left-screen.ppm` sichern: Der nächste Lauf überschreibt es.
+- **Der Rechner hielt einmal alle Test-VMs an** (25.12., 17:01:00 bis 17:01:25, zwei Szenarien rot, `beize-shell` vom Wächter beendet). Ursache offen;
+  Windows und WSL schrieben nichts. Erkennbar daran, dass alle Journale zur selben Uhrzeit eine Lücke haben. Vergleiche #41.
 - **Später am Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf). Bis dahin wird am
   Testsystem nur geändert, was einen Fehler verdeckt oder falsch Alarm schlägt:
   - Ein frischer Agent baut Fehler ein und sucht Fallen: altes Abbild, falscher Stand im Bericht, Reste nach einem
