@@ -132,7 +132,8 @@ impl XdgActivationHandler for State {
     ) {
         // A token is spent once used, as niri does.
         self.activation.remove_token(&token);
-        let Some(window) = self.window_for(&surface) else {
+        // A minimized one too: a link opens in a browser put away.
+        let Some(window) = self.any_window(&surface) else {
             return;
         };
         let app = crate::windows::app_id(&window);
@@ -142,7 +143,8 @@ impl XdgActivationHandler for State {
         }
         info!("activated {app}");
         let placed = self.space.elements().any(|w| *w == window);
-        if shells(&data) {
+        let put_away = self.off_screen.contains(&window);
+        if shells(&data) && !put_away {
             // Not yet shown: it grows out of its symbol when it is. Just
             // shown, its growing in place not yet under way: out of its
             // symbol instead.
@@ -154,7 +156,7 @@ impl XdgActivationHandler for State {
         }
         // One not yet placed comes forward when it is, as any new window
         // (`forward`).
-        if placed || self.off_screen.contains(&window) {
+        if placed || put_away {
             self.bring_back(window);
         }
     }

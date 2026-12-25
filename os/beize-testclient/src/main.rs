@@ -43,8 +43,8 @@
 //! quarters – scaled to `VIEWPORT_SIZE`, the window's size.
 //!
 //! `--activation` opens a second window once the first is active and, once
-//! that one is, asks for the first to become active again with a token of
-//! the second's focus (xdg-activation); then for the window without the
+//! that one is, minimizes the first and asks for it to become active again
+//! with a token of the second's focus (xdg-activation); then for the window without the
 //! keyboard, with a token of that focus the first has taken since, and
 //! with one without a serial.
 //! A roundtrip after each request tells whether the window got the
@@ -1012,6 +1012,7 @@ impl App {
             Step::Second if Some(surface) == second.as_ref() => {
                 activation.second_entered = Some(serial);
                 activation.step = Step::ActiveApp;
+                self.toplevel.set_minimized();
                 self.ask_token(qh);
             }
             _ => {}

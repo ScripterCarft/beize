@@ -679,7 +679,7 @@ pub(super) fn viewported(window: &Image, x: usize, y: usize) -> [u8; 3] {
 
 /// Apps hand on activation with a token (xdg-activation) while the focus
 /// it was made of lasts: a client's second window asks for its first with
-/// a token of its own focus and gets it; a token of that focus once the
+/// a token of its own focus and gets it, though it is minimized; a token of that focus once the
 /// first has the keyboard, and one without a serial, activate nothing.
 pub(super) fn activation(shell: &Shell) -> Result<()> {
     let said = client_summary(
@@ -699,7 +699,7 @@ pub(super) fn activation(shell: &Shell) -> Result<()> {
         );
     }
     say!(
-        "  ok: an app handed on activation with a token of its focus; one of a focus gone, \
+        "  ok: an app brought its minimized window back with a token of its focus; one of a focus gone, \
          and one without a serial, activated nothing"
     );
     Ok(())
