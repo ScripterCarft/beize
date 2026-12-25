@@ -26,6 +26,7 @@
 "beize-keymap.service" = 1.3
 "beize-save-clock.service" = 1.1
 "beize-setup.service" = 1.9
+"fstrim.service" = 2.2
 # Runs only in the smoke test (its credential) and probes the kernel on
 # purpose: loads modules, reads sysfs and PID 1's status.
 "beize-boot-report.service" = 9.4

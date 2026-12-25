@@ -63,6 +63,8 @@ polkit-agent-helper.socket
 dbus-broker.service dbus.socket systemd-sysctl.service systemd-hostnamed.socket
 systemd-tmpfiles-setup.service systemd-tmpfiles-setup-dev.service
 systemd-tmpfiles-setup-dev-early.service systemd-tmpfiles-clean.timer
+# The disk hears what is free (TRIM).
+fstrim.timer
 
 # Network (ADR 0011).
 systemd-networkd.service systemd-networkd.socket systemd-networkd-varlink.socket

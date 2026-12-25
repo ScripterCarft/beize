@@ -31,6 +31,8 @@ enable beize-keymap.path
 enable polkit-agent-helper.socket
 # Time with NTS (ADR 0012).
 enable ntpd-rs.service
+# The disk hears once a week what is free (TRIM).
+enable fstrim.timer
 
 # systemd's boot loader update runs before sysinit.target, before a boot
 # could prove itself; beize-boot-update.service does the same once it has

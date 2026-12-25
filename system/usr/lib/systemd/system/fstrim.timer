@@ -1,0 +1,15 @@
+# As util-linux' own timer and Fedora's: an SSD that is not told what is free
+# writes slower and wears faster with the time.
+[Unit]
+Description=Tell the disk what is free, once a week
+Documentation=man:fstrim(8)
+
+[Timer]
+OnCalendar=weekly
+AccuracySec=1h
+Persistent=yes
+# Missed while the computer was off, it does not come with the start.
+RandomizedDelaySec=100min
+
+[Install]
+WantedBy=timers.target

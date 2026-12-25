@@ -1,0 +1,35 @@
+[Unit]
+Description=Tell the disk what is free
+Documentation=man:fstrim(8)
+
+[Service]
+Type=oneshot
+# systemd gives a oneshot no limit. A large disk that was never told takes
+# minutes.
+TimeoutStartSec=1h
+# /home and all else of the owner's lie on the root partition; /usr is
+# read-only. The encryption lets it through: systemd-repart allows it as it
+# makes the volume (repart.d(5), Discard=).
+ExecStart=/usr/bin/fstrim --verbose --quiet-unsupported /
+Slice=background.slice
+IOSchedulingClass=idle
+# Sandbox (images/security.toml): the kernel asks for CAP_SYS_ADMIN.
+CapabilityBoundingSet=CAP_SYS_ADMIN
+ProtectSystem=strict
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
