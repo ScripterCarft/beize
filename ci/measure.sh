@@ -81,6 +81,14 @@ END
             fi
         done
     fi
+    # The greeter and the lock write no core dump, for passwords are typed
+    # there (LimitCORE=0). Here one names where they hung: the dump stays on
+    # the encrypted disk, only the journal's stack trace goes to the stick. The
+    # helpers that check a password keep theirs off.
+    for unit in os/beize-login-ui/beize-login-ui.service os/beize-login-ui/beize-lock.service; do
+        grep -q '^LimitCORE=0$' "$unit" || fail "$unit has no LimitCORE=0 to take out"
+        sed -i '/^LimitCORE=0$/d' "$unit"
+    done
     sed -i "s/^pub const OS_VERSION: &str = \".*\";/pub const OS_VERSION: \&str = \"$version\";/" \
         tools/bz/src/layout.rs
     echo "$mess: measure/desktop-$version from $last: edit measure/hw-test.sh (only what this"
