@@ -60,11 +60,16 @@ pub(super) fn hanging_restart(paths: &Paths, installed: &Installed) -> Result<()
         "while the system is used, a task that waits must not panic the kernel: {before:?}"
     );
     let after = shell.capture(&format!(
-        "/usr/lib/systemd/system-shutdown/beize-hang-ends reboot; {settings}"
+        "/usr/lib/systemd/system-shutdown/beize-hang-ends reboot; {settings}; \
+         dmesg | grep -o 'beize: from here on a hang panics.*' | sed 's/^/BEIZE-SAID /'"
     ))?;
     ensure!(
         after.iter().any(|l| l == "BEIZE-HANG 60 10 1 1"),
         "on the way down, a kernel that hangs should panic: {after:?}"
+    );
+    ensure!(
+        after.iter().any(|l| l.starts_with("BEIZE-SAID ")),
+        "the kernel's log, all that is left of a hang, does not say so: {after:?}"
     );
     // systemd takes in all changes of the mount table: past its limit (5 a
     // second) no unit would mount until that second was over, 1 s of each

@@ -15,3 +15,4 @@ for setting in hung_task_timeout_secs=60 hung_task_check_interval_secs=10 hung_t
     echo "${setting#*=}" >"$file" 2>/dev/console
   fi
 done
+echo "<6>beize: from here on a hang panics the kernel" >/dev/kmsg
