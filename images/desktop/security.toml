@@ -5,7 +5,7 @@
 # Daemons from upstream, as their units come: rtkit answers every session
 # on the system bus; bluetoothd and iwd talk to radios, devices and access
 # points nearby (ADR 0035).
-"rtkit-daemon.service" = 7.0
+"rtkit-daemon.service" = 2.1
 "bluetooth.service" = 6.0
 "iwd.service" = 6.0
 # The device service (ADR 0035 §6.3): a dynamic user without rights; only
@@ -55,6 +55,6 @@
 "beize-lock.service" = 0.7
 # Sound (ADR 0035), as their units come: what every app talks to (PipeWire's
 # and the PulseAudio protocol's sockets) and the session manager.
-"pipewire.service" = 7.4
-"pipewire-pulse.service" = 6.7
-"wireplumber.service" = 7.4
+"pipewire.service" = 5.8
+"pipewire-pulse.service" = 5.6
+"wireplumber.service" = 5.8
