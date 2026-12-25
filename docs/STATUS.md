@@ -128,8 +128,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
 3. **Vor den Apps: erledigt** (25.12.). Mit den Apps zu entscheiden: Einfügen mit der mittleren
    Taste, Eingabemethoden (`text-input-v3`), Bilder in der Zwischenablage behalten. Nur entworfen: der Schutz gegen ältere signierte
    Versionen (ADR 0020, „Epoche“).
-4. **Apps installieren** (C3): **ADR 0039 ist vorgeschlagen und wartet auf die Freigabe des Besitzers**, gebaut ist nichts. Brave
-   Origin und 1Password liefen in der VM (25.12.): Hersteller-Pakete, Sandbox und Kopplung gehen zusammen. Seine Apps:
+4. **Apps installieren** (C3): **ADR 0039 ist angenommen, Stufe 1 (Bibliotheken, OpenGL, Schriften) läuft.** Vor Stufe 2 offen:
+   Fensterknöpfe mit einem Theme aus dem Chrome Web Store (§6). Brave Origin und 1Password liefen in der VM (25.12.): Hersteller-Pakete, Sandbox und Kopplung gehen zusammen. Seine Apps:
    Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker (Systemdienst) danach, mit eigenem ADR.
    Versuche und Skripte in `~/scratch/apps`, Bilder in `build/trial-apps`, zwei VMs `trial-apps*`: nach Stufe 2 löschen.
    Mit dieser Stufe: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des

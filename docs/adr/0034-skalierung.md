@@ -105,7 +105,7 @@ wählt je Bildschirm eine Vorgabe („sieht aus wie …“) und lässt sie in de
 6. **Fremde Apps:** mit `wp_fractional_scale_v1` (GTK ab 4.14, Qt 6, Chromium/Electron,
    Firefox) wie Beize UI. Ohne: `wl_output.scale` und `buffer_scale` aufgerundet, der
    Compositor skaliert herunter (wie Mutter und KWin; anders geht es nicht). Xwayland gibt es
-   in Beize nicht.
+   nur je App und nur, wenn sie nichts anderes kann (ADR 0039 §7).
 
 7. **Mehrere Bildschirme** (ADR 0029, später): Der Faktor gehört von Anfang an zum Ausgang,
    nicht zum Compositor; ein Fenster bekommt den Faktor des Bildschirms, auf dem es

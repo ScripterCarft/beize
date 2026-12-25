@@ -71,7 +71,8 @@ Rezepte (`--disable-makeinstall-setuid`, Installation ohne root), nicht abgesich
 - **Programme, die klassisch Sonderrechte brauchen, bekommen den Weg ohne:** `ping` und
   `tracepath` über ICMP-Datagramm-Sockets (`net.ipv4.ping_group_range`, systemds
   `50-default.conf`), `arping` und `clockdiff` nicht. Neue Fälle werden über
-  einen Dienst gelöst (Muster: run0, polkit-Helfer), nicht über eine Ausnahme.
+  einen Dienst gelöst (Muster: run0, polkit-Helfer), nicht über eine Ausnahme. Die einzige Ausnahme ist
+  `1Password-BrowserSupport`, setgid und nur in der Sandbox von Brave zu sehen (ADR 0039 §5).
 - **Quellen:** glib (signierter Tag, Submodul gvdb über den signierten Baum), pcre2 und
   zlib signiert; polkit, duktape und libffi signieren nichts – gepinnt, als begründete
   Ausnahme (ADR 0005).
