@@ -238,7 +238,8 @@ fn firewall(shell: &Shell) -> Result<()> {
          systemd-run -q --unit=smoke-near systemd-socket-activate -l 0.0.0.0:7777 cat; \
          systemd-run -q --unit=smoke-far ip netns exec far systemd-socket-activate -l 0.0.0.0:7777 cat; \
          for i in $(seq 50); do ss -Hltn | grep -q :7777 \
-         && ip netns exec far ss -Hltn | grep -q :7777 && break; sleep 0.1; done; \
+         && ip netns exec far ss -Hltn | grep -q :7777 && break; sleep 0.1; \
+         [ $i -lt 50 ] || echo BEIZE-IN-VAIN; done; \
          try() { name=$1; shift; \"$@\" >/dev/null 2>&1 && echo BEIZE-$name yes || echo BEIZE-$name no; }; \
          try HERE timeout 2 bash -c \": <>/dev/tcp/198.51.100.1/7777\"; \
          try OUT timeout 2 bash -c \": <>/dev/tcp/198.51.100.2/7777\"; \
