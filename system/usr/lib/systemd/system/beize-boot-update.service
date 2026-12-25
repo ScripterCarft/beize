@@ -7,6 +7,10 @@ Documentation=man:bootctl(1)
 # follows. bootctl takes the signed systemd-bootx64.efi.signed from /usr
 # and replaces the one on the ESP only by a newer version. Then the boot
 # loader's configuration of this version (loader.conf, ADR 0024).
+# And an entry "Beize" in the firmware's boot menu, last in its order: `bz`
+# writes the disk elsewhere and cannot make one, so the menu named only the
+# disk, and a firmware that forgets what it finds by itself had nothing left.
+# What starts first stays as the owner has it.
 # No default dependencies: multi-user.target must not wait for it (it is
 # ordered after boot-complete.target, which is after multi-user.target).
 DefaultDependencies=no
@@ -22,13 +26,14 @@ Type=oneshot
 # the shutdown, for good.
 TimeoutStartSec=90
 RemainAfterExit=yes
-ExecStart=bootctl --variables=no --graceful update
+ExecStart=bootctl --variables=yes --efi-boot-option-description=Beize --graceful update
 ExecStart=/usr/lib/beize/loader-conf
 # Sandbox (images/security.toml): it writes systemd-boot to the ESP, which
-# it finds by its block device.
+# it finds by its block device, and the entry to the firmware's variables,
+# which the kernel holds immutable until asked.
 ProtectSystem=strict
-ReadWritePaths=-/efi -/boot
-CapabilityBoundingSet=
+ReadWritePaths=-/efi -/boot -/sys/firmware/efi/efivars
+CapabilityBoundingSet=CAP_LINUX_IMMUTABLE
 ProtectKernelTunables=yes
 ProtectProc=invisible
 ProtectHome=yes
