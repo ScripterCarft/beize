@@ -20,7 +20,8 @@ use beize_systemd::polkit::{self, Agent, Answer, Event, Helper, Identity, Reques
 use beize_ui::Watch;
 use beize_ui::dialog::{self, Badge, Dialog, Note, Symbol};
 use beize_ui::field::Field;
-use beize_ui::{App, AppIcon, Appearance, Events, IconFiles, Overlay, WindowId};
+use beize_ui::menu::{self, Entry, Mark, Menu};
+use beize_ui::{Align, App, AppIcon, Appearance, Events, IconFiles, Overlay, Popup, WindowId};
 use beize_varlink::retry::Retry;
 use tracing::{info, warn};
 use zeroize::Zeroizing;
@@ -38,6 +39,11 @@ struct Asking {
     request: Request,
     /// The login name the helper authenticates.
     user: String,
+    /// All who may, if the user is not one of them and there are several:
+    /// one is chosen in the dialog.
+    others: Vec<String>,
+    /// The menu they are chosen in, while it is open.
+    menu: Option<(WindowId, Menu, bool)>,
     window: WindowId,
     dialog: Dialog,
     /// The conversation with the helper of this attempt.
@@ -112,6 +118,9 @@ impl Auth {
     fn forget(&mut self, app: &mut App) {
         self.waiting.clear();
         if let Some(asking) = self.asking.take() {
+            if let Some((menu, ..)) = asking.menu {
+                app.close(menu);
+            }
             app.close(asking.window);
         }
     }
@@ -119,6 +128,58 @@ impl Auth {
     /// The dialog's window, while it shows.
     pub fn window(&self) -> Option<WindowId> {
         self.asking.as_ref().map(|a| a.window)
+    }
+
+    /// The menu of who may answer, while it shows.
+    pub fn menu(&self) -> Option<WindowId> {
+        Some(self.asking.as_ref()?.menu.as_ref()?.0)
+    }
+
+    /// What happened to that menu: another one chosen begins the
+    /// conversation with the helper anew, for them.
+    pub fn menu_input(&mut self, app: &mut App, events: Events) {
+        let Some(asking) = &mut self.asking else {
+            return;
+        };
+        let Some((id, menu, redraw)) = &mut asking.menu else {
+            return;
+        };
+        *redraw |= events.configured;
+        let width = app.size(*id).0;
+        let mut close = events.closed;
+        let mut chosen = None;
+        for input in &events.input {
+            match menu.input(input, width) {
+                menu::Outcome::Changed => *redraw = true,
+                menu::Outcome::Chosen(i) => {
+                    chosen = asking.others.get(i).cloned();
+                    close = true;
+                }
+                menu::Outcome::Dismissed => close = true,
+                menu::Outcome::None | menu::Outcome::Neighbour(_) => {}
+            }
+        }
+        if close {
+            app.close(*id);
+            asking.menu = None;
+        }
+        let Some(user) = chosen.filter(|user| *user != asking.user) else {
+            return;
+        };
+        info!("authentication: as {user}");
+        asking.dialog.set_who(user.clone());
+        asking.user = user;
+        note(app, asking, None);
+        asking.asked = false;
+        asking.prompted = false;
+        asking.answer = None;
+        asking.pam_error = false;
+        asking.helper = Helper::start(&asking.user, &asking.request.cookie)
+            .inspect_err(|e| warn!("polkit's helper: {e}"))
+            .ok();
+        if asking.helper.is_none() {
+            self.close(app, Answer::Cancelled);
+        }
     }
 
     /// What to wait on, after `first` others: the bus, the helper, a paste.
@@ -233,6 +294,16 @@ impl Auth {
         let Some(asking) = &mut self.asking else {
             return Ok(());
         };
+        if let Some((id, menu, redraw)) = &mut asking.menu
+            && *redraw
+            && app.ready(*id)
+        {
+            *redraw = false;
+            let size = app.size(*id);
+            app.set_glass(*id, Some(Menu::glass(size)));
+            let scene = menu.draw(app.text(), size, appearance);
+            app.draw(*id, &scene).map_err(|e| e.to_string())?;
+        }
         if !(asking.redraw && app.ready(asking.window)) {
             return Ok(());
         }
@@ -247,6 +318,9 @@ impl Auth {
     pub fn appearance_changed(&mut self) {
         if let Some(asking) = &mut self.asking {
             asking.redraw = true;
+            if let Some((_, _, redraw)) = &mut asking.menu {
+                *redraw = true;
+            }
         }
     }
 
@@ -286,6 +360,9 @@ impl Auth {
     /// Answers the request on screen and closes its dialog.
     fn close(&mut self, app: &mut App, answer: Answer) {
         if let Some(asking) = self.asking.take() {
+            if let Some((menu, ..)) = asking.menu {
+                app.close(menu);
+            }
             app.close(asking.window);
             self.answer(&asking.request.cookie, answer);
             // The helper's conversation ends with its socket.
@@ -393,6 +470,7 @@ impl Auth {
                     Ok(None) => {}
                     Err(e) => warn!("pasting: {e}"),
                 },
+                dialog::Outcome::Choose => choose(app, asking),
                 dialog::Outcome::Confirmed => {
                     let answer = asking.dialog.take_answer().unwrap_or_default();
                     asking.dialog.set_busy(true);
@@ -450,6 +528,35 @@ impl Auth {
     }
 }
 
+/// The menu of all who may answer, below the row that names one.
+fn choose(app: &mut App, asking: &mut Asking) {
+    let Some(anchor) = asking.dialog.chooser().filter(|_| asking.menu.is_none()) else {
+        return;
+    };
+    let entries = asking.others.iter().map(|name| {
+        let entry = Entry::item(name);
+        if *name == asking.user {
+            entry.mark(Mark::Check)
+        } else {
+            entry
+        }
+    });
+    let menu = Menu::new(entries.collect());
+    let popup = Popup {
+        anchor,
+        size: menu.size(app.text()),
+        align: Align::Left,
+        above: false,
+    };
+    match app.popup(asking.window, &popup) {
+        Ok(id) => {
+            info!("authentication: who may");
+            asking.menu = Some((id, menu, false));
+        }
+        Err(e) => warn!("the menu of who may authenticate: {e}"),
+    }
+}
+
 /// The answer to the helper; the dialog waits for its verdict.
 fn send(asking: &mut Asking, answer: &str) {
     asking.asked = false;
@@ -476,7 +583,11 @@ fn open(
     request: Request,
     names: &mut impl FnMut(&str) -> apps::App,
 ) -> Result<Asking, String> {
-    let Some((uid, user)) = identity(&request.identities) else {
+    let own = polkit::own_uid();
+    let who = may(&request.identities, own);
+    let own = who == [own];
+    let others: Vec<String> = who.into_iter().filter_map(login).collect();
+    let Some(user) = others.first().cloned() else {
         return Err("no user polkit names has a login".into());
     };
     let helper = match Helper::start(&user, &request.cookie) {
@@ -495,8 +606,10 @@ fn open(
         .as_ref()
         .map_or("Authentication Required".to_owned(), |a| a.name.clone());
     let what = wants(asker.as_ref().map(|a| a.name.as_str()), &request.message);
-    let how = if uid == polkit::own_uid() {
+    let how = if own {
         "Enter your password to allow this.".to_owned()
+    } else if others.len() > 1 {
+        "Enter the password of one of these administrators to allow this.".to_owned()
     } else {
         format!("Enter the password of {user} to allow this.")
     };
@@ -512,13 +625,16 @@ fn open(
         Some(Badge::File(files)) => info!("authentication badge: {files}"),
         None => info!("authentication badge: none"),
     }
-    let dialog = Dialog::new(title, what, "Allow")
+    let mut dialog = Dialog::new(title, what, "Allow")
         .with_line(how)
         .with_symbol(Symbol {
             image: IconFiles::one(PathBuf::from(LOCK)),
             badge,
         })
         .with_field(Field::password());
+    if others.len() > 1 {
+        dialog.set_who(user.clone());
+    }
     let overlay = Overlay {
         namespace: "authentication",
         size: dialog.size(app.text()),
@@ -533,6 +649,8 @@ fn open(
     Ok(Asking {
         request,
         user,
+        others,
+        menu: None,
         window,
         dialog,
         helper: Some(helper),
@@ -545,15 +663,9 @@ fn open(
     })
 }
 
-/// Who authenticates: the user, if polkit names them (the owner is in
-/// `wheel`), else the one user it names first, by login.
-fn identity(identities: &[Identity]) -> Option<(u32, String)> {
-    let uid = chosen(identities, polkit::own_uid())?;
-    login(uid).map(|name| (uid, name))
-}
-
-/// Of the users polkit names, `own` if it is one, else the first.
-fn chosen(identities: &[Identity], own: u32) -> Option<u32> {
+/// Who may authenticate: the user alone, if polkit names them (the owner is in
+/// `wheel`), else everyone it names.
+fn may(identities: &[Identity], own: u32) -> Vec<u32> {
     let users: Vec<u32> = identities
         .iter()
         .filter_map(|i| match i {
@@ -562,9 +674,9 @@ fn chosen(identities: &[Identity], own: u32) -> Option<u32> {
         })
         .collect();
     if users.contains(&own) {
-        Some(own)
+        vec![own]
     } else {
-        users.first().copied()
+        users
     }
 }
 
@@ -710,8 +822,8 @@ mod tests {
     #[test]
     fn the_user_authenticates_if_polkit_names_them() {
         let ids = [Identity::User(0), Identity::User(1000)];
-        assert_eq!(chosen(&ids, 1000), Some(1000));
-        assert_eq!(chosen(&ids, 1001), Some(0));
-        assert_eq!(chosen(&[Identity::Group(10)], 1000), None);
+        assert_eq!(may(&ids, 1000), [1000]);
+        assert_eq!(may(&ids, 1001), [0, 1000]);
+        assert!(may(&[Identity::Group(10)], 1000).is_empty());
     }
 }

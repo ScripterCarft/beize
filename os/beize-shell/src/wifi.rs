@@ -481,7 +481,7 @@ impl Wifi {
             match asking.dialog.input(input, size) {
                 // Pasting comes when the dialogs share the clipboard's
                 // reader with the authentication dialog (auth.rs).
-                dialog::Outcome::None | dialog::Outcome::Paste => {}
+                dialog::Outcome::None | dialog::Outcome::Paste | dialog::Outcome::Choose => {}
                 dialog::Outcome::Changed => asking.redraw = true,
                 dialog::Outcome::Cancelled => close = true,
                 dialog::Outcome::Confirmed => {

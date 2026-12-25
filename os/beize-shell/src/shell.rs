@@ -44,6 +44,8 @@ struct Turn {
     switching: Option<beize_ui::Events>,
     hud: Option<beize_ui::Events>,
     auth: Option<beize_ui::Events>,
+    /// The authentication dialog's menu of who may answer.
+    auth_menu: Option<beize_ui::Events>,
     bluetooth: Option<beize_ui::Events>,
     wifi: Option<beize_ui::Events>,
 }
@@ -448,6 +450,7 @@ impl Shell {
             switching: self.switching.as_ref().map(|(id, _)| dispatched.take(*id)),
             hud: self.hud.map(|id| dispatched.take(id)),
             auth: self.auth.window().map(|id| dispatched.take(id)),
+            auth_menu: self.auth.menu().map(|id| dispatched.take(id)),
             bluetooth: self.bluetooth.window().map(|id| dispatched.take(id)),
             wifi: self.wifi.window().map(|id| dispatched.take(id)),
             ready: std::mem::take(&mut dispatched.ready),
@@ -511,6 +514,9 @@ impl Shell {
         if browse != self.wifi_browsing {
             self.wifi_browsing = browse;
             self.wifi.browse(browse);
+        }
+        if let Some(events) = turn.auth_menu.take() {
+            self.auth.menu_input(&mut self.app, events);
         }
         let known = &mut self.known;
         self.auth.handle(
@@ -1039,7 +1045,7 @@ impl Shell {
         for input in &events.input {
             match dialog.input(input, size) {
                 // No field in these.
-                dialog::Outcome::None | dialog::Outcome::Paste => {}
+                dialog::Outcome::None | dialog::Outcome::Paste | dialog::Outcome::Choose => {}
                 dialog::Outcome::Changed => self.redraw_asking = true,
                 dialog::Outcome::Confirmed => answer = Some(true),
                 dialog::Outcome::Cancelled => answer = Some(false),

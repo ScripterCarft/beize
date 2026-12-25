@@ -15,7 +15,9 @@
 //! (`field`) between its lines and the buttons, which has the keyboard
 //! first: typing goes there, Space too. Tab goes from the field to Cancel, to
 //! the action and back to the field (macOS' keyboard navigation), the arrows
-//! from button to button. A note below the field says what went wrong.
+//! from button to button. A note below the field says what went wrong. Where
+//! one of several may answer, a row above the field names who does; a click on
+//! it, or Down, asks for the others (`Outcome::Choose`).
 //!
 //! The layout is macOS 26's alert, measured in the Human Interface Guidelines'
 //! image of it (alert-macos@2x.png, 350 px across, in Beize's 325): text left
@@ -59,7 +61,12 @@ const BADGE_BEYOND: f32 = 10.0;
 const SYMBOL_TO_TITLE: f32 = 12.0;
 /// The text to the field, the field to its note, the note's inset.
 const TEXT_TO_FIELD: f32 = 16.0;
+const WHO_TO_FIELD: f32 = 8.0;
 const FIELD_TO_NOTE: f32 = 8.0;
+/// The arrow in the row with who answers, and its name's inset, as the
+/// field's text has it.
+const ARROW: u32 = 12;
+const WHO_INSET: f32 = 12.0;
 const NOTE_INSET: f32 = 4.0;
 /// How much of a held button shows; of one that waits (`set_busy`).
 const HELD: u8 = 200;
@@ -76,6 +83,8 @@ pub enum Outcome {
     /// Ctrl+V in its field: the app asks for the clipboard and hands the
     /// text to `paste`.
     Paste,
+    /// Who answers is to be chosen: the app opens a menu at `chooser`.
+    Choose,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,6 +121,8 @@ pub struct Dialog {
     symbol: Option<Symbol>,
     title: String,
     lines: Vec<String>,
+    /// Who answers, of several who may.
+    who: Option<String>,
     field: Option<Field>,
     note: Option<Note>,
     /// The note is about the answer before the one being checked: hidden
@@ -139,6 +150,8 @@ pub struct Dialog {
     picked: Option<Choice>,
     /// Where the field was drawn last, for a click on it.
     field_rect: Cell<Option<Rect>>,
+    /// As well, for its row with who answers.
+    who_rect: Cell<Option<Rect>>,
 }
 
 impl Dialog {
@@ -152,6 +165,7 @@ impl Dialog {
             symbol: None,
             title: title.into(),
             lines: vec![line.into()],
+            who: None,
             field: None,
             note: None,
             note_stale: false,
@@ -166,6 +180,7 @@ impl Dialog {
             held: None,
             picked: None,
             field_rect: Cell::new(None),
+            who_rect: Cell::new(None),
         }
     }
 
@@ -285,6 +300,16 @@ impl Dialog {
         self.field.as_mut().map(Field::take)
     }
 
+    /// Who answers, of several who may: shown above the field.
+    pub fn set_who(&mut self, name: impl Into<String>) {
+        self.who = Some(name.into());
+    }
+
+    /// The row with who answers, as drawn last: where its menu opens.
+    pub fn chooser(&self) -> Option<Rect> {
+        self.who_rect.get()
+    }
+
     /// The clipboard's text into its field.
     pub fn paste(&mut self, text: &str) -> Outcome {
         if self.busy {
@@ -337,8 +362,8 @@ impl Dialog {
             lines.push((layout, y.round()));
             y += lines.last().map_or(0.0, |(l, _)| l.height());
         }
-        let field = self.field.as_ref().map(|_| {
-            y += TEXT_TO_FIELD;
+        let mut row = |space: f32| {
+            y += space;
             let rect = Rect {
                 x: BUTTON_INSET,
                 y: y.round(),
@@ -347,6 +372,14 @@ impl Dialog {
             };
             y += field::HEIGHT;
             rect
+        };
+        let who = self.who.as_ref().map(|_| row(TEXT_TO_FIELD));
+        let field = self.field.as_ref().map(|_| {
+            row(if who.is_some() {
+                WHO_TO_FIELD
+            } else {
+                TEXT_TO_FIELD
+            })
         });
         let note = match (&self.note, field) {
             (Some(note), Some(_)) => {
@@ -369,6 +402,7 @@ impl Dialog {
             symbol,
             title: (title, title_y.round()),
             lines,
+            who,
             field,
             note,
             height: y.ceil(),
@@ -486,6 +520,10 @@ impl Dialog {
         self.field.is_some() && self.picked.is_none()
     }
 
+    fn may_choose(&self) -> bool {
+        self.who.is_some() && !self.busy
+    }
+
     fn key(&mut self, key: &Key) -> Outcome {
         let pressed = key.state == KeyState::Pressed;
         match key.sym {
@@ -504,6 +542,7 @@ impl Dialog {
                 self.picked = Some(self.next());
                 Outcome::Changed
             }
+            Keysym::Down if pressed && self.may_choose() => Outcome::Choose,
             Keysym::space if pressed && !self.typing() => {
                 self.picked.map_or(Outcome::None, |c| self.answer(c))
             }
@@ -550,6 +589,9 @@ impl Dialog {
                     .filter(|&c| c == Choice::Cancel || !self.unread());
                 if self.held.is_some() {
                     return Outcome::Changed;
+                }
+                if self.may_choose() && self.who_rect.get().is_some_and(|r| self.pointer_in(r)) {
+                    return Outcome::Choose;
                 }
                 // A click on the field gives it the keys back.
                 let on_field = self.field_rect.get().is_some_and(|r| self.pointer_in(r));
@@ -611,6 +653,31 @@ impl Dialog {
         scene.text(title, TEXT_INSET, *title_y);
         for (line, y) in &layout.lines {
             scene.text(line, TEXT_INSET, *y);
+        }
+        self.who_rect.set(layout.who);
+        if let (Some(who), Some(rect)) = (&self.who, layout.who) {
+            let shown = Color {
+                a: if self.busy { WAITING } else { ink.a },
+                ..ink
+            };
+            scene.rounded(rect, field::RADIUS, palette.fill);
+            let style = Self::style(tokens::TEXT, tokens::REGULAR, shown);
+            let room = rect.w - 3.0 * WHO_INSET - ARROW as f32;
+            let name = crate::menu::fitted(text, who, &style, room);
+            let name = text.layout(&name, &style, None);
+            scene.text(
+                &name,
+                rect.x + WHO_INSET,
+                (rect.y + (rect.h - name.height()) / 2.0).round(),
+            );
+            let size = ARROW as f32;
+            scene.symbol(
+                "caret-down-bold",
+                rect.x + rect.w - WHO_INSET - size,
+                (rect.y + (rect.h - size) / 2.0).round(),
+                ARROW,
+                shown,
+            );
         }
         self.field_rect.set(layout.field);
         if let (Some(field), Some(rect)) = (&self.field, layout.field) {
@@ -705,6 +772,7 @@ struct Layout {
     symbol: Option<f32>,
     title: (beize_draw::text::Layout<Color>, f32),
     lines: Vec<(beize_draw::text::Layout<Color>, f32)>,
+    who: Option<Rect>,
     field: Option<Rect>,
     note: Option<(beize_draw::text::Layout<Color>, f32)>,
     height: f32,
@@ -752,6 +820,26 @@ mod tests {
         at(&mut dialog, middle(confirm));
         press(&mut dialog, true);
         assert_eq!(press(&mut dialog, false), Outcome::Confirmed);
+    }
+
+    #[test]
+    fn who_answers_is_chosen_until_the_answer_is_checked() {
+        let mut dialog = Dialog::new("t", "l", "a").with_field(Field::password());
+        assert_eq!(key(&mut dialog, Keysym::Down), Outcome::None);
+        dialog.set_who("anna");
+        let row = Rect {
+            x: 20.0,
+            y: 60.0,
+            w: 285.0,
+            h: 28.0,
+        };
+        dialog.who_rect.set(Some(row));
+        at(&mut dialog, middle(row));
+        assert_eq!(press(&mut dialog, true), Outcome::Choose);
+        assert_eq!(key(&mut dialog, Keysym::Down), Outcome::Choose);
+        dialog.set_busy(true);
+        assert_eq!(press(&mut dialog, true), Outcome::None);
+        assert_eq!(key(&mut dialog, Keysym::Down), Outcome::None);
     }
 
     #[test]

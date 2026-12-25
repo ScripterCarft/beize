@@ -37,7 +37,7 @@ for name in x square copy-simple globe-simple globe-simple-x bluetooth bluetooth
     wifi-slash sun-dim sun microphone network power arrow-clockwise; do
   install -Dm644 "$SRC/assets/regular/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
-for name in terminal-bold caret-right-bold check-bold; do
+for name in terminal-bold caret-right-bold caret-down-bold check-bold; do
   install -Dm644 "$SRC/assets/bold/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
 for name in toggle-left-fill circle-half-fill; do

@@ -686,7 +686,7 @@ impl Bluetooth {
         for input in &events.input {
             match asking.dialog.input(input, size) {
                 // No pasting a code.
-                dialog::Outcome::None | dialog::Outcome::Paste => {}
+                dialog::Outcome::None | dialog::Outcome::Paste | dialog::Outcome::Choose => {}
                 dialog::Outcome::Changed => asking.redraw = true,
                 dialog::Outcome::Cancelled => reply = Some(Reply::Cancel),
                 dialog::Outcome::Confirmed => {

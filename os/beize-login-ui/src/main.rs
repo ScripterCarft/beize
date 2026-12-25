@@ -568,7 +568,7 @@ impl Greeter {
         for input in &events.input {
             match dialog.input(input, size) {
                 // No field in it.
-                dialog::Outcome::None | dialog::Outcome::Paste => {}
+                dialog::Outcome::None | dialog::Outcome::Paste | dialog::Outcome::Choose => {}
                 dialog::Outcome::Changed => self.redraw_asking = true,
                 dialog::Outcome::Confirmed => answer = Some(true),
                 dialog::Outcome::Cancelled => answer = Some(false),
