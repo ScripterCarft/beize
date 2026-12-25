@@ -29,9 +29,10 @@ permissions:
 
 # A newer push to the same branch makes older runs pointless: cancel them
 # instead of letting several multi-hour builds run side by side. A push does
-# not cancel the night's run, which checks another commit.
+# not cancel the night's run, which checks another commit, nor the night's
+# the weekly one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ github.event.schedule }}
   cancel-in-progress: true
 
 env:
@@ -46,6 +47,7 @@ jobs:
     name: Anything new tonight
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       run: ${{ steps.new.outputs.run }}
     steps:
@@ -69,6 +71,7 @@ jobs:
   buildroot:
     name: Buildroot
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -90,10 +93,10 @@ jobs:
             echo "$IMAGE exists"
             exit 0
           fi
-          # mmdebstrap of Ubuntu 26.04 (the Ubuntu image pinned in mirror.yml)
+          # mmdebstrap of Ubuntu 26.04 (what mirror.yml pushed, by its digest)
           # creates it; what goes in is fixed by packages.lock and checked.
           docker run --rm --privileged -v "$PWD:/w" -w /w \
-            ghcr.io/scriptercarft/beize-build:ubuntu-26.04 sh -euc '
+            ghcr.io/scriptercarft/beize-build@sha256:8acb4ddf93a29aea696c85cff24629a3fe3fdc1d907be1391fef022e4423957c sh -euc '
               apt-get update -qq
               apt-get install -y -qq --no-install-recommends mmdebstrap curl ca-certificates >/dev/null
               ci/buildroot/create.sh /w/buildroot.tar /w/packages > /w/create.log 2>&1 ||
@@ -109,6 +112,7 @@ jobs:
     name: Format, lint, test
     needs: buildroot
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     container:
       image: ${{ needs.buildroot.outputs.image }}
       credentials:
@@ -134,6 +138,7 @@ jobs:
     needs: buildroot
     if: github.event.schedule == '17 3 * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     container:
       image: ${{ needs.buildroot.outputs.image }}
       credentials:
@@ -159,6 +164,7 @@ jobs:
     needs: buildroot
     if: github.event.schedule == '17 4 * * 1' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     container:
       image: ${{ needs.buildroot.outputs.image }}
       credentials:

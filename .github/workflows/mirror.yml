@@ -5,7 +5,7 @@ name: Mirror the build container
 # failed on its data limit ("toomanyrequests"), and a copy pinned by digest
 # cannot change unnoticed. It only runs mmdebstrap: what goes into the
 # buildroot is fixed by ci/buildroot/packages.lock. Run by hand after
-# changing the digest.
+# changing the digest; ci.yml names the digest the push prints.
 on:
   workflow_dispatch:
 
