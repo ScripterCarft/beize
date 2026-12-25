@@ -2,8 +2,13 @@
 //! pacing, the pointer's image, and telling clients when their content
 //! was shown (presentation, frame callbacks, fifo, explicit sync).
 
+use smithay::backend::renderer::element::surface::{
+    WaylandSurfaceRenderElement, render_elements_from_surface_tree,
+};
+
 use super::*;
 use crate::light::Rest;
+use crate::render::VkRenderer;
 use crate::scene::Whose;
 
 /// The fifo barrier of a surface's content (`timing`), with its client.
@@ -408,6 +413,24 @@ impl State {
                 Err(e) => warn!("drawing the pointer: {e}"),
             }
         }
+        // An app's image in the GPU's memory is drawn as its surface.
+        if goes.is_none()
+            && !self.pointer_rests
+            && let Some((surface, hotspot)) = self.cursor.on_gpu()
+        {
+            let hotspot = Point::<i32, Logical>::from(hotspot).to_f64();
+            let place = (self.pointer - hotspot).to_physical(scale).to_i32_round();
+            let drawn: Vec<WaylandSurfaceRenderElement<VkRenderer>> =
+                render_elements_from_surface_tree(
+                    gpu.renderer(),
+                    surface,
+                    place,
+                    scale,
+                    1.0,
+                    Kind::Cursor,
+                );
+            elements.extend(drawn.into_iter().map(Element::Surface));
+        }
         // The panels as the shell drew them, or those kept of a shell that
         // failed; lent to this frame and taken back after it.
         if locked || self.kept.is_none() {
@@ -626,6 +649,7 @@ impl State {
             _ if self.pointer_rests => None,
             Some(image) if gpu.cursor_fits(image) => Some((image, at)),
             Some(_) => return false,
+            None if self.cursor.on_gpu().is_some() => return false,
             None => None,
         };
         match gpu.move_cursor(cursor) {

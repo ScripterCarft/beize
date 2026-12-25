@@ -33,6 +33,7 @@ use smithay::reexports::wayland_server::protocol::wl_shm;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::Transform;
 use smithay::wayland::compositor::with_states;
+use smithay::wayland::dmabuf::get_dmabuf;
 use smithay::wayland::shm::with_buffer_contents;
 use tracing::{debug, info, warn};
 use xcursor::CursorTheme;
@@ -313,6 +314,21 @@ impl Cursor {
         true
     }
 
+    /// The client's surface if its image lies in the GPU's memory (a dmabuf):
+    /// its pixels are not copied, so the frame draws the surface itself. With
+    /// its hotspot, in points.
+    pub fn on_gpu(&self) -> Option<(&WlSurface, (i32, i32))> {
+        let surface = self.surface().filter(|_| self.surface.is_none())?;
+        let most = MOST_SIZE as i32;
+        with_renderer_surface_state(surface, |s| {
+            let size = s.surface_size()?;
+            get_dmabuf(s.buffer()?).ok()?;
+            (size.w <= most && size.h <= most).then_some(())
+        })
+        .flatten()?;
+        Some((surface, hotspot(surface)))
+    }
+
     pub fn surface(&self) -> Option<&WlSurface> {
         match &self.status {
             CursorImageStatus::Surface(surface) => Some(surface),
@@ -393,18 +409,23 @@ fn resized(image: &Image, factor: f64) -> Image {
     }
 }
 
-/// The client's image for a screen of `scale`: its shm buffer, copied
-/// (cursors are tiny and change rarely), resized from the buffer's pixels
-/// to the surface's size in points times `scale` (`shown`). Other buffers
-/// (dmabuf) are not shown.
-fn surface_image(surface: &WlSurface, id: u64, scale: f64) -> Option<Image> {
-    let hotspot = with_states(surface, |states| {
+/// Where in the client's `surface` the pointer points, in points.
+fn hotspot(surface: &WlSurface) -> (i32, i32) {
+    let at = with_states(surface, |states| {
         states
             .data_map
             .get::<std::sync::Mutex<CursorImageAttributes>>()
             .and_then(|a| a.lock().ok().map(|a| a.hotspot))
     })
     .unwrap_or_default();
+    (at.x, at.y)
+}
+
+/// The client's image for a screen of `scale`: its shm buffer, copied
+/// (cursors are tiny and change rarely), resized from the buffer's pixels
+/// to the surface's size in points times `scale` (`shown`). Other buffers
+/// (dmabuf) are drawn as they are (`Cursor::on_gpu`).
+fn surface_image(surface: &WlSurface, id: u64, scale: f64) -> Option<Image> {
     let (buffer, points) =
         with_renderer_surface_state(surface, |s| s.buffer().cloned().zip(s.surface_size()))
             .flatten()?;
@@ -453,7 +474,7 @@ fn surface_image(surface: &WlSurface, id: u64, scale: f64) -> Option<Image> {
             id,
             width,
             height,
-            hotspot: (hotspot.x, hotspot.y),
+            hotspot: hotspot(surface),
             pixels,
         })
     });
