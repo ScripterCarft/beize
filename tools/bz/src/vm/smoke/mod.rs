@@ -948,8 +948,14 @@ fn install(paths: &Paths, timed: bool) -> Result<Installed> {
     show_slowest_units(&second)?;
     // Scenarios asked for by name may run beside others (a counter-check
     // boots two VMs at once): their start would measure the host.
-    if timed {
-        check_boot_budget(&second.report)?;
+    if timed && let Err(over) = check_boot_budget(&second.report) {
+        // Slow once may be the host: a start that is slow is so again.
+        say!("  {over:#}; measured once more");
+        let again = machine.copy_as(paths, "smoke-budget")?;
+        let third = boot_healthy(&again, 3, &Answers::none())?;
+        show_slowest_units(&third)?;
+        check_boot_budget(&third.report)?;
+        again.remove()?;
     }
     check_units(&second.console, &paths.variant.running_units()?)?;
     ensure!(

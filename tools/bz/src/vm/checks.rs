@@ -304,7 +304,11 @@ const KEYS_WIPED: &str = "encrypted volume(s); withdrew the request to clear mem
 /// 2.85–3.35 s, system 2.29–2.64 s; the owner's PC: kernel 0.36 s, initrd
 /// 1.72 s, system 1.72 s). The software TPM dominates the initrd phase.
 /// A boot that gets slower than this has a cause to find before it reaches
-/// real hardware; a runner's bad day must not fail it.
+/// real hardware; a runner's bad day must not fail it: over it, the start is
+/// measured once more. With the desktop the system phase came to 3.7 s on the
+/// oldest runners (EPYC 7763, 77 starts until 24.12.; 12 over 4.0 s, no other
+/// model's), 0.67 s of them systemd waiting for terminals that do not answer
+/// – since 25.12. the VM names their type (`image.rs`).
 const BOOT_BUDGET: [(&str, u64); 3] = [
     ("kernel", 900_000),
     ("initrd", 5_000_000),
