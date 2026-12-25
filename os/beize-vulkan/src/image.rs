@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ash::vk;
 
 use crate::device::{Garbage, Shared};
-use crate::error::{Context, Result};
+use crate::error::{Context, Result, error};
 use crate::memory::Memory;
 
 /// An image the shaders sample, with its view and its place in the array;
@@ -158,6 +158,13 @@ pub fn own_image_with(
     flags: vk::ImageCreateFlags,
 ) -> Result<(vk::Image, Memory)> {
     let d = &shared.device;
+    // Clients choose sizes, with a viewport any: Vulkan does not check them.
+    if size.0.max(size.1) > shared.most_side {
+        return Err(error(format!(
+            "an image of {}x{} is more than the GPU takes",
+            size.0, size.1
+        )));
+    }
     let info = image_info(format, size, usage)
         .tiling(vk::ImageTiling::OPTIMAL)
         .flags(flags);

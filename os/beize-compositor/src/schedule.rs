@@ -302,7 +302,7 @@ impl Schedule {
     /// begun); without a phase, a refresh after `t`.
     fn after(&self, t: Duration) -> Duration {
         let Some(phase) = self.phase else {
-            return t + self.refresh;
+            return t.saturating_add(self.refresh);
         };
         let (p, r) = (
             phase.as_nanos() as i128,

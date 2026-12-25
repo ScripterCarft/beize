@@ -151,6 +151,43 @@ impl State {
     }
 }
 
+/// Later than any picture is for, and far from where adding to it overflows.
+const LATEST: Duration = Duration::from_secs(u32::MAX as u64);
+
+/// A client's `time`, which may be anything: Smithay passes on seconds and
+/// nanoseconds unchecked, and their `Duration` panics if it overflows – with
+/// the compositor every window was gone.
 fn duration(time: Timestamp) -> Duration {
-    Time::<Monotonic>::from(time).into()
+    let time = Time::<Monotonic>::from(time);
+    // Seconds beyond i64 come out negative: past, as Smithay's barrier takes them.
+    if time < Time::from(Duration::ZERO) {
+        Duration::ZERO
+    } else if time > Time::from(LATEST) {
+        LATEST
+    } else {
+        time.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::reexports::rustix::time::Timespec;
+
+    use super::*;
+
+    #[test]
+    fn no_time_of_a_client_overflows() {
+        let of = |tv_sec, tv_nsec| {
+            duration(Timestamp::from(Time::<Monotonic>::from(Timespec {
+                tv_sec,
+                tv_nsec,
+            })))
+        };
+        assert_eq!(of(5, 7), Duration::new(5, 7));
+        let most = i64::from(u32::MAX);
+        for (sec, nsec) in [(-1, most), (i64::MIN, most), (i64::MAX, most), (0, most)] {
+            let time = of(sec, nsec);
+            assert!(time <= LATEST + Duration::from_secs(5), "{sec} s {nsec} ns");
+        }
+    }
 }

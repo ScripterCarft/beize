@@ -458,14 +458,16 @@ fn surface_image(surface: &WlSurface, id: u64, scale: f64) -> Option<Image> {
         })
     });
     let image = copied.ok().flatten()?;
-    Some(shown(image, points.w, scale))
+    shown(image, points.w, scale)
 }
 
 /// A client's cursor `image` – its hotspot still in the surface's points –
 /// for a screen of `scale`, its surface `points` wide: the buffer's pixels
 /// per point are its scale (wl_surface.set_buffer_scale, or a viewport),
 /// the image resized from them to the screen's, the hotspot in its pixels.
-fn shown(image: Image, points: i32, scale: f64) -> Image {
+/// None if it would be larger than `MOST_SIZE`: a viewport makes any size of a
+/// single pixel.
+fn shown(image: Image, points: i32, scale: f64) -> Option<Image> {
     let per_point = f64::from(image.width) / f64::from(points.max(1));
     let at = |v: i32| (f64::from(v) * per_point).round() as i32;
     let image = Image {
@@ -473,11 +475,14 @@ fn shown(image: Image, points: i32, scale: f64) -> Image {
         ..image
     };
     let factor = scale / per_point;
-    if (factor - 1.0).abs() < 1e-9 {
+    if f64::from(image.width.max(image.height)) * factor > f64::from(MOST_SIZE) {
+        return None;
+    }
+    Some(if (factor - 1.0).abs() < 1e-9 {
         image
     } else {
         resized(&image, factor)
-    }
+    })
 }
 
 #[cfg(test)]
@@ -545,11 +550,11 @@ mod tests {
             hotspot,
             pixels: vec![255; 48 * 48 * 4],
         };
-        let at_one = shown(image((4, 2)), 24, 1.0);
+        let at_one = shown(image((4, 2)), 24, 1.0).expect("shown");
         assert_eq!((at_one.width, at_one.hotspot), (24, (4, 2)));
-        let at_two = shown(image((4, 2)), 24, 2.0);
+        let at_two = shown(image((4, 2)), 24, 2.0).expect("shown");
         assert_eq!((at_two.width, at_two.hotspot), (48, (8, 4)));
-        let at_one_and_a_half = shown(image((4, 2)), 24, 1.5);
+        let at_one_and_a_half = shown(image((4, 2)), 24, 1.5).expect("shown");
         assert_eq!(
             (at_one_and_a_half.width, at_one_and_a_half.hotspot),
             (36, (6, 3))
@@ -561,9 +566,18 @@ mod tests {
             pixels: vec![255; 24 * 24 * 4],
             ..image((4, 2))
         };
-        let larger = shown(small, 24, 2.0);
+        let larger = shown(small, 24, 2.0).expect("shown");
         assert_eq!((larger.width, larger.hotspot), (48, (8, 4)));
         assert!(larger.pixels.iter().all(|&b| b == 255));
+        // One pixel stretched by a viewport, wide or tall: not shown.
+        let pixel = |(width, height)| Image {
+            width,
+            height,
+            pixels: vec![255; (width * height * 4) as usize],
+            ..image((0, 0))
+        };
+        assert!(shown(pixel((1, 1)), 100_000, 1.0).is_none());
+        assert!(shown(pixel((1, 512)), 512, 1.0).is_none());
     }
 
     fn image(id: u64) -> Image {

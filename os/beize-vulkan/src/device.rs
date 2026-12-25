@@ -45,6 +45,8 @@ pub enum Garbage {
 pub struct Shared {
     pub device: ash::Device,
     memory: vk::PhysicalDeviceMemoryProperties,
+    /// The most pixels an image may have to a side.
+    pub(crate) most_side: u32,
     /// Signalled with each submission's number.
     pub timeline: vk::Semaphore,
     garbage: Mutex<Vec<(u64, Garbage)>>,
@@ -396,6 +398,7 @@ pub unsafe fn create(
     let shared = Arc::new(Shared {
         device,
         memory,
+        most_side: limits.max_image_dimension2_d,
         timeline,
         garbage: Mutex::new(Vec::new()),
         slots: Mutex::new(Slots {
