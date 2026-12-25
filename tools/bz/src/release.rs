@@ -63,7 +63,11 @@ pub fn write(paths: &Paths, keys: &Keys, version: &str, target: Target, dir: &Pa
     let chain = image::boot_chain(paths, keys, version, target, &work)?;
 
     util::step(&format!("Writing release {version}"));
-    fs::create_dir_all(dir)?;
+    // Under its name once complete: `release` takes one that is there for
+    // released.
+    let done = dir;
+    let dir = &work.join("release");
+    fs::create_dir(dir)?;
     let (data_uuid, verity_uuid) = layout::verity_partition_uuids(&chain.usr.root_hash)?;
     let names = layout::release_patterns(&paths.variant.id);
     let files = [
@@ -86,8 +90,9 @@ pub fn write(paths: &Paths, keys: &Keys, version: &str, target: Target, dir: &Pa
     // What the release consists of (ADR 0022); beside the signed files, not
     // one of them: beize-update fetches only what the list names.
     sbom::write(paths, version, &dir.join(sbom::FILE))?;
+    fs::rename(dir, done)?;
     fs::remove_dir_all(&work)?;
-    say!("  release {version} -> {}", dir.display());
+    say!("  release {version} -> {}", done.display());
     Ok(())
 }
 
