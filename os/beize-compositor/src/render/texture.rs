@@ -4,7 +4,7 @@
 //! long as it lives, destroyed only after the last frame that drew it.
 
 use std::fmt;
-use std::os::fd::{AsRawFd, IntoRawFd};
+use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -237,17 +237,18 @@ fn bind_dmabuf(
     )?;
     let mut import = vk::ImportMemoryFdInfoKHR::default()
         .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
-        .fd(fd.into_raw_fd());
+        .fd(fd.as_raw_fd());
     let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
     let allocate = vk::MemoryAllocateInfo::default()
         .allocation_size(requirements.size)
         .memory_type_index(kind)
         .push_next(&mut import)
         .push_next(&mut dedicated);
-    // SAFETY: on success Vulkan owns the fd; on failure it stays open, once
-    // (VK_KHR_external_memory_fd passes ownership only on success).
+    // SAFETY: the image and the fd live until the call returns.
     let memory =
         unsafe { d.allocate_memory(&allocate, None) }.context("importing the dmabuf's memory")?;
+    // Vulkan's from here on, and only then (VK_KHR_external_memory_fd).
+    std::mem::forget(fd);
     // SAFETY: memory was allocated for this image.
     if let Err(e) = unsafe { d.bind_image_memory(image, memory, 0) } {
         // SAFETY: never used.

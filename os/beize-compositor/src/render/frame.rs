@@ -9,7 +9,7 @@
 //! and back to the foreign queue, as wlroots' Vulkan renderer does.
 
 use std::marker::PhantomData;
-use std::os::fd::{AsFd, IntoRawFd};
+use std::os::fd::{AsFd, AsRawFd};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -1237,11 +1237,15 @@ pub(super) fn implicit_waits(
             .semaphore(semaphore)
             .flags(vk::SemaphoreImportFlags::TEMPORARY)
             .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD)
-            .fd(fd.into_raw_fd());
-        // SAFETY: on success Vulkan owns the fd (sync_file payloads are
-        // always imported temporarily).
+            .fd(fd.as_raw_fd());
+        // SAFETY: the fd is open; sync_file payloads are always imported
+        // temporarily.
         match unsafe { ext.semaphore_fd.import_semaphore_fd(&info) } {
-            Ok(()) => semaphores.push(semaphore),
+            Ok(()) => {
+                // Vulkan's from here on, and only then.
+                std::mem::forget(fd);
+                semaphores.push(semaphore);
+            }
             Err(e) => {
                 warn!("importing a fence: {e}");
                 // SAFETY: never used.
