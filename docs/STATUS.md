@@ -167,6 +167,9 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
+**0.5.160 ist gebaut** (25.12., in der VM 32 von 32 grün) und wartet auf den Besitzer: `~/beize-mess`, dort `./bz release`, dann
+`ci/measure.sh stick`. Das Skript geht in zwei Runden (Update von 0.5.159, dann Messen) durch alles unter „Neu seit 0.5.159“.
+
 - **Neu seit 0.5.159, am PC anzusehen:** Zeile „Forgot your password?“ am Greeter und neues Passwort mit dem Recovery-Key; Auswahl
   des Admins im Anmeldedialog; Eintrag „Beize“ im BIOS; Firewall mit den eigenen Geräten im Netz (Bluetooth-Ton, Drucken gibt es noch nicht);
   Ton nach der Härtung von PipeWire und rtkit, auch das Mikrofon eines Bluetooth-Headsets; eine App, die den Speicher füllt; Webcam und Gamepad, falls vorhanden.
