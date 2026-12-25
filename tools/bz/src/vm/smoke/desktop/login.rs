@@ -218,12 +218,9 @@ fn new_password(shell: &Shell, qmp: &Path, recovery_key: &str) -> Result<()> {
     } else {
         "c"
     };
-    keys(
-        qmp,
-        &german_presses(&format!("{first}{}", &recovery_key[1..]))?,
-    )?;
+    type_at_greeter(shell, qmp, &format!("{first}{}", &recovery_key[1..]))?;
     asked_for(shell, "Recovery key", 2)?;
-    keys(qmp, &german_presses(recovery_key)?)?;
+    type_at_greeter(shell, qmp, recovery_key)?;
     asked_for(shell, "New password", 1)?;
     keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
     asked_for(shell, "New password again", 1)?;

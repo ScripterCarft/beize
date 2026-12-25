@@ -73,8 +73,8 @@ fault 'a menu that says the wrong place' 'a press at Copy' \
     -- ./bz exec cargo test -q -p beize-ui
 # In the VM: a step that fails in the middle of a command, a service that is
 # not as it should be, an app that does not answer, input that is lost.
-fault 'a guest command that fails unnoticed' '(exit status 0) in `false; p=' \
-    's/"p=$(systemctl --user show -P MainPID beize-compositor/"false; p=$(systemctl --user show -P MainPID beize-compositor/' $smoke/desktop/wait.rs \
+fault 'a guest command that fails unnoticed' '(exit status 0) in `false; for i in' \
+    's/"for i in $(seq 300); do \[ \\"$({KEYBOARD_BYTES})/"false; for i in $(seq 300); do [ \\"$({KEYBOARD_BYTES})/' $smoke/desktop/wait.rs \
     -- ./bz smoke --only desktop-menus
 fault 'a check of what runs' 'without its system call filter' \
     's/SECCOMP-2/SECCOMP-9/' $smoke/access.rs \

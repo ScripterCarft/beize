@@ -211,6 +211,15 @@ const KEYBOARD_BYTES: &str = r#"awk '$1 == "1:" { s = 0; for (i = 2; i <= NF && 
 /// however long: in portions the kernel keeps (`console::portions`), and the
 /// next one once the compositor read the one before.
 pub(super) fn type_text(shell: &Shell, qmp: &Path, text: &str) -> Result<()> {
+    type_and_wait(shell, qmp, text, DESKTOP_READS)
+}
+
+/// As `type_text`, at the greeter.
+pub(super) fn type_at_greeter(shell: &Shell, qmp: &Path, text: &str) -> Result<()> {
+    type_and_wait(shell, qmp, text, GREETER_READS)
+}
+
+fn type_and_wait(shell: &Shell, qmp: &Path, text: &str, reads: &str) -> Result<()> {
     let presses = german_presses(text)?;
     let lines = shell.capture(&format!("echo BEIZE-KEYBOARD-BYTES $({KEYBOARD_BYTES})"))?;
     let mut bytes: usize = lines
@@ -225,7 +234,7 @@ pub(super) fn type_text(shell: &Shell, qmp: &Path, text: &str) -> Result<()> {
             .iter()
             .map(|p| 2 * p.split('+').count())
             .sum::<usize>();
-        typed_is_read(shell, bytes).with_context(|| {
+        typed_is_read(shell, bytes, reads).with_context(|| {
             format!("typing {text:?}: the guest or its compositor did not read {portion:?}")
         })?;
     }
@@ -272,17 +281,24 @@ fn fast_mouse(shell: &Shell, what: &str) -> Result<()> {
 /// Waits until the compositor read what came: its main thread, which reads
 /// all input, waits for something to happen.
 fn input_is_read(shell: &Shell) -> Result<()> {
-    typed_is_read(shell, 0)
+    typed_is_read(shell, 0, DESKTOP_READS)
 }
 
+/// The desktop's compositor read all input: its main thread, which reads it,
+/// waits for something to happen. With input unread it would not wait.
+const DESKTOP_READS: &str = "[ \"$(cat /proc/$(systemctl --user show -P MainPID \
+                             beize-compositor.service)/wchan)\" = do_epoll_wait ]";
+/// The greeter's did: another user's, of which only that it sleeps is told.
+/// Its is the only one while nobody is signed in.
+const GREETER_READS: &str =
+    "[ \"$(awk '{ print $3 }' /proc/$(pgrep -x beize-composito)/stat)\" = S ]";
+
 /// Waits until the guest took `bytes` from its keyboard and the compositor
-/// read them: its main thread, which reads all input, waits for something to
-/// happen. With input unread it would not wait.
-fn typed_is_read(shell: &Shell, bytes: usize) -> Result<()> {
+/// `reads` them.
+fn typed_is_read(shell: &Shell, bytes: usize, reads: &str) -> Result<()> {
     shell.capture(&format!(
-        "p=$(systemctl --user show -P MainPID beize-compositor.service); \
-         for i in $(seq 300); do [ \"$({KEYBOARD_BYTES})\" -ge {bytes} ] \
-         && [ \"$(cat /proc/$p/wchan)\" = do_epoll_wait ] && break; sleep 0.2; [ $i -lt 300 ]; done"
+        "for i in $(seq 300); do [ \"$({KEYBOARD_BYTES})\" -ge {bytes} ] \
+         && {reads} && break; sleep 0.2; [ $i -lt 300 ]; done"
     ))?;
     Ok(())
 }

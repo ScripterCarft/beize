@@ -55,8 +55,10 @@ macro_rules! btmon_file {
 /// What root does once, in the same run0 call that mounts the test medium:
 /// a DHCP server for whichever radio becomes an access point (in /run, only
 /// for this boot), the test devices, and the first radio made an access
-/// point (`wifi-access-point`, root's: only beize-wireless may call iwd).
+/// point (`wifi-access-point`, root's: only beize-wireless may call iwd). The
+/// firewall lets the server be asked: Beize itself is none (ADR 0037).
 pub(super) const ROOT_SETUP: &str = concat!(
+    "nft add rule inet beize input udp dport 67 accept && ",
     r#"mkdir -p /run/systemd/network && printf "%s\n" "[Match]" "WLANInterfaceType=ap" "[Network]" "Address=192.168.77.1/24" "DHCPServer=yes" > /run/systemd/network/10-smoke-ap.network && networkctl reload && "#,
     devices!(),
     " && systemd-run --quiet --unit=beize-smoke-ap /run/t/wifi-access-point beize-smoke \

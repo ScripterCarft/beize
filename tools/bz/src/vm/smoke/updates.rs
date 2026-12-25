@@ -109,23 +109,26 @@ pub(super) fn update(
         ))),
         "beize-boot-update did not bring the loader.conf of /usr onto the ESP: {lines:?}"
     );
-    // The firmware's menu names Beize, once, after what was there: BootOrder
-    // (attributes, then a number of two bytes each) ends with it.
+    // The firmware's menu names Beize after what was there, and behind it the
+    // boot loader before this one, which bootctl keeps: BootOrder (attributes,
+    // then a number of two bytes each) ends with them.
     let entries = shell.capture(
         "cd /sys/firmware/efi/efivars; for e in Boot0*-8be4df61-93ca-11d2-aa0d-00e098032b8c; do \
-         tr -d '\\0' < $e | grep -aq Beize && echo BEIZE-ENTRY ${e:4:4}; done; \
+         n=$(tr -d '\\0' < $e | grep -aoE '(Fallback )?Beize') && echo BEIZE-ENTRY ${e:4:4} $n; done; \
          echo BEIZE-ORDER $(od -An -v -tx2 -j4 BootOrder-*)",
     )?;
-    let named: Vec<String> = entries
+    let named: Vec<(String, &str)> = entries
         .iter()
-        .filter_map(|l| l.strip_prefix("BEIZE-ENTRY "))
-        .map(str::to_lowercase)
+        .filter_map(|l| l.strip_prefix("BEIZE-ENTRY ")?.split_once(' '))
+        .map(|(number, name)| (number.to_lowercase(), name))
         .collect();
     let order = entries.iter().find_map(|l| l.strip_prefix("BEIZE-ORDER "));
     ensure!(
-        matches!((named.as_slice(), order), ([entry], Some(order))
-            if order.contains(' ') && order.trim_end().ends_with(entry.as_str())),
-        "the firmware's menu should name Beize once, last in its order: {entries:?}"
+        matches!((named.as_slice(), order),
+            ([(beize, "Beize"), (before, "Fallback Beize")], Some(order))
+            if order.trim_end().ends_with(&format!(" {beize} {before}"))),
+        "the firmware's menu should name Beize and the boot loader before it, last in its \
+         order: {entries:?}"
     );
     for (what, dir, says) in &refused {
         let server = Server::start(dir)?;
