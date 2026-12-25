@@ -146,7 +146,7 @@ der Shell (Schritt 4), Apples Icons und Symbole sind tabu.
   den Modifiern, die KMS für die Ebene meldet) und gehen als dmabuf an KMS. Den Schritt
   dmabuf → KMS-Framebuffer (`ExportFramebuffer`) und die Bildschleife (Ebenen, Cursor,
   Page-Flip) schreibt Beize selbst, statt Smithays `DrmCompositor` zu nutzen. Begründung: GBM
-  käme in Mesa nur mit einem Gallium- bzw. OpenGL-Treiber für nouveau, also genau dem zweiten
+  kam in Mesa nur mit einem Gallium- bzw. OpenGL-Treiber für nouveau, also genau dem zweiten
   Grafikstapel, den Abschnitt 2 ausschließt. Vorbild: Valves gamescope (Steam Deck)
   allokiert seine Ausgabebilder ebenfalls in Vulkan. Die Bildschleife ist ohnehin Beizes Kern
   (Direct Scanout, Pacing).
@@ -492,7 +492,8 @@ Titelleiste und Anordnung: ADR 0028.
   Rückfall für Rechner ohne Vulkan-Treiber in Beize (VMs ohne 3D, bisher Intel und AMD),
   wie WARP unter Windows.
 - NVK folgt dem Kernel von selbst; die Kernel-Version hängt nicht an NVIDIA.
-- Kein GBM, kein OpenGL im Image. Dafür eigener Code für Framebuffer-Export und Bildschleife,
+- Beize selbst nutzt weder GBM noch OpenGL. Beides liegt nur für Apps im Image (ADR 0039 §7): auf der GPU über
+  `zink` auf NVK, ohne sie `llvmpipe`, weil `zink` lavapipe ablehnt. Dafür eigener Code für Framebuffer-Export und Bildschleife,
   die Smithays `DrmCompositor` sonst mitbrächte.
 - `beize-gpu-probe` liegt im Tag `measure/nvk-0.5.92`: nach großen Mesa- oder
   Kernel-Sprüngen dieselbe Messung wiederholen.

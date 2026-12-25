@@ -2,9 +2,12 @@
 # for NVIDIA (Turing and newer, through the GSP firmware the nouveau kernel
 # driver loads) – as Fedora Workstation ships it; and lavapipe, Vulkan on
 # the CPU, for machines without a Vulkan GPU (VMs, CI) as Windows has WARP.
-# Vulkan only: no OpenGL, EGL or GBM until something in Beize needs them
-# (OpenGL will come through zink, as Mesa does for NVK). The Wayland
-# surface for applications; drirc for per-application driver settings.
+# OpenGL, EGL and GBM for apps only (ADR 0039 §7: Chromium draws through
+# them on Wayland), through zink on the Vulkan drivers above, as Mesa does
+# for NVK: no second driver for any GPU. zink refuses lavapipe, so llvmpipe
+# is OpenGL on the CPU. No GLX: there is no X11. Beize's own programs use
+# Vulkan. The Wayland surface for applications; drirc for
+# per-application driver settings.
 name = "mesa"
 version = "26.3.1"
 stage = "target"
@@ -104,9 +107,9 @@ meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
   -Dbuild.pkg_config_path="$TOOLS/lib/pkgconfig" \
   --prefix=/usr --libdir=/usr/lib --buildtype=release -Db_ndebug=true \
   -Dauto_features=disabled --wrap-mode=nodownload --force-fallback-for=llvm \
-  -Dplatforms=wayland -Dvulkan-drivers=nouveau,swrast -Dgallium-drivers= \
+  -Dplatforms=wayland -Dvulkan-drivers=nouveau,swrast -Dgallium-drivers=zink,llvmpipe \
   -Dmesa-clc=system -Dllvm=enabled -Dshared-llvm=enabled \
-  -Dglx=disabled -Degl=disabled -Dgbm=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
+  -Dglx=disabled -Dglvnd=disabled -Degl=enabled -Dgbm=enabled -Dopengl=true -Dgles1=disabled -Dgles2=enabled \
   -Dxmlconfig=enabled -Dexpat=enabled -Dzstd=enabled -Dshader-cache=enabled \
   -Dvulkan-layers= -Dtools= -Dvideo-codecs= -Dbuild-tests=false
 MAKEFLAGS="$JOBSERVER" meson compile
@@ -120,6 +123,13 @@ cpe = ["cpe:2.3:a:mesa3d:mesa"]
 
 [files]
 image = [
+  # GBM's backend and Gallium, which holds the drivers, are loaded by the three
+  # libraries apps know.
+  "usr/lib/gbm/dri_gbm.so",
+  "usr/lib/libEGL.so.*",
+  "usr/lib/libGLESv2.so.*",
+  "usr/lib/libgallium-*.so",
+  "usr/lib/libgbm.so.*",
   "usr/lib/libvulkan_lvp.so",
   "usr/lib/libvulkan_nouveau.so",
   "usr/share/drirc.d/**",
