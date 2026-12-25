@@ -249,12 +249,12 @@ read -r machineid < /etc/machine-id
 # holds only the owner's changes. `bz smoke` compares both with what it
 # expects. Before the report, which ends the test's wait.
 # A system user's login units (the greeter's, ADR 0036: its service
-# manager, runtime directory and the TPM's measurement of its login) by
+# manager and runtime directory) by
 # the user's name, not its uid, which sysusers chooses per installation:
 # user@beize-greeter.service.
 units=()
 while read -r unit _; do
-    if [[ $unit =~ ^(user|user-runtime-dir|systemd-pcrlogin)@([0-9]+)\.service$ ]] \
+    if [[ $unit =~ ^(user|user-runtime-dir)@([0-9]+)\.service$ ]] \
         && (( BASH_REMATCH[2] < 1000 )) \
         && name=$(getent passwd "${BASH_REMATCH[2]}"); then
         unit="${BASH_REMATCH[1]}@${name%%:*}.service"

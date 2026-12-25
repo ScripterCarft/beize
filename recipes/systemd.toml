@@ -107,6 +107,8 @@ DESTDIR="$PKG" meson install --no-rebuild --quiet
     lib/systemd/system/sysinit.target.wants/systemd-pcrnvdone.service \
     lib/systemd/system/systemd-pcrproduct.service lib/systemd/system/systemd-pcrnvdone.service \
     lib/systemd/system/systemd-pcrlogin@.service
+  # logind starts it at each user's first login, and warns unless it is masked.
+  ln -s /dev/null lib/systemd/system/systemd-pcrlogin@.service
   # Volumes by name and system extensions: nothing in Beize uses either.
   # Enabled the same way.
   rm lib/systemd/system/sockets.target.wants/systemd-storage-block.socket \
