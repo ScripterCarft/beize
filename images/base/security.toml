@@ -23,7 +23,7 @@
 "beize-boot-chain.service" = 0.8
 "beize-boot-health.service" = 0.8
 "beize-boot-update.service" = 1.4
-"beize-firewall.service" = 1.3
+"beize-firewall.service" = 1.8
 "beize-keymap.service" = 1.3
 "beize-save-clock.service" = 1.1
 "beize-setup.service" = 1.9
