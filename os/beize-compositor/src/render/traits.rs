@@ -279,6 +279,10 @@ impl ImportMemWl for VkRenderer {
                 None => {
                     let texture = self.memory_texture(bytes, stride, fourcc, size)?;
                     if let Some(map) = cache.as_ref().and_then(|c| c.lock().ok()).as_mut() {
+                        // One renderer draws a surface; what is of another
+                        // is of a device the GPU dropped, which its textures
+                        // would keep.
+                        map.retain(|of, _| *of == context);
                         map.insert(context.clone(), texture.clone());
                     }
                     texture

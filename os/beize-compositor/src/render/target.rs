@@ -73,6 +73,12 @@ impl Target {
         self.fourcc
     }
 
+    /// Whether it is of the device `renderer` draws with, not of one the GPU
+    /// dropped.
+    pub fn is_of(&self, renderer: &VkRenderer) -> bool {
+        Arc::ptr_eq(&self.shared, &renderer.shared)
+    }
+
     /// What a picture target draws into, to be shown.
     pub fn picture(&self) -> Option<&VkTexture> {
         self.picture.as_ref()

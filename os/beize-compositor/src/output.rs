@@ -44,6 +44,7 @@ use crate::error::{Context, Result, error};
 use crate::pacing::{Pacing, Parts, Times};
 use crate::render::{Target, VkRenderer, pending, signalled_at};
 use crate::schedule::{Plan, Schedule};
+use crate::screenshot::Pixels;
 
 /// What the screen is, for clients (`wl_output`).
 #[derive(Debug, Clone)]
@@ -1226,15 +1227,18 @@ where
     }
 
     /// What the screen shows now, read back (waiting for the GPU): its
-    /// size and its rows from the top, 8-bit RGB as encoded. The pointer
-    /// on its own plane is not in it, as in macOS' screenshots.
-    pub fn screenshot(&mut self, renderer: &mut VkRenderer) -> Result<((u32, u32), Vec<u8>)> {
+    /// rows from the top, as in memory. The pointer on its own plane is not
+    /// in it, as in macOS' screenshots.
+    pub fn screenshot(&mut self, renderer: &mut VkRenderer) -> Result<Pixels> {
         let slot = self.shown.as_ref().context("nothing on the screen yet")?;
         let image = slot
             .userdata()
             .get::<Image<F::Framebuffer>>()
             .context("screen buffer data")?;
         let mut target = image.target.borrow_mut();
+        if !target.is_of(renderer) {
+            return Err(error("nothing drawn since the GPU's device was lost"));
+        }
         let (size, fourcc) = (target.size(), target.fourcc());
         let framebuffer = renderer.bind(&mut *target)?;
         let mapping =
@@ -1246,13 +1250,11 @@ where
             Fourcc::Xbgr8888 | Fourcc::Abgr8888 => [0, 1, 2],
             other => return Err(error(format!("a screen in {other} is not read"))),
         };
-        let rgb = pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .flat_map(|p| order.map(|i| p[i]))
-            .collect();
-        Ok(((size.w as u32, size.h as u32), rgb))
+        Ok(Pixels {
+            size: (size.w as u32, size.h as u32),
+            bytes: pixels.to_vec(),
+            order,
+        })
     }
 
     /// The screen goes off (`idle`): the CRTC, its planes and connector

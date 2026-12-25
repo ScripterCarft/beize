@@ -1232,7 +1232,7 @@ impl State {
             return;
         };
         match gpu.screenshot() {
-            Ok((size, rgb)) => crate::screenshot::save(size, rgb),
+            Ok(pixels) => crate::screenshot::save(pixels),
             Err(e) => warn!("screenshot: {e}"),
         }
     }

@@ -647,7 +647,7 @@ impl Gpu {
         running
     }
 
-    pub fn screenshot(&mut self) -> Result<((u32, u32), Vec<u8>)> {
+    pub fn screenshot(&mut self) -> Result<crate::screenshot::Pixels> {
         let renderer = &mut self.renderer;
         let screen = self.screen.as_mut().context("no screen")?;
         each!(screen, o => o.screenshot(renderer))

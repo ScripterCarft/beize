@@ -82,7 +82,11 @@ impl Shared {
         unsafe { self.device.get_semaphore_counter_value(self.timeline) }.unwrap_or(0)
     }
 
-    /// Waits until the GPU has finished submission `value`.
+    /// Waits until the GPU has finished submission `value`. No deadline of
+    /// its own: what the GPU still works on may not be destroyed, so there
+    /// would be nothing to do about it. The kernel has one – nouveau ends a
+    /// channel whose job takes 10 s (`NOUVEAU_SCHED_JOB_TIMEOUT_MS`), amdgpu
+    /// resets – and this returns with the device lost.
     pub fn wait(&self, value: u64) -> Result<()> {
         if value == 0 || self.completed() >= value {
             return Ok(());

@@ -15,9 +15,18 @@ use tracing::{info, warn};
 
 use crate::error::{Context, Result};
 
-/// Saves `rgb` (rows of `size` from the top, 8-bit RGB, sRGB) on a thread
-/// of its own: encoding a 2560x1440 screen takes longer than a frame.
-pub fn save(size: (u32, u32), rgb: Vec<u8>) {
+/// The screen's pixels (sRGB) as they lie in memory.
+pub struct Pixels {
+    pub size: (u32, u32),
+    /// Rows from the top, four bytes a pixel.
+    pub bytes: Vec<u8>,
+    /// Which of a pixel's bytes are red, green and blue.
+    pub order: [usize; 3],
+}
+
+/// Saves `pixels` on a thread of its own: turning a 2560x1440 screen into
+/// RGB and encoding it takes longer than a frame.
+pub fn save(pixels: Pixels) {
     let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").map(|d| Path::new(&d).join("screenshots"))
     else {
         warn!("screenshot: no XDG_RUNTIME_DIR");
@@ -26,9 +35,18 @@ pub fn save(size: (u32, u32), rgb: Vec<u8>) {
     let name = name();
     let spawned = std::thread::Builder::new()
         .name("screenshot".into())
-        .spawn(move || match write(&dir, &name, size, &rgb) {
-            Ok(file) => info!("screenshot {}x{}: {}", size.0, size.1, file.display()),
-            Err(e) => warn!("screenshot: {e}"),
+        .spawn(move || {
+            let Pixels { size, bytes, order } = pixels;
+            let rgb: Vec<u8> = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| order.map(|i| p[i]))
+                .collect();
+            match write(&dir, &name, size, &rgb) {
+                Ok(file) => info!("screenshot {}x{}: {}", size.0, size.1, file.display()),
+                Err(e) => warn!("screenshot: {e}"),
+            }
         });
     if let Err(e) = spawned {
         warn!("screenshot: no thread: {e}");
