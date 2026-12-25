@@ -229,10 +229,12 @@ fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
 
 /// Nobody comes in from outside who was not asked (ADR 0037), here a computer
 /// of its own at the other end of a cable: a port that listens is reached from
-/// this computer and not from there, answers pass, and so does a ping.
+/// this computer and not from there, answers pass, and so does a ping. The
+/// image's `ip` knows no words for a cable's other end: the kernel names it.
 fn firewall(shell: &Shell) -> Result<()> {
     let (_, lines) = shell.attempt(
-        "run0 sh -c 'ip netns add far; ip link add near0 type veth peer name far0 netns far; \
+        "run0 sh -c 'ip netns add far; ip link add near0 type veth; \
+         ip link set veth0 name far0 netns far; \
          ip addr add 198.51.100.1/24 dev near0; ip link set near0 up; \
          ip -n far addr add 198.51.100.2/24 dev far0; ip -n far link set far0 up; \
          systemd-run -q --unit=smoke-near systemd-socket-activate -l 0.0.0.0:7777 cat; \

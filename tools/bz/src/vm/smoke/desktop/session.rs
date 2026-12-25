@@ -547,7 +547,7 @@ pub(super) const DESKTOP: [Watched; 3] = [
     },
     Watched {
         name: "beize-shell",
-        watchdog: None,
+        watchdog: Some("beize-shell.service"),
     },
     Watched {
         name: "beize-terminal",
@@ -567,7 +567,7 @@ pub(super) const LOCKED: [Watched; 4] = [
     },
     Watched {
         name: "beize-shell",
-        watchdog: None,
+        watchdog: Some("beize-shell.service"),
     },
     Watched {
         name: "beize-terminal",
