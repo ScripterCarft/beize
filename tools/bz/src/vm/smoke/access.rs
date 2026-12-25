@@ -579,6 +579,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
         "  ok: an administrator creates an account and resets its password, only with their \
          own password"
     );
+    full_memory(&shell)?;
     // Last (see the answers above): a wrong password gives nothing.
     let (status, lines) = shell.attempt("run0 id -u")?;
     ensure!(
@@ -593,6 +594,40 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
     say!("  measured: password change {passwd_ms} ms (with typing)");
     shell.stop()?;
     machine.remove()
+}
+
+/// An app that takes all memory ends (ADR 0038), whoever is faster, oomd or
+/// the kernel; what runs beside it as the desktop does stays, and the next app
+/// starts at once. The memory is swapped into itself, compressed.
+fn full_memory(shell: &Shell) -> Result<()> {
+    let started = Instant::now();
+    let lines = shell.capture(
+        "echo BEIZE-SWAP $(swapon --show=NAME --noheadings) $(cat /proc/sys/vm/swappiness); \
+         systemd-run --user -q --slice=session.slice -p OOMScoreAdjust=100 --unit=smoke-desktop sleep 600; \
+         systemd-run --user -q --slice=app.slice --unit=app-smoke-eater --wait tail /dev/zero; \
+         echo BEIZE-EATER $(systemctl --user show -P Result app-smoke-eater); \
+         echo BEIZE-DESKTOP $(systemctl --user is-active smoke-desktop) \
+         $(cat /proc/$(systemctl --user show -P MainPID smoke-desktop)/oom_score_adj); \
+         systemd-run --user -q --slice=app.slice --wait sh -c 'cat /proc/$$/oom_score_adj >&2; exit 0' \
+         && echo BEIZE-NEXT; systemctl --user stop smoke-desktop; systemctl --user reset-failed; \
+         systemctl is-active systemd-oomd | sed 's/^/BEIZE-OOMD /'",
+    )?;
+    let has = |line: &str| lines.iter().any(|l| l == line);
+    ensure!(
+        has("BEIZE-SWAP /dev/zram0 180")
+            && lines
+                .iter()
+                .any(|l| l.starts_with("BEIZE-EATER ") && l != "BEIZE-EATER success")
+            && has("BEIZE-DESKTOP active 100")
+            && has("BEIZE-NEXT")
+            && has("BEIZE-OOMD active"),
+        "an app that takes all memory should end, and only it: {lines:?}"
+    );
+    say!(
+        "  ok: an app that took all memory ended after {:.1} s, and only it",
+        started.elapsed().as_secs_f32()
+    );
+    Ok(())
 }
 
 /// `command` as root through run0, its output read back from a file: run0 can

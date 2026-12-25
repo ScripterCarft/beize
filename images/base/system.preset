@@ -33,6 +33,9 @@ enable polkit-agent-helper.socket
 enable beize-firewall.service
 # Time with NTS (ADR 0012).
 enable ntpd-rs.service
+# Swap into compressed memory, and the end of an app that fills it (ADR 0038).
+enable beize-zram.service
+enable systemd-oomd.service
 # The disk hears once a week what is free (TRIM).
 enable fstrim.timer
 

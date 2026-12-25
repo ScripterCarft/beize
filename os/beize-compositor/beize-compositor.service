@@ -43,6 +43,9 @@ TimeoutStopSec=10
 LimitNOFILE=524288
 # What the session cannot do without (systemd.special(7)).
 Slice=session.slice
+# Out of memory, the kernel ends an app before this: they have 200, and lower
+# than its own 100 no unit of the user's manager gets (ADR 0038).
+OOMScoreAdjust=100
 # Sandbox (images/desktop/security.toml). The devices come from logind as
 # open files, but Mesa opens the GPU's render node itself, hence no
 # PrivateDevices; it writes only its socket in the runtime directory

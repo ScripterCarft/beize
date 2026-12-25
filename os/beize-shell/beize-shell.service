@@ -40,6 +40,9 @@ RestartSec=1
 # (systemd.special(7)). The compositor knows the shell by this unit's
 # cgroup in this slice (os/beize-compositor/src/trust.rs).
 Slice=session.slice
+# Out of memory, the kernel ends an app before this: they have 200, and lower
+# than its own 100 no unit of the user's manager gets (ADR 0038).
+OOMScoreAdjust=100
 # Sandbox (images/desktop/security.toml), as the compositor's: Vulkan opens
 # the GPU's render node itself (no PrivateDevices); it writes nothing but
 # Mesa's shader cache, in a directory of its own. Lavapipe compiles shaders

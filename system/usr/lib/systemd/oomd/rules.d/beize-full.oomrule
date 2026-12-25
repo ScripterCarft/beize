@@ -1,0 +1,8 @@
+# The swap is almost full and apps wait for memory (ADR 0038): the one that
+# holds most of the swap ends. Looked at once a second; ManagedOOMSwap= does
+# the same, but looks seven times a second for as long as the computer runs.
+[Rule]
+SwapUsageMax=90%
+MemoryPressureAbove=10%
+LastingSec=2s
+Action=kill-by-swap

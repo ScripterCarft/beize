@@ -40,6 +40,9 @@ RestartSec=1
 # limit) does it fail.
 RestartMode=direct
 Slice=session.slice
+# Out of memory, the kernel ends an app before this: they have 200, and lower
+# than its own 100 no unit of the user's manager gets (ADR 0038).
+OOMScoreAdjust=100
 # Sandbox as the shell's (beize-shell.service): Vulkan, the compositor's
 # socket and the greeter's (AF_UNIX), nothing else. It reads the accounts
 # through NSS (userdb's socket); the password goes to beize-login-auth only.

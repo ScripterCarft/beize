@@ -49,11 +49,9 @@ hätte den Start unter Secure Boot verhindert.
   `images/*/running-units.txt` (Dienste, Sockets, Timer, Pfade, nach Zweck gruppiert)
   und keinen Unit-Link in `/etc`. Taucht mit einer neuen systemd-Version eine Unit
   auf oder verschwindet eine, ist der Test rot, bis Beize das entschieden hat.
-- systemd-Vorgaben ohne Nutzer in Beize (Container, Erweiterungen, Updates, lokale
-  Systemberichte) lauschen nur auf ihrem Socket. Sie werden Teil eines Features
-  (M3–M5) oder mit Grund abgeschaltet.
-- `systemd-oomd` ist aus, weil systemd es nicht vorgibt. Fedora schaltet es zusammen
-  mit eigenen Regeln für den Speicherdruck ein; Beize tut das mit dem Compositor,
-  wenn „die Vordergrund-App hat Vorrang“ umgesetzt wird.
+- systemd-Vorgaben ohne Nutzer in Beize (Container, Erweiterungen, Systemberichte)
+  sind nicht gebaut oder abgeschaltet: Was lauscht und niemand braucht, ist nur ein
+  Weg hinein. Sie kommen mit dem Feature, das sie braucht.
+- `systemd-oomd` ist an, mit eigenen Regeln für die Apps (ADR 0038).
 - Ob ein Start mit fehlgeschlagener Unit als gescheitert zählt
   (`systemd-boot-check-no-failures`), wird mit den A/B-Updates entschieden.

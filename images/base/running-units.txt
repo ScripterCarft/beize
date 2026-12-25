@@ -63,6 +63,8 @@ polkit-agent-helper.socket
 dbus-broker.service dbus.socket systemd-sysctl.service systemd-hostnamed.socket
 systemd-tmpfiles-setup.service systemd-tmpfiles-setup-dev.service
 systemd-tmpfiles-setup-dev-early.service systemd-tmpfiles-clean.timer
+# Swap into compressed memory, and who ends an app that fills it (ADR 0038).
+beize-zram.service dev-zram0.swap systemd-oomd.service systemd-oomd.socket
 # The disk hears what is free (TRIM).
 fstrim.timer
 

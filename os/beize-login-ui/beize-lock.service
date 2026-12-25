@@ -32,6 +32,9 @@ RestartSteps=5
 RestartMaxDelaySec=4
 # Sandboxed as beize-login-ui.service, which says why.
 Slice=session.slice
+# Out of memory, the kernel ends an app before this: they have 200, and lower
+# than its own 100 no unit of the user's manager gets (ADR 0038).
+OOMScoreAdjust=100
 ProtectSystem=strict
 ProtectHome=read-only
 CacheDirectory=beize-login-ui
