@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 
 use crate::paths::Paths;
 use crate::{build_all, endurance, say, util, vm};
@@ -79,6 +79,11 @@ pub fn gate(paths: &Paths) -> Result<()> {
     let checked = began.elapsed().as_secs();
     util::set_locked(true);
     build_all(paths)?;
+    // An edit made while the checks ran is built, but was not checked.
+    ensure!(
+        working_tree(paths)? == tree,
+        "the tree changed while the gate ran: what is built is not what was checked"
+    );
     let smoke = Instant::now();
     vm::smoke(paths, false, &[], 1, None)?;
     let took = smoke.elapsed().as_secs();
