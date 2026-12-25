@@ -306,6 +306,7 @@ enum Answer {
     Discarded,
 }
 
+#[derive(Default)]
 struct Test {
     formats: Vec<(u32, u64)>,
     main_device: Option<u64>,
@@ -346,16 +347,7 @@ pub fn run() -> Result<()> {
     let manager: WpLinuxDrmSyncobjManagerV1 = globals
         .bind(&qh, 1..=1, ())
         .map_err(missing("wp_linux_drm_syncobj_manager_v1"))?;
-    let mut test = Test {
-        formats: Vec::new(),
-        main_device: None,
-        feedback_done: false,
-        configured: false,
-        answers: Vec::new(),
-        done: false,
-        watching: Vec::new(),
-        released: Vec::new(),
-    };
+    let mut test = Test::default();
 
     // The compositor's GPU and what it takes (linux-dmabuf feedback).
     let _feedback = dmabuf.get_default_feedback(&qh, ());
@@ -533,6 +525,8 @@ pub fn run() -> Result<()> {
         }
     }
 
+    hoard(gpu)?;
+
     // Protocol: a buffer without points.
     sub_surface.destroy();
     subsurface.destroy();
@@ -680,6 +674,17 @@ fn dumb(
     manager: &WpLinuxDrmSyncobjManagerV1,
     qh: &QueueHandle<Test>,
 ) -> Result<Dumb> {
+    let (fd, pitch) = dumb_memory(gpu)?;
+    Ok(Dumb {
+        buffer: buffer_of(&fd, pitch, dmabuf, qh),
+        release: Timeline::new(gpu, manager, qh)?,
+        point: 0,
+        last: None,
+    })
+}
+
+/// The memory of a dumb buffer of `SIZE`, and the length of its rows.
+fn dumb_memory(gpu: BorrowedFd<'_>) -> Result<(OwnedFd, u32)> {
     let mut create = CreateDumb {
         height: SIZE.1,
         width: SIZE.0,
@@ -697,13 +702,21 @@ fn dumb(
     };
     drm::<PRIME_HANDLE_TO_FD, _>(gpu, &mut prime)?;
     // SAFETY: a new file descriptor the kernel returned.
-    let fd = unsafe { OwnedFd::from_raw_fd(prime.fd) };
+    Ok((unsafe { OwnedFd::from_raw_fd(prime.fd) }, create.pitch))
+}
+
+fn buffer_of(
+    fd: &OwnedFd,
+    pitch: u32,
+    dmabuf: &ZwpLinuxDmabufV1,
+    qh: &QueueHandle<Test>,
+) -> WlBuffer {
     let params = dmabuf.create_params(qh, ());
     params.add(
         fd.as_fd(),
         0,
         0,
-        create.pitch,
+        pitch,
         (LINEAR >> 32) as u32,
         LINEAR as u32,
     );
@@ -716,12 +729,40 @@ fn dumb(
         (),
     );
     params.destroy();
-    Ok(Dumb {
-        buffer,
-        release: Timeline::new(gpu, manager, qh)?,
-        point: 0,
-        last: None,
-    })
+    buffer
+}
+
+/// Another app, which hands over dmabufs without end – the same memory again
+/// and again –: the compositor ends it, before it has taken every app's place
+/// on the GPU.
+fn hoard(gpu: BorrowedFd<'_>) -> Result<()> {
+    const MOST: usize = 2000;
+    let connection = Connection::connect_to_env().map_err(|e| format!("connecting: {e}"))?;
+    let (globals, mut queue) =
+        registry_queue_init::<Test>(&connection).map_err(|e| format!("registry: {e}"))?;
+    let qh = queue.handle();
+    let dmabuf: ZwpLinuxDmabufV1 = globals
+        .bind(&qh, 4..=5, ())
+        .map_err(missing("zwp_linux_dmabuf_v1"))?;
+    let mut test = Test::default();
+    let (fd, pitch) = dumb_memory(gpu)?;
+    let mut buffers = Vec::new();
+    while buffers.len() < MOST {
+        for _ in 0..32 {
+            buffers.push(buffer_of(&fd, pitch, &dmabuf, &qh));
+        }
+        if queue.roundtrip(&mut test).is_err() {
+            break;
+        }
+    }
+    let count = buffers.len();
+    match connection.protocol_error() {
+        Some(e) if e.object_interface == "wl_display" => {
+            println!("syncobj hoard: ended with {count} buffers");
+        }
+        other => println!("syncobj hoard: wrong – {other:?} with {count} buffers"),
+    }
+    Ok(())
 }
 
 /// An shm buffer for the subsurface.

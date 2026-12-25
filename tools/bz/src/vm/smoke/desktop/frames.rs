@@ -260,7 +260,8 @@ pub(super) fn timed(shell: &Shell) -> Result<()> {
 /// buffer's release point signals (the kernel's time) no earlier than the
 /// vblank of the frame that showed it, also when the next one replaced it
 /// while that frame was on its way – which must have happened, or the
-/// check caught nothing; a buffer without points is a protocol error.
+/// check caught nothing; a buffer without points is a protocol error. And an
+/// app that hands over buffers without end is ended at its share, 1024.
 pub(super) fn syncobj(shell: &Shell) -> Result<()> {
     let said = client_summary(
         shell,
@@ -300,6 +301,12 @@ pub(super) fn syncobj(shell: &Shell) -> Result<()> {
         "a buffer without sync points was taken: {protocol}"
     );
     say!("  ok: explicit sync: {acquire}; {release}; {protocol}");
+    let hoard = line("syncobj hoard: ")?;
+    ensure!(
+        hoard == "syncobj hoard: ended with 1056 buffers",
+        "an app that hands over buffers without end should be ended at 1024: {hoard}"
+    );
+    say!("  ok: an app that handed over buffers without end was ended");
     Ok(())
 }
 

@@ -3,6 +3,8 @@
 
 use std::cell::OnceCell;
 
+use smithay::reexports::wayland_server::Resource as _;
+
 use super::*;
 
 impl VkRenderer {
@@ -105,6 +107,15 @@ impl VkRenderer {
             data: OnceCell::new(),
             size: region.size,
             fourcc,
+        })
+    }
+
+    /// Room for one more picture of a client in its `share`: with what it
+    /// gave back since the last frame, if it takes that.
+    pub fn room(&mut self, share: &texture::Share) -> Option<texture::Held> {
+        share.take().or_else(|| {
+            self.dmabufs.retain(|weak, _| !weak.is_gone());
+            share.take()
         })
     }
 
@@ -277,7 +288,19 @@ impl ImportMemWl for VkRenderer {
                     texture
                 }
                 None => {
+                    let client = buffer.client();
+                    let share = client.as_ref().and_then(crate::state::share);
+                    let held = share.map(|share| self.room(&share));
+                    if let (Some(client), Some(None)) = (&client, &held) {
+                        if let Some(display) = buffer.handle().upgrade() {
+                            crate::state::holds_too_much(client, &display.into());
+                        }
+                        return Err(error("its client's share of pictures is used up"));
+                    }
                     let texture = self.memory_texture(bytes, stride, fourcc, size)?;
+                    if let Some(held) = held.flatten() {
+                        texture.count(held);
+                    }
                     if let Some(map) = cache.as_ref().and_then(|c| c.lock().ok()).as_mut() {
                         // One renderer draws a surface; what is of another
                         // is of a device the GPU dropped, which its textures

@@ -50,6 +50,10 @@ const REQUIRED: [&std::ffi::CStr; 5] = [
     ash::ext::queue_family_foreign::NAME,
 ];
 
+/// Textures the bindless array holds at most: all apps' pictures, each app up
+/// to its share (`texture::SHARE`).
+const MAX_TEXTURES: u32 = 16384;
+
 pub fn create(phd: &PhysicalDevice) -> Result<Created> {
     let instance = phd.instance().handle();
     let extensions = beize_vulkan::device::Extensions {
@@ -68,6 +72,7 @@ pub fn create(phd: &PhysicalDevice) -> Result<Created> {
             Box::new(phd.instance().clone()),
             &extensions,
             beize_vulkan::memory::Blocks::COMPOSITOR,
+            MAX_TEXTURES,
         )
     }?;
     let device = &created.shared.device;

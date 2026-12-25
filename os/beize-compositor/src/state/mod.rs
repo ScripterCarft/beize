@@ -54,7 +54,7 @@ use smithay::reexports::input::Libinput;
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
 use smithay::reexports::wayland_server::backend::{
-    ClientData, ClientId, DisconnectReason, GlobalId,
+    ClientData, ClientId, DisconnectReason, GlobalId, protocol::ProtocolError,
 };
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_callback::WlCallback;
@@ -113,7 +113,7 @@ use crate::layers::{Side, side};
 use crate::opening::{Opening, Veil};
 use crate::output::{FLIP_TIMEOUT, Frame, Info, Moved};
 use crate::pacing::Parts;
-use crate::render::VkTexture;
+use crate::render::{Share, VkTexture};
 use crate::scene::{self, Element};
 use crate::syncobj::{self, Holds};
 use crate::trust::Program;
@@ -355,9 +355,33 @@ pub struct ClientState {
     pub lock: bool,
     /// The shell said its panels are drawn (`beize_shell_v1.ready`).
     pub ready: AtomicBool,
+    /// Its pictures on the GPU.
+    pictures: Share,
     /// Where the shell's end is told, with whether it was ready
     /// (`State::shell_ended`).
     ended: Option<Sender<bool>>,
+}
+
+/// The share of the GPU's pictures `client` has.
+pub fn share(client: &Client) -> Option<Share> {
+    Some(client.get_data::<ClientState>()?.pictures.clone())
+}
+
+/// `client` handed over more pictures than one app may ([`Share`]): it is
+/// ended, as one that breaks the protocol.
+pub fn holds_too_much(client: &Client, display: &DisplayHandle) {
+    let pid = client.get_credentials(display).map_or(0, |c| c.pid);
+    warn!("ended process {pid}: it holds more pictures than one app may");
+    client.kill(
+        display,
+        ProtocolError {
+            // wl_display.error.no_memory (wayland.xml)
+            code: 2,
+            object_id: 1,
+            object_interface: "wl_display".into(),
+            message: "too many buffers at once".into(),
+        },
+    );
 }
 
 impl ClientState {

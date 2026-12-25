@@ -11,6 +11,9 @@ use beize_vulkan::error::{Context, Result, error};
 use beize_vulkan::pipeline::Pipelines;
 use tracing::info;
 
+/// Textures the bindless array holds at most.
+const MAX_TEXTURES: u32 = 4096;
+
 /// The loader and the instance, destroyed when the last device and
 /// surface are gone (`Shared` keeps a reference).
 pub struct Instance {
@@ -93,6 +96,7 @@ impl Gpu {
                 Box::new(instance.clone()),
                 &device_extensions,
                 beize_vulkan::memory::Blocks::APP,
+                MAX_TEXTURES,
             )
         }?;
         if let Some(display) = display

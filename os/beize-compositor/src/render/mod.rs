@@ -51,7 +51,7 @@ use device::{Caps, Ext, Garbage, Shared};
 pub use frame::{Dim, VkFrame};
 pub use sync::{pending, signalled_at};
 pub use target::{Target, VkFramebuffer};
-pub use texture::VkTexture;
+pub use texture::{Share, VkTexture};
 pub use traits::VkMapping;
 
 /// Frames recorded or on the GPU at once.

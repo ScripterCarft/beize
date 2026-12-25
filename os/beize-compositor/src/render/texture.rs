@@ -5,8 +5,8 @@
 
 use std::fmt;
 use std::os::fd::AsRawFd;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use smithay::backend::allocator::Buffer as _;
 use smithay::backend::allocator::Fourcc;
@@ -49,6 +49,35 @@ pub const FORMATS: [Fourcc; 4] = [
     Fourcc::Xbgr8888,
 ];
 
+/// Pictures of one app the GPU holds at most: a browser with every tab's
+/// tiles takes some hundred. An app that hands over more without end would
+/// take the places of all others, the desktop's own too.
+const SHARE: usize = 1024;
+
+/// How many pictures of one client the GPU holds.
+#[derive(Clone, Default)]
+pub struct Share(Arc<AtomicUsize>);
+
+impl Share {
+    /// Room for one more, until it is dropped; none if the share is used up.
+    pub fn take(&self) -> Option<Held> {
+        let one_more = |held| (held < SHARE).then_some(held + 1);
+        self.0
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, one_more)
+            .ok()?;
+        Some(Held(self.0.clone()))
+    }
+}
+
+/// One picture counted in its client's [`Share`].
+pub struct Held(Arc<AtomicUsize>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 #[derive(Clone)]
 pub struct VkTexture(pub(super) Arc<Inner>);
 
@@ -72,6 +101,8 @@ pub(super) struct Inner {
     /// A picture's sRGB view, which the compositor draws into
     /// (`VkRenderer::draw_picture`).
     pub attachment: Option<vk::ImageView>,
+    /// Its place in its client's share, if it is a client's.
+    held: OnceLock<Held>,
 }
 
 impl Drop for Inner {
@@ -88,6 +119,11 @@ impl Drop for Inner {
 impl VkTexture {
     pub(super) fn used(&self, submission: u64) {
         self.0.gpu.used(submission);
+    }
+
+    /// Counted as a client's, as long as it lives.
+    pub fn count(&self, held: Held) {
+        let _ = self.0.held.set(held);
     }
 
     pub fn has_alpha(&self) -> bool {
@@ -300,5 +336,21 @@ pub(super) fn wrap(
         released: AtomicBool::new(false),
         filled: AtomicBool::new(filled),
         attachment,
+        held: OnceLock::new(),
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_share_ends_and_comes_back() {
+        let share = Share::default();
+        let mut held: Vec<Held> = std::iter::from_fn(|| share.take()).collect();
+        assert_eq!(held.len(), SHARE);
+        held.pop();
+        assert!(share.take().is_some());
+        assert!(share.take().is_some(), "the one dropped came back");
+    }
 }

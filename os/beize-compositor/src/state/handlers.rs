@@ -166,8 +166,22 @@ impl DmabufHandler for State {
     ) {
         // Imported once, when the client makes it, and kept with it (Smithay's
         // anvil; Weston imports at creation too): its first frame finds it.
+        let client = notifier.client();
+        let share = client.as_ref().and_then(super::share);
         let imported = match self.gpu.as_mut() {
-            Some(gpu) => gpu.renderer().import_dmabuf(&dmabuf, None).map(drop),
+            Some(gpu) => {
+                let held = share.map(|share| gpu.renderer().room(&share));
+                if let (Some(client), Some(None)) = (&client, &held) {
+                    super::holds_too_much(client, &self.display);
+                    notifier.failed();
+                    return;
+                }
+                gpu.renderer().import_dmabuf(&dmabuf, None).map(|texture| {
+                    if let Some(held) = held.flatten() {
+                        texture.count(held);
+                    }
+                })
+            }
             None => Err(error("no GPU")),
         };
         match imported {

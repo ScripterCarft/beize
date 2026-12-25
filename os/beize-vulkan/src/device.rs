@@ -19,9 +19,6 @@ use tracing::{info, warn};
 use crate::error::{Context, Result, error};
 use crate::memory::{Blocks, Memory, Pool};
 
-/// Textures the bindless array holds at most.
-const MAX_TEXTURES: u32 = 4096;
-
 /// What waits for the GPU before it is destroyed.
 pub enum Garbage {
     Image {
@@ -238,7 +235,8 @@ pub struct Created {
 }
 
 /// The device on `physical`, with one graphics queue; its memory comes in
-/// `blocks`.
+/// `blocks`, and its texture array has room for `textures`, as far as the
+/// device goes.
 ///
 /// # Safety
 /// `physical` belongs to `instance`, and `keep` keeps `instance` alive.
@@ -248,6 +246,7 @@ pub unsafe fn create(
     keep: Box<dyn Any + Send + Sync>,
     extensions: &Extensions<'_>,
     blocks: Blocks,
+    textures: u32,
 ) -> Result<Created> {
     let mut props12 = vk::PhysicalDeviceVulkan12Properties::default();
     let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut props12);
@@ -341,7 +340,7 @@ pub unsafe fn create(
         .dynamic_rendering(true)
         .synchronization2(true);
 
-    let max = MAX_TEXTURES
+    let max = textures
         .min(props12.max_descriptor_set_update_after_bind_sampled_images)
         .min(limits.max_per_stage_descriptor_sampled_images);
 
