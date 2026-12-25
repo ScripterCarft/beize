@@ -249,12 +249,14 @@ fn new_password(shell: &Shell, qmp: &Path, recovery_key: &str) -> Result<()> {
     Ok(())
 }
 
-/// Waits until beize-login-auth asked the owner for `what` `count` times.
+/// Waits until beize-login-auth asked the owner for `what` `count` times, and
+/// the greeter took the question: until then it drops what is typed.
 fn asked_for(shell: &Shell, what: &str, count: usize) -> Result<()> {
     let lines = shell.capture(&format!(
         "for i in $(seq 150); do n=$(journalctl -b -q -o cat SYSLOG_IDENTIFIER=beize-login-auth \
          | grep -cxF 'beize-login-auth: {SMOKE_USER} is asked for: {what}' || true); \
-         [ \"$n\" -ge {count} ] && break; sleep 0.1; [ $i -lt 150 ] || echo BEIZE-IN-VAIN; done; \
+         took=$(journalctl -b -q -o cat | grep -cF 'greeter: is asked for: {what}' || true); \
+         [ \"$n\" -ge {count} ] && [ \"$took\" -ge {count} ] && break; sleep 0.1; [ $i -lt 150 ] || echo BEIZE-IN-VAIN; done; \
          echo BEIZE-ASKED $n"
     ))?;
     ensure!(

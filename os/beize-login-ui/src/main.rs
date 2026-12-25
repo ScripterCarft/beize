@@ -704,6 +704,8 @@ impl Greeter {
                 // A code shows as typed, a password as dots.
                 self.field.set_prompt(&text, !secret);
                 self.redraw = true;
+                // The question, as PAM's no secret: from here on it takes keys.
+                info!("{}: is asked for: {text}", self.who());
                 match shown(notes) {
                     // Not the recovery key, no password: as a wrong one.
                     Some(note) if self.recovering => {
