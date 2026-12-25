@@ -217,6 +217,8 @@ pub(crate) struct Shell {
     redraw_switching: bool,
     // polkit's agent and its dialog (ADR 0031).
     auth: auth::Auth,
+    /// Tells systemd that this loop runs.
+    watchdog: beize_ui::watchdog::Watchdog,
 }
 
 impl Shell {
@@ -344,6 +346,7 @@ impl Shell {
             switching: None,
             redraw_switching: false,
             auth: auth::Auth::new(),
+            watchdog: beize_ui::watchdog::Watchdog::new(),
         })
     }
 
@@ -428,8 +431,9 @@ impl Shell {
         .min();
         let mut dispatched = self
             .app
-            .dispatch(timeout, &watches)
+            .dispatch(self.watchdog.wait(timeout), &watches)
             .map_err(|e| e.to_string())?;
+        self.watchdog.beat();
         drop(watches);
         // Apps the dock starts, once their activation tokens are made.
         for (app_id, token) in self.app.take_activation_tokens() {
