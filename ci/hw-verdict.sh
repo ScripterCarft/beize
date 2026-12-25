@@ -42,10 +42,33 @@ never() {
     fi
 }
 
+# at FILE PATTERN: when the first line like it was logged, in ms since the start.
+at() {
+    grep -aE -m 1 -- "$2" "$1" 2> /dev/null | sed -nE 's/^\[ *([0-9]+)\.([0-9]{3}).*/\1\2/p'
+}
+
+# The keyboard works soon after the password field shows. It hangs off a hub
+# behind a hub: 1.9 to 2.3 s, once 6 (24.12.). The last to call itself one
+# counts, as mice and headsets do, too.
+keyboard_in_time() {
+    local what="Tastatur höchstens 2,5 s nach der Anmeldung" shows types
+    shows=$(at "$2" 'beize-login: the greeter shows$')
+    types=$(grep -aE 'kernel: input: .* Keyboard as /devices/.*/usb' "$1" 2> /dev/null \
+        | tail -n 1 | sed -nE 's/^\[ *([0-9]+)\.([0-9]{3}).*/\1\2/p')
+    if [ -z "$shows" ] || [ -z "$types" ]; then
+        hw_open+=("$what (keine USB-Tastatur im Protokoll)")
+    elif [ $((10#$types - 10#$shows)) -le 2500 ]; then
+        hw_green+=("$what")
+    else
+        hw_red+=("$what: $((10#$types - 10#$shows)) ms")
+    fi
+}
+
 # What every build must pass, whatever it measures.
 hw_common() {
     local out=$1
     want "Anmeldung erschienen" "$out/system-journal.log" 'beize-login: the greeter shows'
+    keyboard_in_time "$out/kernel.log" "$out/system-journal.log"
     want "Desktop erschienen" "$out/system-journal.log" "beize-login: .*'s desktop shows"
     want "Bild von der Grafikkarte (nouveau)" "$out/user-journal.log" 'GPU /dev/dri/card[0-9]+ \(nouveau\)'
     want "Monitor mit 240 Hz" "$out/user-journal.log" 'at 240 Hz'
