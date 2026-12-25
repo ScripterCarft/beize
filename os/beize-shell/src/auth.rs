@@ -20,6 +20,7 @@ use beize_systemd::polkit::{self, Agent, Answer, Event, Helper, Identity, Reques
 use beize_ui::Watch;
 use beize_ui::dialog::{self, Badge, Dialog, Note, Symbol};
 use beize_ui::field::Field;
+use beize_ui::input::Pointer;
 use beize_ui::menu::{self, Entry, Mark, Menu};
 use beize_ui::{Align, App, AppIcon, Appearance, Events, IconFiles, Overlay, Popup, WindowId};
 use beize_varlink::retry::Retry;
@@ -451,6 +452,14 @@ impl Auth {
         }
         let size = app.size(asking.window);
         for mut input in events.input {
+            // A press in the dialog closes the open menu and does no more, as
+            // everywhere: the compositor leaves the menu to its own app.
+            if let beize_ui::Input::Pointer(Pointer::Button { pressed: true, .. }) = &input
+                && let Some((menu, ..)) = asking.menu.take()
+            {
+                app.close(menu);
+                continue;
+            }
             let outcome = asking.dialog.input(&input, size);
             // What a key typed, a character of the password perhaps: gone
             // with the key, not left in freed memory.
