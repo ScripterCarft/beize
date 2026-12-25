@@ -20,6 +20,11 @@ const TRIES: u8 = 3;
 /// Between two tries.
 const PAUSE: Duration = Duration::from_secs(1);
 
+/// How long an open list searches for the device before Beize gives up: it is
+/// switched off, away, or does not let itself be paired. Long enough to open
+/// the case and hold its button; the row said "Pairing…" for ever.
+const SEARCH: Duration = Duration::from_secs(45);
+
 /// How long after a pairing a lost connection is made again.
 const FRESH: Duration = Duration::from_secs(10);
 
@@ -62,6 +67,8 @@ pub(super) enum Next {
     Pair,
     /// It is paired, by itself: trust it, and connect it unless it is.
     Done,
+    /// It is not found.
+    GiveUp,
 }
 
 /// A device to pair anew.
@@ -76,6 +83,8 @@ pub(super) struct Anew {
     /// The user said no to its question.
     declined: bool,
     not_before: Option<Instant>,
+    /// Since when an open list searches for it.
+    searching: Option<Instant>,
 }
 
 impl Anew {
@@ -88,6 +97,7 @@ impl Anew {
             failed: 0,
             declined: false,
             not_before: None,
+            searching: None,
         }
     }
 
@@ -103,8 +113,14 @@ impl Anew {
             // Not at RemoveDevice's answer: for a device still connected
             // BlueZ answers first and removes it then.
             self.forgotten = true;
-            return None;
+            if !browsing {
+                self.searching = None;
+                return None;
+            }
+            let since = *self.searching.get_or_insert(now);
+            return (now.saturating_duration_since(since) >= SEARCH).then_some(Next::GiveUp);
         };
+        self.searching = None;
         if !self.forgotten || self.pairing || device.doing.is_some() {
             return None;
         }
@@ -155,10 +171,13 @@ impl Anew {
 
     /// When to look again though BlueZ says nothing.
     pub(super) fn timeout(&self, now: Instant) -> Option<Duration> {
-        self.not_before
-            .filter(|_| !self.pairing)
+        let pause = self.not_before.filter(|_| !self.pairing);
+        [pause, self.searching.map(|since| since + SEARCH)]
+            .into_iter()
+            .flatten()
             .map(|at| at.saturating_duration_since(now))
             .filter(|left| !left.is_zero())
+            .min()
     }
 }
 
@@ -292,7 +311,8 @@ mod tests {
                         self.anew = None;
                         self.ended = Some(true);
                     }
-                    None => {}
+                    // Only after a search that long (its own test).
+                    Some(Next::GiveUp) | None => {}
                 }
             }
         }
@@ -389,6 +409,24 @@ mod tests {
         let mut seen = 0;
         go(&mut Vec::new(), 9, &mut seen);
         assert!(seen > 1000, "only {seen} orders");
+    }
+
+    #[test]
+    fn a_device_that_does_not_come_is_given_up() {
+        let now = Instant::now();
+        let at = |s| now + Duration::from_secs(s);
+        let mut anew = Anew::new(PODS);
+        assert_eq!(anew.look(None, true, now), None);
+        assert_eq!(anew.timeout(at(5)), Some(Duration::from_secs(40)));
+        // Closed and opened again, the list searches anew.
+        assert_eq!(anew.look(None, false, at(44)), None);
+        assert_eq!(anew.look(None, true, at(50)), None);
+        assert_eq!(anew.look(None, true, at(94)), None);
+        assert_eq!(anew.look(None, true, at(95)), Some(Next::GiveUp));
+        assert_eq!(
+            anew.look(Some(&device(false)), true, at(96)),
+            Some(Next::Pair)
+        );
     }
 
     #[test]

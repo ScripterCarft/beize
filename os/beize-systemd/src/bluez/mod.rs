@@ -405,6 +405,17 @@ impl Bluez {
                     self.anew = None;
                 }
             }
+            Next::GiveUp => {
+                self.anew = None;
+                events.push(Event::Ended {
+                    device: path,
+                    doing: Doing::Pairing,
+                    result: Err(Error {
+                        name: String::new(),
+                        message: "not found again".to_owned(),
+                    }),
+                });
+            }
             Next::Done => {
                 // The device's own pairing was the faster one, and it connects
                 // by itself: a second connection beside its own ends both.
