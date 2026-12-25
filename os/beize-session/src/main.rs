@@ -159,6 +159,9 @@ fn environment(session: &str) -> Vec<String> {
     vec![
         format!("XDG_SESSION_ID={session}"),
         "XDG_SESSION_TYPE=wayland".into(),
+        // Which desktop this is, for apps and portals (Desktop Entry
+        // Specification, `OnlyShowIn`).
+        "XDG_CURRENT_DESKTOP=Beize".into(),
         format!("WAYLAND_DISPLAY={WAYLAND_DISPLAY}"),
         // The compositor locks if the computer slept since the password.
         format!("{SLEPT}={}", slept_at_sign_in().as_nanos()),
@@ -231,10 +234,11 @@ mod tests {
     #[test]
     fn tells_the_manager_the_session_and_the_socket() {
         assert_eq!(
-            environment("3")[..3],
+            environment("3")[..4],
             [
                 "XDG_SESSION_ID=3",
                 "XDG_SESSION_TYPE=wayland",
+                "XDG_CURRENT_DESKTOP=Beize",
                 "WAYLAND_DISPLAY=wayland-0"
             ]
         );
