@@ -28,7 +28,11 @@ impl MoveGrab {
             }
         }
         let area = state.window_area();
-        self.zone = zone(state.screen_area(), area, location);
+        // No place is offered that the window would not take.
+        let any_size = !self.window.toplevel().is_some_and(super::states::one_size);
+        self.zone = any_size
+            .then(|| zone(state.screen_area(), area, location))
+            .flatten();
         state.set_snap_preview(self.zone.map(|zone| match zone {
             Zone::Half(half) => half_frame(area, half),
             Zone::Maximized => maximized_preview(area),

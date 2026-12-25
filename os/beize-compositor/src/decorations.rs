@@ -247,11 +247,15 @@ impl State {
         }
         let windows: Vec<Window> = self.space.elements().cloned().collect();
         for window in windows {
-            let released = with_bar(&window, |bar| {
+            let (holding, released) = with_bar(&window, |bar| {
                 let holding = bar.bar.holding();
                 bar.stale |= holding;
-                holding.then(|| bar.bar.release()).flatten()
+                (holding, holding.then(|| bar.bar.release()).flatten())
             });
+            // Drawn as let go, also if the press does nothing.
+            if holding {
+                self.changed();
+            }
             let Some(toplevel) = window.toplevel().cloned() else {
                 continue;
             };

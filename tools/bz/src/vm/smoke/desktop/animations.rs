@@ -48,7 +48,7 @@ pub(in crate::vm::smoke) fn animations(paths: &Paths, installed: &Installed) -> 
     key_while_opening(&shell, &qmp)?;
     closing(&shell)?;
     let screen = screen_size(&machine)?;
-    click_while_minimizing(&shell, &qmp, screen)?;
+    click_while_minimizing(&shell, &machine, screen)?;
     open_from_dock(&shell, &qmp, screen)?;
     click_while_snapping(&shell, &qmp, screen)?;
     key_while_menu_fades(&shell, &qmp, screen)?;
@@ -194,8 +194,10 @@ fn opened_window(shell: &Shell, unit: &str) -> Result<Window> {
 /// A click while a window goes into its symbol in the dock reaches the
 /// window below: minimized, the window is gone from the screen at once,
 /// only its picture moves (ADR 0032 §2). Then it goes into its symbol, and
-/// the dock brings it back out of it.
-fn click_while_minimizing(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+/// the dock brings it back out of it, its shadow with it, though nothing moves
+/// or draws any more.
+fn click_while_minimizing(shell: &Shell, machine: &Machine, screen: (usize, usize)) -> Result<()> {
+    let qmp = &machine.qmp();
     let below = opened_window(shell, "animations-below")?;
     // It opens a cascade's step down and right of the first: over it.
     let front = opened_window(shell, "animations-front")?;
@@ -255,11 +257,22 @@ fn click_while_minimizing(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> 
         status != 0 && !lines.iter().any(|l| l == "active"),
         "the window below did not end: {lines:?}"
     );
+    // A strip just below the window: the background, then its shadow on it.
+    let strip = |image: &Image| row_mean(image, fy + fh + 6, fx + fw / 4..fx + fw / 2);
+    let without = strip(&self::screen(machine, "in-the-dock")?);
     click(qmp, screen, tile(shell, screen, "beize-testclient")?, 1)?;
     park(qmp, screen)?;
     wait_for_compositor_line(shell, "animation: beize-testclient comes back")?;
     wait_for_compositor_line(shell, "animation: beize-testclient came back")?;
-    say!("  ok: the dock brought the window back out of its symbol");
+    wait_until_screen(machine, "came-back", |shown| {
+        let with = strip(shown);
+        ensure!(
+            with < without - 2.0,
+            "the window came back without its shadow: {with:.1} below it, {without:.1} before"
+        );
+        Ok(())
+    })?;
+    say!("  ok: the dock brought the window back out of its symbol, with its shadow");
     shell.capture("systemctl --user stop animations-front || true")?;
     Ok(())
 }

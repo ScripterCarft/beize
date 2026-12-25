@@ -7,7 +7,7 @@ use super::*;
 /// Whether the app allows its window only one size, as a dialog: maximized or on
 /// a half it would lie in the corner as small as before. GNOME and KDE offer
 /// neither for such a window.
-fn one_size(toplevel: &ToplevelSurface) -> bool {
+pub(super) fn one_size(toplevel: &ToplevelSurface) -> bool {
     let (min, max) = with_states(toplevel.wl_surface(), |states| {
         let mut cached = states.cached_state.get::<SurfaceCachedState>();
         let current = cached.current();

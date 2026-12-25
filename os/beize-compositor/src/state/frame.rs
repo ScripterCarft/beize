@@ -619,10 +619,14 @@ impl State {
             self.schedule_render();
         }
         self.animate_cursor(began);
-        if self.animations.end(shown_at)
-            && let Some(gpu) = self.gpu.as_mut()
-        {
-            gpu.pacing_notable();
+        if self.animations.end(shown_at) {
+            if let Some(gpu) = self.gpu.as_mut() {
+                gpu.pacing_notable();
+            }
+            // Out of the dock, the last frame still drew the picture that
+            // flew, without shadow and popups: the window itself comes with
+            // the next, which nothing else may ask for.
+            self.changed();
         }
         self.lock_screen_leaves();
     }
@@ -906,7 +910,7 @@ impl State {
     }
 
     /// Each surface of the pointer's image, if an app drew it: no element of
-    /// a frame (its pixels are copied), so the frame's states do not name it.
+    /// a frame by itself, so the frame's states do not name it.
     pub fn each_pointer_surface(&self, mut f: impl FnMut(&WlSurface, &SurfaceData)) {
         if let Some(surface) = self.cursor.surface() {
             with_surface_tree_downward(
@@ -1051,6 +1055,8 @@ impl State {
                 held.extend(syncobj::held(renderer, states));
             }
         });
+        // One on the GPU is drawn from there (`Cursor::on_gpu`).
+        self.each_pointer_surface(|_, states| held.extend(syncobj::held(renderer, states)));
         let submission = renderer.submitted();
         self.holds.add(submission, held);
     }
