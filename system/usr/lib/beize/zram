@@ -1,9 +1,9 @@
 #!/usr/bin/bash
-# Swap into compressed memory (ADR 0038): as large as the memory, at most
-# 8 GiB, as Fedora has it. Nothing is written to the disk.
+# The device for swap into compressed memory (ADR 0038): as large as the
+# memory, at most 8 GiB, as Fedora has it. Nothing is written to the disk.
+# dev-zram0.swap swaps to it.
 set -eu
 
-modprobe zram num_devices=1
 read -r _ kib _ < /proc/meminfo
 bytes=$((kib * 1024))
 most=$((8 << 30))
@@ -11,4 +11,3 @@ most=$((8 << 30))
 echo zstd > /sys/block/zram0/comp_algorithm
 echo "$bytes" > /sys/block/zram0/disksize
 mkswap --quiet /dev/zram0
-swapon --discard --priority 100 /dev/zram0

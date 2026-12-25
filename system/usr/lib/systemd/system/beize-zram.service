@@ -1,8 +1,8 @@
 [Unit]
-Description=Swap into compressed memory
+Description=Set up compressed memory as a swap device
 Documentation=file:/usr/lib/beize/zram
-# The start waits for nothing of it: nobody has filled the memory yet.
-ConditionPathExists=!/dev/zram0
+Wants=modprobe@zram.service
+After=modprobe@zram.service
 
 [Service]
 Type=oneshot
@@ -10,9 +10,13 @@ Type=oneshot
 TimeoutStartSec=90
 RemainAfterExit=yes
 ExecStart=/usr/lib/beize/zram
-# Sandbox (images/security.toml): it loads one module, sets up one device and
-# swaps to it.
-CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_MODULE
+# Sandbox (images/security.toml): it sets up one device. The swap is systemd's
+# (dev-zram0.swap): switched on in here, in a mount namespace that goes with
+# the service, it had no path anyone could switch it off by.
+CapabilityBoundingSet=
+DevicePolicy=closed
+DeviceAllow=/dev/zram0 rw
+ProtectKernelModules=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=disconnected
@@ -30,9 +34,6 @@ ProtectProc=invisible
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-SystemCallFilter=@system-service @module @swap
+SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 UMask=0077
-
-[Install]
-WantedBy=multi-user.target
