@@ -99,9 +99,9 @@ Windows zeigt die SSD danach mit unbekannten Partitionen an – **nicht formatie
 lassen**, falls es fragt.
 
 **Neu installieren** (ersetzt Beize und alles, was es auf der Platte gespeichert
-hat): wie oben, aber mit der GUID, die Windows jetzt für die Platte anzeigt – Beizes
-eigene `{6265697a-6500-4000-8000-000000000001}` – und `--reinstall`:
-`./bz install /dev/sde --guid "{6265697a-6500-4000-8000-000000000001}" --reinstall`.
+hat): wie oben, aber mit der GUID, die Windows jetzt für die Platte anzeigt (`bz`
+vergibt bei jeder Installation eine neue), und `--reinstall`:
+`./bz install /dev/sde --guid "{…}" --reinstall`.
 Ohne `--reinstall` lehnt `bz` eine Platte mit Beize ab, mit `--reinstall` jede ohne.
 
 ## 3. Schlüssel in die Firmware (einmalig, und nach BIOS-Updates)

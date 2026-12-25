@@ -23,6 +23,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 
 use crate::image;
+use crate::layout;
 use crate::paths::Paths;
 use crate::say;
 use crate::util;
@@ -35,6 +36,8 @@ const MICROSOFT_RESERVED: &str = "E3C9E316-0B5C-4DB8-817D-F92DF00215AE";
 struct Table {
     guid: String,
     partition_types: Vec<String>,
+    /// A `/usr` slot with a version of Beize in it.
+    beize: bool,
 }
 
 fn parse_table(sfdisk_json: &str) -> Result<Option<Table>> {
@@ -59,12 +62,19 @@ fn parse_table(sfdisk_json: &str) -> Result<Option<Table>> {
                     .collect()
             })
             .unwrap_or_default(),
+        beize: table["partitions"].as_array().is_some_and(|parts| {
+            parts.iter().any(|p| {
+                let is = |key: &str| p[key].as_str().unwrap_or_default();
+                is("type").eq_ignore_ascii_case(layout::USR_TYPE)
+                    && is("name").starts_with(&layout::usr_label(""))
+            })
+        }),
     }))
 }
 
 /// Decides whether a disk may be overwritten: its GPT disk GUID must be the
 /// owner's and it must hold nothing but an empty Microsoft reserved partition
-/// – or, with `reinstall`, Beize (its disk GUID is Beize's own) and nothing else.
+/// – or, with `reinstall`, Beize (a `/usr` slot of it).
 fn check_target(table: Option<&Table>, expected_guid: &str, reinstall: bool) -> Result<()> {
     let expected = expected_guid.trim_matches(['{', '}']).to_uppercase();
     let table = table.context(
@@ -76,16 +86,15 @@ fn check_target(table: Option<&Table>, expected_guid: &str, reinstall: bool) -> 
         "the disk's GUID is {}, not {expected}: this is a different disk",
         table.guid
     );
-    let beize = table.guid == image::DISK_GUID;
     if reinstall {
         ensure!(
-            beize,
+            table.beize,
             "--reinstall only replaces Beize, and this disk does not hold Beize"
         );
         return Ok(());
     }
     ensure!(
-        !beize,
+        !table.beize,
         "Beize is already installed on this disk; --reinstall replaces it \
          (and erases everything Beize stored there)"
     );
@@ -208,6 +217,20 @@ pub fn install(paths: &Paths, disk: &Path, expected_guid: &str, reinstall: bool)
             .args(["sfdisk", "--relocate", "gpt-bak-std"])
             .arg(disk),
     )?;
+    // The image's identifiers are the same in every build; a disk's are its
+    // own, so two with Beize in one computer are not taken for each other –
+    // by the firmware's boot entries, which name the ESP by its identifier,
+    // or by Windows, which takes one of two equal disks offline.
+    for (what, number) in [("--disk-id", None), ("--part-uuid", Some("1"))] {
+        let uuid = fs::read_to_string("/proc/sys/kernel/random/uuid")?;
+        util::run_attached(
+            Command::new("sudo")
+                .args(["sfdisk", what])
+                .arg(disk)
+                .args(number)
+                .arg(uuid.trim().to_uppercase()),
+        )?;
+    }
     util::run_attached(&mut Command::new("sync"))?;
     say!(
         "\n  ok: Beize is on {}. Next: keys/secureboot/README.md, step 3.",
@@ -287,23 +310,34 @@ mod tests {
 
     #[test]
     fn reinstalls_only_over_beize() {
-        let beize = table(image::DISK_GUID, &["C12A7328-F81F-11D2-BA4B-00A0C93EC93B"]);
+        let named = |name: &str| {
+            format!(
+                r#"{{"partitiontable": {{"label": "gpt", "id": "{SAMSUNG}", "partitions": [
+                    {{"type": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "name": "esp"}},
+                    {{"type": "{}", "name": "{name}"}}]}}}}"#,
+                layout::USR_TYPE
+            )
+        };
+        let beize = named(&layout::usr_label("0.6"));
         let reinstall =
             |json: &str, guid: &str| check_target(parse_table(json).unwrap().as_ref(), guid, true);
-        assert!(reinstall(&beize, "{6265697a-6500-4000-8000-000000000001}").is_ok());
+        assert!(reinstall(&beize, SAMSUNG).is_ok());
         assert!(
-            verdict(&beize, image::DISK_GUID)
+            verdict(&beize, SAMSUNG)
                 .unwrap_err()
                 .to_string()
                 .contains("--reinstall")
         );
+        // Nor another system whose /usr is a partition of the same type.
         let empty = table(SAMSUNG, &[MICROSOFT_RESERVED]);
-        assert!(
-            reinstall(&empty, SAMSUNG)
-                .unwrap_err()
-                .to_string()
-                .contains("does not hold Beize")
-        );
+        for other in [empty, named("other_1.0")] {
+            assert!(
+                reinstall(&other, SAMSUNG)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("does not hold Beize")
+            );
+        }
     }
 
     #[test]
