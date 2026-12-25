@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use beize_login::{CONTROL, is_person, uid_of};
 use beize_systemd::bus::{Bus, Match, Value, Wait};
-use beize_systemd::login::SLEPT;
+use beize_systemd::login::{SLEPT, desktop_session};
 use beize_varlink::{error_message, write_message};
 
 use crate::logic::{Phase, System, Unit};
@@ -30,7 +30,6 @@ pub const UNIT: &str = "org.freedesktop.systemd1.Unit";
 pub const SERVICE: &str = "org.freedesktop.systemd1.Service";
 /// systemd's answer for a unit it does not have loaded.
 pub const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
-const LOGIND_SESSION: &str = "org.freedesktop.login1.Session";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 pub const GREETER_UNIT: &str = "beize-greeter.service";
 /// The start's light, running since the initrd (os/beize-splash).
@@ -191,52 +190,6 @@ impl Computer {
             )
             .ok()?;
         reply.first()?.plain().as_str().map(str::to_owned)
-    }
-
-    /// `uid`'s session on seat 0 that a desktop runs in: class user, type
-    /// wayland, not closing – not a console login, not one on its way out
-    /// (with KillUserProcesses=no logind keeps those, `closing`).
-    fn user_session(&self, uid: u32) -> Option<String> {
-        let reply = call(&self.bus, LOGIND, "ListSessions", &[]).ok()?;
-        let candidates: Vec<String> = reply
-            .first()?
-            .items()
-            .iter()
-            .filter_map(|item| {
-                let Value::Struct(fields) = item else {
-                    return None;
-                };
-                let mine = fields.get(1)?.as_u64()? == u64::from(uid)
-                    && fields.get(3)?.as_str()? == "seat0";
-                mine.then(|| fields.first()?.as_str().map(str::to_owned))?
-            })
-            .collect();
-        candidates.into_iter().find_map(|id| {
-            let text = |key| {
-                self.session_property(&id, key)
-                    .and_then(|v| v.plain().as_str().map(str::to_owned))
-            };
-            let fits = text("Class").as_deref() == Some("user")
-                && text("Type").as_deref() == Some("wayland")
-                && matches!(text("State").as_deref(), Some("online" | "active"));
-            fits.then_some(id)
-        })
-    }
-
-    fn session_property(&self, id: &str, key: &str) -> Option<Value> {
-        let reply = call(&self.bus, LOGIND, "GetSession", &[Value::str(id)]).ok()?;
-        let path = reply.first()?.as_str()?.to_owned();
-        let reply = self
-            .bus
-            .call(
-                LOGIND.0,
-                &path,
-                PROPERTIES,
-                "Get",
-                &[Value::str(LOGIND_SESSION), Value::str(key)],
-            )
-            .ok()?;
-        reply.into_iter().next()
     }
 
     /// The transient unit of a session: a login like any other – PAM's
@@ -414,7 +367,7 @@ impl System for Computer {
     }
 
     fn end_session(&mut self, uid: u32) {
-        if let Some(id) = self.user_session(uid) {
+        if let Some(id) = desktop_session(uid) {
             self.order(
                 LOGIND,
                 "TerminateSession",

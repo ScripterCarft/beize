@@ -17,7 +17,7 @@ use std::time::Duration;
 use rustix::time::{ClockId, clock_gettime};
 
 use super::bus::{Bus, Event, Value};
-use super::{errno, take};
+use super::{c, class, errno, free, seat, take};
 
 const LOGIN: &str = "org.freedesktop.login1";
 const LOGIN_PATH: &str = "/org/freedesktop/login1";
@@ -28,6 +28,13 @@ const BEIZE_LOGIN: &str = "/run/beize-login/session";
 #[link(name = "systemd")]
 unsafe extern "C" {
     fn sd_uid_get_display(uid: u32, session: *mut *mut c_char) -> c_int;
+    fn sd_uid_get_sessions(
+        uid: u32,
+        require_active: c_int,
+        sessions: *mut *mut *mut c_char,
+    ) -> c_int;
+    fn sd_session_get_type(session: *const c_char, kind: *mut *mut c_char) -> c_int;
+    fn sd_session_get_state(session: *const c_char, state: *mut *mut c_char) -> c_int;
 }
 
 unsafe extern "C" {
@@ -51,6 +58,47 @@ impl Power {
             Power::ShutDown => ("PowerOff", "CanPowerOff"),
         }
     }
+}
+
+/// `uid`'s session on seat 0 that a desktop runs in: class user, type
+/// wayland, not closing – not a console login, not one on its way out (with
+/// KillUserProcesses=no logind keeps those, `closing`). Read from what logind
+/// keeps in /run, so it answers at once, whether or not logind does.
+pub fn desktop_session(uid: u32) -> Option<String> {
+    type Get = unsafe extern "C" fn(*const c_char, *mut *mut c_char) -> c_int;
+    let text = |session: &str, get: Get| {
+        let session = c(session).ok()?;
+        let mut value = ptr::null_mut();
+        // SAFETY: a NUL-ended id and a valid out pointer; the result is ours.
+        let r = unsafe { get(session.as_ptr(), &mut value) };
+        // SAFETY: allocated by sd-login, or null.
+        (r >= 0).then(|| unsafe { take(value) }).flatten()
+    };
+    let mut list = ptr::null_mut();
+    // SAFETY: a valid out pointer; the list and its strings are ours.
+    if unsafe { sd_uid_get_sessions(uid, 0, &mut list) } <= 0 || list.is_null() {
+        return None;
+    }
+    let mut sessions = Vec::new();
+    let mut at = list;
+    // SAFETY: a list of strings that ends with null, each allocated by
+    // sd-login and taken once; then the list itself.
+    unsafe {
+        while !(*at).is_null() {
+            sessions.extend(take(*at));
+            at = at.add(1);
+        }
+        free(list.cast());
+    }
+    sessions.into_iter().find(|id| {
+        seat(id).as_deref() == Ok("seat0")
+            && class(id).as_deref() == Ok("user")
+            && text(id, sd_session_get_type).as_deref() == Some("wayland")
+            && matches!(
+                text(id, sd_session_get_state).as_deref(),
+                Some("online" | "active")
+            )
+    })
 }
 
 /// Calls `member` of logind's manager on the system bus with `args`.
