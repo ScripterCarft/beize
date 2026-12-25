@@ -107,7 +107,8 @@ impl Monitor {
     }
 
     /// Takes every event that came, so the fd waits again; whether one was
-    /// a device of the subsystems asked for.
+    /// a device of the subsystems asked for, or some were lost: more came at
+    /// once than the socket holds.
     pub fn take(&self) -> bool {
         let mut any = false;
         loop {
@@ -127,7 +128,7 @@ impl Monitor {
             // more wait, the fd is still readable and the next turn takes
             // them.
             if r < 0 {
-                return any;
+                return any || r == -ENOBUFS;
             }
         }
     }
@@ -139,6 +140,9 @@ impl Drop for Monitor {
         unsafe { sd_device_monitor_unref(self.monitor) };
     }
 }
+
+/// Linux' number for it: events were lost.
+const ENOBUFS: c_int = 105;
 
 fn errno(what: &str, r: c_int) -> String {
     format!("{what}: {}", std::io::Error::from_raw_os_error(-r))

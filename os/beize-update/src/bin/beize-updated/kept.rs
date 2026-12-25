@@ -1,6 +1,7 @@
 //! What the updater remembers from one start to the next.
 
 use std::fs;
+use std::path::Path;
 
 use beize_update::{Refused, error};
 use beize_update_client::Failure;
@@ -74,11 +75,18 @@ impl Kept {
         format!("{{{}}}", fields.join(","))
     }
 
+    /// Written so that it outlasts a power failure, its new name included:
+    /// what follows at once does (the start's default, an EFI variable), and
+    /// with `left` forgotten nothing would ever free that default again.
     pub fn write(&self) -> Result<(), String> {
         let new = format!("{FILE}.new");
         fs::write(&new, self.to_json())
             .and_then(|()| fs::File::open(&new)?.sync_all())
             .and_then(|()| fs::rename(&new, FILE))
+            .and_then(|()| {
+                let dir = Path::new(FILE).parent().unwrap_or(Path::new("/"));
+                fs::File::open(dir)?.sync_all()
+            })
             .map_err(|e| format!("{FILE}: {e}"))
     }
 
@@ -99,8 +107,7 @@ impl Kept {
 
     /// Whether installing `version` takes back that the owner left it: only
     /// root's own request can, a check never brings it. It stays on the disk,
-    /// so the update succeeds and writes nothing – and until 25.12. the version
-    /// before it went on starting.
+    /// so the update succeeds and writes nothing.
     pub fn takes_back(&self, version: &str) -> bool {
         self.left.as_deref() == Some(version)
     }
