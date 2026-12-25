@@ -2,7 +2,10 @@
 Description=Set up compressed memory as a swap device
 Documentation=file:/usr/lib/beize/zram
 Wants=modprobe@zram.service
-After=modprobe@zram.service
+# Not stopped by a shutdown, which would take the swap along (dev-zram0.swap).
+DefaultDependencies=no
+Requires=sysinit.target
+After=sysinit.target basic.target modprobe@zram.service
 
 [Service]
 Type=oneshot
