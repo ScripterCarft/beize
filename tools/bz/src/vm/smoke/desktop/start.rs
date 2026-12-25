@@ -243,9 +243,9 @@ fn firewall(shell: &Shell) -> Result<()> {
          && ip netns exec far ss -Hltn | grep -q :7777 && break; sleep 0.1; \
          [ $i -lt 50 ] || echo BEIZE-IN-VAIN; done; \
          try() { name=$1; shift; \"$@\" >/dev/null 2>&1 && echo BEIZE-$name yes || echo BEIZE-$name no; }; \
+         try IN ip netns exec far timeout 1 bash -c \": <>/dev/tcp/198.51.100.1/7777\"; \
          try HERE timeout 2 bash -c \": <>/dev/tcp/198.51.100.1/7777\"; \
          try OUT timeout 2 bash -c \": <>/dev/tcp/198.51.100.2/7777\"; \
-         try IN ip netns exec far timeout 1 bash -c \": <>/dev/tcp/198.51.100.1/7777\"; \
          try PING ip netns exec far ping -c 1 -W 2 198.51.100.1; \
          systemctl stop smoke-near smoke-far; ip netns del far'",
     )?;
@@ -256,9 +256,9 @@ fn firewall(shell: &Shell) -> Result<()> {
         .collect();
     ensure!(
         said == [
+            "BEIZE-IN no",
             "BEIZE-HERE yes",
             "BEIZE-OUT yes",
-            "BEIZE-IN no",
             "BEIZE-PING yes"
         ],
         "from outside only answers and a ping should come in: {lines:?}"

@@ -617,9 +617,7 @@ fn full_memory(shell: &Shell) -> Result<()> {
     let has = |line: &str| lines.iter().any(|l| l == line);
     ensure!(
         has("BEIZE-SWAP /dev/zram0 180")
-            && lines
-                .iter()
-                .any(|l| l.starts_with("BEIZE-EATER ") && l != "BEIZE-EATER success")
+            && has("BEIZE-EATER oom-kill")
             && has("BEIZE-DESKTOP active 100")
             && has("BEIZE-NEXT")
             && has("BEIZE-OOMD active"),
