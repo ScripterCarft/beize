@@ -353,6 +353,7 @@ impl Decorations {
                 .get::<XdgToplevelSurfaceData>()
                 .and_then(|d| d.lock().ok().and_then(|d| d.title.clone()))
         })
+        .map(|title| beize_draw::text::title_line(&title))
         .unwrap_or_default();
         let active = states.contains(XdgState::Activated);
         let maximized = states.contains(XdgState::Maximized);

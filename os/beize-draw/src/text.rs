@@ -242,6 +242,22 @@ pub fn printable(text: &str) -> String {
         .collect()
 }
 
+/// A window's title as one line of the interface (the title bar, the
+/// taskbar): a line break is a space, what shows nothing or a box goes.
+pub fn title_line(title: &str) -> String {
+    let spaced: String = title
+        .chars()
+        .map(|c| {
+            if matches!(c, '\n' | '\r' | '\t') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    printable(&spaced)
+}
+
 /// A character that shows nothing, or something else, inside a line of the
 /// interface: controls but the line's breaks, soft hyphens, the zero-width
 /// space and non-joiner, the line and embedding marks, the byte order mark.

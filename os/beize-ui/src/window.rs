@@ -172,6 +172,8 @@ impl Window {
     /// The window's title, in its title bar and the shell (a panel has
     /// none).
     pub(crate) fn set_title(&mut self, title: &str) {
+        let title = beize_draw::text::title_line(title);
+        let title = title.as_str();
         if let Role::Toplevel { toplevel, .. } = &self.role {
             toplevel.set_title(title_sent(title).into());
         }

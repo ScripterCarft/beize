@@ -151,7 +151,7 @@ fn shown(state: &State, window: &Window) -> Shown {
     }
     Shown {
         app_id: crate::app_menu::cut(app_id.unwrap_or_default()),
-        title: crate::app_menu::cut(title.unwrap_or_default()),
+        title: crate::app_menu::cut(beize_draw::text::title_line(&title.unwrap_or_default())),
         state: bits.bits(),
     }
 }
