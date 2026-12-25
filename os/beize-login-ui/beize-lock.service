@@ -20,7 +20,7 @@ TimeoutAbortSec=5
 WatchdogSec=20
 ExecStart=/usr/lib/beize/beize-login-ui lock
 # Hanging, it holds up signing out and shutting down no longer than this
-# (systemd: 90 s; GNOME Shell: 5); the time its core takes included.
+# (systemd: 90 s; GNOME Shell: 5).
 TimeoutStopSec=10
 # Straight back after a crash, later each time it crashes again.
 Restart=on-failure
@@ -57,6 +57,9 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
+# A crash writes no memory to the disk: passwords and the recovery key are
+# typed into it. The journal still says that it crashed, or hung.
+LimitCORE=0
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources

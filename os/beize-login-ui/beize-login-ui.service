@@ -18,8 +18,7 @@ StartLimitBurst=4
 [Service]
 # Ready once its first frame is drawn, the password field in it. One that
 # hangs before is a failure too: 60 s as the compositor's (its Vulkan
-# pipelines on an old PC with a cold cache, ADR 0036 §1.1), then SIGABRT –
-# the core dump says where.
+# pipelines on an old PC with a cold cache, ADR 0036 §1.1), then SIGABRT.
 Type=notify
 TimeoutStartSec=60
 TimeoutStartFailureMode=abort
@@ -30,7 +29,7 @@ TimeoutAbortSec=5
 WatchdogSec=20
 ExecStart=/usr/lib/beize/beize-login-ui
 # Hanging, it holds up signing out and shutting down no longer than this
-# (systemd: 90 s; GNOME Shell: 5); the time its core takes included.
+# (systemd: 90 s; GNOME Shell: 5).
 TimeoutStopSec=10
 Restart=on-failure
 RestartSec=1
@@ -69,6 +68,9 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
+# A crash writes no memory to the disk: passwords and the recovery key are
+# typed into it. The journal still says that it crashed, or hung.
+LimitCORE=0
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
