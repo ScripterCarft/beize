@@ -192,13 +192,8 @@ weg (0.5.132, 28.11.: Kernel 2,2 s, ab Loader 8,5 s; #11), 1,9 s `mem auto-init`
   mit 8 Hubs à 8 Geräten 2,6 s → 11 ms. Seit 22.12. fragt das initrd gar nicht erst danach
   (`without` in `images/initrd.toml`), auf Hardware noch ungemessen.
 - 0,9 s `systemd-cryptsetup@root` (TPM-Entsperren auf Intel PTT).
-- 0,7 s `tpm2-setup-early`: Initialisieren der NvPCRs, ~0,2 s je NvPCR, upstream
-  bewusst vor dem Entsperren. `hardware`, `verity` und `cryptsetup` sind angelegt,
-  `login` passt nicht mehr in den NV-Speicher des TPM (Intel PTT „ADL“, Firmware
-  600.18, Spezifikation 1.38; TPM_RC_NV_SPACE). systemd überspringt ihn ordnungsgemäß;
-  Beize nutzt ihn nicht (er misst Anmeldungen für spätere Richtlinien). Welche
-  fremden NV-Indizes den Platz belegen, zeigt nur `tpm2_getcap handles-nv-index`, das
-  Beize nicht mitbringt – kein Anlass, dafür ein Werkzeug ins Image zu nehmen.
+- 0,7 s `tpm2-setup-early`: Initialisieren der NvPCRs, ~0,2 s je NvPCR. Fällt weg: Beize legt seit 25.12. keine mehr an
+  (kein Dienst nutzt sie, und der Speicher des TPM reichte nicht für alle). Auf Hardware noch ungemessen.
 
 Netz: Die DHCP-Adresse kommt 4,6 s (Boot 0) bzw. 12 s (Boot −1) nach dem Link; in der
 VM nach 11 ms. Die Verzögerung liegt im Netz (Router prüft die Adresse vor dem Angebot,
