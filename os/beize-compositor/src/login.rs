@@ -51,9 +51,12 @@ pub fn follow_shell(ended: channel::Sender<bool>) {
     let follows = std::thread::Builder::new()
         .name("shell's unit".into())
         .spawn(move || {
-            while let Err(e) = beize_systemd::unit::follow_failed_starts(shell_unit(), || {
-                ended.send(false).is_ok()
-            }) {
+            // The greeter needs no bus, and none is started for this.
+            while let Err(e) =
+                beize_systemd::unit::follow_failed_starts(shell_unit(), !greeter(), || {
+                    ended.send(false).is_ok()
+                })
+            {
                 // systemd started itself again (an update), say.
                 warn!("the shell's unit is not followed, tried again: {e}");
                 std::thread::sleep(crate::lock::BUS_AGAIN);

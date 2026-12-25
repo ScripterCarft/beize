@@ -11,9 +11,23 @@ const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 
 /// Calls `failed` each time a start of `unit` failed – it ended or was ended
 /// before it was ready –, also if it starts again by itself, until `failed`
-/// says no more or the manager is gone: for a thread of its own.
-pub fn follow_failed_starts(unit: &str, mut failed: impl FnMut() -> bool) -> Result<(), String> {
-    let mut bus = Bus::manager()?;
+/// says no more or the manager is gone: for a thread of its own. `on_bus`:
+/// over the session's bus, which wakes it only for this unit; else straight
+/// from the manager, which tells such a connection of every unit, but which
+/// needs no bus to run.
+pub fn follow_failed_starts(
+    unit: &str,
+    on_bus: bool,
+    mut failed: impl FnMut() -> bool,
+) -> Result<(), String> {
+    let mut bus = if on_bus {
+        let bus = Bus::session()?;
+        // Without a subscriber the manager sends no signals to the bus.
+        bus.call(SYSTEMD, MANAGER_PATH, MANAGER, "Subscribe", &[])?;
+        bus
+    } else {
+        Bus::manager()?
+    };
     let path = bus.call(
         SYSTEMD,
         MANAGER_PATH,
@@ -22,9 +36,9 @@ pub fn follow_failed_starts(unit: &str, mut failed: impl FnMut() -> bool) -> Res
         &[Value::str(unit)],
     )?;
     let path = path.first().and_then(Value::as_str).ok_or("no path")?;
-    // A direct connection has no names, and hears every signal.
     bus.match_signal(
-        None,
+        // A direct connection has no names.
+        on_bus.then_some(SYSTEMD),
         Some(path),
         Some(PROPERTIES),
         Some("PropertiesChanged"),
