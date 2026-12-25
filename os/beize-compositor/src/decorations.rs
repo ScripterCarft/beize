@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::time::Instant;
 
 use crate::render::{VkRenderer, VkTexture};
-use beize_draw::titlebar::{self, Button, Press};
+use beize_draw::titlebar::{self, Appearance, Button, Press};
 use beize_draw::{Glyphs, Text, TitleBar};
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
@@ -52,6 +52,9 @@ pub struct Decorations {
     failed: bool,
     glyphs: Glyphs,
     atlas: Option<VkTexture>,
+    /// The desktop's, for every bar: what an app draws below it, it does
+    /// not tell.
+    appearance: Appearance,
 }
 
 /// A bar's picture and its size in pixels.
@@ -286,6 +289,14 @@ impl State {
 }
 
 impl Decorations {
+    /// The bars are drawn in the desktop's `appearance` from now on.
+    pub fn set_appearance(&mut self, appearance: crate::backdrop::Appearance) {
+        self.appearance = match appearance {
+            crate::backdrop::Appearance::Light => Appearance::Light,
+            crate::backdrop::Appearance::Dark => Appearance::Dark,
+        };
+    }
+
     /// The bars of the windows in `windows` (with their content's
     /// geometry, front to back), drawn where they changed, as elements
     /// for a frame of `scale`. The atlas starting over invalidates the bars
@@ -365,6 +376,7 @@ impl Decorations {
         .unwrap_or_default();
         let active = states.contains(XdgState::Activated);
         let maximized = states.contains(XdgState::Maximized);
+        let appearance = self.appearance;
         let changed = with_bar(window, |bar| {
             let changed = bar.stale
                 || bar.picture.is_none()
@@ -372,10 +384,12 @@ impl Decorations {
                 || bar.pixels != pixels
                 || bar.bar.title != title
                 || bar.bar.active != active
-                || bar.bar.maximized != maximized;
+                || bar.bar.maximized != maximized
+                || bar.bar.appearance != appearance;
             bar.bar.title = title;
             bar.bar.active = active;
             bar.bar.maximized = maximized;
+            bar.bar.appearance = appearance;
             changed
         });
         if !changed {

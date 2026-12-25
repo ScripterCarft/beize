@@ -172,17 +172,16 @@ impl Effects for VkRenderer {
 }
 
 /// Whether the compositor rounds `window` and gives it a shadow: not
-/// maximized or fullscreen, and not drawing its own frame. `frame` is its
-/// title bar and content.
+/// maximized or fullscreen. `frame` is its title bar and content, by the
+/// geometry the app names: an app that draws its own frame gets Beize's
+/// corners and shadow too, and what it draws around itself is cut off
+/// (ADR 0039 §6).
 pub fn rounded(window: &Window, frame: Rectangle<i32, Logical>) -> bool {
     let maximized = window.toplevel().is_some_and(|t| {
         let states = t.current_state().states;
         states.contains(XdgState::Maximized) || states.contains(XdgState::Fullscreen)
     });
-    // Its surfaces reach past its geometry: a frame and shadow of its own.
-    let geometry = window.geometry();
-    let own_frame = !geometry.contains_rect(window.bbox());
-    !maximized && !own_frame && frame.size.w > 2 * corner() && frame.size.h > 2 * corner()
+    !maximized && frame.size.w > 2 * corner() && frame.size.h > 2 * corner()
 }
 
 /// An element of a window, drawn inside its rounded frame (`frame`,
@@ -256,7 +255,7 @@ impl<E: Element> Element for Rounded<E> {
         self.inner.damage_since(scale, commit)
     }
 
-    /// The inner element's, but the frame's corners.
+    /// The inner element's inside the frame, but its corners.
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
         if self.see_through {
             return OpaqueRegions::default();
@@ -274,7 +273,10 @@ impl<E: Element> Element for Rounded<E> {
             (f.loc.x + f.size.w - r, f.loc.y + f.size.h - r),
         ]
         .map(|(x, y)| Rectangle::new(Point::from((x, y)) - origin, (r, r).into()));
-        let regions = Rectangle::subtract_rects_many(opaque.iter().copied(), corners);
+        // Outside it nothing is drawn: an app's own shadow, cut off.
+        let inside = Rectangle::new(f.loc - origin, f.size);
+        let shown = opaque.iter().filter_map(|o| o.intersection(inside));
+        let regions = Rectangle::subtract_rects_many(shown, corners);
         OpaqueRegions::from_slice(&regions)
     }
 

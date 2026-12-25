@@ -919,6 +919,7 @@ pub(super) fn desktop(
 
     framed(&shell, &machine, &qmp, screen, &ui_buttons)?;
     viewport(&shell, &machine)?;
+    own_frame(&shell, &machine)?;
     activation(&shell)?;
     hidden_window(&shell, &qmp)?;
     new_window(&shell, &qmp)?;

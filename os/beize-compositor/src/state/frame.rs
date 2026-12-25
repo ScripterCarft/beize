@@ -259,6 +259,7 @@ impl State {
         // The screen in pixels: the mode's size, the area in points.
         let screen = crate::scale::size(area.size, scale);
         let want = (screen, scale, self.appearance);
+        self.decorations.set_appearance(self.appearance);
         let retry_due = self.backdrop_retry.is_none_or(|retry| began >= retry);
         if self.backdrop_for != Some(want)
             && let Some(spare) = self

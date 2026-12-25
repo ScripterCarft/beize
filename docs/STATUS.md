@@ -128,14 +128,15 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
 3. **Vor den Apps: erledigt** (25.12.). Mit den Apps zu entscheiden: Einfügen mit der mittleren
    Taste, Eingabemethoden (`text-input-v3`), Bilder in der Zwischenablage behalten. Nur entworfen: der Schutz gegen ältere signierte
    Versionen (ADR 0020, „Epoche“).
-4. **Apps installieren** (C3): **ADR 0039 ist angenommen, Stufe 1 (Bibliotheken, OpenGL, Schriften) läuft.** Vor Stufe 2 offen:
-   Fensterknöpfe mit einem Theme aus dem Chrome Web Store (§6). Brave Origin und 1Password liefen in der VM (25.12.): Hersteller-Pakete, Sandbox und Kopplung gehen zusammen. Seine Apps:
+4. **Apps installieren** (C3): **ADR 0039, Stufe 1 (Bibliotheken, OpenGL, Schriften, vier runde Ecken) ist gebaut und committet, aber noch nicht gepusht: Erst `./bz build` und
+   `./bz gate`. Danach Stufe 2 (Brave).** Brave Origin und
+   1Password laufen in der VM nur mit Beizes Bibliotheken (25.12.). Vor Stufe 2 offen: Fensterknöpfe mit einem Theme aus dem
+   Chrome Web Store (§6). Muster fürs GTK-Thema: `~/scratch/apps/brave/web/theme.css`. Seine Apps:
    Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker (Systemdienst) danach, mit eigenem ADR.
    Versuche und Skripte in `~/scratch/apps`, Bilder in `build/trial-apps`, zwei VMs `trial-apps*`: nach Stufe 2 löschen.
    Mit dieser Stufe: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des
    Klicks oder aus einem Menü, relative-pointer und pointer-constraints, gezogene Symbole
-   (Drag-and-drop), Klick auf die Medien-Kachel holt die App, echte Spieler und Apps mit eigenem
-   Schatten (GTK, Chromium) ansehen.
+   (Drag-and-drop), Klick auf die Medien-Kachel holt die App, echte Spieler ansehen.
 5. **Mitteilungen** (C1): `org.freedesktop.Notifications` in der Shell, auf Beize-Glas, mit dem
    allgemeinen Weg „eine Fläche geht mit ihrem Bild“. Damit sagt `boot-health` einen schlechten Start,
    und Dienste, die sich nicht heilen, melden sich.
@@ -167,6 +168,7 @@ Keiner wartet. 0.5.160 (25.12.): Update mit „Update and Restart…“, Start o
 Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14 s), Schlafen: alles gut.
 
 - **Am PC noch nicht gesehen:**
+  - Titelleiste fremder Apps folgt hell und dunkel; OpenGL über `zink` auf der echten Karte (erst mit Brave zu messen).
   - Regler im Kontrollzentrum aus der Blase heraus ziehen: ruckte in 0.5.160 (Besitzer), behoben (`input::held_by_menu`), in der VM belegt.
   - „Forgot your password?“ am Greeter und neues Passwort mit dem Recovery-Key. Die Zeile kommt erst nach drei falschen Passwörtern; das
     Testskript sagte das nicht.

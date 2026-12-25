@@ -112,8 +112,8 @@ bleiben. Der Compositor startet sie nicht selbst, sie wäre sonst ein Kind in se
 - **Für alle Fenster** zeichnet der Compositor runde Ecken (Radius 16 wie macOS 27, Maske über
   die Abstandsfunktion im Shader wie KWin und Mutter) und den Schatten, je Pixel geschlossen
   berechnet (Evan Wallaces Formel, wie Zed und Figma), also ohne Textur je Fenstergröße. Das
-  aktive Fenster hat den größeren, dunkleren Schatten. Ohne beides bleiben maximierte Fenster
-  und Apps mit eigenem Rahmen und Schatten (GTK), wie bei GNOME. Später kommen die Animationen
+  aktive Fenster hat den größeren, dunkleren Schatten. Ohne beides bleiben maximierte Fenster.
+  Zeichnet eine App Rahmen und Schatten selbst (GTK, Chromium), schneidet der Compositor sie ab (ADR 0039 §6). Später kommen die Animationen
   beim Öffnen, Schließen und Minimieren dazu. Ein minimiertes Fenster fliegt in sein Dock-Symbol, und von dort
   kommt es zurück.
 - **Snap:** Ziehen an einen Bildschirmrand, Super+Pfeiltaste oder das Window-Menü gibt die halbe

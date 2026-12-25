@@ -667,6 +667,63 @@ pub(super) fn viewport(shell: &Shell, machine: &Machine) -> Result<()> {
     Ok(())
 }
 
+/// A client that draws a frame of its own around its window (GTK, Chromium)
+/// gets Beize's instead (ADR 0039 §6): nothing of its magenta edge is on the
+/// screen, and all four corners are round.
+pub(super) fn own_frame(shell: &Shell, machine: &Machine) -> Result<()> {
+    const UNIT: &str = "beize-testclient-own-frame";
+    let lines = shell.capture(&format!(
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --own-frame; \
+         for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^configure ' \
+         && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {UNIT} -o cat"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l.starts_with("configure ")),
+        "the client with a frame of its own got no window: {lines:?}"
+    );
+    // The test client's eighth window, after the viewport's.
+    let (at, size) = placed(shell, "beize-testclient", 8)?;
+    wait_for_pattern(shell, machine, at, size, "own-frame")?;
+    let looked = poll_screen(machine, "own-frame", |screen| {
+        for y in 0..screen.height {
+            for x in 0..screen.width {
+                let [r, g, b] = screen.pixel(x, y);
+                ensure!(
+                    !(r > 200 && g < 60 && b > 200),
+                    "the client's own edge shows at {x},{y}"
+                );
+            }
+        }
+        let (right, bottom) = (size.0 - 1, size.1 - 1);
+        for (x, y) in [(0, 0), (right, 0), (0, bottom), (right, bottom)] {
+            ensure!(
+                !same(
+                    screen.pixel(at.0 + x, at.1 + y),
+                    expected(x, y, size.0, size.1)
+                ),
+                "the window's corner at {x},{y} is square"
+            );
+        }
+        Ok(())
+    })?;
+    if let Err((_, e)) = looked {
+        return Err(e.context(format!(
+            "the window with a frame of its own, {}x{} at {},{}, on {}",
+            size.0,
+            size.1,
+            at.0,
+            at.1,
+            screen_file(machine, "own-frame").display()
+        )));
+    }
+    shell.capture(&format!("systemctl --user stop {UNIT} || true"))?;
+    say!(
+        "  ok: a client's own frame around its window was cut off, its four corners round as \
+         every window's"
+    );
+    Ok(())
+}
+
 /// What the viewport client's `window` should show at `x`, `y`: the
 /// quadrants split at `VIEWPORT_SPLIT`; beside a split, what it shows.
 pub(super) fn viewported(window: &Image, x: usize, y: usize) -> [u8; 3] {

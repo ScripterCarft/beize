@@ -10,7 +10,9 @@
 //! the M key maximizes it and back (the compositor's side of both, ADR
 //! 0028 §2). `--server-side` asks the compositor for its frame instead, as
 //! Qt does (xdg-decoration), and prints the mode it is given; its top rows
-//! are then pattern only.
+//! are then pattern only. `--own-frame` draws a magenta edge around the
+//! pattern and names the pattern alone as the window (its geometry), as GTK
+//! and Chromium do with their shadows.
 //!
 //! `--frames N` draws N frames, each on the last one's "frame done", with
 //! a bar moving through the top, and prints the time between frames: the
@@ -133,6 +135,9 @@ const GREEN: u32 = 0xff30_b040;
 const BLUE: u32 = 0xff30_50d0;
 const WHITE: u32 = 0xffff_ffff;
 const BAR: u32 = 0xff20_2020;
+/// The edge of `--own-frame` and how wide it is.
+const EDGE: u32 = 0xffff_00ff;
+const EDGE_WIDTH: i32 = 24;
 /// The moving bar of `--frames`, and how far it moves each frame.
 const BAR_SIZE: (i32, i32) = (32, 32);
 const BAR_STEP: i32 = 8;
@@ -179,6 +184,7 @@ struct Options {
     seconds: Option<u64>,
     until_hidden: bool,
     server_side: bool,
+    own_frame: bool,
     viewport: bool,
     activation: bool,
     inhibit: bool,
@@ -206,6 +212,7 @@ fn options() -> Result<Options> {
         seconds: None,
         until_hidden: false,
         server_side: false,
+        own_frame: false,
         viewport: false,
         activation: false,
         inhibit: false,
@@ -233,6 +240,7 @@ fn options() -> Result<Options> {
             "--seconds" => options.seconds = Some(value()?),
             "--until-hidden" => options.until_hidden = true,
             "--server-side" => options.server_side = true,
+            "--own-frame" => options.own_frame = true,
             "--viewport" => options.viewport = true,
             "--activation" => options.activation = true,
             "--inhibit" => options.inhibit = true,
@@ -269,6 +277,8 @@ struct App {
     maximized: bool,
     /// The compositor draws the window's frame (`--server-side`).
     framed: bool,
+    /// The window's role, if it draws an edge of its own (`--own-frame`).
+    own_frame: Option<XdgSurface>,
     /// A press on the top strip asks for the move twice, as an app that
     /// asks at each motion (`--move-twice`).
     move_twice: bool,
@@ -535,6 +545,7 @@ fn run() -> Result<()> {
         seat,
         maximized: false,
         framed: false,
+        own_frame: options.own_frame.then(|| xdg_surface.clone()),
         move_twice: options.move_twice,
         pointer_y: 0.0,
         size: (0, 0),
@@ -690,7 +701,14 @@ impl App {
     /// free buffer and commits it.
     fn draw(&mut self, qh: &QueueHandle<App>) -> Result<()> {
         let start = Instant::now();
-        let size = self.size();
+        let mut size = self.size();
+        let edge = if let Some(xdg_surface) = &self.own_frame {
+            xdg_surface.set_window_geometry(EDGE_WIDTH, EDGE_WIDTH, size.0, size.1);
+            size = (size.0 + 2 * EDGE_WIDTH, size.1 + 2 * EDGE_WIDTH);
+            EDGE_WIDTH
+        } else {
+            0
+        };
         let index = self.free_buffer(qh, size)?;
         let buffer = &mut self.buffers[index];
         let bar = (self.frames_left > 0).then_some(self.bar);
@@ -703,7 +721,7 @@ impl App {
         };
         buffer
             .file
-            .write_all_at(&pattern(size, bar, rows), 0)
+            .write_all_at(&pattern(size, bar, rows, edge), 0)
             .map_err(|e| format!("writing the buffer: {e}"))?;
         buffer.filled = true;
         buffer.busy = true;
@@ -1133,13 +1151,15 @@ fn open_second(
 }
 
 /// The quadrants, and the bar at `bar` (its left edge) if given: the
-/// first `rows` rows.
-fn pattern((w, h): (i32, i32), bar: Option<i32>, rows: i32) -> Vec<u8> {
+/// first `rows` rows. `edge` wide around it, the client's own frame.
+fn pattern((w, h): (i32, i32), bar: Option<i32>, rows: i32, edge: i32) -> Vec<u8> {
     let mut pixels = Vec::with_capacity((w * rows * 4) as usize);
     for y in 0..rows {
         for x in 0..w {
             let on_bar = bar.is_some_and(|b| (b..b + BAR_SIZE.0).contains(&x) && y < BAR_SIZE.1);
+            let own = x < edge || y < edge || x >= w - edge || y >= h - edge;
             let color = match (on_bar, x < w / 2, y < h / 2) {
+                _ if own => EDGE,
                 (true, _, _) => BAR,
                 (false, true, true) => RED,
                 (false, false, true) => GREEN,
@@ -1637,21 +1657,21 @@ mod tests {
 
     #[test]
     fn the_pattern_has_four_quadrants_and_the_bar() {
-        let pixels = pattern((4, 4), None, 4);
+        let pixels = pattern((4, 4), None, 4, 0);
         let at = |x: usize, y: usize| &pixels[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4];
         assert_eq!(at(0, 0), RED.to_le_bytes());
         assert_eq!(at(3, 0), GREEN.to_le_bytes());
         assert_eq!(at(0, 3), BLUE.to_le_bytes());
         assert_eq!(at(3, 3), WHITE.to_le_bytes());
-        let with_bar = pattern((64, 64), Some(8), 64);
+        let with_bar = pattern((64, 64), Some(8), 64, 0);
         assert_eq!(&with_bar[8 * 4..8 * 4 + 4], BAR.to_le_bytes());
     }
 
     #[test]
     fn the_strip_is_the_top_of_the_whole_pattern() {
         let size = (96, 64);
-        let whole = pattern(size, Some(40), size.1);
-        let strip = pattern(size, Some(40), BAR_SIZE.1);
+        let whole = pattern(size, Some(40), size.1, 0);
+        let strip = pattern(size, Some(40), BAR_SIZE.1, 0);
         assert_eq!(strip.len(), (size.0 * BAR_SIZE.1 * 4) as usize);
         assert_eq!(strip[..], whole[..strip.len()]);
     }

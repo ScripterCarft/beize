@@ -52,7 +52,9 @@ use smithay::reexports::calloop::{
 };
 use smithay::reexports::input::Libinput;
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback;
-use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{
+    ResizeEdge, WmCapabilities,
+};
 use smithay::reexports::wayland_server::backend::{
     ClientData, ClientId, DisconnectReason, GlobalId, ObjectId,
 };
@@ -448,7 +450,15 @@ impl State {
             shm: ShmState::new::<State>(&display, Vec::new()),
             dmabuf: DmabufState::new(),
             syncobj: None,
-            xdg_shell: XdgShellState::new::<State>(&display),
+            // No window menu: an app would ask for one that never comes.
+            xdg_shell: XdgShellState::new_with_capabilities::<State>(
+                &display,
+                [
+                    WmCapabilities::Fullscreen,
+                    WmCapabilities::Maximize,
+                    WmCapabilities::Minimize,
+                ],
+            ),
             _xdg_decoration: XdgDecorationState::new::<State>(&display),
             // Other clients do not even see the global.
             layer_shell: WlrLayerShellState::new_with_filter::<State, _>(&display, |client| {
