@@ -757,7 +757,7 @@ fn hoard(gpu: BorrowedFd<'_>) -> Result<()> {
     }
     let count = buffers.len();
     match connection.protocol_error() {
-        Some(e) if e.object_interface == "wl_display" => {
+        Some(e) if e.message == "too many buffers at once" => {
             println!("syncobj hoard: ended with {count} buffers");
         }
         other => println!("syncobj hoard: wrong – {other:?} with {count} buffers"),

@@ -54,7 +54,7 @@ use smithay::reexports::input::Libinput;
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
 use smithay::reexports::wayland_server::backend::{
-    ClientData, ClientId, DisconnectReason, GlobalId, protocol::ProtocolError,
+    ClientData, ClientId, DisconnectReason, GlobalId, ObjectId,
 };
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_callback::WlCallback;
@@ -372,16 +372,22 @@ pub fn share(client: &Client) -> Option<Share> {
 pub fn holds_too_much(client: &Client, display: &DisplayHandle) {
     let pid = client.get_credentials(display).map_or(0, |c| c.pid);
     warn!("ended process {pid}: it holds more pictures than one app may");
-    client.kill(
-        display,
-        ProtocolError {
-            // wl_display.error.no_memory (wayland.xml)
-            code: 2,
-            object_id: 1,
-            object_interface: "wl_display".into(),
-            message: "too many buffers at once".into(),
-        },
-    );
+    // On its first object, for want of its wl_display: a client only ended
+    // hears no reason.
+    let handle = display.backend_handle();
+    let mut first: Option<ObjectId> = None;
+    let _ = handle.with_all_objects_for(client.id(), |object| {
+        if first
+            .as_ref()
+            .is_none_or(|first| object.protocol_id() < first.protocol_id())
+        {
+            first = Some(object);
+        }
+    });
+    if let Some(first) = first {
+        // wl_display.error.no_memory (wayland.xml)
+        handle.post_error(first, 2, c"too many buffers at once".into());
+    }
 }
 
 impl ClientState {
