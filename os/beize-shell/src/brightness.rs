@@ -104,7 +104,10 @@ impl Brightness {
             Ok(Some(screens)) => self.screen = screens.into_iter().next(),
             Ok(None) => {}
             Err(e) => {
-                crate::unfollowed("the brightness service", self.watch.failing(), &e);
+                // A desktop prepared behind the greeter is refused until it is
+                // in front, a second later at the latest: no failure.
+                let failing = self.watch.failing() && !e.contains("NotAuthorized");
+                crate::unfollowed("the brightness service", failing, &e);
                 self.screen = None;
             }
         }
