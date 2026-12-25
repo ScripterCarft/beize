@@ -7,6 +7,9 @@
 # compiled-in fallback DNS or NTP servers – Beize contacts no third party the
 # network did not name. LLMNR is off (spoofable, superseded by mDNS).
 # No timesyncd: time comes from ntpd-rs with NTS (ADR 0012).
+# No machined, portabled and systemd-sysinstall: nothing in Beize has
+# containers or services of theirs, and `bz` installs. What root listens with
+# and nobody uses is only a way in.
 # A service or app that does not end holds up shutting down for 45 s, not 90,
 # as in Fedora (wiki: Changes/Shorter_Shutdown_Timer).
 name = "systemd"
@@ -58,7 +61,8 @@ meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
   -Ddns-servers= -Dntp-servers= -Dtimesyncd=false \
   -Ddefault-llmnr=no \
   -Dinstall-sysconfdir=false -Dfallback-hostname=beize \
-  -Dfirstboot=false \
+  -Dfirstboot=false -Dsysinstall=false \
+  -Dmachined=false -Dportabled=false \
   -Ddefault-timeout-sec=45 -Ddefault-user-timeout-sec=45 \
   -Dbootloader=enabled \
   -Dsysupdate=enabled -Dsysupdated=disabled -Dimportd=enabled \
@@ -94,6 +98,12 @@ DESTDIR="$PKG" meson install --no-rebuild --quiet
   # can disable it). beize-updated is the one way to update the system; a
   # second interface around it would bypass its checks.
   rm lib/systemd/system/sockets.target.wants/systemd-sysupdate.socket
+  # Volumes by name and system extensions: nothing in Beize uses either.
+  # Their links are in the image, no preset asks.
+  rm lib/systemd/system/sockets.target.wants/systemd-storage-block.socket \
+    lib/systemd/system/sockets.target.wants/systemd-storage-fs.socket \
+    lib/systemd/system/sockets.target.wants/systemd-sysext.socket \
+    lib/systemd/user/sockets.target.wants/systemd-storage-fs.socket
 )
 # ukify builds the UKI on the build host. It must be the same version as the
 # stub and as systemd in the image (e.g. the signed PCR policies systemd 262
@@ -118,13 +128,11 @@ image = [
   "usr/bin/journalctl",
   "usr/bin/localectl",
   "usr/bin/loginctl",
-  "usr/bin/machinectl",
   "usr/bin/mount.ddi",
   "usr/bin/mount.mstack",
   "usr/bin/mount.storage",
   "usr/bin/networkctl",
   "usr/bin/oomctl",
-  "usr/bin/portablectl",
   "usr/bin/poweroff",
   "usr/bin/reboot",
   "usr/bin/resolvconf",
@@ -163,7 +171,6 @@ image = [
   "usr/bin/systemd-socket-activate",
   "usr/bin/systemd-stdio-bridge",
   "usr/bin/systemd-sysext",
-  "usr/bin/systemd-sysinstall",
   "usr/bin/systemd-sysusers",
   "usr/bin/systemd-tmpfiles",
   "usr/bin/systemd-tty-ask-password-agent",

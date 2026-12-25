@@ -18,7 +18,7 @@ systemd-bootctl.socket systemd-boot-random-seed.service systemd-random-seed.serv
 
 # The root partition: created and grown on first boot, factory reset (ADR 0007).
 systemd-repart.service systemd-repart.socket systemd-growfs-root.service
-systemd-fsck-root.service systemd-remount-fs.service systemd-factory-reset.socket systemd-sysinstall.socket
+systemd-fsck-root.service systemd-remount-fs.service systemd-factory-reset.socket
 
 # The boot partition, checked before it is mounted (fsck.vfat; the test's
 # computer has one disk, the kernel's first).
@@ -69,13 +69,3 @@ systemd-networkd.service systemd-networkd.socket systemd-networkd-varlink.socket
 systemd-networkd-varlink-metrics.socket systemd-networkd-resolve-hook.socket
 systemd-networkd-persistent-storage.service systemd-network-generator.service
 systemd-resolved.service systemd-resolved-monitor.socket systemd-resolved-varlink.socket
-
-# systemd's defaults for services nothing in Beize uses yet (containers,
-# extensions, updates, local system reports): listening, idle until used.
-# They become part of a feature (M3–M5) or are disabled with a reason.
-systemd-machined.socket systemd-sysext.socket systemd-storage-block.socket
-systemd-storage-fs.socket systemd-sysupdate-notify-bootctl.socket
-systemd-sysupdate-notify-sysext.socket
-systemd-report.socket systemd-report-basic.socket systemd-report-cgroup.socket
-systemd-report-files.socket systemd-report-sign-plain.socket
-systemd-report-sign-tpm2.socket

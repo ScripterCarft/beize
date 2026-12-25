@@ -40,11 +40,9 @@
 "systemd-journald.service" = 4.7
 "systemd-localed.service" = 1.0
 "systemd-logind.service" = 2.8
-"systemd-machined.service" = 6.0
 "systemd-networkd.service" = 2.9
 "systemd-nsresourced.service" = 4.4
 "systemd-oomd.service" = 1.8
-"systemd-portabled.service" = 5.8
 "systemd-resolved.service" = 2.2
 "systemd-timedated.service" = 2.2
 "systemd-udevd.service" = 7.0

@@ -51,3 +51,9 @@ disable systemd-sysupdate-notify-pcrlock.socket
 # October). Both come back with containers (ADR 0018).
 disable systemd-nsresourced.socket
 disable systemd-mountfsd.socket
+
+# Reports about the system for a server that collects them, and what follows an
+# update with extensions or kernels bootctl links: Beize has none of it.
+disable systemd-report*.socket
+disable systemd-sysupdate-notify-bootctl.socket
+disable systemd-sysupdate-notify-sysext.socket
