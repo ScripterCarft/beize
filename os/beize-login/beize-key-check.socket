@@ -1,0 +1,10 @@
+[Unit]
+Description=Beize's login: whether a text is the recovery key (root only)
+Documentation=file:/usr/lib/beize/beize-tpm
+
+[Socket]
+ListenStream=/run/beize-login/key
+DirectoryMode=0755
+# beize-login-auth, which runs as root.
+SocketMode=0600
+Accept=yes

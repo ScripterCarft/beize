@@ -85,12 +85,29 @@ impl Talk {
     /// A new conversation for `name`; `answer` goes to PAM's first
     /// question.
     pub fn begin(&mut self, name: &str, answer: Zeroizing<String>) -> Result<(), String> {
+        self.start(name, false)?;
+        self.pending = Some(answer);
+        Ok(())
+    }
+
+    /// A new conversation for `name`, whose password is forgotten: it asks
+    /// for the recovery key first, then for a new password.
+    pub fn recover(&mut self, name: &str) -> Result<(), String> {
+        self.start(name, true)
+    }
+
+    fn start(&mut self, name: &str, recover: bool) -> Result<(), String> {
         self.cancel();
-        let (socket, params) = if self.unlock {
-            (UNLOCK_SOCKET, String::new())
+        let (socket, mut params) = if self.unlock {
+            (UNLOCK_SOCKET, Vec::new())
         } else {
-            (GREETER_SOCKET, format!("\"name\":{}", json::string(name)))
+            let name = format!("\"name\":{}", json::string(name));
+            (GREETER_SOCKET, vec![name])
         };
+        if recover {
+            params.push("\"recover\":true".into());
+        }
+        let params = params.join(",");
         let call = call_message(LOGIN, "Begin", &params);
         match &mut self.replies {
             Some(replies) => replies.call(call.expose()),
@@ -105,7 +122,6 @@ impl Talk {
             format!("{socket}: {e}")
         })?;
         self.unanswered += 1;
-        self.pending = Some(answer);
         Ok(())
     }
 

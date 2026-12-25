@@ -15,6 +15,7 @@
 
 pub mod pam;
 pub mod peer;
+pub mod recover;
 
 /// The greeter's requests: sign in (`Begin`, `Answer`, `Cancel`). 0660
 /// root:beize-greeter; one `beize-login-auth` per connection.

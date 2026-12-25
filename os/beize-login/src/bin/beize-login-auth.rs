@@ -12,7 +12,8 @@
 //!
 //! `Begin(name)` starts PAM for an account and gives its first question,
 //! `Answer(text)` answers one, until PAM allows the account or not.
-//! `Cancel()` ends a conversation. Once PAM allows it, this says so at once
+//! `Cancel()` ends a conversation. `Begin(recover: true)` first asks for the
+//! recovery key and a new password (`recover`), then gives PAM that one. Once PAM allows it, this says so at once
 //! (`opening`, more to come: the greeter goes while the desktop starts),
 //! asks the supervisor to open the account's session and answers when the
 //! desktop shows, or why it did not.
@@ -29,6 +30,7 @@ use std::thread;
 use std::time::Duration;
 
 use beize_login::pam::{Conversation, Denial, Step};
+use beize_login::recover::{Next, Recover};
 use beize_login::{
     CONTROL, CONTROL_SOCKET, GREETER_USER, LOGIN, MAX_MESSAGE, PAM_LOGIN, PAM_UNLOCK, is_person,
     name_of, peer, uid_of,
@@ -45,9 +47,16 @@ const NOT_A_PERSON_DELAY: Duration = Duration::from_secs(2);
 /// known to be the one who typed it.
 const SLEPT_MEANWHILE: &str = "The computer was asleep. Please enter your password again.";
 
-/// A conversation with PAM.
+/// Who answers: PAM, or before it the one for a forgotten password.
+enum With {
+    Pam(Conversation),
+    Recover(Recover),
+}
+
+/// A conversation, with PAM as `service`.
 struct Talk {
-    pam: Conversation,
+    with: With,
+    service: &'static str,
     /// The account it is for.
     name: String,
     /// `slept` as it began: what it allows counts only without a sleep.
@@ -137,10 +146,21 @@ fn handle(
                 return denied(Denial::Wrong, &[]);
             }
             let slept = slept();
+            if params.and_then(|p| p.bool("recover")) == Some(true) {
+                let (recover, next) = Recover::begin();
+                *talk = Some(Talk {
+                    with: With::Recover(recover),
+                    service,
+                    name: name.to_owned(),
+                    slept,
+                });
+                return recovering(stream, caller, talk, next);
+            }
             match Conversation::begin(service, name) {
                 Ok((pam, step)) => {
                     *talk = Some(Talk {
-                        pam,
+                        with: With::Pam(pam),
+                        service,
                         name: name.to_owned(),
                         slept,
                     });
@@ -159,8 +179,17 @@ fn handle(
             let Some(text) = params.and_then(|p| p.str("text")) else {
                 return error("org.varlink.service.InvalidParameter", "text", &[]);
             };
-            let step = talking.pam.answer(Secret::new(text.to_owned()));
-            after(stream, caller, talk, step)
+            let text = Secret::new(text.to_owned());
+            match &mut talking.with {
+                With::Pam(pam) => {
+                    let step = pam.answer(text);
+                    after(stream, caller, talk, step)
+                }
+                With::Recover(recover) => {
+                    let next = recover.answer(&talking.name, text);
+                    recovering(stream, caller, talk, next)
+                }
+            }
         }
         Some("Cancel") => {
             *talk = None;
@@ -168,6 +197,58 @@ fn handle(
         }
         _ => error("org.varlink.service.MethodNotFound", "", &[]),
     }
+}
+
+/// The reply to a step on the way to a new password; once it is set, PAM's
+/// to it: a lock, a second factor or an account that may not sign in now
+/// still count.
+fn recovering(
+    stream: &mut UnixStream,
+    caller: &Caller,
+    talk: &mut Option<Talk>,
+    next: Next,
+) -> Secret {
+    let failed = |talk: &mut Option<Talk>, e: String| {
+        eprintln!("beize-login-auth: a new password: {e}");
+        *talk = None;
+        error(&format!("{LOGIN}.Failed"), &e, &[])
+    };
+    let new = match next {
+        Next::Ask { secret, text, note } => {
+            let name = talk.as_ref().map_or("", |t| t.name.as_str());
+            eprintln!("beize-login-auth: {name} is asked for: {text}");
+            return ask(secret, text, &note.into_iter().collect::<Vec<_>>());
+        }
+        Next::Failed(e) => return failed(talk, e),
+        Next::Set(new) => new,
+    };
+    let Some(talking) = talk.as_mut() else {
+        return failed(talk, "no conversation".into());
+    };
+    eprintln!(
+        "beize-login-auth: {} set a new password with the recovery key",
+        talking.name
+    );
+    match Conversation::begin(talking.service, &talking.name) {
+        Ok((mut pam, Step::Ask { .. })) => {
+            let step = pam.answer(new);
+            talking.with = With::Pam(pam);
+            after(stream, caller, talk, step)
+        }
+        Ok((pam, step)) => {
+            talking.with = With::Pam(pam);
+            after(stream, caller, talk, step)
+        }
+        Err(e) => failed(talk, e),
+    }
+}
+
+fn ask(secret: bool, text: &str, notes: &[String]) -> Secret {
+    Secret::new(format!(
+        "{{\"parameters\":{{\"state\":\"ask\",\"secret\":{secret},\"text\":{},\"notes\":{}}}}}",
+        json::string(text),
+        strings(notes)
+    ))
 }
 
 /// PAM allowed the account; its desktop starts, and what became of it
@@ -181,11 +262,7 @@ fn after(stream: &mut UnixStream, caller: &Caller, talk: &mut Option<Talk>, step
             secret,
             text,
             notes,
-        } => Secret::new(format!(
-            "{{\"parameters\":{{\"state\":\"ask\",\"secret\":{secret},\"text\":{},\"notes\":{}}}}}",
-            json::string(&text),
-            strings(&notes)
-        )),
+        } => ask(secret, &text, &notes),
         Step::Done { result, notes } => {
             let (asked, began) = talk
                 .take()

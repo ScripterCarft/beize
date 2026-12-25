@@ -238,6 +238,7 @@ nicht als gut und geht zurück; ein Rechner ohne Monitor startet gut.
 | --- | --- | --- | --- |
 | `greeter` | 0660 `root:beize-greeter`, `Accept=yes` | der Greeter | `beize-login-auth@`: das Gespräch mit PAM |
 | `unlock` | 0666, `Accept=yes`, `MaxConnectionsPerSource=1` | jeder Benutzer, nur für sich (`SO_PEERCRED`) | `beize-unlock@`: PAM für das eigene Konto, dasselbe Programm (`beize-login-auth unlock`) |
+| `key` | 0600 root, `Accept=yes` | `beize-login-auth@`, `beize-unlock@` | `beize-key-check@` (`beize-tpm check-key`): ist das der Recovery-Key? Nur ja oder nein |
 | `session` | 0666 | Compositor und Einstellungen eines Benutzers | der Aufseher: Abmelden, Rückweg der Sperre, Anzeige und Hintergrund |
 | `login-control` | 0600 root | `beize-login-auth@` | der Aufseher: „Konto X ist geprüft, Sitzung öffnen“ |
 
@@ -566,7 +567,7 @@ Hardware ab.
 | Neustart, Ausschalten vom Greeter oder von der Sperre | `beize-greeter` bzw. `beize-lock` über logind | an der Sperre ja (Rückfrage, keine Anmeldung: die eigene Sitzung). Am Greeter nein. Die Vorgaben von logind erlauben der aktiven Sitzung am Platz das auch, wenn andere angemeldet sind (`reboot-multiple-sessions`: `allow_active=yes`); Beize übernimmt sie. |
 | Entsperren (`Unlock`) | Benutzer, nur für sich | Passwort; dieselben Pausen |
 | Entsperren mit Fingerabdruck oder Schlüssel (§8) | Benutzer, nur für sich, nicht nach dem Einschalten | der Finger oder Schlüssel; dieselben Pausen |
-| Passwort neu setzen (§8) | `beize-greeter` über `greeter` | Recovery-Key; dieselben Pausen |
+| Passwort neu setzen (§8) | `beize-greeter` über `greeter`; die Sperre über `unlock`, nur für sich | Recovery-Key; 3 s je Fehler |
 | Eigene Sitzung sperren | Benutzer (Tasten, Menü, logind `Lock`) | nein |
 | Rückweg der Sperre | der Compositor des Kontos über `session` | Passwort im Greeter |
 | Anzeige und eigenen Hintergrund schreiben | aktive Display-Sitzung am Platz über `session` | nein |
@@ -612,9 +613,13 @@ gibt es die Wiederherstellung.
   mit PAM trägt beides schon: Hinweise und weitere Fragen (§1.2). Gebaut nach der Sperre.
 - **Keine automatische Anmeldung.** Root entsperrt per TPM ohne PIN (ADR 0009); das Passwort ist
   die einzige Schranke vor den Daten. macOS schaltet sie mit FileVault aus.
-- **Passwort vergessen:** Nach einigen Fehlversuchen bietet der Greeter an, das Passwort mit dem
-  Recovery-Key (ADR 0009) neu zu setzen, wie macOS. Das schreibt `beize-accountsd`; der
-  Recovery-Key ist dort eine Frage des Gesprächs wie das Passwort und unterliegt denselben Pausen.
+- **Passwort vergessen** (gebaut 25.12.): Nach drei Fehlversuchen bieten Greeter und Sperre an (Klick oder
+  Tab), das Passwort mit dem Recovery-Key (ADR 0009) neu zu setzen, wie macOS. Er ist eine Frage desselben
+  Gesprächs wie das Passwort (`Begin` mit `recover`), danach zweimal das neue. Geschrieben wird es
+  von `beize-accountsd`, die Zähler von `pam_faillock` für dieses Konto gehen, und am Ende entscheidet PAM mit
+  dem neuen Passwort. Den Key prüft ein eigener Prozess, der nur die Platte liest: Das Gespräch mit dem
+  Bildschirm kommt nicht an sie heran. Der Key steht beim Tippen offen da, 64 Zeichen blind tippt niemand richtig.
+  Einen neuen Zugang öffnet das nicht: Mit dem Key setzt man es heute schon in der Recovery (ADR 0018).
 - **Später, mit eigenem ADR:** Barrierefreiheit am Greeter (Bildschirmleser,
   Bildschirmtastatur), schneller Benutzerwechsel (§6).
 

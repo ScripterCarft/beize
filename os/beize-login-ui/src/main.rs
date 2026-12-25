@@ -16,6 +16,10 @@
 //! choose another. Their pictures and backgrounds come with the store of
 //! accounts (ADR 0036 §1.3, step 4 of its build).
 //!
+//! After three wrong passwords a line offers the recovery key instead, with
+//! a click or Tab: the field then asks for it, for a new password and for
+//! that again (ADR 0036 §8).
+//!
 //! The power button opens a menu with Restart and Shut Down, done without
 //! asking – nobody is signed in to lose anything. logind decides (polkit:
 //! the active local session may); with someone else signed in it would ask
@@ -60,6 +64,10 @@ const POWER: [(Power, &str, &str); 2] = [
     (Power::ShutDown, "power", "Shut Down"),
 ];
 
+/// So many wrong passwords, one after another, and the recovery key is
+/// offered.
+const FORGOTTEN: u32 = 3;
+
 /// How the field comes and goes (ADR 0032).
 const OPEN: Spring = Spring::new(0.25, 0.0);
 /// The shake of a wrong password, the authorization dialog's: how fast and
@@ -92,6 +100,10 @@ struct Greeter {
     field: Field,
     /// Why the last attempt did not work, below the field.
     note: Option<String>,
+    /// Wrong passwords for this account, one after another, and whether its
+    /// new password is being set with the recovery key.
+    tries: u32,
+    recovering: bool,
     /// PAM decides: the field takes nothing.
     waiting: bool,
     /// The sign that it goes on.
@@ -166,6 +178,8 @@ fn run(lock: bool) -> Result<(), String> {
         chosen: 0,
         field: Field::password(),
         note: None,
+        tries: 0,
+        recovering: false,
         waiting: false,
         busy: Busy::default(),
         opening: false,
@@ -342,6 +356,7 @@ impl Greeter {
                 self.choose((self.chosen + by) % n);
             }
             Keysym::Escape => self.put_away(),
+            Keysym::Tab if self.forgotten() => self.recover(),
             // It only brings the field; a password may begin with one once
             // that is there.
             Keysym::space if !self.asked => self.ask(),
@@ -379,6 +394,7 @@ impl Greeter {
             return;
         }
         self.chosen = i;
+        self.tries = 0;
         info!("greeter: asks for {}", self.accounts[i].name);
         self.note = None;
         self.reset();
@@ -407,6 +423,8 @@ impl Greeter {
                 let on = |r: Rect| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
                 if on(look::power(self.size)) {
                     self.open_menu(app, window);
+                } else if !self.waiting && self.forgotten() && on(look::forgotten(self.size)) {
+                    self.recover();
                 } else if !self.waiting {
                     let n = self.accounts.len();
                     let disc = |i: &usize| on(look::account(self.size, *i, n, self.chosen));
@@ -685,9 +703,19 @@ impl Greeter {
                 self.field.release();
                 // A code shows as typed, a password as dots.
                 self.field.set_prompt(&text, !secret);
-                self.note = shown(notes);
-                self.noted.jump(1.0);
                 self.redraw = true;
+                match shown(notes) {
+                    // Not the recovery key, no password: as a wrong one.
+                    Some(note) if self.recovering => {
+                        info!("{}: {note}", self.who());
+                        self.redden();
+                        self.refuse(note);
+                    }
+                    note => {
+                        self.note = note;
+                        self.noted.jump(1.0);
+                    }
+                }
             }
             // The desktop starts: the field goes on waiting.
             Heard::Opening => self.opening = true,
@@ -703,8 +731,11 @@ impl Greeter {
                     Some(note) => info!("{}: wrong password; {note}", self.who()),
                     None => info!("{}: wrong password", self.who()),
                 }
-                self.wrong.jump(1.0);
-                self.wrong.to(0.0, CALM, self.since.elapsed());
+                self.tries += 1;
+                if self.tries == FORGOTTEN {
+                    info!("{}: the recovery key is offered", self.who());
+                }
+                self.redden();
                 match said {
                     Some(note) => self.failed(locked(&note).unwrap_or(note)),
                     None if caps_lock => self.failed("Wrong password. Caps Lock is on."),
@@ -718,13 +749,44 @@ impl Greeter {
             }
             Heard::Failed { reason } => {
                 warn!("{}: {reason}", self.who());
-                self.failed("Beize can't check the password right now.");
+                self.failed(if self.recovering {
+                    "Beize can't set a new password right now."
+                } else {
+                    "Beize can't check the password right now."
+                });
             }
             Heard::SessionFailed { reason } => {
                 warn!("greeter: the desktop did not start: {reason}");
                 self.failed("Your desktop didn't start. Please try again.");
             }
         }
+    }
+
+    /// The recovery key is offered: enough wrong passwords.
+    fn forgotten(&self) -> bool {
+        self.asked && !self.recovering && self.tries >= FORGOTTEN
+    }
+
+    /// A new password with the recovery key.
+    fn recover(&mut self) {
+        let Some(account) = self.accounts.get(self.chosen) else {
+            return;
+        };
+        let name = account.name.clone();
+        self.note = None;
+        self.reset();
+        self.recovering = true;
+        self.waiting = true;
+        if let Err(e) = self.talk.recover(&name) {
+            warn!("asking beize-login: {e}");
+            self.failed("Beize can't set a new password right now.");
+        }
+    }
+
+    /// The field turns red for a moment.
+    fn redden(&mut self) {
+        self.wrong.jump(1.0);
+        self.wrong.to(0.0, CALM, self.since.elapsed());
     }
 
     fn failed(&mut self, note: impl Into<String>) {
@@ -735,6 +797,7 @@ impl Greeter {
     /// Ready for the next attempt: a new conversation.
     fn reset(&mut self) {
         self.waiting = false;
+        self.recovering = false;
         self.opening = false;
         self.done = false;
         self.field.release();
@@ -757,6 +820,7 @@ impl Greeter {
             aside: self.aside.at(now) as f32,
             note: self.note.as_deref(),
             noted: self.noted.at(now) as f32,
+            forgotten: self.forgotten(),
             waiting: self.waiting,
             busy: self.busy.at(self.waiting, now),
             caps_lock: app.modifiers().caps_lock,

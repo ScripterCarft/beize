@@ -28,6 +28,7 @@
 //!
 //! Everything it prints goes to the console; the recovery key never does.
 
+mod check_key;
 mod efi;
 mod emergency;
 mod eventlog;
@@ -64,13 +65,14 @@ fn main() -> ExitCode {
         Some("emergency") => emergency::run(),
         Some("keymap") => keymap::run(std::env::args().nth(2).as_deref()),
         Some("wipe-keys") => memory::run(std::env::args().nth(2).as_deref()),
+        Some("check-key") => check_key::run(),
         Some("recovery-unconfirmed") => luks::recovery_unconfirmed(
             std::env::args().nth(2).as_deref(),
             std::env::args().nth(3).as_deref(),
         ),
         _ => Err(
-            "usage: beize-tpm reseal | check-boot | emergency | keymap save|load | wipe-keys VERB \
-             | recovery-unconfirmed set|clear|check DEVICE"
+            "usage: beize-tpm reseal | check-boot | emergency | check-key | keymap save|load \
+             | wipe-keys VERB | recovery-unconfirmed set|clear|check DEVICE"
                 .into(),
         ),
     };

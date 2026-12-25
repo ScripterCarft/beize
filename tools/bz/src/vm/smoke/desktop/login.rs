@@ -1,7 +1,8 @@
 //! Beize's login before and after the desktop (ADR 0036 §1): only the
 //! greeter may ask PAM, only a compositor say it shows and only the
 //! desktop's shell log out; a wrong password keeps the greeter, five lock
-//! the account, the right one included, and the greeter says so; a desktop
+//! the account, the right one included, and the greeter says so; the
+//! recovery key, and only that, sets a new password and ends the lock; a desktop
 //! that does not start, one that crashes and one that hangs lead back to
 //! the greeter, in front on VT 1; systemd reloading or re-executing does
 //! not. A greeter that cannot start gives VT 1 to the console's login for
@@ -60,7 +61,7 @@ fn login_said(shell: &Shell, line: &str, at_least: usize) -> Result<usize> {
 /// Before the owner signs in: the socket, wrong passwords, the lock, and a
 /// desktop that does not start. One run0, for what only root reads and
 /// does: the greeter's journal, the lock's reset.
-pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
+pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path, recovery_key: &str) -> Result<()> {
     wait_for_login_status(shell, "the greeter shows")?;
 
     // Only the greeter's user talks to PAM (the socket's group); the
@@ -123,8 +124,7 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
          | grep \"^greeter: wrong password\" | sed \"s/^/BEIZE-GREETER /\"; \
          echo BEIZE-SECRETS $(journalctl -q -o cat | grep -cFf {SECRETS}); \
          echo BEIZE-CONTROL $(journalctl -b -q -o cat \
-         | grep -cxF \"beize-login-auth: {SMOKE_USER} not allowed: Wrong\"); \
-         faillock --user {SMOKE_USER} --reset && echo BEIZE-RESET'; rm -f {SECRETS}"
+         | grep -cxF \"beize-login-auth: {SMOKE_USER} not allowed: Wrong\")'; rm -f {SECRETS}"
     ))?;
     let greeter: Vec<&str> = lines
         .iter()
@@ -143,10 +143,6 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
                 .iter()
                 .any(|l| l == &format!("BEIZE-CONTROL {}", TRIES + 1)),
         "a journal holds a password, or could not be read: {lines:?}"
-    );
-    ensure!(
-        lines.iter().any(|l| l == "BEIZE-RESET"),
-        "could not reset the lock: {lines:?}"
     );
     say!(
         "  ok: only the greeter talks to PAM, only a compositor says it shows, only the shell \
@@ -182,10 +178,11 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
         &format!("{SMOKE_USER}'s session ended before it showed"),
         0,
     )?;
-    // Escape puts the password field away, Space only brings it back: a
-    // space in the password would be refused, and no session would start.
-    keys(qmp, &["esc", "spc"])?;
-    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    // Escape puts the password field away, Space only brings it back. The
+    // password is "forgotten": the account is still locked, and only a new
+    // one with the recovery key opens a session.
+    keys(qmp, &["esc", "spc", "tab"])?;
+    new_password(shell, qmp, recovery_key)?;
     let after = login_said(
         shell,
         &format!("{SMOKE_USER}'s session ended before it showed"),
@@ -202,7 +199,71 @@ pub(super) fn greeter_refuses(shell: &Shell, qmp: &Path) -> Result<()> {
         status == 0,
         "could not undo the broken compositor: {lines:?}"
     );
-    say!("  ok: a desktop that did not start led back to the greeter");
+    say!(
+        "  ok: the recovery key, and only that, set a new password and ended the lock; a \
+         desktop that did not start led back to the greeter"
+    );
+    Ok(())
+}
+
+/// The greeter's way to a new password: a wrong key, then the right one, then
+/// the password (the same as before, for what follows; its hash is another).
+/// No journal holds the key.
+fn new_password(shell: &Shell, qmp: &Path, recovery_key: &str) -> Result<()> {
+    let hash = "run0 sha256sum /etc/userdb/*.user-privileged | sed 's/^/BEIZE-HASH /'";
+    let before = shell.capture(hash)?;
+    asked_for(shell, "Recovery key", 1)?;
+    let first = if recovery_key.starts_with('c') {
+        "d"
+    } else {
+        "c"
+    };
+    keys(
+        qmp,
+        &german_presses(&format!("{first}{}", &recovery_key[1..]))?,
+    )?;
+    asked_for(shell, "Recovery key", 2)?;
+    keys(qmp, &german_presses(recovery_key)?)?;
+    asked_for(shell, "New password", 1)?;
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    asked_for(shell, "New password again", 1)?;
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    let lines = shell.capture(&format!(
+        "for i in $(seq 100); do journalctl -b -q -o cat SYSLOG_IDENTIFIER=beize-login-auth \
+         | grep -xF 'beize-login-auth: {SMOKE_USER} set a new password with the recovery key' \
+         && break; sleep 0.1; [ $i -lt 100 ] || echo BEIZE-IN-VAIN; done; \
+         echo BEIZE-KEYS $(journalctl -b -q -o cat | grep -ciF {})",
+        // Enough of it to find it, and not the key itself in run0's words.
+        &recovery_key[..17]
+    ))?;
+    let after = shell.capture(hash)?;
+    let hashes = |lines: &[String]| -> Vec<String> {
+        let hashes = lines.iter().filter(|l| l.starts_with("BEIZE-HASH "));
+        hashes.cloned().collect()
+    };
+    ensure!(
+        !hashes(&before).is_empty() && hashes(&before) != hashes(&after),
+        "the recovery key set no new password: {before:?}, {after:?}, {lines:?}"
+    );
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-KEYS 0"),
+        "a journal holds the recovery key: {lines:?}"
+    );
+    Ok(())
+}
+
+/// Waits until beize-login-auth asked the owner for `what` `count` times.
+fn asked_for(shell: &Shell, what: &str, count: usize) -> Result<()> {
+    let lines = shell.capture(&format!(
+        "for i in $(seq 150); do n=$(journalctl -b -q -o cat SYSLOG_IDENTIFIER=beize-login-auth \
+         | grep -cxF 'beize-login-auth: {SMOKE_USER} is asked for: {what}' || true); \
+         [ \"$n\" -ge {count} ] && break; sleep 0.1; [ $i -lt 150 ] || echo BEIZE-IN-VAIN; done; \
+         echo BEIZE-ASKED $n"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == &format!("BEIZE-ASKED {count}")),
+        "the greeter should have been asked for \"{what}\" {count} times: {lines:?}"
+    );
     Ok(())
 }
 

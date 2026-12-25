@@ -493,7 +493,7 @@ pub(super) fn desktop_session(paths: &Paths, installed: &Installed) -> Result<()
         passed: false,
     };
     let qmp = machine.qmp();
-    greeter_refuses(&shell, &qmp)?;
+    greeter_refuses(&shell, &qmp, &installed.recovery_key)?;
     phases.done("boot and greeter");
     sign_in_checked(&shell, &machine, &qmp)?;
     screenshot_and_terminals(paths, &shell, &machine, &qmp)?;

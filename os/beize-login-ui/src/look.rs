@@ -39,6 +39,9 @@ const FIELD_INSET: f32 = 16.0;
 /// The line why it did not work, its top above the screen's lower edge.
 const NOTE_TOP: f32 = 88.0;
 const NOTE_WIDTH: f32 = 360.0;
+/// The offer of the recovery key below it, clear of a note of two lines.
+const FORGOTTEN_TOP: f32 = 44.0;
+const FORGOTTEN: &str = "Forgot your password? Press Tab to use your recovery key.";
 /// The accounts' discs: the chosen one's, the others', between them.
 const ACCOUNT: f32 = 80.0;
 const OTHER_ACCOUNT: f32 = 56.0;
@@ -74,6 +77,8 @@ pub struct Shown<'a> {
     pub aside: f32,
     pub note: Option<&'a str>,
     pub noted: f32,
+    /// The recovery key is offered.
+    pub forgotten: bool,
     pub waiting: bool,
     /// How much of the sign that it goes on shows, and how far it has turned.
     pub busy: Option<(f32, f32)>,
@@ -93,6 +98,16 @@ pub fn power((w, h): (f32, f32)) -> Rect {
         y: h - EDGE - POWER,
         w: POWER,
         h: POWER,
+    }
+}
+
+/// The line that offers the recovery key: a click there takes it.
+pub fn forgotten((w, h): (f32, f32)) -> Rect {
+    Rect {
+        x: (w - NOTE_WIDTH) / 2.0,
+        y: h - FORGOTTEN_TOP - GAP / 2.0,
+        w: NOTE_WIDTH,
+        h: LINE + GAP,
     }
 }
 
@@ -201,6 +216,18 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
         let within = (middle.0, NOTE_WIDTH);
         line(&mut scene, text, note, &look, within, h - NOTE_TOP);
         scene.fade_since(from, shown.noted);
+    }
+    if shown.forgotten {
+        let look = style(tokens::TEXT_SMALL, tokens::MEDIUM, INK);
+        let within = (w / 2.0, NOTE_WIDTH);
+        line(
+            &mut scene,
+            text,
+            FORGOTTEN,
+            &look,
+            within,
+            h - FORGOTTEN_TOP,
+        );
     }
     if shown.open > 0.0 {
         let wide = FIELD.0 * (FIELD_NARROW + (1.0 - FIELD_NARROW) * shown.open);

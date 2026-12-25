@@ -1,0 +1,40 @@
+[Unit]
+Description=Beize's login: one look whether a text is the recovery key
+Documentation=file:/usr/lib/beize/beize-tpm
+
+[Service]
+ExecStart=/usr/lib/beize/beize-tpm check-key
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# A disk that hangs: the screen says it cannot check the key.
+RuntimeMaxSec=60
+# It reads the header of the encrypted root partition and nothing else, and
+# derives the key with the kernel's ciphers (AF_ALG).
+ProtectSystem=strict
+ReadWritePaths=-/run/cryptsetup
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+DevicePolicy=closed
+DeviceAllow=block-* r
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_ALG AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# A crash writes no memory to the disk: the key goes through it.
+LimitCORE=0
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

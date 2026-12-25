@@ -33,7 +33,7 @@ use std::time::Duration;
 use crate::{keyring, luks, trial};
 
 /// The root partition's LUKS2 volume, linked by udev (90-image-dissect.rules).
-const ROOT_LUKS: &str = "/dev/gpt-auto-root-luks";
+pub const ROOT_LUKS: &str = "/dev/gpt-auto-root-luks";
 /// Shown first; the smoke test waits for it (tools/bz/src/vm/console.rs).
 pub const HEADLINE: &str = "Beize could not start.";
 /// Shown first in the recovery instead.
@@ -45,7 +45,7 @@ const KEY_PROMPT: &str = "Recovery key of this computer:";
 /// Measured into PCR 11 before the shell starts.
 const PCR11_WORD: &str = "beize-emergency-shell";
 /// After a wrong key: slows down guessing at the console.
-const WRONG_KEY_DELAY: Duration = Duration::from_secs(3);
+pub const WRONG_KEY_DELAY: Duration = Duration::from_secs(3);
 /// Time to read what failed before a new version restarts (systemd-boot
 /// waits as long after a failed start).
 const TRIAL_RESTART_DELAY: Duration = Duration::from_secs(5);
