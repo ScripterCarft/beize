@@ -184,8 +184,7 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
     Desktop übernahm schon nach 0,6 bis 0,75 s, stand 110 bis 170 ms und begann ohne Zoom. Behoben (Besitzer 22.12.: Der
     Zoom darf mit dem Desktop beginnen): Es bleibt nah stehen, bis das erste Bild des Desktops da ist. Am PC ansehen.
   - Beim Abmelde-Dialog vielleicht ein kurzes Flackern oben und unten. Wahrscheinlich, weil jedes Menü und jeder Dialog den ganzen
-    Bildschirm neu zeichnete (3,7 MP): Smithay zählte alles dahinter als geändert. Der Patch ist fertig und getestet
-    (`~/upstream/quellen/smithay`, Branch `damage-z-from-behind`); er muss in den Fork, dann `rev` in `Cargo.toml` heben.
+    Bildschirm neu zeichnete (3,7 MP); behoben in unserem Smithay (`Cargo.toml`). Am PC ansehen.
 - **Messbau 2** misst die Funde aus „Last und Größe von ganz Beize“. Passwort → Desktop mindestens fünfmal je Bau
   am selben Tag, sonst verdeckt die Schwankung den Gewinn.
 
