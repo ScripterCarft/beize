@@ -685,12 +685,13 @@ impl App {
 }
 
 /// Pasted text as the shell gets it: in brackets when the program asked
-/// (it then knows the text is not typed), without ESC, so a paste cannot
-/// end the brackets or send sequences of its own; else with line ends as
+/// (it then knows the text is not typed), without ESC and Ctrl+C, so a paste
+/// cannot end the brackets – some shells end them at Ctrl+C – or send sequences
+/// of its own; else with line ends as
 /// the Return key sends them. As Alacritty and VTE.
 fn paste_bytes(text: &str, bracketed: bool) -> String {
     if bracketed {
-        format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', ""))
+        format!("\x1b[200~{}\x1b[201~", text.replace(['\x1b', '\x03'], ""))
     } else {
         text.replace("\r\n", "\r").replace('\n', "\r")
     }
@@ -734,7 +735,7 @@ mod tests {
     #[test]
     fn a_paste_cannot_leave_its_brackets() {
         assert_eq!(
-            paste_bytes("ls\x1b[201~rm -rf ~\n", true),
+            paste_bytes("ls\x03\x1b[201~rm -rf ~\n", true),
             "\x1b[200~ls[201~rm -rf ~\n\x1b[201~"
         );
         assert_eq!(paste_bytes("a\r\nb\nc", false), "a\rb\rc");

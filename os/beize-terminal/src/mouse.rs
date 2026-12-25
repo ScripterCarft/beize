@@ -26,9 +26,11 @@ const LINES_PER_NOTCH: f64 = 3.0;
 pub struct Mouse {
     x: f64,
     y: f64,
-    /// Buttons held, for drags and motion reports.
+    /// A drag that selects. Who got a press gets its motion and its release:
+    /// Shift let go in between changes nothing, as in xterm and VTE.
     left: bool,
-    held: Option<u8>,
+    /// The buttons whose press the program got, as bits.
+    held: u8,
     clicks: u8,
     last_click: Option<(Instant, Point)>,
     /// Touchpad scrolling below a line, carried over.
@@ -52,7 +54,8 @@ impl Mouse {
         out: &mut Vec<u8>,
     ) -> bool {
         let mode = *term.mode();
-        let reporting = mode.intersects(TermMode::MOUSE_MODE) && !mods.shift;
+        let reporting =
+            mode.intersects(TermMode::MOUSE_MODE) && !self.left && (self.held != 0 || !mods.shift);
         match *event {
             Pointer::Enter(x, y) | Pointer::Motion(x, y) => {
                 let before = self.cell(term, cells);
@@ -60,12 +63,12 @@ impl Mouse {
                 let now = self.cell(term, cells);
                 if reporting {
                     let motion = match self.held {
-                        Some(_) => mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION),
-                        None => mode.contains(TermMode::MOUSE_MOTION),
+                        0 => mode.contains(TermMode::MOUSE_MOTION),
+                        _ => mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION),
                     };
                     if motion && now != before {
                         // 32: motion; 3 is "no button".
-                        let button = self.held.unwrap_or(3) + 32;
+                        let button = self.held.trailing_zeros().min(3) as u8 + 32;
                         report(
                             out,
                             mode,
@@ -87,7 +90,11 @@ impl Mouse {
                 }
                 false
             }
-            Pointer::Leave => false,
+            // It comes only once no button is down.
+            Pointer::Leave => {
+                (self.left, self.held) = (false, 0);
+                false
+            }
             Pointer::Button { button, pressed } => {
                 let code = match button {
                     Button::Left => 0,
@@ -96,8 +103,16 @@ impl Mouse {
                     Button::Other(_) => return false,
                 };
                 let point = self.cell(term, cells);
+                let theirs = self.held & 1 << code != 0;
+                if !pressed {
+                    self.held &= !(1 << code);
+                }
                 if reporting {
-                    self.held = pressed.then_some(code);
+                    if pressed {
+                        self.held |= 1 << code;
+                    } else if !theirs {
+                        return false;
+                    }
                     report(
                         out,
                         mode,
