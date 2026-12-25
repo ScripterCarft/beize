@@ -202,7 +202,7 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
 - Neue Pakete: xz und curl (systemd baut sysupdate nur mit importd); importd-Programme, die
   Beize nicht nutzt, löscht das Rezept mit Begründung.
 - Das TPM bleibt ohne Eingabe: Das neue UKI erfüllt dieselbe signierte PCR-11-Richtlinie,
-  PCR 7 ändert sich nicht. Weiter offen (ADR 0009): Jedes ältere signierte UKI tut das auch.
+  PCR 7 ändert sich nicht. Jedes ältere signierte UKI tut das auch: siehe „Entwurf: Epoche“.
 - Eine zurückgespielte alte Liste kann ein Update nur verhindern, nicht ein altes System
   installieren.
 - systemds Benachrichtigung an `systemd-pcrlock` nach einem Update ist aus: pcrlock legte ein
@@ -234,12 +234,29 @@ Liste, falsche Signatur, ältere Version und veränderte Datei werden abgelehnt,
 geschrieben; ohne Neustart-Regel, ohne die Bedingungen „auf Probe“ und „andere Version“ und
 ohne das verity-Drop-in wird der Test rot.
 
+## Entwurf: Epoche gegen ältere Versionen (nicht gebaut)
+
+Wer an den Rechner kommt, kann eine ältere, echt signierte Version starten; auch sie bekommt die
+Daten vom TPM. Das zählt erst, wenn eine Version eine Lücke hatte, die an die Daten führt. Gebaut
+wird es beim ersten solchen Fall (Besitzer 25.12.), so:
+
+- Die signierte PCR-11-Richtlinie nennt schon heute eine Referenz, `initrd`
+  (`--tpm2-public-key-policyref`). Mit der Epoche heißt sie `initrd-2`, `initrd-3`, … Die Nummer steigt nur
+  nach einer solchen Lücke, nicht mit jeder Version.
+- Das erste UKI der neuen Epoche trägt Signaturen für beide Namen. Seine initrd öffnet noch mit dem alten.
+  Erst wenn die Version sich bewährt hat (`boot-complete.target`, ein Merkmal in `/var`), schreibt
+  `beize-tpm` beim nächsten Start den TPM-Slot auf den neuen Namen um. Vorher bleibt der Rückweg offen.
+- Danach öffnet keine ältere Version die Daten mehr von selbst, nur mit dem Recovery-Key. `beize-updated`
+  sagt das, bevor jemand zurückgeht.
+- Verworfen: ein Zähler im TPM (eigener NV-Index mit eigener Richtlinie, der bei jedem Tausch des TPM neu
+  entstehen muss) und die Version selbst als Epoche (nähme den Rückweg nach jedem Update).
+
 ## Offen
 
 - **Stromausfall auf der ESP** (FAT, ohne Journal) beim Ersetzen von systemd-boot (`bootctl update`)
   und `loader.conf`: eigenes Szenario. `/usr`-Slot und UKI sind belegt (Smoke `interrupted-update`).
 - Abzuwägen: reproduzierbarer Bau aus der CI (#5), Herkunftsnachweis (GitHub Attestations/SLSA),
-  Ablaufdatum in der signierten Liste gegen eingefrorene Updates (TUF), Downgrade-Schutz im TPM (#15).
+  Ablaufdatum in der signierten Liste gegen eingefrorene Updates (TUF).
 - Der echte Weg über GitHub ist erst mit dem ersten Release des Besitzers prüfbar; bis dahin gegen
   bz' Testserver.
 - **Selbst heilen** (Besitzer 12.12., keine stillen Fehler): `beize-boot-health` prüft, dass jeder

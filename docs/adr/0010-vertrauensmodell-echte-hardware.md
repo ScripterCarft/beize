@@ -137,14 +137,15 @@ Preset aus.
 - **Testhelfer nur mit Test-Credential:** Boot-Report (`beize.smoke`) und Root-Shell
   auf ttyS0 (`beize.debug-console`, für `bz run`/`bz debug`). Auf echter Hardware
   starten beide nie.
-- **Kernel für echte Hardware** (`kernel/config/beize-hardware.config`): Bildschirm-
+- **Kernel für echte Hardware** (`kernel/config/`, je Bereich ein Fragment, ADR 0015): Bildschirm-
   Konsole über das Firmware-Framebuffer (simpledrm), NVMe, Intel I225/I226-LAN,
   C-States, zusätzlich die Konsolenschrift Terminus 16×32 (der Kernel wählt sie bei
   hoher Auflösung selbst, in VMs bleibt 8×16).
 - **Installer** `bz install <Platte> --guid <GPT-GUID>`: schreibt nur das Hardware-Image
   und nur auf eine leere Platte mit genau dieser GUID (auf dem Rechner des Besitzers sind
-  Windows- und Ziel-SSD byte-genau gleich groß). `--reinstall` ersetzt nur eine Platte,
-  deren GUID Beizes eigene ist.
+  Windows- und Ziel-SSD byte-genau gleich groß). `--reinstall` ersetzt nur eine Platte
+  mit einem `/usr`-Slot von Beize. Platte und ESP bekommen dabei eigene Kennungen; die des
+  Images sind in jedem Bau gleich.
 
 **Tests:** Jede Test-VM startet mit Firmware im Setup-Modus; systemd-boot schreibt
 die Schlüssel ein, `bz smoke` prüft danach PK/KEK/db/dbx in der Firmware und erst

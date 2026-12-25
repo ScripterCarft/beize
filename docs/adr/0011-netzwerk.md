@@ -18,7 +18,7 @@ sich aus kontaktiert: systemd bringt fest eingebaute Ausweich-Server mit
   entschieden.
 - `/usr/lib/systemd/network/80-beize-ethernet.network`: jeder physische
   Ethernet-Anschluss (`Type=ether`, `Kind=!*`) per DHCPv4 und IPv6-Router-Advertisements.
-  DNS- und NTP-Server kommen vom Netzwerk.
+  DNS-Server kommen vom Netzwerk; die Zeit nicht (NTS, ADR 0012).
 - **Keine eingebauten Ausweich-Server** (`-Ddns-servers= -Dntp-servers=`): Beize
   kontaktiert niemanden, den das Netzwerk oder der Besitzer nicht genannt hat
   (VISION: keine Telemetrie). Liefert ein Netz kein DNS, gehen Namen sichtbar nicht

@@ -49,4 +49,4 @@ Beize folgt dem von systemd empfohlenen Aufbau (`docs/ROOTFS_DISCOVERY.md`,
 - `bz smoke` installiert das Image auf eine frische Test-Disk, bootet zweimal
   und prüft Partitionen, Boot-Counting und dass der Zustand den Neustart übersteht.
 - dm-verity für `/usr` (ADR 0008) und die Verschlüsselung der Root-Partition
-  (ADR 0009) bauen darauf auf; offen ist der Updater (systemd-sysupdate).
+  (ADR 0009) bauen darauf auf, ebenso die Updates (ADR 0020).

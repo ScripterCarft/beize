@@ -31,6 +31,10 @@ wer die Partition verändert, verändert das System.
 
 - `bz smoke` verlangt `usr=verity` und prüft die Gegenrichtung: ein einzelnes
   verändertes Byte in `/usr` wird erkannt, das System bootet nicht davon.
-- Ein beschädigter Block führt zu einem Lesefehler. Ob das System in diesem Fall
-  neu startet (und nach drei Versuchen auf den anderen Slot zurückfällt), wird
-  mit dem Updater entschieden.
+- **Ein beschädigter Block ist im Betrieb ein Lesefehler** (`EIO`, der Standard von
+  dm-verity) und startet den Rechner nicht neu (#18). Verändertes erreicht so oder so
+  kein Programm. Ein Neustart (`restart_on_corruption`, `panic_on_corruption`, für den
+  Schutz vor Manipulation auf Telefonen gedacht) nähme dafür Ungespeichertes mit, auch
+  wenn nur ein selten gelesener Block betroffen ist. Beim Start ist es anders: Kommt das
+  System nicht hoch, zählt der Versuch als gescheitert, und nach dreien startet die
+  vorige Version (ADR 0020).

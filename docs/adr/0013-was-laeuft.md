@@ -53,5 +53,6 @@ hätte den Start unter Secure Boot verhindert.
   sind nicht gebaut oder abgeschaltet: Was lauscht und niemand braucht, ist nur ein
   Weg hinein. Sie kommen mit dem Feature, das sie braucht.
 - `systemd-oomd` ist an, mit eigenen Regeln für die Apps (ADR 0038).
-- Ob ein Start mit fehlgeschlagener Unit als gescheitert zählt
-  (`systemd-boot-check-no-failures`), wird mit den A/B-Updates entschieden.
+- Als gescheitert zählt ein Start, wenn eine Unit aus `running-units.txt` nicht läuft
+  (`beize-boot-health`, ADR 0020), nicht bei jeder fehlgeschlagenen Unit
+  (`systemd-boot-check-no-failures`).

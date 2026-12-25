@@ -17,7 +17,8 @@ Microcode und Firmware lieferte Beize nicht aus.
 
 - **Version: neuester Stable**, nicht LTS (Besitzer) – Geräteunterstützung und
   Korrekturen zuerst. Fehler im Kernel gehen „upstream first“: Bericht und Patch an
-  die Maintainer, kein eigener Patch im Rezept. `bz outdated` meldet neuere Releases
+  die Maintainer. Bis sie ihn haben, trägt Beize nur eigene Korrekturen für Fehler, die es
+  selbst belegt hat (`kernel/patches/README.md`). `bz outdated` meldet neuere Releases
   aller Quellen; jede Quelle nennt im Rezept, wo sie angekündigt werden (`latest`):
   release-monitoring.org wie bei Fedora, für den Kernel kernel.org selbst (dort stehen
   die Punkt-Releases zuerst).
@@ -93,9 +94,8 @@ Microcode und Firmware lieferte Beize nicht aus.
 ## Konsequenzen
 
 - Geräteunterstützung zuerst für den Rechner des Besitzers und die VMs (VISION:
-  „keine beliebige Hardware“); jede weitere Geräteklasse ist ein Fragment. Auf dem
-  Rechner des Besitzers fehlen bewusst noch WLAN, Ton und die NVIDIA-GPU (mit ihren
-  Phasen); SPI-Flash (BIOS) und Shared SRAM brauchen keinen Treiber.
+  „keine beliebige Hardware“); jede weitere Geräteklasse ist ein Fragment.
+  SPI-Flash (BIOS) und Shared SRAM brauchen keinen Treiber.
 - Kernel 10 MB statt 16 MB, 60 Module (2,2 MB); in der VM laden 28 davon. Er
   initialisiert nur noch, was da ist: weniger Angriffsfläche, kürzerer Kernel-Start.
 - Module von Dritten, die `bz` nicht baut, lassen sich nicht laden (wie
