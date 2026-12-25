@@ -6,6 +6,8 @@ Documentation=man:ntp-daemon(8) file:/usr/lib/ntpd-rs/ntp.toml
 After=network.target nss-lookup.target
 Before=time-set.target time-sync.target
 Wants=time-sync.target
+StartLimitIntervalSec=1d
+StartLimitBurst=2
 
 [Service]
 Type=notify
@@ -14,8 +16,11 @@ Type=notify
 ExecStart=/usr/bin/ntp-daemon
 # No automatic restart, as upstream's hardening guide advises: every start
 # allows one large clock step, so restarts could add up an attacker's
-# steps. A stopped ntpd-rs shows as a failed unit; the next boot restarts it.
-Restart=no
+# steps. But one that crashed left the clock alone until the next boot, for
+# weeks on a computer that sleeps: after a signal, not after an error it
+# reports (a step too large among them), it starts once more, once a day.
+Restart=on-abnormal
+RestartSec=1min
 # An unprivileged user of its own; the only privilege: setting the clock.
 DynamicUser=yes
 RuntimeDirectory=ntpd-rs
