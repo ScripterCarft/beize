@@ -603,12 +603,14 @@ fn full_memory(shell: &Shell) -> Result<()> {
     let started = Instant::now();
     let lines = shell.capture(
         "echo BEIZE-SWAP $(swapon --show=NAME --noheadings) $(cat /proc/sys/vm/swappiness); \
-         systemd-run --user -q --slice=session.slice -p OOMScoreAdjust=100 --unit=smoke-desktop sleep 600; \
-         systemd-run --user -q --slice=app.slice --unit=app-smoke-eater --wait tail /dev/zero; \
+         systemd-run --user -q --slice=session.slice -p OOMScoreAdjust=100 --unit=smoke-desktop \
+         -p SyslogIdentifier=smoke-desktop sleep 600; \
+         systemd-run --user -q --slice=app.slice --unit=app-smoke-eater \
+         -p SyslogIdentifier=smoke-eater --wait tail /dev/zero; \
          echo BEIZE-EATER $(systemctl --user show -P Result app-smoke-eater); \
          echo BEIZE-DESKTOP $(systemctl --user is-active smoke-desktop) \
          $(cat /proc/$(systemctl --user show -P MainPID smoke-desktop)/oom_score_adj); \
-         systemd-run --user -q --slice=app.slice --wait sh -c 'cat /proc/$$/oom_score_adj >&2; exit 0' \
+         systemd-run --user -q --slice=app.slice --wait true \
          && echo BEIZE-NEXT; systemctl --user stop smoke-desktop; systemctl --user reset-failed; \
          systemctl is-active systemd-oomd | sed 's/^/BEIZE-OOMD /'",
     )?;

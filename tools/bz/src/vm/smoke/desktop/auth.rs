@@ -153,6 +153,12 @@ pub(super) fn authentication(
 
     // Asking again; a window opening meanwhile opens behind, without the
     // keyboard; Escape then lets run0 fail.
+    // polkit anew before that, as an update of it would: it forgot the agent,
+    // and the shell signs up again.
+    let signed_up = shell_count(shell, &agent)?;
+    shell.capture("run0 systemctl restart polkit.service")?;
+    wait_for(|| Ok(shell_count(shell, &agent)? > signed_up))
+        .context("the shell did not sign up with a polkit that started anew")?;
     run(2)?;
     let behind = |shell: &Shell| -> Result<usize> {
         let lines = shell.capture(&format!(
@@ -192,8 +198,8 @@ pub(super) fn authentication(
         "run0 ran although the dialog was cancelled: {ran:?}"
     );
     say!(
-        "  ok: a window opening during the dialog opened behind without the keyboard; Escape \
-         let run0 fail"
+        "  ok: polkit started anew asks in the dialog too; a window opening during it opened \
+         behind without the keyboard; Escape let run0 fail"
     );
 
     // No password in any journal of this boot – the system's too, which the
