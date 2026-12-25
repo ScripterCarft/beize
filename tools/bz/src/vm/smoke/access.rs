@@ -606,7 +606,7 @@ fn full_memory(shell: &Shell) -> Result<()> {
          systemd-run --user -q --slice=session.slice -p OOMScoreAdjust=100 --unit=smoke-desktop \
          -p SyslogIdentifier=smoke-desktop sleep 600; \
          systemd-run --user -q --slice=app.slice --unit=app-smoke-eater \
-         -p SyslogIdentifier=smoke-eater --wait tail /dev/zero; \
+         -p SyslogIdentifier=smoke-eater --wait tail /dev/zero || true; \
          echo BEIZE-EATER $(systemctl --user show -P Result app-smoke-eater); \
          echo BEIZE-DESKTOP $(systemctl --user is-active smoke-desktop) \
          $(cat /proc/$(systemctl --user show -P MainPID smoke-desktop)/oom_score_adj); \
