@@ -4,6 +4,18 @@
 
 use super::*;
 
+/// Whether the app allows its window only one size, as a dialog: maximized or on
+/// a half it would lie in the corner as small as before. GNOME and KDE offer
+/// neither for such a window.
+fn one_size(toplevel: &ToplevelSurface) -> bool {
+    let (min, max) = with_states(toplevel.wl_surface(), |states| {
+        let mut cached = states.cached_state.get::<SurfaceCachedState>();
+        let current = cached.current();
+        (current.min_size, current.max_size)
+    });
+    min == max && min.w > 0 && min.h > 0
+}
+
 impl State {
     /// Takes `window` off the screen; the one below it becomes active.
     pub fn minimize(&mut self, window: &Window) {
@@ -149,10 +161,31 @@ impl State {
         }
     }
 
+    /// Does what an app asked of its window. It gets a configure in any case,
+    /// also when nothing changes or it is minimized (xdg-shell: "the compositor
+    /// will respond by emitting a configure event"): some wait for it.
+    pub fn answered(&mut self, toplevel: &ToplevelSurface, does: impl FnOnce(&mut State)) {
+        let last = || {
+            with_states(toplevel.wl_surface(), |states| {
+                let data = states.data_map.get::<XdgToplevelSurfaceData>()?;
+                let data = data.lock().ok()?;
+                data.pending_configures().last().map(|c| c.serial)
+            })
+        };
+        let before = last();
+        does(self);
+        if toplevel.is_initial_configure_sent() && last() == before {
+            toplevel.send_configure();
+        }
+    }
+
     pub fn maximize(&mut self, toplevel: &ToplevelSurface) {
         let Some(window) = self.window_for(toplevel.wl_surface()) else {
             return;
         };
+        if one_size(toplevel) {
+            return;
+        }
         let area = self.window_area();
         let fullscreen =
             toplevel.with_pending_state(|state| state.states.contains(XdgState::Fullscreen));
@@ -302,7 +335,7 @@ impl State {
             )
         });
         let before = snap_pending(toplevel);
-        if fullscreen || before == Some(half) {
+        if fullscreen || before == Some(half) || one_size(toplevel) {
             return;
         }
         let floating = from.or_else(|| self.space.element_geometry(&window));

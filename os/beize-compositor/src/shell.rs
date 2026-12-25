@@ -88,20 +88,20 @@ impl XdgShellHandler for State {
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        self.maximize(&surface);
+        self.answered(&surface, |state| state.maximize(&surface));
     }
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
-        self.unmaximize(&surface, None);
+        self.answered(&surface, |state| state.unmaximize(&surface, None));
     }
 
     /// One screen: the window gets it, whichever output it named.
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
-        self.fullscreen(&surface);
+        self.answered(&surface, |state| state.fullscreen(&surface));
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        self.unfullscreen(&surface);
+        self.answered(&surface, |state| state.unfullscreen(&surface));
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
