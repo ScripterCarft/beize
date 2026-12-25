@@ -33,7 +33,6 @@ mod keyboard;
 mod look;
 mod talk;
 mod time;
-mod watchdog;
 
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
@@ -71,14 +70,6 @@ const SHAKE_REACH: f64 = 10.0;
 const CALM: Spring = Spring::new(0.9, 0.0);
 /// Below this an opacity or a size is no longer seen to move.
 const UNSEEN: f64 = 0.002;
-
-#[link(name = "systemd")]
-unsafe extern "C" {
-    fn sd_notify(
-        unset_environment: std::ffi::c_int,
-        state: *const std::ffi::c_char,
-    ) -> std::ffi::c_int;
-}
 
 fn main() -> ExitCode {
     beize_ui::log::init("BEIZE_LOGIN_UI_LOG");
@@ -123,8 +114,6 @@ struct Greeter {
     asked: bool,
     open: Motion,
     wrong: Motion,
-    /// Caps Lock as last drawn.
-    caps_lock: bool,
     aside: Motion,
     noted: Motion,
     since: Instant,
@@ -134,6 +123,8 @@ struct Greeter {
     /// Locked, what the menu chose asks first (`confirm`).
     asking: Option<(WindowId, Dialog, Power)>,
     redraw_asking: bool,
+    /// Caps Lock as last drawn.
+    caps_lock: bool,
     /// The compositor was asked to show the cover.
     here: bool,
     keyboard: String,
@@ -189,7 +180,6 @@ fn run(lock: bool) -> Result<(), String> {
         size: (0.0, 0.0),
         glass: None,
         asked: false,
-        caps_lock: false,
         open: Motion::new(0.0, UNSEEN),
         wrong: Motion::new(0.0, UNSEEN),
         aside: Motion::new(0.0, 0.25),
@@ -199,6 +189,7 @@ fn run(lock: bool) -> Result<(), String> {
         redraw_menu: false,
         asking: None,
         redraw_asking: false,
+        caps_lock: false,
         here: false,
         keyboard: keyboard::short(),
         network: network::Watch::new(),
@@ -206,7 +197,7 @@ fn run(lock: bool) -> Result<(), String> {
         refused: refused().map_err(|e| format!("a pipe of its own: {e}"))?,
     };
     let mut shown = false;
-    let mut watchdog = watchdog::Watchdog::new();
+    let mut watchdog = beize_ui::watchdog::Watchdog::new();
     let minutes = beize_ui::Minutes::new().map_err(|e| format!("the minute's timer: {e}"))?;
     loop {
         // What is ready is named by its place in the list.
@@ -244,11 +235,6 @@ fn run(lock: bool) -> Result<(), String> {
         if let Some(status) = greeter.network.changed(changed, answered) {
             greeter.redraw |= status.connected != greeter.online;
             greeter.online = status.connected;
-        // The key itself types nothing: its sign comes and goes with it.
-        if app.modifiers().caps_lock != greeter.caps_lock {
-            greeter.caps_lock = !greeter.caps_lock;
-            greeter.redraw = true;
-        }
         }
         if let Some((id, _)) = greeter.menu {
             let events = dispatched.take(id);
@@ -257,6 +243,11 @@ fn run(lock: bool) -> Result<(), String> {
         if let Some((id, ..)) = greeter.asking {
             let events = dispatched.take(id);
             greeter.dialog_events(&mut app, &events);
+        }
+        // The key itself types nothing: its sign comes and goes with it.
+        if app.modifiers().caps_lock != greeter.caps_lock {
+            greeter.caps_lock = !greeter.caps_lock;
+            greeter.redraw = true;
         }
         let events = dispatched.take(window);
         if events.closed {
@@ -303,8 +294,7 @@ fn run(lock: bool) -> Result<(), String> {
             if !shown {
                 shown = true;
                 app.desktop_ready();
-                // SAFETY: a NUL-ended string sd_notify only reads.
-                unsafe { sd_notify(0, c"READY=1".as_ptr()) };
+                beize_ui::watchdog::ready();
             }
         }
         greeter.draw_menu(&mut app)?;

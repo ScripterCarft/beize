@@ -17,6 +17,7 @@ pub mod menu;
 mod minutes;
 pub mod offscreen;
 mod renderer;
+pub mod watchdog;
 mod window;
 
 pub use app::{Align, App, Dispatched, Edge, Events, Overlay, Panel, Popup, Watch, WindowId};

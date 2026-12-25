@@ -1480,6 +1480,7 @@ impl Shell {
         }
         if self.bar_drawn && self.dock_drawn && !self.ready {
             self.app.desktop_ready();
+            beize_ui::watchdog::ready();
             self.ready = true;
             info!("ready: menu bar and dock drawn");
             // Once, for the journal, after the desktop shows: what logind

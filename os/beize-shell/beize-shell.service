@@ -19,6 +19,17 @@ After=beize-compositor.service
 StartLimitIntervalSec=0
 
 [Service]
+# Ready once its menu bar and dock are drawn. One that hangs, before that or
+# after, is ended (SIGABRT: the core dump says where) and starts again, as the
+# greeter and the lock screen: until 25.12. a hang left a menu bar that took
+# no click for as long as the session ran. Until it is ready again the
+# compositor keeps the panels of the one before.
+Type=notify
+TimeoutStartSec=60
+TimeoutStartFailureMode=abort
+TimeoutAbortSec=5
+# Its loop says it runs every 10 s (beize_ui::watchdog).
+WatchdogSec=20
 ExecStart=/usr/lib/beize/beize-shell
 # Hanging, it holds up signing out and shutting down no longer than this
 # (systemd: 90 s; GNOME Shell: 5); the time its core takes included.

@@ -385,7 +385,8 @@ pub(super) fn shell_restarts(
     // back, the desktop and the window stay.
     let lines = shell.capture(&format!(
         "systemctl --user kill -s KILL beize-shell.service; \
-         for i in $(seq 300); do [ \"$({SHELL_CONNECTED})\" -ge 2 ] && break; sleep 0.2; [ $i -lt 300 ]; done; \
+         for i in $(seq 300); do [ \"$({SHELL_CONNECTED})\" -ge 2 ] \
+         && systemctl --user -q is-active beize-shell.service && break; sleep 0.2; [ $i -lt 300 ]; done; \
          echo BEIZE-SHELL-$({SHELL_CONNECTED}); \
          systemctl --user is-active beize-shell.service beize-compositor.service \
          beize-session.target"
