@@ -251,10 +251,22 @@ wird es beim ersten solchen Fall (Besitzer 25.12.), so:
 - Verworfen: ein Zähler im TPM (eigener NV-Index mit eigener Richtlinie, der bei jedem Tausch des TPM neu
   entstehen muss) und die Version selbst als Epoche (nähme den Rückweg nach jedem Update).
 
+## Stromausfall auf der ESP
+
+FAT hat kein Journal. `/usr`-Slot und UKI belegt der Smoke (`interrupted-update`). Für systemd-boot
+und `loader.conf` ist jeder Schreibzugriff einmal aufgezeichnet (25.12.2026, QEMU `blklogwrites`,
+FAT-Code unseres Kernels, dieselben Schritte wie `bootctl update` und `loader-conf`) und jeder
+Zustand geprüft, den ein Stromausfall hinterlassen kann (90, auch mit einzelnen verlorenen
+Schreibzugriffen):
+
+- `systemd-bootx64.efi` und `BOOTX64.EFI` werden nacheinander ersetzt; mindestens einer von beiden
+  ist immer ganz. Fehlt der andere, nimmt die Firmware den nächsten Eintrag (Platte oder „Beize“).
+- Nie ein halber Inhalt: alt, neu oder, wenn genau der eine Zugriff auf das Verzeichnis verloren
+  geht, nicht da. Ohne `loader.conf` gelten systemd-boots Vorgaben.
+- Was fehlt, legt `beize-boot-update.service` nach dem nächsten gelungenen Start wieder an.
+
 ## Offen
 
-- **Stromausfall auf der ESP** (FAT, ohne Journal) beim Ersetzen von systemd-boot (`bootctl update`)
-  und `loader.conf`: eigenes Szenario. `/usr`-Slot und UKI sind belegt (Smoke `interrupted-update`).
 - Abzuwägen: reproduzierbarer Bau aus der CI (#5), Herkunftsnachweis (GitHub Attestations/SLSA),
   Ablaufdatum in der signierten Liste gegen eingefrorene Updates (TUF).
 - Der echte Weg über GitHub ist erst mit dem ersten Release des Besitzers prüfbar; bis dahin gegen
