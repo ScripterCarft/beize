@@ -7,10 +7,11 @@
 //! is online (the cable first, as its route) and opens the list of Wi-Fi
 //! networks, as Windows 11's quick settings and GNOME's. The list: the
 //! saved networks in range, then the others, in iwd's order (its rank: the
-//! known by when they were used, then by signal); it does not reorder
-//! under the pointer while it is open, since the service sends iwd's order
-//! only after a scan. A scan runs when the list opens, as macOS' Wi-Fi
-//! menu scans while it is open.
+//! known by when they were used, then by signal). While it is open, the
+//! service scans again and again, as for macOS' Wi-Fi menu: a hotspot
+//! switched on now appears. After the first scan the rows keep their places
+//! and new ones come below, so that nothing moves under the pointer
+//! ([`in_place`]).
 //!
 //! A press on a network joins it, on the connected one leaves it (as a
 //! paired Bluetooth device's row). A protected network not saved yet asks
@@ -35,7 +36,7 @@
 
 use std::fmt;
 use std::os::fd::BorrowedFd;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beize_ui::dialog::{self, Dialog, Note};
 use beize_ui::field::Field;
@@ -54,6 +55,10 @@ const OTHERS: usize = 8;
 
 const KNOWN_NETWORKS: &str = "Known Networks";
 const OTHER_NETWORKS: &str = "Other Networks";
+
+/// How long after a scan the open list has the next: long enough for the
+/// connection in use, which a scan interrupts for moments.
+const SCAN_AGAIN: Duration = Duration::from_secs(10);
 
 /// What a WPA password may be (iwd, `crypto_psk_from_passphrase`): 8 to 63
 /// characters, or the key itself as 64 hex digits.
@@ -126,6 +131,15 @@ struct Asking {
     redraw: bool,
 }
 
+/// The open list.
+#[derive(Default)]
+struct List {
+    /// When it last asked for a scan.
+    asked: Option<Instant>,
+    /// A scan ended since it opened: what is not there now is not near.
+    looked: bool,
+}
+
 pub struct Wifi {
     /// The service's subscription.
     watch: Watch,
@@ -134,6 +148,10 @@ pub struct Wifi {
     /// The action under way, for its network, and the scan.
     doing: Option<(Doing, String, Request)>,
     scan: Option<Request>,
+    /// The list, while it is open.
+    list: Option<List>,
+    /// The join under way is with a password typed just now, not a saved one.
+    typed: bool,
     /// A radio being switched: which, on or off.
     switching: Option<(Radio, bool, Request)>,
     /// The network that last failed to join, said in its row until it is
@@ -151,15 +169,48 @@ impl Wifi {
             said: beize_wireless::Wifi::default(),
             doing: None,
             scan: None,
+            list: None,
+            typed: false,
             switching: None,
             failed: None,
             asking: None,
         }
     }
 
-    /// How long until the subscription is asked again, while it waits to.
+    /// How long until the subscription is asked again, while it waits to,
+    /// or the open list scans again.
     pub fn timeout(&self) -> Option<Duration> {
-        self.watch.timeout()
+        let scan = self.may_scan().then(|| self.until_scan());
+        [self.watch.timeout(), scan].into_iter().flatten().min()
+    }
+
+    /// The list is open and nothing speaks against a scan: none runs, and no
+    /// network is being joined, which a scan would hold up.
+    fn may_scan(&self) -> bool {
+        self.list.is_some()
+            && self.said.powered
+            && !self.said.scanning
+            && self.scan.is_none()
+            && self.doing.is_none()
+            && self.asking.is_none()
+    }
+
+    fn until_scan(&self) -> Duration {
+        let asked = self.list.as_ref().and_then(|list| list.asked);
+        asked.map_or(Duration::ZERO, |at| SCAN_AGAIN.saturating_sub(at.elapsed()))
+    }
+
+    fn scan_if_due(&mut self) {
+        if !self.may_scan() || !self.until_scan().is_zero() {
+            return;
+        }
+        if let Some(list) = &mut self.list {
+            list.asked = Some(Instant::now());
+        }
+        match Request::send(&Call::Scan) {
+            Ok(request) => self.scan = Some(request),
+            Err(e) => warn!("Wi-Fi: scanning: {e}"),
+        }
     }
 
     /// A press on a greyed tile: the service is asked at once.
@@ -230,6 +281,7 @@ impl Wifi {
             // An answer sends a call: shown as under way at once.
             changed = true;
         }
+        self.scan_if_due();
         changed
     }
 
@@ -238,7 +290,13 @@ impl Wifi {
     /// why.
     fn watched(&mut self) -> bool {
         match self.watch.take() {
-            Ok(Some(now)) => {
+            Ok(Some(mut now)) => {
+                if let Some(list) = &mut self.list {
+                    if list.looked {
+                        in_place(&self.said.networks, &mut now.networks);
+                    }
+                    list.looked |= self.said.scanning && !now.scanning;
+                }
                 let changed = now != self.said;
                 self.said = now;
                 changed
@@ -311,7 +369,12 @@ impl Wifi {
                     .map(|n| self.row(n)),
             );
             if rows.len() == before {
-                rows.push(line("Searching…"));
+                let looked = self.list.as_ref().is_some_and(|list| list.looked);
+                rows.push(line(if looked {
+                    "No networks found."
+                } else {
+                    "Searching…"
+                }));
             }
         }
         Now {
@@ -368,6 +431,7 @@ impl Wifi {
             return;
         };
         self.failed = None;
+        self.typed = false;
         if n.connected {
             self.send(Doing::Leaving, n.id, Call::Disconnect);
             return;
@@ -385,20 +449,16 @@ impl Wifi {
         }
     }
 
-    /// The list is open or not: as it opens, the service scans.
+    /// The list is open or not: while it is, the service scans.
     pub fn browse(&mut self, open: bool) {
         if !open {
             self.failed = None;
+            self.list = None;
             return;
         }
+        self.list = Some(List::default());
         self.watch.ask_now();
-        if self.scan.is_some() || !self.said.powered {
-            return;
-        }
-        match Request::send(&Call::Scan) {
-            Ok(request) => self.scan = Some(request),
-            Err(e) => warn!("Wi-Fi: scanning: {e}"),
-        }
+        self.scan_if_due();
     }
 
     fn send(&mut self, doing: Doing, network: String, call: Call) {
@@ -441,7 +501,14 @@ impl Wifi {
         .with_field(Field::password());
         if again {
             dialog.set_note(Some(Note {
-                text: "Couldn't join. Check the password and try again.".into(),
+                // iwd says the same of a wrong password and of a network
+                // too far away; one just typed is the likelier cause.
+                text: if self.typed {
+                    "Couldn't join. Check the password and try again."
+                } else {
+                    "Couldn't join. The signal may be weak, or the password has changed."
+                }
+                .into(),
                 error: true,
             }));
         }
@@ -517,6 +584,7 @@ impl Wifi {
                     network: asking.network.clone(),
                     passphrase: Some(passphrase),
                 };
+                self.typed = true;
                 self.send(Doing::Joining, asking.network, call);
             }
             None => info!("Wi-Fi dialog: cancelled"),
@@ -543,6 +611,14 @@ impl Wifi {
             asking.redraw = true;
         }
     }
+}
+
+/// `now` in the order of `before`; what is new comes last, in its own.
+fn in_place(before: &[Network], now: &mut [Network]) {
+    now.sort_by_key(|n| {
+        let at = before.iter().position(|b| b.id == n.id);
+        at.unwrap_or(before.len())
+    });
 }
 
 /// A radio's name in the journal: the `wifi:` and `bluetooth:` lines'.
@@ -576,6 +652,25 @@ mod tests {
         assert!(!password_fits(&"x".repeat(64)));
         assert!(password_fits(&"0f".repeat(32)));
         assert!(!password_fits(&"x".repeat(65)));
+    }
+
+    #[test]
+    fn the_open_list_keeps_its_places() {
+        let networks = |ids: &str| -> Vec<Network> {
+            let of = |id: char| Network {
+                id: id.into(),
+                name: id.into(),
+                signal: 3,
+                security: Security::Psk,
+                known: false,
+                connected: false,
+            };
+            ids.chars().map(of).collect()
+        };
+        let mut now = networks("dcxa");
+        in_place(&networks("abcd"), &mut now);
+        let order: String = now.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(order, "acdx");
     }
 
     #[test]

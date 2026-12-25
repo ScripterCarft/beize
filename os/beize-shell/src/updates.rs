@@ -300,7 +300,7 @@ fn why(kind: &str) -> &'static str {
         error::UNTRUSTED => "What came was not from Beize or damaged, so nothing was installed.",
         error::SERVER_FAULT => "Its server did not answer as it should.",
         error::NOT_ALLOWED => "Only the person at this computer can look for updates.",
-        _ => "Type beize-update in a terminal to see what went wrong.",
+        _ => "Nothing was changed. If this happens again, restart this computer.",
     }
 }
 
