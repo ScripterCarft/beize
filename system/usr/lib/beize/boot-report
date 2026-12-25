@@ -294,7 +294,7 @@ if [[ -e /run/credentials/@system/beize.smoke ]]; then
     journal_disk=/dev/disk/by-id/virtio-beize-journal
     if [[ -b $journal_disk ]]; then
         journalctl --boot --output=json --no-pager \
-            --output-fields=_SOURCE_MONOTONIC_TIMESTAMP,SYSLOG_IDENTIFIER,_TRANSPORT,_PID,SYSLOG_PID,MESSAGE,MESSAGE_ID,UNIT,KERNEL_USEC,INITRD_USEC,USERSPACE_USEC \
+            --output-fields=_SOURCE_MONOTONIC_TIMESTAMP,SYSLOG_IDENTIFIER,_TRANSPORT,_PID,SYSLOG_PID,PRIORITY,MESSAGE,MESSAGE_ID,UNIT,KERNEL_USEC,INITRD_USEC,USERSPACE_USEC \
             _PID=1 + _TRANSPORT=kernel + SYSLOG_IDENTIFIER=beize-boot-chain > "$journal_disk"
         sync "$journal_disk"
     fi

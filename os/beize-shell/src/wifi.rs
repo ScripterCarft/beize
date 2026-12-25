@@ -245,7 +245,7 @@ impl Wifi {
             }
             Ok(None) => false,
             Err(e) => {
-                warn!("the Wi-Fi service: {e}");
+                crate::unfollowed("the Wi-Fi service", self.watch.failing(), &e);
                 self.said = beize_wireless::Wifi::default();
                 true
             }

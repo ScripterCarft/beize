@@ -104,7 +104,7 @@ impl Brightness {
             Ok(Some(screens)) => self.screen = screens.into_iter().next(),
             Ok(None) => {}
             Err(e) => {
-                warn!("the brightness service: {e}");
+                crate::unfollowed("the brightness service", self.watch.failing(), &e);
                 self.screen = None;
             }
         }

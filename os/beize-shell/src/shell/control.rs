@@ -30,7 +30,7 @@ impl Shell {
             Ok(Some(now)) => now,
             Ok(None) => return,
             Err(e) => {
-                warn!("the device service: {e}");
+                crate::unfollowed("the device service", self.devices.failing(), &e);
                 return;
             }
         };

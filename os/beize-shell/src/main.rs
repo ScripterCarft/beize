@@ -102,6 +102,17 @@ enum Command {
     LogOut,
 }
 
+/// A subscription ended (`beize_varlink::follow`): a warning if the service
+/// fails. One that was stopped is none – at every shutdown the services go
+/// before the shell (#22).
+fn unfollowed(service: &str, failing: bool, why: &str) {
+    if failing {
+        warn!("{service}: {why}");
+    } else {
+        info!("{service}: {why}");
+    }
+}
+
 fn main() -> ExitCode {
     beize_ui::log::init("BEIZE_SHELL_LOG");
     match run() {

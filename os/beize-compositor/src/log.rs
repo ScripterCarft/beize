@@ -25,6 +25,11 @@ pub fn init() {
         if *meta.level() > level {
             return false;
         }
+        // The device comes from logind, master already; Smithay asks to become
+        // it, may not, and warns at every start (#22). The one warning there.
+        if *meta.level() == Level::WARN && meta.target() == "smithay::backend::drm::device::fd" {
+            return level >= Level::DEBUG;
+        }
         level >= Level::DEBUG
             || *meta.level() < Level::INFO
             || context
