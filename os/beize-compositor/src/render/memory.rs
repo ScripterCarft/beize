@@ -6,6 +6,67 @@ use super::*;
 /// What one frame uploads stays below: three screens of 4K.
 const PILE: u64 = 100 << 20;
 
+/// So many frames in a row that need only a small part of their staging
+/// buffer, and it goes: a window that uploads the whole screen once would
+/// otherwise keep that memory until the session ends. Five seconds at 60 Hz
+/// with two frames in flight.
+const SPARE_FRAMES: u32 = 150;
+
+/// Whether a frame that staged `staged` of `size` bytes lets the buffer be
+/// too large; the smallest one stays.
+fn too_large(staged: u64, size: u64) -> bool {
+    size > 1 << 20 && staged < size / 4
+}
+
+/// What is copied of `regions` (clipped to `size`): as they are, or once the
+/// whole if they are more than it. A client may damage the same pixels as
+/// often as it likes in one commit; each was copied each time.
+fn copied(
+    size: Size<i32, Buffer>,
+    regions: &[Rectangle<i32, Buffer>],
+) -> Vec<Rectangle<i32, Buffer>> {
+    let whole = Rectangle::from_size(size);
+    let area = |r: &Rectangle<i32, Buffer>| i64::from(r.size.w) * i64::from(r.size.h);
+    let clipped: Vec<_> = regions
+        .iter()
+        .filter_map(|r| r.intersection(whole))
+        .filter(|r| !r.is_empty())
+        .collect();
+    let sum = clipped
+        .iter()
+        .fold(0i64, |sum, r| sum.saturating_add(area(r)));
+    if sum >= area(&whole) && !clipped.is_empty() {
+        return vec![whole];
+    }
+    clipped
+}
+
+impl InFlight {
+    /// Called with its last submission done: lets go of a staging buffer
+    /// that has been too large for a while.
+    pub(super) fn trim_staging(&mut self, shared: &Shared) {
+        let Some(size) = self.staging.as_ref().map(|b| b.size) else {
+            return;
+        };
+        self.spare = match too_large(self.staged, size) {
+            true => self.spare + 1,
+            false => 0,
+        };
+        if self.spare > SPARE_FRAMES
+            && let Some(old) = self.staging.take()
+        {
+            self.spare = 0;
+            shared.defer(
+                self.submission,
+                Garbage::Buffer {
+                    buffer: old.buffer,
+                    memory: old.memory,
+                },
+            );
+        }
+    }
+}
+
 impl VkRenderer {
     /// A host-visible buffer, mapped; cached for the CPU to read back.
     pub(super) fn host_buffer(
@@ -79,12 +140,8 @@ impl VkRenderer {
         stride: usize,
         regions: &[Rectangle<i32, Buffer>],
     ) -> Result<()> {
-        let bounds = Rectangle::from_size(texture.0.size);
         let mut copies = Vec::new();
-        for region in regions {
-            let Some(r) = region.intersection(bounds) else {
-                continue;
-            };
+        for r in copied(texture.0.size, regions) {
             copies.push(self.stage_rect(texture, data, stride, r.loc, r)?);
         }
         self.queue_copies(texture, copies);
@@ -232,5 +289,24 @@ impl VkRenderer {
             };
         }
         Ok(starts.iter().map(|&s| quads.address + s as u64).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn damage_that_overlaps_is_copied_once() {
+        let size = Size::from((100, 50));
+        let rect = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
+        let small = rect(10, 10, 5, 5);
+        assert_eq!(copied(size, &[small]), [small]);
+        assert_eq!(
+            copied(size, &[rect(90, 40, 100, 100)]),
+            [rect(90, 40, 10, 10)]
+        );
+        assert_eq!(copied(size, &vec![small; 1000]), [rect(0, 0, 100, 50)]);
+        assert!(copied(size, &[rect(200, 0, 5, 5)]).is_empty());
     }
 }

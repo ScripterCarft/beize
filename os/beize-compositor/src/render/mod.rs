@@ -66,6 +66,8 @@ struct InFlight {
     staging: Option<HostBuffer>,
     /// Bytes of `staging` taken by uploads for this frame.
     staged: u64,
+    /// Frames since `staging` was last put to use (`trim_staging`).
+    spare: u32,
     /// GPU time: start and end, then those of each live glass blurred.
     queries: Option<vk::QueryPool>,
     /// How many live glasses this frame timed.

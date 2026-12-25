@@ -39,6 +39,7 @@ impl VkRenderer {
                 quads: None,
                 staging: None,
                 staged: 0,
+                spare: 0,
                 queries,
                 blurs: 0,
                 submission: 0,
@@ -57,6 +58,7 @@ impl VkRenderer {
             self.shared
                 .wait(submission)
                 .inspect_err(|_| self.lost = true)?;
+            self.in_flight[i].trim_staging(&self.shared);
             self.in_flight[i].staged = 0;
             self.in_flight[i].ready = true;
         }
@@ -288,9 +290,9 @@ impl VkRenderer {
         self.canvases.clear();
     }
 
+    /// Ends a frame: submits it and hands out its end.
     pub(super) fn finish_frame(&mut self, frame: &mut frame::Recorded<'_>) -> Result<SyncPoint> {
         let submission = self.submit(Some(frame), None)?;
-    /// Ends a frame: submits it and hands out its end.
         let target = &mut *frame.target;
         target.filled = true;
         target.last_used = submission;
