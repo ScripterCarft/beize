@@ -17,7 +17,7 @@ impl App {
                     .context("the compositor has no xdg_wm_base")?;
                 let xdg_surface = wm_base.get_xdg_surface(surface, qh, id);
                 let toplevel = xdg_surface.get_toplevel(qh, id);
-                toplevel.set_title(title.into());
+                toplevel.set_title(crate::window::title_sent(title).into());
                 toplevel.set_app_id(app_id.into());
                 Ok(Role::Toplevel {
                     _wm_base: wm_base,

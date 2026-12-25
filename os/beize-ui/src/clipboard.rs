@@ -32,8 +32,9 @@ pub(crate) struct Clipboard {
     offers: Vec<(WlDataOffer, Vec<String>)>,
     /// What the clipboard holds now, from any app.
     selection: Option<(WlDataOffer, Vec<String>)>,
-    /// What this window put there.
-    source: Option<(WlDataSource, Arc<str>)>,
+    /// What this app put there, the newest last. The compositor says when one
+    /// is no longer needed: until then it is what a paste gets.
+    sources: Vec<(WlDataSource, Arc<str>)>,
 }
 
 impl Clipboard {
@@ -63,9 +64,7 @@ impl Clipboard {
             source.offer(mime.into());
         }
         device.set_selection(Some(&source), serial);
-        if let Some((old, _)) = self.source.replace((source, text.into())) {
-            old.destroy();
-        }
+        self.sources.push((source, text.into()));
     }
 
     /// The clipboard's text, to be read from the returned pipe until it
@@ -162,10 +161,9 @@ impl Dispatch<WlDataSource, ()> for State {
         _: &QueueHandle<State>,
     ) {
         let clipboard = &mut state.clipboard;
-        let ours = clipboard.source.as_ref().filter(|(s, _)| s == source);
         match event {
             wl_data_source::Event::Send { mime_type, fd } => {
-                let Some((_, text)) = ours else {
+                let Some((_, text)) = clipboard.sources.iter().find(|(s, _)| s == source) else {
                     return;
                 };
                 debug!("sending the clipboard as {mime_type}");
@@ -177,11 +175,9 @@ impl Dispatch<WlDataSource, ()> for State {
                     warn!("sending the clipboard: {e}");
                 }
             }
-            // Another app took the clipboard.
+            // Another took the clipboard, of this app or not.
             wl_data_source::Event::Cancelled => {
-                if ours.is_some() {
-                    clipboard.source = None;
-                }
+                clipboard.sources.retain(|(s, _)| s != source);
                 source.destroy();
             }
             _ => {}

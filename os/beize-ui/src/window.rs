@@ -173,7 +173,7 @@ impl Window {
     /// none).
     pub(crate) fn set_title(&mut self, title: &str) {
         if let Role::Toplevel { toplevel, .. } = &self.role {
-            toplevel.set_title(title.into());
+            toplevel.set_title(title_sent(title).into());
         }
         if let Some(bar) = &mut self.bar
             && bar.title != title
@@ -819,4 +819,22 @@ fn ask_for_next(surface: &Surface, qh: &QueueHandle<State>) {
     surface.frames.set(frame.wrapping_add(1));
     surface.wl.frame(qh, (surface.id, frame));
     surface.on_its_way.set(Some(frame));
+}
+/// As much of a window's `title` as is sent: a request longer than 4096 bytes
+/// ends the connection, and with it the app. A program in the terminal sets
+/// any title.
+pub(crate) fn title_sent(title: &str) -> &str {
+    &title[..title.floor_char_boundary(1024)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_title_is_cut_between_characters() {
+        assert_eq!(title_sent("Terminal"), "Terminal");
+        // 1024 lies within a character of three bytes.
+        assert_eq!(title_sent(&"…".repeat(2000)), "…".repeat(341));
+    }
 }

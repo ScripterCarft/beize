@@ -550,7 +550,11 @@ impl App {
     /// (Ctrl+Shift+C).
     pub fn copy(&mut self, text: String) {
         let qh = self.queue.handle();
-        self.state.clipboard.copy(text, self.state.serial, &qh);
+        // The compositor refuses it, without a word, to a window that is not in
+        // front (tmux and vim copy there): what is on the clipboard stays.
+        if self.state.keyboard_on.is_some() {
+            self.state.clipboard.copy(text, self.state.serial, &qh);
+        }
     }
 
     /// Asks for the clipboard's text: it arrives on the returned pipe,
