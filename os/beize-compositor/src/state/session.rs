@@ -218,7 +218,7 @@ impl State {
         info!("preparing in the background: the screen is taken once beize-login switches");
         self.offer_output(info);
         self.pointer_starts();
-        self.wait_for_shell()?;
+        self.wait_for_shell();
         crate::notify_ready();
         Ok(())
     }
@@ -234,7 +234,7 @@ impl State {
         // Black at once sets the mode: the monitor locks on to it while the
         // shell starts and the next frames draw the background behind the
         // black.
-        let now = self.wait_for_shell()?;
+        let now = self.wait_for_shell();
         let screen = crate::scale::size(self.screen_area().size, self.scale());
         let black = scene::veil_over(&self.veil_id, self.veil_commit, screen, 1.0);
         let scale = self.scale();
@@ -286,31 +286,15 @@ impl State {
         crate::input::refresh_pointer(self);
     }
 
-    /// The desktop shows once the shell is ready, at most SHELL_WAIT from
-    /// now (`opening`); returns now.
-    fn wait_for_shell(&mut self) -> Result<Duration> {
+    /// The desktop shows once the shell is ready, or without it once its
+    /// start failed (`opening`); returns now.
+    fn wait_for_shell(&mut self) -> Duration {
         let now: Duration = self.clock.now().into();
         self.screen_at = Some(now);
         if self.opening == (Opening::Waiting { shell: true }) {
             self.show_desktop(now, true);
-        } else {
-            let token = self
-                .handle
-                .insert_source(Timer::from_duration(SHELL_WAIT), |_, _, state| {
-                    state.wait_timer = None;
-                    if matches!(state.opening, Opening::Waiting { .. }) {
-                        warn!(
-                            "desktop shown without the shell: none was ready within {SHELL_WAIT:?}"
-                        );
-                        let now = state.clock.now().into();
-                        state.show_desktop(now, false);
-                    }
-                    TimeoutAction::Drop
-                })
-                .map_err(|e| error(format!("waiting for the shell: {}", e.error)))?;
-            self.wait_timer = Some(token);
         }
-        Ok(now)
+        now
     }
 
     /// The GPU changed (udev): its screens are looked at anew (ADR 0029).
@@ -368,7 +352,6 @@ impl State {
         let now: Duration = self.clock.now().into();
         let greeters_first = crate::login::screen_ready();
         if let Some(kept) = self.kept.take() {
-            crate::sources::retire(&self.handle, kept.timer);
             info!(
                 "a new shell is ready {} ms after the old one failed: its panels replace the kept ones",
                 now.saturating_sub(kept.since).as_millis()
@@ -383,7 +366,7 @@ impl State {
                 self.opening = Opening::Waiting { shell: true };
             }
         } else if greeters_first {
-            // It came after SHELL_WAIT: now there is a password field.
+            // Its start before failed: now there is a password field.
             if self.opening == Opening::Prepared {
                 crate::login::tell_prepared();
             } else {
@@ -395,9 +378,6 @@ impl State {
     /// The desktop fades in from black, with the shell's panels or – it
     /// failed or was not ready in time – without them.
     pub(super) fn show_desktop(&mut self, now: Duration, with_shell: bool) {
-        if let Some(timer) = self.wait_timer.take() {
-            crate::sources::retire(&self.handle, timer);
-        }
         if with_shell {
             let after = now.saturating_sub(self.screen_at.unwrap_or(now));
             info!(
@@ -422,17 +402,16 @@ impl State {
         crate::login::tell_shown();
     }
 
-    /// The shell's connection ended, after it was `ready` or before. A
-    /// shell that ends before it is ready failed to start: the desktop
-    /// shows without it, and the panels kept of the shell before go – a
-    /// new one is not coming to replace them. Waiting out SHELL_WAIT is
-    /// left to a shell that hangs.
+    /// The shell's connection ended, after it was `ready` or before, or
+    /// systemd says that its start failed (`login::follow_shell`), which it
+    /// also does of one that never connected or hung: the desktop shows
+    /// without it, and the panels kept of the shell before go. It is started
+    /// again; ready then, it comes to the desktop that shows.
     pub(super) fn shell_ended(&mut self, ready: bool) {
         if ready {
             return;
         }
-        if let Some(kept) = self.kept.take() {
-            crate::sources::retire(&self.handle, kept.timer);
+        if self.kept.take().is_some() {
             warn!("a new shell ended before it was ready: the kept panels go");
             self.arrange_windows();
             self.changed();
@@ -446,8 +425,8 @@ impl State {
 
     /// The shell failed (its connection is gone): its panels stay as the
     /// last frame drew them, with the room they took from the windows,
-    /// until a new shell is ready – at most SHELL_WAIT –, as macOS keeps
-    /// the desktop while its Dock starts again. Kept, they no longer
+    /// until a new shell is ready or its start failed, as macOS keeps the
+    /// desktop while its Dock starts again. Kept, they no longer
     /// change: their glass stays as it was.
     pub fn keep_panels(&mut self) {
         // Locked, the last frame showed none of its panels.
@@ -465,23 +444,6 @@ impl State {
                 }
             }
         }
-        let timer = self
-            .handle
-            .insert_source(Timer::from_duration(SHELL_WAIT), |_, _, state| {
-                if state.kept.take().is_some() {
-                    warn!("no new shell was ready within {SHELL_WAIT:?}: its panels go");
-                    state.arrange_windows();
-                    state.changed();
-                }
-                TimeoutAction::Drop
-            });
-        let timer = match timer {
-            Ok(timer) => timer,
-            Err(e) => {
-                warn!("kept panels: {}", e.error);
-                return;
-            }
-        };
         info!(
             "the shell failed: its {} panels stay until a new one is ready",
             panels.len()
@@ -490,7 +452,6 @@ impl State {
             panels,
             area,
             since: self.clock.now().into(),
-            timer,
         });
     }
 

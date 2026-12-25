@@ -18,6 +18,7 @@ pub mod login;
 pub mod mpris;
 pub mod network;
 pub mod polkit;
+pub mod unit;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr;
@@ -231,6 +232,12 @@ pub trait Watcher {
     fn signal(&mut self, manager: &Manager) -> bool;
 }
 
+/// Where the user's service manager answers without a bus.
+fn manager_address() -> Result<CString, String> {
+    let dir = std::env::var("XDG_RUNTIME_DIR").map_err(|_| "XDG_RUNTIME_DIR is not set")?;
+    c(&unix_address(&format!("{dir}/systemd/private")))
+}
+
 /// The user's service manager.
 pub struct Manager {
     bus: *mut c_void,
@@ -240,8 +247,7 @@ pub struct Manager {
 impl Manager {
     /// Connects to `$XDG_RUNTIME_DIR/systemd/private`.
     pub fn connect() -> Result<Self, String> {
-        let dir = std::env::var("XDG_RUNTIME_DIR").map_err(|_| "XDG_RUNTIME_DIR is not set")?;
-        let address = c(&unix_address(&format!("{dir}/systemd/private")))?;
+        let address = manager_address()?;
         let mut manager = Self {
             bus: ptr::null_mut(),
             event: ptr::null_mut(),

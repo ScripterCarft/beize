@@ -900,6 +900,24 @@ impl Bus {
             .map_err(|e| format!("the session bus: {e}"))
     }
 
+    /// Straight to the user's service manager, as `super::Manager`: no bus
+    /// has to run for it.
+    pub fn manager() -> Result<Bus, String> {
+        let address = super::manager_address()?;
+        // SAFETY: a valid out pointer, a new bus and a NUL-terminated
+        // address sd-bus copies.
+        Self::open(|ret| unsafe {
+            match super::sd_bus_new(ret) {
+                r if r < 0 => r,
+                _ => match super::sd_bus_set_address(*ret, address.as_ptr()) {
+                    r if r < 0 => r,
+                    _ => super::sd_bus_start(*ret),
+                },
+            }
+        })
+        .map_err(|e| format!("the user's service manager: {e}"))
+    }
+
     fn open(open: impl FnOnce(*mut *mut c_void) -> c_int) -> Result<Bus, String> {
         let mut bus = Bus {
             bus: ptr::null_mut(),

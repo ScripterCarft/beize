@@ -23,9 +23,12 @@ StartLimitIntervalSec=0
 # after, is ended (SIGABRT: the core dump says where) and starts again, as the
 # greeter and the lock screen: until 25.12. a hang left a menu bar that took
 # no click for as long as the session ran. Until it is ready again the
-# compositor keeps the panels of the one before.
+# compositor keeps the panels of the one before, and at the start of the
+# desktop the screen stays black: this is the one limit of both (#40). A
+# working shell is ready in 0.2–0.8 s, without a Vulkan driver and with an
+# empty cache in 1.2 s; with 31 virtual machines on one computer it took 9.4.
 Type=notify
-TimeoutStartSec=60
+TimeoutStartSec=30
 TimeoutStartFailureMode=abort
 TimeoutAbortSec=5
 # Its loop says it runs every 10 s (beize_ui::watchdog).

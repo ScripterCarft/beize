@@ -183,8 +183,7 @@ impl State {
         for window in windows.chain(&self.unmapped).chain(&self.off_screen) {
             crate::decorations::forget(window);
         }
-        if let Some(kept) = self.kept.take() {
-            crate::sources::retire(&self.handle, kept.timer);
+        if self.kept.take().is_some() {
             self.arrange_windows();
         }
         // What the old device read is let go of, what it drew never shows.

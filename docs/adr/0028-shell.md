@@ -398,10 +398,12 @@ Schatten; gilt mit ihrem nächsten Commit), und zeichnet darauf nur ihren Inhalt
   Desktop zeigt er erst, wenn die Shell `beize_shell_v1.ready` sagt (nach dem ersten Bild von
   Menüleiste und Dock), und blendet ihn aus dem Schwarz ein: Feder ohne Nachschwingen wie
   SwiftUIs `.smooth` (0,5 s). Es gibt kein Bild mit halbem Desktop, wie bei macOS erscheint der
-  Schreibtisch ganz, der Zeiger mit ihm. Ohne die Shell nur, wenn ihre Verbindung vor `ready`
-  endet (sofort) oder sie hängt (nach 10 s); die feste Zeit ist eine Übergangslösung, das
-  Konzept dafür ist #40. Gemessen in der VM (lavapipe): warm 0,17 s, mit leerem Shader-Cache
-  0,9–1,2 s, unter Last einmal 2,6 s. Stürzt die Shell ab, bleiben ihre Leisten so stehen, wie
+  Schreibtisch ganz, der Zeiger mit ihm. Ohne die Shell nur, wenn ihr Start gescheitert
+  ist, und das sagt allein systemd (#40, `beize_systemd::unit`): Sie endete, bevor sie bereit war, oder sie
+  hing länger, als ihre Unit erlaubt (`Type=notify`, 30 s). Der Compositor zählt keine Zeit mehr selbst; seine 10 s
+  waren eine geschätzte Zahl, und unter Last brauchte eine gesunde Shell 9,4 s. Vorbild ist gnome-session,
+  das seine Teile auch über systemd-Units führt. Gemessen in der VM (lavapipe): warm 0,17 s, mit leerem
+  Shader-Cache 0,9–1,2 s. Stürzt die Shell ab, bleiben ihre Leisten so stehen, wie
   das letzte Bild sie zeigte, samt dem Platz, den sie Fenstern nehmen (kein Fenster rückt), bis
   eine neue Shell `ready` sagt (Neustart in der VM 0,2–0,5 s); eingefroren ändert sich ihr Glas
   nicht, Klicks gehen an die neue Shell. Der Desktop startet ohne Fenster, wie macOS (das

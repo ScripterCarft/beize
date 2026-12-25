@@ -110,7 +110,7 @@ use crate::gpu_events::{self, GpuEvent};
 use crate::idle::{Idle, Woken};
 use crate::keyboard::Layout;
 use crate::layers::{Side, side};
-use crate::opening::{Opening, SHELL_WAIT, Veil};
+use crate::opening::{Opening, Veil};
 use crate::output::{FLIP_TIMEOUT, Frame, Info};
 use crate::pacing::Parts;
 use crate::render::VkTexture;
@@ -256,7 +256,6 @@ pub struct State {
     /// Windows opening and closing (ADR 0032).
     pub animations: Animations,
     screen_at: Option<Duration>,
-    wait_timer: Option<RegistrationToken>,
     /// The light of the start, until it went (`light`).
     light: Option<crate::light::Light>,
     /// The computer goes down (`light::Down`).
@@ -397,6 +396,7 @@ impl State {
                 }
             })
             .map_err(|e| error(format!("the shell's end: {}", e.error)))?;
+        crate::login::follow_shell(shell_ended.clone());
         let clock = Clock::<Monotonic>::new();
         let idle = Idle::from_environment(clock.now().into());
         match idle.after() {
@@ -482,7 +482,6 @@ impl State {
             standing: None,
             animations: Animations::from_environment(),
             screen_at: None,
-            wait_timer: None,
             light: crate::login::greeter().then(crate::light::Light::new),
             down: None,
             veil_id: Id::new(),
@@ -612,7 +611,6 @@ struct Kept {
     panels: Vec<scene::PanelFrame>,
     area: Rectangle<i32, Logical>,
     since: Duration,
-    timer: RegistrationToken,
 }
 
 /// Inserts a client that connected to the socket, knowing whether it is

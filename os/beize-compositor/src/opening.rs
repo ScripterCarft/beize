@@ -2,8 +2,9 @@
 //! mode is set with a black frame at once – the monitor locks on to it
 //! while the shell starts –, the desktop shows once the shell's panels are
 //! drawn (`beize_shell_v1.ready`) and fades in from that black. No frame
-//! shows half a desktop. Without the shell only if it ends before it is
-//! ready, or after `SHELL_WAIT` if it hangs.
+//! shows half a desktop. Without the shell only if its start failed, which
+//! systemd says and nobody else: it ended before it was ready, or it hung
+//! longer than its unit allows (`State::shell_ended`, #40).
 //!
 //! The fade is a spring without bounce, SwiftUI's `.smooth` (duration
 //! 0.5 s, bounce 0; `beize_draw::spring`): the black's opacity
@@ -15,15 +16,6 @@
 use std::time::Duration;
 
 use beize_draw::{Motion, Spring};
-
-/// How long the desktop waits for the shell: at the start, and for a new
-/// shell after one failed. A shell that ends before it is ready is not
-/// waited for (`State::shell_ended`): this is for one that hangs. A working
-/// shell is ready in 0.17 s, on lavapipe with Mesa's shader cache still
-/// empty (the first sign-in on a PC without a Vulkan driver) in 0.9–1.2 s,
-/// once 2.6 s with the smoke test's other machines beside it (24.10.):
-/// well over that (owner, 24.10.).
-pub const SHELL_WAIT: Duration = Duration::from_secs(10);
 
 /// Below this the black is no longer seen: half a step of 8 bits.
 const UNSEEN: f64 = 0.5 / 255.0;

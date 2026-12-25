@@ -44,6 +44,26 @@ pub fn shell_unit() -> &'static str {
     }
 }
 
+/// Tells `ended` (false: before it was ready) each time a start of the shell
+/// failed: systemd knows it also of one that never connected here, and how
+/// long one may take is its unit's to say (#40).
+pub fn follow_shell(ended: channel::Sender<bool>) {
+    let follows = std::thread::Builder::new()
+        .name("shell's unit".into())
+        .spawn(move || {
+            while let Err(e) = beize_systemd::unit::follow_failed_starts(shell_unit(), || {
+                ended.send(false).is_ok()
+            }) {
+                // systemd started itself again (an update), say.
+                warn!("the shell's unit is not followed, tried again: {e}");
+                std::thread::sleep(crate::lock::BUS_AGAIN);
+            }
+        });
+    if let Err(e) = follows {
+        warn!("the shell's unit: {e}");
+    }
+}
+
 /// The unit whose client is trusted as the lock screen (`lock`).
 pub const LOCK_UNIT: &str = "beize-lock.service";
 

@@ -54,7 +54,7 @@ fn has_picture(surface: &WlSurface) -> bool {
 }
 
 /// The bus went away: how long until it is tried again.
-const BUS_AGAIN: Duration = Duration::from_secs(5);
+pub const BUS_AGAIN: Duration = Duration::from_secs(5);
 
 /// What the thread that listens to logind tells the desktop's.
 enum Heard {
