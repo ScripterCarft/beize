@@ -28,6 +28,9 @@ ProtectClock=yes
 ProtectHostname=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
+# A crash writes no memory to the disk: passwords go through it. The journal
+# still says that it crashed.
+LimitCORE=0
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
