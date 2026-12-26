@@ -95,6 +95,7 @@ Prüfen aller Quellen: `./bz verify`
 | `pulseaudio` | Arun Raghavan (asymptotic.io; PulseAudio-Maintainer) | `52DF A7B8 BAC7 4687 C8A8 8EF4 8165 E3D1 987E 2132` | keyserver.ubuntu.com; signiert die Release-Tags (17.0), die Archive nicht |
 | `rtkit` | Arun Raghavan (arunraghavan.net; rtkit liegt seit 0.14 bei PipeWire auf freedesktop.org) | `F18E E40C F34E EB0E 589C F23C 9CF2 A592 D0F9 DDCC` | keyserver.ubuntu.com; signiert die Release-Tags, so prüft auch Arch Linux (`?signed`) |
 | `seatd` | seatd signiert weder Tags noch Archive (geprüft 2026-10-21) | Commit des Release-Tags gepinnt; derselbe Tag, aus dem Arch Linux baut |
+| `sequoia-sqv` | Neal H. Walfield (Sequoia PGP) | `8F17 7771 18A3 3DDA 9BA4 8E62 AACB 3243 6300 52D9` | keyserver.ubuntu.com; deckungsgleich mit keys.openpgp.org; signierter Git-Tag |
 | `sed` | Jim Meyering | `155D 3FC5 00C8 3448 6D1E EA67 7FD9 FCCB 000B EEEE` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
 | `sqlite` | sqlite.org veröffentlicht Prüfsummen, keine Signatur (geprüft 2026-12-25) | Archiv per SHA-256 gepinnt, über HTTPS von sqlite.org |
 | `systemd` | Luca Boccassi | `AC24 AAC7 DDC4 20F1 8ECA 6B91 286B F7EF CD77 241E` | keyserver.ubuntu.com, signierter Git-Tag |

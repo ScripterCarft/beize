@@ -1,0 +1,46 @@
+# sqv: checks OpenPGP signatures against a given key ring and does nothing
+# else (ADR 0039 §2), in Rust; Debian's APT uses it for the same. Built with
+# the system's OpenSSL instead of its default, nettle.
+name = "sequoia-sqv"
+version = "1.6.0"
+stage = "target"
+deps = ["gcc", "glibc", "gcc-runtime", "openssl"]
+
+[source]
+latest = { release-monitoring = 191618 }
+git = "https://gitlab.com/sequoia-pgp/sequoia-sqv.git"
+tag = "v{version}"
+commit = "0bc2624d4871e4f23725c5fede7d1b177220e170"
+keyring = "sequoia-sqv"
+
+[build]
+script = '''
+"$CARGO" fetch --locked --manifest-path "$SRC/Cargo.toml"
+select="--manifest-path $SRC/Cargo.toml --no-default-features --features crypto-openssl \
+  --target x86_64-unknown-linux-gnu"
+# The sysroot's OpenSSL, alone in a directory: the build script, which writes
+# the manual page, links the same crates and runs here, and would find the
+# sysroot's glibc beside it.
+mkdir openssl
+ln -s "$SYSROOT"/usr/lib/lib{ssl,crypto}.so* openssl/
+export OPENSSL_LIB_DIR="$PWD/openssl" OPENSSL_INCLUDE_DIR="$SYSROOT/usr/include"
+export LD_LIBRARY_PATH="$PWD/openssl"
+MAKEFLAGS="$JOBSERVER" "$CARGO" build --offline --locked --release $select
+install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/sqv" "$PKG/usr/bin/sqv"
+# The crates this build linked, for the SBOM (ADR 0022), as ntpd-rs.
+crates="$PKG/usr/lib/beize-build/crates"
+mkdir -p "$crates"
+"$CARGO" tree --offline --locked $select -e normal,build --prefix none --no-dedupe \
+  --format '{p}' | grep -v ' (' | sed 's/ v/ /' | sort -u > "$crates/sequoia-sqv.txt"
+cp "$SRC/Cargo.lock" "$crates/sequoia-sqv.lock"
+'''
+
+[sbom]
+# As the project states it (Cargo.toml).
+license = "LGPL-2.0-or-later"
+cpe = ["cpe:2.3:a:sequoia-pgp:sequoia-sqv"]
+# Its crates, checked against RustSec by `bz cve`.
+cargo-lock = "Cargo.lock"
+
+[files]
+image = ["usr/bin/sqv"]
