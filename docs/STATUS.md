@@ -173,7 +173,7 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.161 (Brave):** noch nicht gebaut. `beize-app install brave-origin`, dann im Dock öffnen: Video mit Ton, flüssig scrollen bei 240 Hz,
+**0.5.161 (Brave):** gebaut (`measure/desktop-0.5.161` in `~/beize-mess`, 26.12.), wartet auf `./bz release` vom Besitzer. `beize-app install brave-origin`, dann im Dock öffnen: Video mit Ton, flüssig scrollen bei 240 Hz,
 Tabs, Download, Abmelden mit offenem Brave, ein Theme aus dem Web Store, `beize-app remove brave-origin`. Danach Schlafen mit offenem Brave.
 
 Davor 0.5.160 (25.12.): Update mit „Update and Restart…“, Start ohne F8, Zeiger bleibt in der Ecke, kein Flackern bei Menüs und
