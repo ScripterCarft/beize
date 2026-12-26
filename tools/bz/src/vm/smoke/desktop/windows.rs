@@ -655,14 +655,23 @@ pub(super) fn opened_maximized(
         MENU_BAR + (area.1 - CHOSEN.1) / 2,
     );
     wait_for_pattern(shell, machine, centred, CHOSEN, "off-maximized")?;
-    let lines = shell.capture(&format!(
-        "for i in $(seq 100); do journalctl --user -t {UNIT} -o cat | grep -q '^named 640x480' && break; \
-         sleep 0.1; [ $i -lt 100 ]; done; echo named"
-    ))?;
-    ensure!(
-        lines.iter().any(|l| l == "named"),
-        "the window that opened maximized was not told the size it chose: {lines:?}"
-    );
+    // How often it was told that size, once it was so `times`.
+    let told = |times: usize| {
+        let (_, lines) = shell.attempt(&format!(
+            "for i in $(seq 100); do \
+                 n=$(journalctl --user -t {UNIT} -o cat | grep -c '^named 640x480'); \
+                 [ $n -ge {times} ] && break; sleep 0.1; [ $i -lt 100 ]; done; echo told $n"
+        ))?;
+        let count = lines
+            .iter()
+            .find_map(|l| l.strip_prefix("told ")?.parse().ok());
+        ensure!(
+            count.is_some_and(|n: usize| n >= times),
+            "the window that opened maximized was not told the size it chose: {lines:?}"
+        );
+        Ok(count.unwrap_or(times))
+    };
+    let before = told(1)?;
     keys(qmp, &["g"])?;
     wait_for_pattern(shell, machine, centred, GROWN, "grown")?;
     until_compositor_says(shell, "switcher chose .*", || keys(qmp, &["alt+tab"]))?;
@@ -682,6 +691,7 @@ pub(super) fn opened_maximized(
     park(qmp, screen)?;
     let held = (usize::try_from(to.0)? - CHOSEN.0 * 7 / 8, MENU_BAR + 120);
     wait_for_pattern(shell, machine, held, CHOSEN, "dragged-off-maximized")?;
+    told(before + 1)?;
     shell.capture(&format!("systemctl --user stop {UNIT}"))?;
     say!(
         "  ok: a client that opened maximized went to its own size in the middle and was told it, \

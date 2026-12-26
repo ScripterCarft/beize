@@ -225,12 +225,13 @@ fn links(shell: &Shell) -> Result<()> {
          for f in beize-lock beize-start wayland-0 pulse/native; do ln -s ~/private $f; done; cd",
     )?;
     open(shell, "fifth", "")?;
-    wait_for_dock(shell, |apps| apps.iter().any(|a| a == "test-app running"))?;
+    let opened = wait_for_dock(shell, |apps| apps.iter().any(|a| a == "test-app running"));
     let lines = shell.capture("cat ~/private")?;
     ensure!(
         lines == ["private"],
         "a link the app left emptied the person's file: {lines:?}"
     );
+    opened?;
     shell.capture("systemctl --user stop fifth.service")?;
     ended(shell)?;
     say!("  ok: no link leads root or the launcher to what is not the app's");
