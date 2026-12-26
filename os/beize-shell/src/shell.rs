@@ -35,6 +35,8 @@ struct Turn {
     brightness_at: Vec<usize>,
     /// The updater's status and the check's answer.
     updates_at: Vec<usize>,
+    /// The directory of the installed apps.
+    installed_at: Option<usize>,
     desktop: bool,
     bar: beize_ui::Events,
     dock: beize_ui::Events,
@@ -213,6 +215,7 @@ pub(crate) struct Shell {
     refused: Refused,
     // What the updater does and what waits (ADR 0020).
     updates: updates::Updates,
+    installed: installed::Installed,
     redraw_asking: bool,
     // Alt+Tab's window while it shows, and whether it waits to be drawn.
     switching: Option<(WindowId, Switcher)>,
@@ -237,7 +240,8 @@ impl Shell {
             })
             .map_err(|e| e.to_string())?;
         let mut known = HashMap::new();
-        let dock = Dock::new(&mut |id: &str| names(&mut known, id));
+        let installed = installed::Installed::new();
+        let dock = Dock::new(installed.apps(), &mut |id: &str| names(&mut known, id));
         let dock_panel = app
             .panel(&Panel {
                 namespace: "dock",
@@ -337,6 +341,7 @@ impl Shell {
             redraw_open: false,
             beize_menu: Menu::new(beize_menu_entries(updates.status())),
             updates,
+            installed,
             asked_for: None,
             dock_menu: None,
             on_menu: None,
@@ -412,6 +417,10 @@ impl Shell {
             watches.push(Watch::Read(fd));
             updates_at.push(watches.len() - 1);
         }
+        let installed_at = self.installed.fd().map(|fd| {
+            watches.push(Watch::Read(fd));
+            watches.len() - 1
+        });
         let (auth_fds, auth_watched) = self.auth.watches(watches.len());
         watches.extend(auth_fds);
         watches.push(Watch::Read(self.refused.fd()));
@@ -461,6 +470,7 @@ impl Shell {
             wifi_at,
             brightness_at,
             updates_at,
+            installed_at,
             desktop: dispatched.desktop,
         };
         if turn.bar.closed || turn.dock.closed {
@@ -704,14 +714,21 @@ impl Shell {
     /// The desktop's windows: the dock's tiles and the active app in the
     /// bar. Whether another window became active.
     fn desktop_changed(&mut self, turn: &Turn) -> bool {
-        if !turn.desktop {
+        let installed = turn.installed_at.is_some_and(|at| turn.ready.contains(&at))
+            && self.installed.changed();
+        if installed {
+            self.dock.installed = self.installed.apps();
+            // Names and icons may be others now.
+            self.known.clear();
+        }
+        if !turn.desktop && !installed {
             return false;
         }
         let windows = self.app.desktop_windows();
         let before = self.dock.summary();
         let known = &mut self.known;
         self.dock.update(&windows, &mut |id: &str| names(known, id));
-        if self.dock.summary() != before {
+        if self.dock.summary() != before || installed {
             info!("dock: {}", self.dock.summary());
             self.redraw_dock = true;
         }

@@ -10,6 +10,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
+beize-apps = { path = "../os/beize-apps" }
 beize-update = { path = "../os/beize-update" }
 beize-varlink = { path = "../os/beize-varlink" }
 beize-devices = { path = "../os/beize-devices" }
@@ -66,6 +67,13 @@ bench = false
 [[bin]]
 name = "update_blocks"
 path = "fuzz_targets/update_blocks.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "apps_list"
+path = "fuzz_targets/apps_list.rs"
 test = false
 doc = false
 bench = false

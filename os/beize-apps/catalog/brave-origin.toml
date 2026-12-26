@@ -1,0 +1,34 @@
+# Brave Origin (ADR 0039 §5): Brave without its wallet, rewards, VPN and AI,
+# free on Linux, from Brave's own APT repository. It updates several times a
+# week; Beize brings that daily.
+name = "Brave Origin"
+vendor = "Brave Software"
+summary = "Browse the web"
+files = "opt/brave.com/brave-origin"
+run = "brave"
+icon = "product_logo_{}.png"
+categories = ["Network", "WebBrowser"]
+mime = [
+  "text/html",
+  "application/xhtml+xml",
+  "application/pdf",
+  "x-scheme-handler/http",
+  "x-scheme-handler/https",
+]
+
+[apt]
+url = "https://brave-browser-apt-release.s3.brave.com"
+suite = "stable"
+component = "main"
+package = "brave-origin"
+key = "brave-origin.gpg"
+
+[rights]
+sound = "Videos and calls on web pages"
+downloads = "Files you download and upload"
+own-sandbox = "It locks every web page in a sandbox of its own"
+
+# Its colours from GTK's theme, which is Beize's; the tab under the pointer in
+# the quietest of its palettes (2, neutral).
+[add]
+"initial_preferences" = "brave-origin.preferences.json"

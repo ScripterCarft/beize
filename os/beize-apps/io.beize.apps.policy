@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<policyconfig>
+  <vendor>Beize</vendor>
+  <!-- An administrator at the computer without a question
+       (50-beize-apps.rules); anyone else there with an administrator's
+       password (ADR 0039 §8). -->
+  <action id="io.beize.apps.change">
+    <description>Install, update and remove apps</description>
+    <message>To install, update or remove an app, enter an administrator's password.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

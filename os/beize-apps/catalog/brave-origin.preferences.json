@@ -1,0 +1,5 @@
+{
+  "extensions": { "theme": { "system_theme": 1 } },
+  "browser": { "show_home_button": false, "theme": { "color_variant2": 2 } },
+  "bookmark_bar": { "show_on_all_tabs": false }
+}

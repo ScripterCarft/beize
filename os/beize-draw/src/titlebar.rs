@@ -456,6 +456,9 @@ impl TitleBar {
 }
 
 #[cfg(test)]
+mod gtk;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

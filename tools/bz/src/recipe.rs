@@ -458,10 +458,13 @@ mod tests {
             let path = root.join("recipes").join(format!("{name}.toml"));
             let recipe = Recipe::parse(&fs::read_to_string(&path).unwrap()).unwrap();
             for entry in recipe.repo.iter().filter(|e| e.starts_with("os/")) {
-                let manifest: toml::Table = toml::from_str(
-                    &fs::read_to_string(root.join(entry).join("Cargo.toml")).unwrap(),
-                )
-                .unwrap();
+                let dir = root.join(entry);
+                assert!(dir.is_dir(), "{name}: {entry} is not there");
+                // Files of a crate's a recipe installs (GTK's theme).
+                let Ok(manifest) = fs::read_to_string(dir.join("Cargo.toml")) else {
+                    continue;
+                };
+                let manifest: toml::Table = toml::from_str(&manifest).unwrap();
                 let Some(deps) = manifest.get("dependencies").and_then(|d| d.as_table()) else {
                     continue;
                 };

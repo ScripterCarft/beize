@@ -80,6 +80,8 @@ enum Scenario {
     Update,
     BrokenUpdate,
     UpdateByItself,
+    AppFromVendor,
+    Brave,
     Desktop,
     DesktopSession,
     DesktopLock,
@@ -105,13 +107,14 @@ use Scenario::*;
 /// the CI and a first run; later runs go by the last one's times
 /// ([`longest_first`]). Those that start from a copy of the installation only
 /// if it passed, and only those that [`Scenario::applies`] to the variant.
-const AFTER_INSTALL: [Scenario; 31] = [
+const AFTER_INSTALL: [Scenario; 32] = [
     DesktopSession,
     Desktop,
     DesktopMenus,
     DesktopLock,
     Animations,
     UpdateByItself,
+    AppFromVendor,
     Update,
     BrokenUpdate,
     GreeterBroken,
@@ -139,8 +142,9 @@ const AFTER_INSTALL: [Scenario; 31] = [
     EmergencyGate,
 ];
 
-/// What runs only when named (`--only`): not a test, a tool.
-const ON_REQUEST: [Scenario; 2] = [Gallery, ControlCenter];
+/// What runs only when named (`--only`): a tool, or a test of what is another's
+/// and comes from the internet.
+const ON_REQUEST: [Scenario; 3] = [Gallery, ControlCenter, Brave];
 
 impl Scenario {
     fn title(self) -> &'static str {
@@ -192,6 +196,10 @@ impl Scenario {
             }
             UpdateByItself => {
                 "Beize finds the next version by itself, and Update and Restart… starts it"
+            }
+            Brave => "The real Brave has Beize's window buttons and ends whole when signing out",
+            AppFromVendor => {
+                "An app from its vendor is installed, runs in its sandbox, is updated and removed"
             }
             Desktop => {
                 "The desktop's windows move, snap, switch and draw as they should, and it rests when nothing happens"
@@ -252,6 +260,8 @@ impl Scenario {
             self,
             Desktop
                 | UpdateByItself
+                | AppFromVendor
+                | Brave
                 | DesktopSession
                 | DesktopLock
                 | DesktopCrash
@@ -327,6 +337,8 @@ impl Scenario {
             UpdateByItself => {
                 desktop::update_by_itself(paths, smoke.installed()?, smoke.next_release()?)
             }
+            Brave => desktop::brave(paths, smoke.installed()?),
+            AppFromVendor => desktop::app_from_vendor(paths, smoke.installed()?),
             Desktop => desktop::desktop(paths, smoke.installed()?, smoke.part),
             DesktopSession => desktop::desktop_session(paths, smoke.installed()?),
             DesktopLock => desktop::desktop_lock(paths, smoke.installed()?),

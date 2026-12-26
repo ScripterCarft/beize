@@ -1,0 +1,12 @@
+[Unit]
+Description=Beize's app unpacker (io.beize.AppUnpack)
+Documentation=file:/usr/lib/beize/beize-app-unpack
+
+[Socket]
+ListenStream=/run/beize-app-unpack/io.beize.AppUnpack
+# Only for beize-appsd.
+SocketMode=0600
+Accept=yes
+
+[Install]
+WantedBy=graphical.target

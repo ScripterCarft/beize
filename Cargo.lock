@@ -165,6 +165,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "beize-apps"
+version = "0.1.0"
+dependencies = [
+ "beize-service",
+ "beize-systemd",
+ "beize-varlink",
+ "libc",
+ "rustix 1.1.6",
+ "sha2 0.11.3",
+ "toml",
+ "wayland-client",
+ "wayland-protocols",
+]
+
+[[package]]
 name = "beize-brightness"
 version = "0.1.0"
 dependencies = [
@@ -208,6 +223,7 @@ version = "0.1.0"
 dependencies = [
  "beize-vulkan",
  "parley",
+ "png",
  "resvg",
  "rustix 1.1.6",
  "skrifa",
@@ -264,6 +280,14 @@ name = "beize-screen"
 version = "0.1.0"
 dependencies = [
  "drm",
+]
+
+[[package]]
+name = "beize-service"
+version = "0.1.0"
+dependencies = [
+ "beize-systemd",
+ "beize-varlink",
 ]
 
 [[package]]
@@ -369,7 +393,7 @@ name = "beize-update"
 version = "0.1.0"
 dependencies = [
  "beize-efivars",
- "beize-systemd",
+ "beize-service",
  "beize-update-client",
  "beize-varlink",
  "sha2 0.11.3",

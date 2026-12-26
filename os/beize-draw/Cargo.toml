@@ -25,6 +25,10 @@ rustix = { version = "1.1", default-features = false, features = ["fs", "mm", "s
 # no text, fonts or bitmaps inside an SVG. Only with `icons`.
 resvg = { version = "0.50", default-features = false, optional = true }
 
+[dev-dependencies]
+# The GTK theme with the title bar's circles (`titlebar/gtk.rs`).
+png = "0.18.1"
+
 [features]
 # Symbols and apps' icons (`glyphs/icons.rs`): Beize UI and its apps turn
 # it on, the compositor does not – it draws neither, so it carries no SVG

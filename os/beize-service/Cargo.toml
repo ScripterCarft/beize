@@ -1,0 +1,16 @@
+[package]
+name = "beize-service"
+description = "What Beize's services of one request share: the request and its caller, polkit, downloads (ADR 0020, 0039)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# polkit about the caller.
+beize-systemd = { path = "../beize-systemd" }
+beize-varlink = { path = "../beize-varlink" }
+
+[lints]
+workspace = true

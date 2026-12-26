@@ -1,0 +1,10 @@
+// Apps from their vendors (ADR 0039 §8): an administrator at the computer
+// installs, updates and removes them without typing a password, as in GNOME
+// Software and on the Mac; a standard user is asked for an administrator
+// (io.beize.apps.policy).
+polkit.addRule(function(action, subject) {
+    if (action.id == "io.beize.apps.change" &&
+        subject.local && subject.active && subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});

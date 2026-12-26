@@ -1,0 +1,38 @@
+[Unit]
+Description=Beize's app unpacker, one request
+Documentation=file:/usr/lib/beize/beize-app-unpack
+
+[Service]
+ExecStart=/usr/lib/beize/beize-app-unpack
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+# It reads what strangers wrote – signatures, lists, archives – and has
+# nothing to lose: a user without rights, no network, no device, no home. Of
+# the computer it sees the system, what beize-app-fetch brought (to read) and
+# its own cache (/var/cache/beize-app-unpack), which beize-appsd copies from.
+RuntimeMaxSec=30min
+DynamicUser=yes
+CacheDirectory=beize-app-unpack
+BindReadOnlyPaths=/var/cache/private/beize-app-fetch:/run/fetched
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources

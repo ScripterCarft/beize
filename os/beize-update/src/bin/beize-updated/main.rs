@@ -22,13 +22,12 @@ mod kept;
 mod versions;
 
 use std::fs::{self, File};
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use beize_systemd::bus::{Bus, Event};
-use beize_systemd::polkit;
+use beize_service::{Ask, allowed};
 use beize_update::{Caller, INTERFACE, Refused, error, list, running_version, version_reply};
 use beize_update_client::{Doing, STATUS_DIR, STATUS_FILE, Status};
 use beize_varlink::json::Object;
@@ -67,17 +66,17 @@ fn main() -> ExitCode {
             rollback().map(|version| version_reply(&version))
         }
         "Check" => {
-            allowed(caller, MAY_CHECK)?;
+            allowed(caller, MAY_CHECK, Ask::Never)?;
             check(&params).map(|version| version_reply(&version))
         }
         // Anybody: it tells what anybody may read, and does nothing new.
         "Refresh" => refresh().map(|()| String::new()),
         "Dismiss" => {
-            allowed(caller, MAY_CHECK)?;
+            allowed(caller, MAY_CHECK, Ask::Never)?;
             dismiss().map(|()| String::new())
         }
         "Restart" => {
-            allowed(caller, MAY_RESTART)?;
+            allowed(caller, MAY_RESTART, Ask::Never)?;
             versions::beize_starts_next()
                 .map(|()| String::new())
                 .map_err(Refused::failed)
@@ -95,37 +94,6 @@ fn only_root(caller: &Caller) -> Result<(), Refused> {
         return Ok(());
     }
     Err(Refused(error::NOT_ALLOWED, "only root may do this".into()))
-}
-
-/// Root, or whom polkit lets: the person at the computer (ADR 0020, table).
-/// It never asks a question here, so its answer is waited for.
-fn allowed(caller: &Caller, action: &str) -> Result<(), Refused> {
-    if caller.uid == 0 {
-        return Ok(());
-    }
-    let asked = || -> Result<bool, String> {
-        let mut bus = Bus::system()?;
-        let who = (caller.pidfd.as_fd(), caller.uid);
-        let check = polkit::Check::send(&mut bus, who, action, false)?;
-        loop {
-            for event in bus.process()? {
-                if let Event::Reply { cookie, result } = event
-                    && cookie == check.cookie()
-                {
-                    return check.answer(result);
-                }
-            }
-            bus.wait()?;
-        }
-    };
-    match asked() {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(Refused(
-            error::NOT_ALLOWED,
-            format!("{action} is not allowed"),
-        )),
-        Err(e) => Err(Refused::failed(e)),
-    }
 }
 
 /// The status as it changes: replaced as a whole, so that nobody reads half

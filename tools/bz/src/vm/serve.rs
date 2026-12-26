@@ -36,7 +36,7 @@ pub(super) struct Server {
 }
 
 impl Server {
-    /// Serves the files directly in `dir` until dropped.
+    /// Serves the files in `dir` until dropped.
     pub(super) fn start(dir: &Path) -> Result<Self> {
         Self::answering(dir, Way::Ranges)
     }
@@ -201,15 +201,17 @@ fn answer(
     stream.flush()
 }
 
-/// The file a request line names: a plain name in `dir`, nothing else.
+/// The file a request line names: plain names below `dir`, nothing else.
 fn file_of(request: &str, dir: &Path) -> Option<PathBuf> {
-    let name = request.strip_prefix("GET /")?.split(' ').next()?;
-    let plain = !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        && !name.starts_with('.');
-    plain.then(|| dir.join(name))
+    let path = request.strip_prefix("GET /")?.split(' ').next()?;
+    let plain = path.split('/').all(|name| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            && !name.starts_with('.')
+    });
+    plain.then(|| dir.join(path))
 }
 
 #[cfg(test)]
@@ -227,7 +229,8 @@ mod tests {
         for bad in [
             "GET /../x HTTP/1.1",
             "GET / HTTP/1.1",
-            "GET /a/b HTTP/1.1",
+            "GET /a//b HTTP/1.1",
+            "GET /a/../b HTTP/1.1",
             "PUT /x HTTP/1.1",
         ] {
             assert_eq!(file_of(bad, dir), None, "{bad}");

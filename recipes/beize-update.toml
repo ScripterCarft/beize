@@ -7,7 +7,7 @@ stage = "target"
 # libgcc_s for Rust's unwinding; libsystemd (sd-json) reads the requests;
 # libcrypto checks the update key's signature; libcurl fetches.
 deps = ["gcc", "glibc", "gcc-runtime", "systemd", "openssl", "curl"]
-repo = ["os/beize-update", "os/beize-update-client", "os/beize-efivars", "os/beize-systemd", "os/beize-varlink", "Cargo.toml", "Cargo.lock"]
+repo = ["os/beize-update", "os/beize-service", "os/beize-update-client", "os/beize-efivars", "os/beize-systemd", "os/beize-varlink", "Cargo.toml", "Cargo.lock"]
 
 [build]
 script = '''

@@ -1,0 +1,184 @@
+//! The real Brave from its vendor (ADR 0039), only when asked for (`--only
+//! brave`): what it loads and draws is another's and changes daily. It is
+//! installed, opens with Beize's window buttons – measured in the picture
+//! against those of Beize's own terminal – and is still whole after signing
+//! out.
+
+use super::*;
+
+const APP: &str = "brave-origin";
+const PREFERENCES: &str =
+    "~/.local/share/beize-apps/brave-origin/.config/BraveSoftware/Brave-Origin/Default/Preferences";
+
+/// Close, minimize, maximize (os/beize-draw/src/titlebar.rs).
+const CIRCLES: [[u8; 3]; 3] = [[0xff, 0x5f, 0x57], [0xfe, 0xbc, 0x2e], [0x28, 0xc8, 0x40]];
+/// Higher no title bar is, a browser's strip of tabs neither.
+const TOP: usize = 48;
+
+/// The line below Brave's toolbar, from the window's top.
+const TOOLBAR_LINE: usize = 80;
+
+/// A grey: Adwaita's own lines are brownish.
+fn neutral([r, g, b]: [u8; 3]) -> bool {
+    r.max(g).max(b) - r.min(g).min(b) <= 2
+}
+
+/// The steps from one of the window's buttons to the next, and how wide
+/// each is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Buttons {
+    steps: [usize; 2],
+    widths: [usize; 3],
+}
+
+/// The window's buttons as the screen shows them: none, unless all three
+/// colours are there.
+fn buttons(screen: &Image, ((x, y), (w, _)): Window) -> Option<Buttons> {
+    let mut found = [(0, 0); 3];
+    for (found, colour) in found.iter_mut().zip(CIRCLES) {
+        let columns = (x..x + w / 2).filter(|&column| {
+            (y..y + TOP).any(|row| {
+                let near = |(a, b): (u8, u8)| a.abs_diff(b) < 8;
+                screen.pixel(column, row).into_iter().zip(colour).all(near)
+            })
+        });
+        let (first, last) = columns.fold((usize::MAX, 0), |(first, last), column| {
+            (first.min(column), last.max(column))
+        });
+        *found = (first <= last).then_some((first, last))?;
+    }
+    let [close, minimize, maximize] = found;
+    Some(Buttons {
+        steps: [
+            minimize.0.checked_sub(close.0)?,
+            maximize.0.checked_sub(minimize.0)?,
+        ],
+        widths: found.map(|(first, last)| last + 1 - first),
+    })
+}
+
+/// The window's buttons once two looks in a row show the same: a window
+/// opens growing.
+fn wait_for_buttons(machine: &Machine, window: Window, name: &str) -> Result<Buttons> {
+    let before = std::cell::Cell::new(None);
+    poll_screen(machine, name, |screen| {
+        let now = buttons(screen, window);
+        let still = before.replace(now) == now;
+        now.filter(|_| still)
+            .with_context(|| format!("no window buttons at the top of {name}, {window:?}"))
+    })?
+    .map_err(|(_, e)| e)
+}
+
+pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Result<()> {
+    let machine = desktop_machine(paths, installed, "smoke-brave")?;
+    let shell = desktop_boot(&machine)?;
+    let mut journal = JournalOnFailure {
+        shell: &shell,
+        passed: false,
+    };
+    let qmp = machine.qmp();
+    let screen = screen_size(&machine)?;
+    sign_in(&shell, &machine, &qmp)?;
+
+    keys(&qmp, &["ctrl+alt+t"])?;
+    let own = placed(&shell, "beize-terminal", 1)?;
+    let own = wait_for_buttons(&machine, own, "terminal")?;
+    keys(&qmp, &["alt+f4"])?;
+
+    shell.capture(&format!(
+        "systemd-run --user --quiet --wait --pipe beize-app install {APP}"
+    ))?;
+    shell.capture(&format!(
+        "systemd-run --user --quiet --collect -p SyslogIdentifier=brave --unit=brave \
+         beize-app run {APP}"
+    ))?;
+    // Brave Origin first asks whether it is bought or free on Linux: its
+    // lower button, white on black, once that is drawn.
+    let ((x, y), (w, h)) = placed(&shell, APP, 1)?;
+    let free = (x + w / 2, y + h - h * 17 / 100);
+    poll_screen(&machine, "brave-question", |screen| {
+        let written = (free.0 - 60..free.0 + 60)
+            .any(|x| (free.1 - 6..free.1 + 6).any(|y| screen.pixel(x, y).iter().all(|c| *c > 200)));
+        ensure!(written, "Brave's first question has no button at {free:?}");
+        Ok(())
+    })?
+    .map_err(|(_, e)| e)?;
+    let free = (i32::try_from(free.0)?, i32::try_from(free.1)?);
+    drag(&qmp, screen, free, free, true)?;
+    let window = placed(&shell, APP, 2)
+        .context("Brave's window did not follow its first question; did that change?")?;
+    let its = wait_for_buttons(&machine, window, "brave")?;
+    ensure!(
+        its == own,
+        "Brave's window buttons are not Beize's: {its:?} instead of {own:?}"
+    );
+    say!("  ok: Brave has Beize's window buttons, as large and as far apart: {its:?}");
+    // From the strip of tabs to the line below the toolbar.
+    let ((x, y), (w, _)) = window;
+    poll_screen(&machine, "brave-toolbar", |screen| {
+        let column: Vec<_> = (0..=TOOLBAR_LINE)
+            .map(|row| screen.pixel(x + w * 3 / 4, y + row))
+            .collect();
+        ensure!(
+            column.iter().all(|p| neutral(*p)),
+            "Brave's toolbar and the line below it are not grey: {column:x?}"
+        );
+        Ok(())
+    })?
+    .map_err(|(_, e)| e)?;
+    say!("  ok: its strip, its toolbar and the line below are Beize's neutral grey");
+
+    signed_out(&shell, &qmp, screen)?;
+    let ended = shell.capture(&format!(
+        "grep -o '\"exit_type\":\"[A-Za-z]*\"' {PREFERENCES}"
+    ))?;
+    ensure!(
+        !ended.iter().any(|l| l.contains("Crashed")),
+        "signing out was a crash for Brave: {ended:?}"
+    );
+    say!("  ok: signed out with Brave open, it ended as asked");
+    journal.passed = true;
+    drop(journal);
+    shell.stop()?;
+    remove_screens(&machine.screens)?;
+    machine.remove()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A window at 10,4 with three circles as squares.
+    fn drawn(step: usize) -> Image {
+        let (width, height) = (300, 80);
+        let mut data = format!("P6\n{width} {height}\n255\n").into_bytes();
+        for y in 0..height {
+            for x in 0..width {
+                let button = (0..3).find(|b| {
+                    let left = 20 + b * step;
+                    (left..left + 12).contains(&x) && (14..26).contains(&y)
+                });
+                data.extend(button.map_or([0xe2; 3], |b| CIRCLES[b]));
+            }
+        }
+        Image::read_ppm(&data).unwrap()
+    }
+
+    #[test]
+    fn adwaitas_line_is_not_neutral() {
+        assert!(neutral([0xe0; 3]) && neutral([0xf3, 0xf3, 0xf4]));
+        assert!(!neutral([0xcd, 0xc7, 0xc2]));
+    }
+
+    #[test]
+    fn buttons_are_measured() {
+        let window = ((10, 4), (280, 70));
+        let steps = |step| buttons(&drawn(step), window).unwrap().steps;
+        assert_eq!(steps(23), [23, 23]);
+        assert_eq!(steps(38), [38, 38]);
+        assert_eq!(buttons(&drawn(23), window).unwrap().widths, [12; 3]);
+        // The third beyond the window's half: not a button there.
+        assert_eq!(buttons(&drawn(70), window), None);
+    }
+}

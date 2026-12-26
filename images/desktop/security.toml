@@ -21,6 +21,14 @@
 # udev's events as the device service, and of /dev the I²C buses, of which its
 # group opens the graphics cards' alone.
 "beize-brightness@.service" = 1.0
+# Apps from their vendors (ADR 0039): beize-appsd, root with one capability to
+# read the unpacker's cache, no network, no home; the fetcher and the unpacker,
+# users without rights, only the first with the network; the daily look, which
+# only asks beize-appsd.
+"beize-apps@.service" = 1.4
+"beize-app-fetch@.service" = 1.3
+"beize-app-unpack@.service" = 0.5
+"beize-app-update.service" = 0.9
 # The light of the start (ADR 0036 §1.1): root without capabilities or a
 # network, of /dev only the screens. It lives through the change from the
 # initrd to the system, so nothing may give it mounts of its own – as most

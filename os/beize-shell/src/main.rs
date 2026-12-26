@@ -36,6 +36,7 @@ mod brightness;
 mod clock;
 mod control_center;
 mod dock;
+mod installed;
 mod media;
 mod menus;
 mod shell;

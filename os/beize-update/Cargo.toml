@@ -9,8 +9,7 @@ license.workspace = true
 
 [dependencies]
 beize-efivars = { path = "../beize-efivars" }
-# The updater asks polkit about its caller.
-beize-systemd = { path = "../beize-systemd" }
+beize-service = { path = "../beize-service" }
 beize-update-client = { path = "../beize-update-client" }
 beize-varlink = { path = "../beize-varlink" }
 sha2 = "0.11.0"

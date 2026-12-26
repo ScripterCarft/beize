@@ -4,6 +4,7 @@
 //!
 //! Shared by the account service (ADR 0019) and the updater (ADR 0020).
 
+pub mod client;
 pub mod follow;
 pub mod json;
 pub mod retry;
@@ -203,7 +204,7 @@ pub fn method<'a>(request: json::Object<'a>, interface: &str) -> Option<&'a str>
 }
 
 /// Parameters the services read from requests.
-const REQUEST_KEYS: [&str; 14] = [
+const REQUEST_KEYS: [&str; 17] = [
     "name",
     "realName",
     "password",
@@ -218,6 +219,9 @@ const REQUEST_KEYS: [&str; 14] = [
     "fresh",
     "bytes",
     "due",
+    "id",
+    "path",
+    "sha256",
 ];
 
 /// What a caller controls before a service looks at who it is: messages

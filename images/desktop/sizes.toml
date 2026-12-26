@@ -4,9 +4,14 @@
 usr = 275084
 
 [programs]
-"usr/lib/beize/beize-compositor" = 8075
+"usr/lib/beize/beize-compositor" = 8328
 "usr/lib/beize/beize-shell" = 6024
 "usr/lib/beize/beize-devicesd" = 400
+"usr/bin/beize-app" = 586
+"usr/lib/beize/beize-appsd" = 764
+"usr/lib/beize/beize-app-fetch" = 551
+"usr/lib/beize/beize-app-unpack" = 612
+"usr/lib/beize/beize-app-init" = 420
 "usr/lib/beize/beize-wirelessd" = 543
 "usr/lib/beize/beize-brightnessd" = 478
 "usr/lib/beize/beize-terminal" = 5336

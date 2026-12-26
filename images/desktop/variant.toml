@@ -25,6 +25,7 @@ extends = "base"
 # What apps from their vendors link (ADR 0039 §7): GTK 3 with Pango and
 # cairo, the X11 client libraries, NSS and libcups; and fonts for the
 # scripts and names Beize's own do not have.
+# beize-apps installs and starts them (ADR 0039).
 packages = [
   "mesa", "vulkan-loader", "beize-compositor", "beize-session", "beize-ui", "beize-login",
   "beize-splash",
@@ -35,6 +36,7 @@ packages = [
   "libx11-compose",
   "pipewire", "wireplumber", "pulseaudio", "alsa-ucm-conf", "rtkit",
   "bluez", "iwd", "hostapd",
+  "beize-apps",
   "gtk3", "libxcomposite", "libxdamage", "libxrandr", "nss", "cups",
   "noto-fonts", "noto-sans-cjk", "noto-color-emoji", "liberation-fonts",
 ]

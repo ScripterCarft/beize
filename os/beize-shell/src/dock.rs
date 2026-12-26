@@ -32,8 +32,8 @@ use beize_ui::{
     Rect, Scene, Shadow, Style, Text, icon, tokens,
 };
 
-/// Pinned when the desktop starts (ADR 0028 §4); more apps come as Beize
-/// has them.
+/// Pinned when the desktop starts (ADR 0028 §4), before what is installed
+/// (`Dock::installed`).
 const PINNED: [&str; 1] = ["beize-terminal"];
 
 /// An app's tile, square, the space between tiles and around them. macOS
@@ -132,6 +132,9 @@ struct Item {
 
 #[derive(Default)]
 pub struct Dock {
+    /// Apps from their vendors, each with a tile as a pinned one
+    /// (`installed`).
+    pub installed: Vec<String>,
     items: Vec<Item>,
     /// When each window was last active, and last minimized (a running
     /// count, newer is larger).
@@ -145,8 +148,11 @@ pub struct Dock {
 }
 
 impl Dock {
-    pub fn new(names: &mut impl FnMut(&str) -> App) -> Dock {
-        let mut dock = Dock::default();
+    pub fn new(installed: Vec<String>, names: &mut impl FnMut(&str) -> App) -> Dock {
+        let mut dock = Dock {
+            installed,
+            ..Dock::default()
+        };
         dock.update(&[], names);
         dock
     }
@@ -172,9 +178,11 @@ impl Dock {
         let open = |id: &DesktopWindowId| windows.iter().any(|w| w.id == *id);
         self.activated.retain(|id, _| open(id));
         self.minimized.retain(|id, _| open(id));
+        let installed = self.installed.iter().map(String::as_str);
         let mut items: Vec<Item> = PINNED
-            .iter()
-            .map(|&app_id| {
+            .into_iter()
+            .chain(installed)
+            .map(|app_id| {
                 let App { name, icon } = names(app_id);
                 Item {
                     app_id: app_id.to_owned(),
@@ -475,7 +483,7 @@ mod tests {
     /// Every place it says is that app's tile.
     #[test]
     fn a_press_at_a_place_is_that_app() {
-        let mut dock = Dock::new(&mut names);
+        let mut dock = Dock::new(Vec::new(), &mut names);
         let windows = [
             window(0, "one", false, false),
             window(1, "two", true, false),
@@ -506,7 +514,7 @@ mod tests {
 
     #[test]
     fn a_pinned_app_that_does_not_run_starts() {
-        let mut dock = Dock::new(&mut names);
+        let mut dock = Dock::new(Vec::new(), &mut names);
         assert_eq!(dock.summary(), "beize-terminal");
         assert_eq!(dock.width(), 2 * PADDING + TILE);
         assert_eq!(
@@ -523,7 +531,7 @@ mod tests {
 
     #[test]
     fn running_apps_follow_the_pinned_ones() {
-        let mut dock = Dock::new(&mut names);
+        let mut dock = Dock::new(Vec::new(), &mut names);
         dock.update(
             &[
                 window(0, "beize-ui-test", false, false),
@@ -541,7 +549,7 @@ mod tests {
 
     #[test]
     fn a_click_brings_the_windows_the_one_used_last_on_top() {
-        let mut dock = Dock::new(&mut names);
+        let mut dock = Dock::new(Vec::new(), &mut names);
         let t = "beize-terminal";
         // Window 1 active, then 0.
         dock.update(
@@ -572,7 +580,7 @@ mod tests {
 
     #[test]
     fn a_minimized_window_stays_while_another_is_shown() {
-        let mut dock = Dock::new(&mut names);
+        let mut dock = Dock::new(Vec::new(), &mut names);
         let t = "beize-terminal";
         // 1 then 0 active; 0 minimized, another app's window active.
         dock.update(
@@ -599,7 +607,7 @@ mod tests {
 
     #[test]
     fn a_hidden_app_comes_back_and_bring_all_to_front_leaves_it() {
-        let mut dock = Dock::new(&mut names);
+        let mut dock = Dock::new(Vec::new(), &mut names);
         let t = "beize-terminal";
         dock.update(
             &[window(0, t, true, false), window(1, t, false, false)],
@@ -621,7 +629,7 @@ mod tests {
 
     #[test]
     fn a_minimized_window_says_so_in_the_dock_menu() {
-        let mut dock = Dock::new(&mut names);
+        let mut dock = Dock::new(Vec::new(), &mut names);
         let t = "beize-terminal";
         dock.update(
             &[window(0, t, true, false), window(1, t, false, true)],
@@ -639,8 +647,27 @@ mod tests {
     }
 
     #[test]
+    fn an_installed_app_has_one_tile_running_or_not() {
+        let mut names = |id: &str| App {
+            name: id.into(),
+            icon: None,
+        };
+        let mut dock = Dock::new(vec!["browser".into()], &mut names);
+        assert_eq!(dock.summary(), "beize-terminal, browser");
+        let window = window(1, "browser", true, false);
+        dock.update(std::slice::from_ref(&window), &mut names);
+        assert_eq!(dock.items.len(), 2);
+        // Removed while it runs: its tile stays as long as its window.
+        dock.installed.clear();
+        dock.update(&[window], &mut names);
+        assert_eq!(dock.items.len(), 2);
+        dock.update(&[], &mut names);
+        assert_eq!(dock.items.len(), 1);
+    }
+
+    #[test]
     fn with_all_minimized_the_one_minimized_last_comes_back() {
-        let mut dock = Dock::new(&mut names);
+        let mut dock = Dock::new(Vec::new(), &mut names);
         let t = "beize-terminal";
         dock.update(
             &[window(0, t, false, false), window(1, t, false, true)],

@@ -1,0 +1,16 @@
+[Unit]
+Description=Look for newer versions of the installed apps
+Documentation=file:/usr/bin/beize-app
+# Once a day (ADR 0039 §8). A browser's holes are used within days: a computer
+# that was off at that time catches up after the start.
+
+[Timer]
+OnCalendar=daily
+Persistent=yes
+# Not every computer in the same minute, and not in the start's first two.
+RandomizedDelaySec=1h
+OnBootSec=2min
+FixedRandomDelay=yes
+
+[Install]
+WantedBy=graphical.target

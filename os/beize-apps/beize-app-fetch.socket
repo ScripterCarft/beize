@@ -1,0 +1,12 @@
+[Unit]
+Description=Beize's app fetcher (io.beize.AppFetch)
+Documentation=file:/usr/lib/beize/beize-app-fetch
+
+[Socket]
+ListenStream=/run/beize-app-fetch/io.beize.AppFetch
+# Only for beize-appsd.
+SocketMode=0600
+Accept=yes
+
+[Install]
+WantedBy=graphical.target

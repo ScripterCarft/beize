@@ -1,0 +1,49 @@
+/* Beize's window buttons and colours for apps that take theirs from
+ * GTK 3 (ADR 0039 §6). Made from os/beize-draw/src/titlebar.rs by its
+ * test (titlebar/gtk.rs), not by hand. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css");
+
+window.csd, window.csd > decoration, decoration { border-radius: 16px; }
+headerbar, .titlebar {
+  background: #e2e2e2; color: #1d1d1d;
+  border: none; box-shadow: none;
+  border-radius: 16px 16px 0 0; min-height: 32px;
+}
+headerbar:backdrop, .titlebar:backdrop { background: #ebebeb; color: #9a9a9a; }
+headerbar label, headerbar .title { color: #1d1d1d; }
+headerbar:backdrop label, headerbar:backdrop .title { color: #9a9a9a; }
+window.background, .background { background-color: #f3f3f3; color: #1d1d1d; }
+box.frame { border-color: #e0e0e0; }
+*:selected, treeview.view:selected, treeview.view:selected:focus, selection,
+*:selected selection, textview text selection, entry selection {
+  background-color: #0064d2; color: #ffffff;
+}
+
+button.titlebutton:not(.appmenu),
+headerbar.default-decoration button.titlebutton,
+.default-decoration.titlebar:not(headerbar) button.titlebutton {
+  min-width: 16px; min-height: 16px; padding: 0; margin: 0 1px 0 0;
+  border: none; border-radius: 0; box-shadow: none;
+  color: transparent; -gtk-icon-shadow: none;
+  background-color: transparent; background-size: 14px 14px;
+  background-position: center; background-repeat: no-repeat;
+  background-origin: content-box;
+}
+button.titlebutton.close { margin-left: 6px; }
+/* The space before what follows. */
+button.titlebutton.maximize { padding-right: 9px; }
+button.titlebutton.close { background-image: -gtk-scaled(url("close.png"), url("close@2.png")); }
+button.titlebutton.close:backdrop { background-image: -gtk-scaled(url("idle.png"), url("idle@2.png")); }
+button.titlebutton.close:hover { background-image: -gtk-scaled(url("close-hover.png"), url("close-hover@2.png")); }
+button.titlebutton.close:backdrop:hover { background-image: -gtk-scaled(url("close-hover.png"), url("close-hover@2.png")); }
+button.titlebutton.close:active { background-image: -gtk-scaled(url("close-held.png"), url("close-held@2.png")); }
+button.titlebutton.minimize { background-image: -gtk-scaled(url("minimize.png"), url("minimize@2.png")); }
+button.titlebutton.minimize:backdrop { background-image: -gtk-scaled(url("idle.png"), url("idle@2.png")); }
+button.titlebutton.minimize:hover { background-image: -gtk-scaled(url("minimize-hover.png"), url("minimize-hover@2.png")); }
+button.titlebutton.minimize:backdrop:hover { background-image: -gtk-scaled(url("minimize-hover.png"), url("minimize-hover@2.png")); }
+button.titlebutton.minimize:active { background-image: -gtk-scaled(url("minimize-held.png"), url("minimize-held@2.png")); }
+button.titlebutton.maximize { background-image: -gtk-scaled(url("maximize.png"), url("maximize@2.png")); }
+button.titlebutton.maximize:backdrop { background-image: -gtk-scaled(url("idle.png"), url("idle@2.png")); }
+button.titlebutton.maximize:hover { background-image: -gtk-scaled(url("maximize-hover.png"), url("maximize-hover@2.png")); }
+button.titlebutton.maximize:backdrop:hover { background-image: -gtk-scaled(url("maximize-hover.png"), url("maximize-hover@2.png")); }
+button.titlebutton.maximize:active { background-image: -gtk-scaled(url("maximize-held.png"), url("maximize-held@2.png")); }

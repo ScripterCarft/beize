@@ -1,0 +1,5 @@
+# What the installed apps show of themselves (ADR 0039): the dock follows the
+# directory of desktop files, so it is there before the first app.
+d /var/lib/beize 0755 - - -
+d /var/lib/beize/app-share 0755 - - -
+d /var/lib/beize/app-share/applications 0755 - - -

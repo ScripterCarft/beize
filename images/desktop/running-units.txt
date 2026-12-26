@@ -26,3 +26,7 @@ beize-wireless.socket
 # The brightness service's socket (ADR 0035 §5); a process per caller, none
 # before the shell asks.
 beize-brightness.socket
+# Apps from their vendors (ADR 0039): sockets, a process per request; the
+# daily look for newer versions.
+beize-apps.socket beize-app-fetch.socket beize-app-unpack.socket
+beize-app-update.timer

@@ -4,10 +4,11 @@
 //! whoever shows it reads it again.
 
 use std::fs;
-use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use beize_varlink::json::{self, Json, Object};
+use beize_varlink::client::call_within;
+pub use beize_varlink::client::{Refused, call, error};
+use beize_varlink::json::{self, Json};
 
 /// The updater. `Install` and `Rollback` are root's, the rest is for the
 /// person at the computer too (ADR 0020, table).
@@ -17,46 +18,6 @@ pub const INTERFACE: &str = "io.beize.Update";
 /// start. Its directory is what to watch.
 pub const STATUS_DIR: &str = "/run/beize-update";
 pub const STATUS_FILE: &str = "status";
-
-/// Errors of the updater and its fetcher, as `<interface>.<name>`.
-pub mod error {
-    pub const NOT_ALLOWED: &str = "NotAllowed";
-    /// The source has no release newer than what is here.
-    pub const NO_UPDATE: &str = "NoUpdate";
-    /// The release is not signed with the update key, or not what its list
-    /// says; `reason` says what.
-    pub const UNTRUSTED: &str = "Untrusted";
-    /// No network, or the server does not answer: not a fault of anyone's
-    /// here, tried again with the next check.
-    pub const UNREACHABLE: &str = "Unreachable";
-    /// The server answers, but not as it should – an error of its own, a
-    /// certificate that is not its –: also tried again soon, but not silent
-    /// when it lasts.
-    pub const SERVER_FAULT: &str = "ServerFault";
-    /// This start is still on trial, nothing may replace the version before.
-    pub const NOT_YET: &str = "NotYet";
-    /// An update is being installed already.
-    pub const BUSY: &str = "Busy";
-    /// Anything else; `reason` says what.
-    pub const FAILED: &str = "Failed";
-    /// The fetcher's: the server gives whole files only.
-    pub const NO_RANGES: &str = "NoRanges";
-
-    pub const ALL: [&str; 9] = [
-        NOT_ALLOWED,
-        NO_UPDATE,
-        UNTRUSTED,
-        UNREACHABLE,
-        SERVER_FAULT,
-        NOT_YET,
-        BUSY,
-        FAILED,
-        NO_RANGES,
-    ];
-}
-
-/// Requests carry a source or ranges, replies a version or a reason.
-pub const MAX_MESSAGE: usize = 16 * 1024;
 
 /// What the updater does now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -178,77 +139,6 @@ impl Status {
     }
 }
 
-/// A refused request: error name and the reason for the person.
-#[derive(Debug)]
-pub struct Refused(pub &'static str, pub String);
-
-impl Refused {
-    pub fn failed(reason: impl Into<String>) -> Self {
-        Self(error::FAILED, reason.into())
-    }
-}
-
-/// One call to a service: the last reply's parameters, or its error.
-/// `progress` gets the replies before it (`continues`).
-pub fn call(
-    socket: &str,
-    interface: &str,
-    method: &str,
-    params: &str,
-    progress: impl FnMut(Object),
-) -> Result<Json, Refused> {
-    call_within(None, socket, interface, method, params, progress)
-}
-
-/// As `call`, but each reply has to come within `patience`.
-fn call_within(
-    patience: Option<Duration>,
-    socket: &str,
-    interface: &str,
-    method: &str,
-    params: &str,
-    mut progress: impl FnMut(Object),
-) -> Result<Json, Refused> {
-    let mut stream = UnixStream::connect(socket)
-        .map_err(|e| Refused::failed(format!("{socket} is not reachable ({e})")))?;
-    let broken = |e: std::io::Error| Refused::failed(format!("{interface} failed ({e})"));
-    stream.set_read_timeout(patience).map_err(broken)?;
-    let request = beize_varlink::call_message(interface, method, params);
-    beize_varlink::write_message(&mut stream, request.expose()).map_err(broken)?;
-    loop {
-        let reply = beize_varlink::read_message(&mut stream, MAX_MESSAGE)
-            .map_err(broken)?
-            .ok_or_else(|| Refused::failed(format!("{interface} ended the connection")))?;
-        let reply = Json::parse(reply.expose(), false).map_err(Refused::failed)?;
-        if let Some(name) = reply.object().str("error") {
-            return Err(refusal(interface, name, reply.object()));
-        }
-        if reply.object().bool("continues") != Some(true) {
-            return Ok(reply);
-        }
-        if let Some(params) = reply.object().object("parameters") {
-            progress(params);
-        }
-    }
-}
-
-fn refusal(interface: &str, name: &str, reply: Object) -> Refused {
-    let reason = reply
-        .object("parameters")
-        .and_then(|p| p.str("reason"))
-        .filter(|reason| !reason.is_empty())
-        .unwrap_or(name);
-    // Shown on a console and in About Beize, and the fetcher's words are not
-    // to be trusted: no escape sequences, nothing endless.
-    let reason = reason.chars().filter(|c| !c.is_control()).take(300);
-    let reason = reason.collect();
-    let known = name
-        .strip_prefix(interface)
-        .and_then(|e| e.strip_prefix('.'))
-        .and_then(|e| error::ALL.into_iter().find(|known| *known == e));
-    Refused(known.unwrap_or(error::FAILED), reason)
-}
-
 /// Asks the updater without parameters: `Check`, `Refresh`, `Dismiss`. It
 /// answers once done, a check only when its update is installed.
 pub fn ask(method: &str) -> Result<(), Refused> {
@@ -268,18 +158,6 @@ pub fn come_back() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_reason_is_plain_text_of_some_length() {
-        let reply = format!(
-            "{{\"error\":\"io.x.Failed\",\"parameters\":{{\"reason\":{}}}}}",
-            json::string(&format!("a\u{1b}[31mb\n{}", "c".repeat(999)))
-        );
-        let reply = Json::parse(&reply, false).unwrap();
-        let Refused(name, reason) = refusal("io.x", "io.x.Failed", reply.object());
-        assert_eq!(name, error::FAILED);
-        assert!(reason.starts_with("a[31mbc") && reason.len() == 300);
-    }
 
     #[test]
     fn a_status_is_read_as_it_was_written() {

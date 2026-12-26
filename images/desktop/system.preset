@@ -27,3 +27,9 @@ enable beize-devices.socket
 enable beize-wireless.socket
 # The brightness service (ADR 0035 §5): started per caller, like the devices'.
 enable beize-brightness.socket
+# Apps from their vendors (ADR 0039): the service and its two workers without
+# rights, started per request; the daily look for newer versions.
+enable beize-apps.socket
+enable beize-app-fetch.socket
+enable beize-app-unpack.socket
+enable beize-app-update.timer

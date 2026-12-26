@@ -14,12 +14,10 @@ pub mod crypto;
 pub mod list;
 
 use std::fs;
-use std::io::Read;
-use std::os::fd::OwnedFd;
-use std::os::unix::net::UnixStream;
 
-pub use beize_update_client::{INTERFACE, MAX_MESSAGE, Refused, SOCKET, call, error};
-use beize_varlink::json::{self, Json};
+pub use beize_service::{Caller, read_limited, serve};
+pub use beize_update_client::{INTERFACE, Refused, SOCKET, call, error};
+use beize_varlink::json;
 
 /// The public update key; the image of each key set carries its own.
 pub const KEY: &str = "/usr/lib/beize/update.pub.pem";
@@ -55,19 +53,6 @@ pub fn running_variant() -> Result<String, String> {
         .ok_or_else(|| format!("{OS_RELEASE} has no valid VARIANT_ID"))
 }
 
-/// Reads at most `max` bytes of `reader`; more is an error.
-pub fn read_limited(reader: impl Read, max: u64, what: &str) -> Result<Vec<u8>, String> {
-    let mut data = Vec::new();
-    reader
-        .take(max + 1)
-        .read_to_end(&mut data)
-        .map_err(|e| format!("reading {what}: {e}"))?;
-    if data.len() as u64 > max {
-        return Err(format!("{what} is larger than {max} bytes"));
-    }
-    Ok(data)
-}
-
 /// Checks `list` against `signature` with the update key in `/usr` and
 /// against the running variant, and that it is newer than `than`; the
 /// release it describes.
@@ -94,71 +79,6 @@ pub fn check_list(list: &[u8], signature: &[u8], than: &str) -> Result<list::Lis
         ));
     }
     Ok(release)
-}
-
-/// Who asks a service, and the way back.
-pub struct Caller {
-    pub uid: u32,
-    /// The process, for polkit.
-    pub pidfd: OwnedFd,
-    stream: UnixStream,
-}
-
-impl Caller {
-    /// Tells how far it is, in bytes, before the reply (`continues`); whether
-    /// the caller is still there.
-    pub fn progress(&self, bytes: u64) -> bool {
-        let text = format!("{{\"parameters\":{{\"bytes\":{bytes}}},\"continues\":true}}");
-        beize_varlink::write_message(&mut &self.stream, &text).is_ok()
-    }
-}
-
-/// Serves one connection on stdin (socket activation, Accept=yes): reads
-/// one request, answers it with `handle` (method, parameters, caller), and
-/// ends.
-pub fn serve(
-    interface: &str,
-    handle: impl FnOnce(&str, json::Object, &Caller) -> Result<String, Refused>,
-) -> std::process::ExitCode {
-    let mut stream = beize_varlink::follow::accepted();
-    let reply = match request(&mut stream, interface) {
-        Ok((request, caller)) => {
-            let object = request.object();
-            let method = beize_varlink::method(object, interface).unwrap_or("");
-            // Varlink lets a call without parameters leave them out, as
-            // varlinkctl does: then the request has none of their names.
-            let params = object.object("parameters").unwrap_or(object);
-            match handle(method, params, &caller) {
-                Ok(params) => format!("{{\"parameters\":{{{params}}}}}"),
-                Err(Refused(name, reason)) => {
-                    eprintln!("{method}: {reason}");
-                    beize_varlink::error_message(interface, name, &reason)
-                }
-            }
-        }
-        Err(reason) => {
-            eprintln!("{reason}");
-            beize_varlink::error_message(interface, error::FAILED, &reason)
-        }
-    };
-    // Whoever does not wait for the answer misses it; what was asked is done.
-    if let Err(e) = beize_varlink::write_message(&mut stream, &reply) {
-        eprintln!("the caller did not wait for the answer: {e}");
-    }
-    std::process::ExitCode::SUCCESS
-}
-
-fn request(stream: &mut UnixStream, interface: &str) -> Result<(Json, Caller), String> {
-    let who = |e: std::io::Error| format!("who called: {e}");
-    let caller = Caller {
-        uid: beize_varlink::peer_uid(stream).map_err(who)?,
-        pidfd: beize_varlink::peer_pidfd(stream).map_err(who)?,
-        stream: stream.try_clone().map_err(who)?,
-    };
-    let text = beize_varlink::read_message(stream, MAX_MESSAGE)
-        .map_err(|e| format!("{interface}: {e}"))?
-        .ok_or("the connection ended without a request")?;
-    Ok((Json::parse(text.expose(), false)?, caller))
 }
 
 /// `version` as reply parameters.
