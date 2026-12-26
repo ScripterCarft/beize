@@ -843,11 +843,12 @@ pub(super) fn viewport(shell: &Shell, machine: &Machine) -> Result<()> {
 
 /// A client that draws a frame of its own around its window (GTK, Chromium)
 /// gets Beize's instead (ADR 0039 §6): nothing of its magenta edge is on the
-/// screen, and all four corners are round.
-pub(super) fn own_frame(shell: &Shell, machine: &Machine) -> Result<()> {
+/// screen, and all four corners are round. Maximized and back it draws, as
+/// Chromium, too little for its frame at first, and is whole again.
+pub(super) fn own_frame(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> {
     const UNIT: &str = "beize-testclient-own-frame";
     let lines = shell.capture(&format!(
-        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --own-frame; \
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --own-frame --old-insets; \
          for i in $(seq 300); do journalctl --user -t {UNIT} -o cat | grep -q '^configure ' \
          && break; sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -t {UNIT} -o cat"
     ))?;
@@ -890,10 +891,18 @@ pub(super) fn own_frame(shell: &Shell, machine: &Machine) -> Result<()> {
             screen_file(machine, "own-frame").display()
         )));
     }
+    until_compositor_says(shell, "animation: beize-testclient moved", || {
+        keys(qmp, &["m"])
+    })?;
+    until_compositor_says(shell, "beize-testclient drew less than its frame.*", || {
+        keys(qmp, &["m"])
+    })?;
+    wait_for_pattern(shell, machine, at, size, "own-frame-back")?;
     shell.capture(&format!("systemctl --user stop {UNIT} || true"))?;
     say!(
         "  ok: a client's own frame around its window was cut off, its four corners round as \
-         every window's"
+         every window's; back from maximized it drew too little for its frame, was named its \
+         size again and was whole"
     );
     Ok(())
 }

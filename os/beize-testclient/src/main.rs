@@ -13,7 +13,9 @@
 //! are then pattern only; a right click there gives the frame up and asks
 //! for it again, as Chromium's setting does. `--own-frame` draws a magenta edge around the
 //! pattern and names the pattern alone as the window (its geometry), as GTK
-//! and Chromium do with their shadows.
+//! and Chromium do with their shadows. `--old-insets` lets it, as Chromium
+//! does, draw too little for that frame once it is no longer maximized,
+//! until the next configure.
 //!
 //! `--frames N` draws N frames, each on the last one's "frame done", with
 //! a bar moving through the top, and prints the time between frames: the
@@ -206,6 +208,7 @@ struct Options {
     until_hidden: bool,
     server_side: bool,
     own_frame: bool,
+    old_insets: bool,
     viewport: bool,
     large: bool,
     maximized: bool,
@@ -237,6 +240,7 @@ fn options() -> Result<Options> {
         until_hidden: false,
         server_side: false,
         own_frame: false,
+        old_insets: false,
         viewport: false,
         large: false,
         maximized: false,
@@ -268,6 +272,7 @@ fn options() -> Result<Options> {
             "--until-hidden" => options.until_hidden = true,
             "--server-side" => options.server_side = true,
             "--own-frame" => options.own_frame = true,
+            "--old-insets" => options.old_insets = true,
             "--viewport" => options.viewport = true,
             "--large" => options.large = true,
             "--maximized" => options.maximized = true,
@@ -313,6 +318,9 @@ struct App {
     decoration: Option<ZxdgToplevelDecorationV1>,
     /// The window's role, if it draws an edge of its own (`--own-frame`).
     own_frame: Option<XdgSurface>,
+    /// Draws too little once off its maximized place (`--old-insets`): so
+    /// the last configure left it, if it does.
+    old_insets: Option<bool>,
     /// A press on the top strip asks for the move twice, as an app that
     /// asks at each motion (`--move-twice`).
     move_twice: bool,
@@ -596,6 +604,7 @@ fn run() -> Result<()> {
         large: options.large,
         says_named: options.maximized,
         own_frame: options.own_frame.then(|| xdg_surface.clone()),
+        old_insets: options.old_insets.then_some(false),
         move_twice: options.move_twice,
         pointer_y: 0.0,
         size: (0, 0),
@@ -755,7 +764,11 @@ impl App {
         let mut size = self.size();
         let edge = if let Some(xdg_surface) = &self.own_frame {
             xdg_surface.set_window_geometry(EDGE_WIDTH, EDGE_WIDTH, size.0, size.1);
-            size = (size.0 + 2 * EDGE_WIDTH, size.1 + 2 * EDGE_WIDTH);
+            let edges = match self.old_insets {
+                Some(true) => EDGE_WIDTH / 2,
+                _ => 2 * EDGE_WIDTH,
+            };
+            size = (size.0 + edges, size.1 + edges);
             EDGE_WIDTH
         } else {
             0
@@ -1316,11 +1329,15 @@ impl Dispatch<XdgToplevel, ()> for App {
             } => {
                 app.size = (width, height);
                 let maximized = u32::from(xdg_toplevel::State::Maximized);
+                let was_maximized = app.maximized;
                 app.maximized = states
                     .as_chunks::<4>()
                     .0
                     .iter()
                     .any(|s| u32::from_ne_bytes(*s) == maximized);
+                if let Some(old) = &mut app.old_insets {
+                    *old = was_maximized && !app.maximized;
+                }
             }
             xdg_toplevel::Event::Close => app.running = false,
             _ => {}

@@ -104,6 +104,8 @@ impl State {
             .states
             .contains(XdgState::Maximized);
         let resizing = toplevel.current_state().states.contains(XdgState::Resizing);
+        let cut_off = !maximized && !fullscreen(window) && reaches_past_surface(window);
+        name_again(window, toplevel, cut_off);
         let size = window.geometry().size;
         let bar = bar_height(window);
         let to = with_place(window, |place| {
@@ -140,7 +142,9 @@ impl State {
                 return Some(in_reach(at));
             }
             let Some(resize) = place.resize else {
-                keeps_its_size(toplevel, size);
+                if !cut_off {
+                    keeps_its_size(toplevel, size);
+                }
                 return barred.then(|| in_reach(location));
             };
             if let Some(released) = resize.released
@@ -262,6 +266,41 @@ impl State {
         }
         crate::input::refresh_pointer(self);
         self.changed();
+    }
+}
+
+/// Whether the frame `window` names (its window geometry) reaches past what
+/// it drew, which the protocol cuts it to.
+fn reaches_past_surface(window: &Window) -> bool {
+    let Some(surface) = window.toplevel().map(|t| t.wl_surface().clone()) else {
+        return false;
+    };
+    let named = with_states(&surface, |states| {
+        states
+            .cached_state
+            .get::<SurfaceCachedState>()
+            .current()
+            .geometry
+    });
+    named.is_some_and(|named| !window.bbox().contains_rect(named))
+}
+
+/// Names a window that is `cut_off` its size once more. Off its maximized
+/// place Chromium draws for the edges it had there but names its frame with
+/// those it has now: it lacks 18 of its pixels to the right and below, and
+/// the shadow lies that far off, until the next configure, at which it adds
+/// up. Mutter names a size with each change; an app that stays so is not
+/// asked twice, one that chose its size itself is told it anyway (`unplaced`).
+fn name_again(window: &Window, toplevel: &ToplevelSurface, cut_off: bool) {
+    let before = with_place(window, |place| {
+        std::mem::replace(&mut place.named_again, cut_off)
+    });
+    if cut_off && !before && toplevel.current_state().size.is_some() {
+        toplevel.send_configure();
+        info!(
+            "{} drew less than its frame: its size again",
+            app_id(window)
+        );
     }
 }
 

@@ -923,7 +923,7 @@ pub(super) fn desktop(
 
     framed(&shell, &machine, &qmp, screen, &ui_buttons)?;
     viewport(&shell, &machine)?;
-    own_frame(&shell, &machine)?;
+    own_frame(&shell, &machine, &qmp)?;
     too_large(&shell, &machine, screen)?;
     opened_maximized(&shell, &machine, &qmp, screen)?;
     held_pointer(&shell, &qmp, screen)?;

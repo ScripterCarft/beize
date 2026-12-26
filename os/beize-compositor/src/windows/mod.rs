@@ -114,6 +114,9 @@ struct Place {
     /// How high the compositor's title bar was with its last commit: an app
     /// may ask for it, or give it up, while its window is open.
     bar: i32,
+    /// Its frame reached past its surface, and it was named its size again
+    /// (`State::name_again`).
+    named_again: bool,
 }
 
 /// Whether `window` is off the screen because its app was hidden

@@ -1,8 +1,8 @@
 //! The real Brave from its vendor (ADR 0039), only when asked for (`--only
 //! brave`): what it loads and draws is another's and changes daily. It is
 //! installed, opens with Beize's window buttons – measured in the picture
-//! against those of Beize's own terminal – and is still whole after signing
-//! out.
+//! against those of Beize's own terminal –, fills its frame when dragged off
+//! its maximized place, and is still whole after signing out.
 
 use super::*;
 
@@ -17,6 +17,63 @@ const TOP: usize = 48;
 
 /// The line below Brave's toolbar, from the window's top.
 const TOOLBAR_LINE: usize = 80;
+
+/// How wide the longest run of grey in `row` is: the line below Brave's
+/// toolbar, from one edge of what it drew to the other; the background is
+/// coloured.
+fn grey_run(screen: &Image, row: usize) -> usize {
+    let (mut longest, mut run) = (0, 0);
+    for x in 0..screen.width {
+        run = if neutral(screen.pixel(x, row)) {
+            run + 1
+        } else {
+            0
+        };
+        longest = longest.max(run);
+    }
+    longest
+}
+
+/// Dragged off its maximized place by its strip of tabs, Brave is as wide as
+/// it was before, `wide`, and drew all of that: Chromium drew 18 pixels less
+/// than its frame there, and the shadow lay that far off.
+fn off_maximized(
+    shell: &Shell,
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+    wide: usize,
+) -> Result<()> {
+    const DOWN: usize = 120;
+    until_compositor_says(shell, &format!("animation: {APP} moved"), || {
+        keys(qmp, &["meta_l+up"])
+    })?;
+    let line = MENU_BAR + TOOLBAR_LINE;
+    poll_screen(machine, "brave-maximized", |shown| {
+        let run = grey_run(shown, line);
+        ensure!(run == screen.0, "maximized, Brave is {run} wide");
+        Ok(())
+    })?
+    .map_err(|(_, e)| e)?;
+    // Right of its tab, where the strip is empty.
+    let grip = (
+        i32::try_from(screen.0 * 3 / 4)?,
+        i32::try_from(MENU_BAR + 14)?,
+    );
+    drag(qmp, screen, grip, by(grip, (0, i32::try_from(DOWN)?)), true)?;
+    park(qmp, screen)?;
+    poll_screen(machine, "brave-off-maximized", |shown| {
+        let run = grey_run(shown, line + DOWN);
+        ensure!(
+            run == wide,
+            "dragged off its maximized place Brave drew {run} pixels across, its frame is {wide}"
+        );
+        Ok(())
+    })?
+    .map_err(|(_, e)| e)?;
+    say!("  ok: dragged off its maximized place it fills its frame, {wide} wide as before");
+    Ok(())
+}
 
 /// A grey: Adwaita's own lines are brownish.
 fn neutral([r, g, b]: [u8; 3]) -> bool {
@@ -128,6 +185,8 @@ pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Resul
     })?
     .map_err(|(_, e)| e)?;
     say!("  ok: its strip, its toolbar and the line below are Beize's neutral grey");
+
+    off_maximized(&shell, &machine, &qmp, screen, w)?;
 
     signed_out(&shell, &qmp, screen)?;
     let ended = shell.capture(&format!(
