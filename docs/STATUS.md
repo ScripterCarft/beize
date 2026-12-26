@@ -134,6 +134,15 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    Chrome Web Store (§6). Muster fürs GTK-Thema: `~/scratch/apps/brave/web/theme.css`. Seine Apps:
    Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker (Systemdienst) danach, mit eigenem ADR.
    Versuche und Skripte in `~/scratch/apps`, Bilder in `build/trial-apps`, zwei VMs `trial-apps*`: nach Stufe 2 löschen.
+   **Auftrag (Besitzer 25.12.):** Alle Stufen selbst entscheiden, bauen und im Bild prüfen; ihm bleibt der Messbau. Schnelle Apps,
+   wenig Logik, nichts Gebasteltes, je App ein eigener Test von etwa einer Minute.
+   Für Stufe 2 aus dem Design-Gutachten: helle Haarlinie innen an dunklen Fenstern (die Kante verschwindet auf Dunklem), Linie unter
+   Braves Symbolleiste neutral statt #cdc7c2, Titelzusatz „ - Brave Origin“ kürzen, wenn er dem App-Namen gleicht, Tab unter dem
+   Zeiger schwächer als der aktive. App-Menü in Beizes Menüleiste: später, eigenes ADR.
+   Weg für Store-Themes: Brave folgt dem Compositor (xdg-decoration), auch bei offenen Fenstern; er kann ihm mit einem Theme Beizes
+   Titelleiste geben. „Just Black“ selbst ist noch nicht getestet.
+   Versuch starten: `bash ~/scratch/apps/native.sh` (legt die VMs aus dem Image neu an), `brave/run32.sh` (Knöpfe); `dots.py` misst
+   Knöpfe, `crop.py` vergrößert.
    Mit dieser Stufe: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des
    Klicks oder aus einem Menü, relative-pointer und pointer-constraints, gezogene Symbole
    (Drag-and-drop), Klick auf die Medien-Kachel holt die App, echte Spieler ansehen.
