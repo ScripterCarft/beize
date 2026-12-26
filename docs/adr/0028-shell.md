@@ -78,13 +78,14 @@ bleiben. Der Compositor startet sie nicht selbst, sie wäre sonst ein Kind in se
 - **Fenster schweben:** Neue Fenster öffnen in ihrer gewünschten Größe (die Fläche unter der
   Leiste erfahren sie als `bounds`), mittig in dieser Fläche. Liegt dort schon ein Fenster,
   rückt das neue um eine Titelleistenhöhe (32 px) nach rechts unten, wie macOS' Kaskade.
+  Ist ein neues größer als die Fläche, bittet der Compositor es einmal, hineinzupassen (KWin; GTK 3 und Chromium beachten `bounds`
+  nicht). Ein Dialog öffnet mittig über seinem Fenster und bleibt darüber. Wer maximiert öffnet, kommt verkleinert in die Mitte.
   Nichts füllt mehr von selbst den Bildschirm. Fenster bleiben unter der Menüleiste und
   mindestens 64 px auf dem Bildschirm, damit man sie wieder greifen kann. Ein neuer Ort kommt
   immer mit dem Commit der neuen Größe, nie vorher (kein Bild mit altem Inhalt am neuen Ort).
 - **Ränder:** Beize UI zeichnet keinen Rahmen. Darum gilt ein 5 px breiter Streifen außerhalb
   jedes Fensters als sein Rand, an dem der Compositor die Größe ändert, wie der WindowServer
-  bei macOS. Apps mit eigenem Rand (GTK) behalten ihn, denn ihr Schatten liegt über dem
-  Streifen; dort zeigt der Zeiger den Doppelpfeil (siehe 8).
+  bei macOS. Apps mit eigenem Rand (GTK, Chromium) hören, sie lägen auf allen Seiten an, und lassen Schatten und Ecken weg.
 - **Titelleiste von Beize UI** (Beize UI nutzt xdg-decoration nicht und zeichnet damit nach
   dem Protokoll selbst). Damit sind
   Werkzeugleisten in der Titelleiste möglich, wie bei Finder und Safari. Verschieben und

@@ -17,11 +17,12 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 - **Gemessen mit 0.5.157 und 0.5.159** (24.12.): Greeter 4,7 s nach dem Kernel (0.5.155: 6,6), Sitzung → Desktop 0,6 s. Davor die
   Firmware mit 16 bis 27 s. Der Besitzer: „startete sehr schnell, das wollen wir behalten“ – jede Änderung am Start misst sich daran.
 - **Vor den Apps: fertig** (Besitzer 24./25.12.): alles Offene an Sicherheit, CI, Unterbau und Hängern ist gebaut oder unten eingeordnet,
-  dazu die Funde von zwölf Leseagenten über ganz Beize; am PC mit 0.5.160 gemessen. **Als Nächstes die Apps (4), in einem neuen Chat.**
+  dazu die Funde von zwölf Leseagenten über ganz Beize; am PC mit 0.5.160 gemessen.
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
-- **1Password läuft auf Beize nur im Versuch:** noch kein Weg, Apps zu installieren (C3, ADR 0039).
+- **Brave Origin** lässt sich installieren (`beize-app install brave-origin`, ADR 0039, Stufe 2), am PC noch nicht gesehen. **1Password** läuft nur im Versuch
+  (Stufe 3).
 
 ## Als Nächstes
 
@@ -128,24 +129,24 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
 3. **Vor den Apps: erledigt** (25.12.). Mit den Apps zu entscheiden: Einfügen mit der mittleren
    Taste, Eingabemethoden (`text-input-v3`), Bilder in der Zwischenablage behalten. Nur entworfen: der Schutz gegen ältere signierte
    Versionen (ADR 0020, „Epoche“).
-4. **Apps installieren** (C3): **ADR 0039, Stufe 1 (Bibliotheken, OpenGL, Schriften, vier runde Ecken) ist gebaut und committet, aber noch nicht gepusht: Erst `./bz build` und
-   `./bz gate`. Danach Stufe 2 (Brave).** Brave Origin und
-   1Password laufen in der VM nur mit Beizes Bibliotheken (25.12.). Vor Stufe 2 offen: Fensterknöpfe mit einem Theme aus dem
-   Chrome Web Store (§6). Muster fürs GTK-Thema: `~/scratch/apps/brave/web/theme.css`. Seine Apps:
-   Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker (Systemdienst) danach, mit eigenem ADR.
-   Versuche und Skripte in `~/scratch/apps`, Bilder in `build/trial-apps`, zwei VMs `trial-apps*`: nach Stufe 2 löschen.
+4. **Apps installieren** (C3, ADR 0039): **Stufe 1 (Bibliotheken) und 2 (Brave) sind gebaut**, geprüft in der VM. Offen: Messbau (unten).
+   **Danach Stufe 3 (1Password).** Seine Apps: Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker
+   (Systemdienst) danach, mit eigenem ADR.
    **Auftrag (Besitzer 25.12.):** Alle Stufen selbst entscheiden, bauen und im Bild prüfen; ihm bleibt der Messbau. Schnelle Apps,
    wenig Logik, nichts Gebasteltes, je App ein eigener Test von etwa einer Minute.
-   Für Stufe 2 aus dem Design-Gutachten: helle Haarlinie innen an dunklen Fenstern (die Kante verschwindet auf Dunklem), Linie unter
-   Braves Symbolleiste neutral statt #cdc7c2, Titelzusatz „ - Brave Origin“ kürzen, wenn er dem App-Namen gleicht, Tab unter dem
-   Zeiger schwächer als der aktive. App-Menü in Beizes Menüleiste: später, eigenes ADR.
-   Weg für Store-Themes: Brave folgt dem Compositor (xdg-decoration), auch bei offenen Fenstern; er kann ihm mit einem Theme Beizes
-   Titelleiste geben. „Just Black“ selbst ist noch nicht getestet.
-   Versuch starten: `bash ~/scratch/apps/native.sh` (legt die VMs aus dem Image neu an), `brave/run32.sh` (Knöpfe); `dots.py` misst
-   Knöpfe, `crop.py` vergrößert.
-   Mit dieser Stufe: Dialoge über ihrem Fenster (`set_parent`), xdg-activation mit dem Serial des
-   Klicks oder aus einem Menü, relative-pointer und pointer-constraints, gezogene Symbole
-   (Drag-and-drop), Klick auf die Medien-Kachel holt die App, echte Spieler ansehen.
+   - **Bilder messen, nicht nur ansehen:** Zu weite Knöpfe (38 statt 23 px) sah erst der Besitzer. `bz smoke --only brave` misst sie jetzt,
+     läuft aber nur auf Wunsch; zu entscheiden, ob einmal in der Woche in der CI.
+   - Mit einem Theme aus dem Web Store hat Brave eigene Knöpfe; Beizes gibt es dann über Braves Schalter (§6; der Besitzer weiß es, 26.12.).
+     **Versuch danach:** „Schwarz“ als dritte Fassung von Beizes GTK-Thema (Farben wie Just Black), so bleiben Beizes Knöpfe in der Tableiste.
+     Erst als Bild zeigen, der Besitzer entscheidet.
+   - **Knöpfe in GTK 4 und libadwaita:** mit der ersten solchen App über `~/.config/gtk-4.0/gtk.css` (GTK lädt sie über jedem Thema; COSMIC
+     schreibt dort seine Farben). Firefox und wohl Thunderbird nehmen von GTK nur Seite und Reihenfolge, die Knöpfe malen sie selbst.
+   - Aus dem Design-Gutachten offen: helle Haarlinie innen an dunklen Fenstern, Titelzusatz „ - Brave Origin“ kürzen, wenn er
+     dem App-Namen gleicht. App-Menü in Beizes Menüleiste: später, eigenes ADR.
+   - Gebaut, aber ohne Test im echten Bild: Zeiger festhalten (`pointer-constraints`), gezogene Symbole (Drag-and-drop), Dialoge über
+     ihrem Fenster (nur die Rechnung ist getestet).
+   - Mit Stufe 4 (Bus): xdg-activation für Links, Medien-Kachel holt die App, echte Spieler ansehen.
+   - Fehler in Chromium (Rand nach Start im maximierten Zustand, §Folgen): nach `docs/upstream.md`, wenn der Besitzer ihn melden will.
 5. **Mitteilungen** (C1): `org.freedesktop.Notifications` in der Shell, auf Beize-Glas, mit dem
    allgemeinen Weg „eine Fläche geht mit ihrem Bild“. Damit sagt `boot-health` einen schlechten Start,
    und Dienste, die sich nicht heilen, melden sich.

@@ -21,7 +21,7 @@ die ganze Sitzung. Mit Browser, Spielen und Compilern wird das alltäglich (#34)
 1. **zram** (`beize-zram.service`, `dev-zram0.swap`): Swap in komprimierten Speicher (zstd), so groß wie der Speicher, höchstens
    8 GiB. Kein Swap auf der Platte: Der bremst, nutzt die SSD ab und brächte Speicherinhalt dorthin. `swappiness` 180,
    weil komprimierter Speicher schneller ist als die Platte; `page-cluster` 0.
-2. **systemd-oomd beendet eine App**, nur aus `app.slice`: wenn alles dort 20 s lang zu 80 % nur auf Speicher
+2. **systemd-oomd beendet eine App**, nur aus `app.slice` und der Slice der Apps vom Hersteller (`user-<uid>-apps.slice`, ADR 0039, dieselben Werte): wenn alles dort 20 s lang zu 80 % nur auf Speicher
    wartet, oder wenn der Swap zu 90 % voll ist und Apps zu warten beginnen. Ohne Nachfrage: Der Rechner ist in dem Moment
    zu langsam für einen Dialog. Gewählt wird die App, die am meisten auslagert.
 3. **Nie der Desktop.** Compositor, Shell, Sperre und Greeter liegen in `session.slice`, das oomd nicht
