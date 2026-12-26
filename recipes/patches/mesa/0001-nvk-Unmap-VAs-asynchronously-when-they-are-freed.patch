@@ -1,4 +1,4 @@
-From 8cbc4ff7246b55fb01b693a45a990c012cb529c9 Mon Sep 17 00:00:00 2001
+From c11c9949960ebe7ade2107223c2fc79f477ef272 Mon Sep 17 00:00:00 2001
 From: Joe <joe@sudmix.de>
 Date: Sat, 28 Nov 2026 20:10:18 +0100
 Subject: [PATCH] nvk: Unmap VAs asynchronously when they are freed
@@ -14,105 +14,274 @@ compositor freeing a client's old buffers during an interactive resize
 lost 9-18 ms per frame to this, its frame loop blocked.
 
 Nothing needs to wait for the unmap of a VA that is going away: the
-application guarantees the GPU is done with it, the kernel updates the
-GPU VA space at submit time and runs VM_BIND jobs in submission order on
-the client's scheduler entity, so a later bind that reuses the range
-runs after the unmap. Submit the unmap with DRM_NOUVEAU_VM_BIND_RUN_ASYNC
-and give the range back to the heap right away.
+application guarantees the GPU is done with it. Submit the unmap with
+DRM_NOUVEAU_VM_BIND_RUN_ASYNC.
 
-Sparse VAs stay synchronous: unmapping a sparse region marks it dirty,
-and a bind overlapping a dirty region fails until it is cleaned up.
+Its range, however, must not be used again before the unmap has run,
+though VM_BIND jobs run in submission order. nouveau references the page
+tables of a new mapping when the bind is submitted, and that switches a
+large PTE over to its small PTEs. An unmap of the old 64K mapping that
+runs only afterwards marks the large PTE invalid once more, the GPU no
+longer looks at the small ones, and every access faults. A 2M mapping
+replaced by a smaller one loses its PDE the same way. So let each unmap
+signal a point of a timeline syncobj, and give its range back to the
+heap once that point has signalled: at the next allocation, which waits
+only if the heap has no room without it.
 
-An error in the asynchronous job is no longer seen here; the submit
-itself still reports invalid arguments.
+Sparse VAs stay synchronous: unmapping a sparse region needs the
+mappings in it to be gone.
 ---
- .../vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c   | 29 +++++++++++++++----
- 1 file changed, 23 insertions(+), 6 deletions(-)
+ .../vulkan/nvkmd/nouveau/nvkmd_nouveau.h      |  13 ++
+ .../vulkan/nvkmd/nouveau/nvkmd_nouveau_dev.c  |  15 ++
+ .../vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c   | 138 +++++++++++++++---
+ 3 files changed, 147 insertions(+), 19 deletions(-)
 
+diff --git a/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau.h b/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau.h
+index b7c7c96..fd06534 100644
+--- a/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau.h
++++ b/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau.h
+@@ -7,6 +7,7 @@
+ 
+ #include "nvkmd/nvkmd.h"
+ #include "vk_drm_syncobj.h"
++#include "util/list.h"
+ #include "util/u_dynarray.h"
+ #include "util/vma.h"
+ 
+@@ -51,6 +52,14 @@ struct nvkmd_nouveau_dev {
+    simple_mtx_t heap_mutex;
+    struct util_vma_heap heap;
+    struct util_vma_heap replay_heap;
++
++   /* VAs whose unmap was submitted but may not have run yet, oldest first.
++    * Their ranges are not back in the heap.  Protected by heap_mutex, as is
++    * unmap_point, the last point of unmap_syncobj given to an unmap.
++    */
++   struct list_head unmapping;
++   uint32_t unmap_syncobj;
++   uint64_t unmap_point;
+ };
+ 
+ NVKMD_DECL_SUBCLASS(dev, nouveau);
+@@ -87,6 +96,10 @@ VkResult nvkmd_nouveau_import_dma_buf(struct nvkmd_dev *dev,
+ 
+ struct nvkmd_nouveau_va {
+    struct nvkmd_va base;
++
++   /* In nvkmd_nouveau_dev::unmapping, once freed */
++   struct list_head unmapping_link;
++   uint64_t unmap_point;
+ };
+ 
+ NVKMD_DECL_SUBCLASS(va, nouveau);
+diff --git a/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_dev.c b/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_dev.c
+index ad15c03..1589739 100644
+--- a/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_dev.c
++++ b/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_dev.c
+@@ -45,6 +45,15 @@ nvkmd_nouveau_create_dev(struct nvkmd_pdev *_pdev,
+                        "Failed to get DRM device: %m");
+    }
+ 
++   ret = drmSyncobjCreate(dev->ws_dev->fd, 0, &dev->unmap_syncobj);
++   if (ret != 0) {
++      nouveau_ws_device_destroy(dev->ws_dev);
++      FREE(dev);
++      return vk_errorf(log_obj, VK_ERROR_INITIALIZATION_FAILED,
++                       "Failed to create a syncobj: %m");
++   }
++
++   list_inithead(&dev->unmapping);
+    simple_mtx_init(&dev->heap_mutex, mtx_plain);
+ 
+    STATIC_ASSERT(NVKMD_NOUVEAU_HEAP_START < NVKMD_NOUVEAU_HEAP_END);
+@@ -67,6 +76,12 @@ nvkmd_nouveau_dev_destroy(struct nvkmd_dev *_dev)
+ {
+    struct nvkmd_nouveau_dev *dev = nvkmd_nouveau_dev(_dev);
+ 
++   /* The kernel finishes the unmaps itself when it closes the VM. */
++   list_for_each_entry_safe(struct nvkmd_nouveau_va, va,
++                            &dev->unmapping, unmapping_link)
++      FREE(va);
++   drmSyncobjDestroy(dev->ws_dev->fd, dev->unmap_syncobj);
++
+    util_vma_heap_finish(&dev->heap);
+    util_vma_heap_finish(&dev->replay_heap);
+ 
 diff --git a/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c b/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c
-index c7ed94b..7c0c241 100644
+index c7ed94b..8e1ab8f 100644
 --- a/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c
 +++ b/src/nouveau/vulkan/nvkmd/nouveau/nvkmd_nouveau_va.c
-@@ -97,10 +97,12 @@ free_heap_addr(struct nvkmd_nouveau_dev *dev,
+@@ -57,27 +57,11 @@ alloc_heap_addr_locked(struct nvkmd_nouveau_dev *dev,
+    return VK_SUCCESS;
+ }
+ 
+-static VkResult MUST_CHECK
+-alloc_heap_addr(struct nvkmd_nouveau_dev *dev,
+-                struct vk_object_base *log_obj,
+-                enum nvkmd_va_flags flags,
+-                uint64_t size_B, uint64_t align_B,
+-                uint64_t fixed_addr, uint64_t *addr_out)
+-{
+-   simple_mtx_lock(&dev->heap_mutex);
+-   VkResult result = alloc_heap_addr_locked(dev, log_obj, flags,
+-                                            size_B, align_B,
+-                                            fixed_addr, addr_out);
+-   simple_mtx_unlock(&dev->heap_mutex);
+-   return result;
+-}
+-
+ static void
+-free_heap_addr(struct nvkmd_nouveau_dev *dev,
+-               enum nvkmd_va_flags flags,
+-               uint64_t addr, uint64_t size_B)
++free_heap_addr_locked(struct nvkmd_nouveau_dev *dev,
++                      enum nvkmd_va_flags flags,
++                      uint64_t addr, uint64_t size_B)
+ {
+-   simple_mtx_lock(&dev->heap_mutex);
+    if (flags & NVKMD_VA_REPLAY) {
+       assert(addr >= NVKMD_NOUVEAU_REPLAY_HEAP_START);
+       assert(addr <= NVKMD_NOUVEAU_REPLAY_HEAP_END);
+@@ -91,9 +75,71 @@ free_heap_addr(struct nvkmd_nouveau_dev *dev,
+ 
+       util_vma_heap_free(&dev->heap, addr, size_B);
+    }
++}
++
++static void
++free_heap_addr(struct nvkmd_nouveau_dev *dev,
++               enum nvkmd_va_flags flags,
++               uint64_t addr, uint64_t size_B)
++{
++   simple_mtx_lock(&dev->heap_mutex);
++   free_heap_addr_locked(dev, flags, addr, size_B);
+    simple_mtx_unlock(&dev->heap_mutex);
+ }
+ 
++/* Gives the ranges back whose unmap has run, or with wait those of all. */
++static void
++reap_unmapped_vas_locked(struct nvkmd_nouveau_dev *dev, bool wait)
++{
++   if (list_is_empty(&dev->unmapping))
++      return;
++
++   if (wait) {
++      drmSyncobjTimelineWait(dev->ws_dev->fd, &dev->unmap_syncobj,
++                             &dev->unmap_point, 1, INT64_MAX, 0, NULL);
++   }
++
++   uint64_t done = 0;
++   if (drmSyncobjQuery(dev->ws_dev->fd, &dev->unmap_syncobj, &done, 1))
++      return;
++
++   list_for_each_entry_safe(struct nvkmd_nouveau_va, va,
++                            &dev->unmapping, unmapping_link) {
++      if (va->unmap_point > done)
++         break;
++
++      free_heap_addr_locked(dev, va->base.flags,
++                            va->base.addr, va->base.size_B);
++      list_del(&va->unmapping_link);
++      FREE(va);
++   }
++}
++
++static VkResult MUST_CHECK
++alloc_heap_addr(struct nvkmd_nouveau_dev *dev,
++                struct vk_object_base *log_obj,
++                enum nvkmd_va_flags flags,
++                uint64_t size_B, uint64_t align_B,
++                uint64_t fixed_addr, uint64_t *addr_out)
++{
++   simple_mtx_lock(&dev->heap_mutex);
++
++   /* A given address may be one that was just freed. */
++   reap_unmapped_vas_locked(dev, flags & NVKMD_VA_ALLOC_FIXED);
++
++   VkResult result = alloc_heap_addr_locked(dev, log_obj, flags,
++                                            size_B, align_B,
++                                            fixed_addr, addr_out);
++   if (result != VK_SUCCESS && !list_is_empty(&dev->unmapping)) {
++      reap_unmapped_vas_locked(dev, true);
++      result = alloc_heap_addr_locked(dev, log_obj, flags, size_B, align_B,
++                                      fixed_addr, addr_out);
++   }
++
++   simple_mtx_unlock(&dev->heap_mutex);
++   return result;
++}
++
  static VkResult MUST_CHECK
  vm_bind(struct nvkmd_nouveau_dev *dev,
          struct vk_object_base *log_obj,
--        struct drm_nouveau_vm_bind_op *op)
-+        struct drm_nouveau_vm_bind_op *op,
-+        uint32_t flags)
+@@ -171,6 +217,54 @@ fail_alloc:
+    return result;
+ }
+ 
++/* Submits the unmap of a VA that is going away without waiting for it: the
++ * client guarantees that the GPU is done with it.  Synchronously, each free
++ * waits for its job to be scheduled and run (about a millisecond on GA104 with
++ * GSP), which stalls applications that free memory or images every frame, such
++ * as compositors freeing client buffers during an interactive resize.
++ *
++ * The range must not be used again before the unmap has run.  The kernel
++ * references the page tables of a new mapping when it is submitted.  If its
++ * pages are smaller than the old ones, an unmap that runs only then marks the
++ * large PTEs, or the PDE, invalid once more, the GPU no longer looks at the
++ * small ones, and the new mapping faults.  So the range goes back to the heap
++ * once the unmap has signalled.
++ */
++static bool
++unmap_async(struct nvkmd_nouveau_dev *dev, struct nvkmd_nouveau_va *va)
++{
++   struct drm_nouveau_vm_bind_op op = {
++      .op = DRM_NOUVEAU_VM_BIND_OP_UNMAP,
++      .addr = va->base.addr,
++      .range = va->base.size_B,
++   };
++
++   /* The points of a timeline have to be submitted in order. */
++   simple_mtx_lock(&dev->heap_mutex);
++
++   struct drm_nouveau_sync sig = {
++      .flags = DRM_NOUVEAU_SYNC_TIMELINE_SYNCOBJ,
++      .handle = dev->unmap_syncobj,
++      .timeline_value = dev->unmap_point + 1,
++   };
++   struct drm_nouveau_vm_bind vmbind = {
++      .op_count = 1,
++      .flags = DRM_NOUVEAU_VM_BIND_RUN_ASYNC,
++      .sig_count = 1,
++      .sig_ptr = (uint64_t)(uintptr_t)&sig,
++      .op_ptr = (uint64_t)(uintptr_t)&op,
++   };
++   int err = drmCommandWriteRead(dev->ws_dev->fd, DRM_NOUVEAU_VM_BIND,
++                                 &vmbind, sizeof(vmbind));
++   if (err == 0) {
++      va->unmap_point = ++dev->unmap_point;
++      list_addtail(&va->unmapping_link, &dev->unmapping);
++   }
++
++   simple_mtx_unlock(&dev->heap_mutex);
++   return err == 0;
++}
++
+ static void
+ nvkmd_nouveau_va_free(struct nvkmd_va *_va)
  {
-    struct drm_nouveau_vm_bind vmbind = {
-       .op_count = 1,
-+      .flags = flags,
-       .op_ptr = (uint64_t)(uintptr_t)(void *)op,
-    };
-    int err = drmCommandWriteRead(dev->ws_dev->fd, DRM_NOUVEAU_VM_BIND,
-@@ -148,7 +150,7 @@ nvkmd_nouveau_alloc_va(struct nvkmd_dev *_dev,
-          .range = size_B,
-          .flags = DRM_NOUVEAU_VM_BIND_SPARSE,
-       };
--      result = vm_bind(dev, log_obj, &bind);
-+      result = vm_bind(dev, log_obj, &bind, 0);
-       if (result != VK_SUCCESS)
-          goto fail_addr;
-    }
-@@ -180,13 +182,28 @@ nvkmd_nouveau_va_free(struct nvkmd_va *_va)
+@@ -180,6 +274,12 @@ nvkmd_nouveau_va_free(struct nvkmd_va *_va)
  
     STATIC_ASSERT(VK_SUCCESS == 0);
  
-+   /* Nothing waits for the unmap of a VA that is going away: the client
-+    * guarantees the GPU is done with it, and the kernel runs VM_BIND jobs
-+    * in submission order on the client's scheduler entity, so a later bind
-+    * that reuses the range runs after this unmap.  The GPU VA space in the
-+    * kernel is updated at submit time, so the range can go back to the
-+    * heap right away.  Synchronously, each free waited for its job to be
-+    * scheduled and run (about a millisecond on GA104 with GSP), which
-+    * stalls applications that free memory or images every frame, such as
-+    * compositors freeing client buffers during an interactive resize.
-+    *
-+    * Sparse VAs stay synchronous: their region becomes dirty on unmap, and
-+    * a bind overlapping a dirty region fails until it is cleaned up.
++   /* Sparse VAs stay synchronous: unmapping the region needs the mappings in
++    * it to be gone.
 +    */
-+   const uint32_t unmap_flags = (va->base.flags & NVKMD_VA_SPARSE) ?
-+                                0 : DRM_NOUVEAU_VM_BIND_RUN_ASYNC;
++   if (!(va->base.flags & NVKMD_VA_SPARSE) && unmap_async(dev, va))
++      return;
++
     {
        struct drm_nouveau_vm_bind_op bind = {
           .op = DRM_NOUVEAU_VM_BIND_OP_UNMAP,
-          .addr = va->base.addr,
-          .range = va->base.size_B,
-       };
--      result |= vm_bind(dev, NULL, &bind);
-+      result |= vm_bind(dev, NULL, &bind, unmap_flags);
-    }
- 
-    if (va->base.flags & NVKMD_VA_SPARSE) {
-@@ -196,7 +213,7 @@ nvkmd_nouveau_va_free(struct nvkmd_va *_va)
-          .range = va->base.size_B,
-          .flags = DRM_NOUVEAU_VM_BIND_SPARSE,
-       };
--      result |= vm_bind(dev, NULL, &bind);
-+      result |= vm_bind(dev, NULL, &bind, 0);
-    }
- 
-    /* If unbinding fails, we leak the VA range */
-@@ -228,7 +245,7 @@ nvkmd_nouveau_va_bind_mem(struct nvkmd_va *_va,
-       .bo_offset = mem_offset_B,
-       .flags = va->base.pte_kind,
-    };
--   return vm_bind(dev, log_obj, &bind);
-+   return vm_bind(dev, log_obj, &bind, 0);
- }
- 
- static VkResult
-@@ -245,7 +262,7 @@ nvkmd_nouveau_va_unbind(struct nvkmd_va *_va,
-       .addr = va->base.addr + va_offset_B,
-       .range = range_B,
-    };
--   return vm_bind(dev, log_obj, &bind);
-+   return vm_bind(dev, log_obj, &bind, 0);
- }
- 
- const struct nvkmd_va_ops nvkmd_nouveau_va_ops = {
 -- 
 2.53.0
 
