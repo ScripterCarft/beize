@@ -142,8 +142,7 @@ fn bring(app: &Recipe, store: &Store, caller: &Caller, wanted: Wanted) -> Result
         // Older than what is here: an old list played back, or a vendor's
         // step back – neither replaces a newer version (ADR 0039 §2).
         if !version::newer(&newest.version, here) {
-            // An older copy an app that ran then still used.
-            store.tidy();
+            store.show(app)?;
             return Err(Refused(
                 error::NO_UPDATE,
                 format!("{} {here} is the newest", app.name),
@@ -157,6 +156,12 @@ fn bring(app: &Recipe, store: &Store, caller: &Caller, wanted: Wanted) -> Result
             error::NO_UPDATE,
             format!("{} {} was left on purpose", app.name, newest.version),
         ));
+    }
+    // Gone back from, it is still here, perhaps still running.
+    if store.has(&newest.version) {
+        store.switch(app, &newest.version)?;
+        eprintln!("{} {} starts again", app.id, newest.version);
+        return Ok(newest.version);
     }
     let brought = (|| {
         let params = format!(

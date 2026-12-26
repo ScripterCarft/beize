@@ -143,8 +143,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      schreibt dort seine Farben). Firefox und wohl Thunderbird nehmen von GTK nur Seite und Reihenfolge, die Knöpfe malen sie selbst.
    - Aus dem Design-Gutachten offen: helle Haarlinie innen an dunklen Fenstern, Titelzusatz „ - Brave Origin“ kürzen, wenn er
      dem App-Namen gleicht. App-Menü in Beizes Menüleiste: später, eigenes ADR.
-   - Gebaut, aber ohne Test im echten Bild: Zeiger festhalten (`pointer-constraints`), gezogene Symbole (Drag-and-drop), Dialoge über
-     ihrem Fenster (nur die Rechnung ist getestet).
+   - Gebaut, aber ohne Test im echten Bild: gezogene Symbole (Drag-and-drop), Dialoge über ihrem Fenster (nur die Rechnung ist getestet).
    - Mit Stufe 4 (Bus): xdg-activation für Links, Medien-Kachel holt die App, echte Spieler ansehen.
    - Fehler in Chromium (Rand nach Start im maximierten Zustand, §Folgen): nach `docs/upstream.md`, wenn der Besitzer ihn melden will.
 5. **Mitteilungen** (C1): `org.freedesktop.Notifications` in der Shell, auf Beize-Glas, mit dem

@@ -55,7 +55,12 @@ fn main() -> ExitCode {
                 version(&answer)
             );
         }),
-        ["remove", id] => ask("Remove", id).map(|_| println!("{id} is removed.")),
+        ["remove", id] => ask("Remove", id).map(|_| {
+            println!(
+                "{id} is removed. Your data in it stays in {}.",
+                place::data(Path::new("~"), id).display()
+            );
+        }),
         ["run", id, ref what @ ..] => run(id, what),
         _ => {
             eprintln!("{USAGE}");
@@ -204,21 +209,47 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
             .ok_or_else(|| Refused::failed(format!("{name} is not set")))
     };
     let home = variable("HOME")?;
-    let runtime = place::runtime(&variable("XDG_RUNTIME_DIR")?, id);
+    let persons = variable("XDG_RUNTIME_DIR")?;
+    let runtime = place::runtime(&persons, id);
     let launch = Launch {
         dark: dark(&home),
         token: std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default(),
         args: what.iter().map(|w| (*w).to_owned()).collect(),
     };
-    private(&runtime)?;
+    // Too much for it is known before anybody is asked.
+    launch
+        .write(&mut std::io::sink())
+        .map_err(|e| failed(id, e))?;
     // Two starts at once make one sandbox: the second finds the first's.
-    let lock = File::create(runtime.join(place::LOCK)).map_err(|e| failed("the lock", e))?;
+    let lock = place::lock(&persons, id);
+    private(lock.parent().unwrap_or(&persons))?;
+    let lock = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock)
+        .map_err(|e| failed("the lock", e))?;
     lock.lock().map_err(|e| failed("the lock", e))?;
     let start = runtime.join(place::START);
-    if let Ok(stream) = UnixStream::connect(&start)
-        && say(&stream, &launch)
-    {
-        return Ok(());
+    // One that is ending does not answer; then nobody hears there any more.
+    while let Ok(stream) = UnixStream::connect(&start) {
+        match say(&stream, &launch) {
+            Some(true) => return Ok(()),
+            Some(false) => {
+                return Err(Refused::failed(format!(
+                    "{id} runs, but could not open this; the journal says why"
+                )));
+            }
+            None => {}
+        }
+    }
+    // Anew for each sandbox: this program is outside of it and would follow
+    // a link the app left in here.
+    match fs::remove_dir_all(&runtime) {
+        Err(e) if e.kind() != ErrorKind::NotFound => {
+            return Err(failed(&runtime.display().to_string(), e));
+        }
+        _ => private(&runtime)?,
     }
 
     private(&place::data(&home, id))?;
@@ -232,16 +263,15 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
     private(&runtime.join("pulse"))?;
     let sound = runtime.join("pulse/native");
     File::create(&sound).map_err(|e| failed(&sound.display().to_string(), e))?;
-    let wayland = runtime.join(place::WAYLAND);
-    let _ = fs::remove_file(&wayland);
-    let listener = UnixListener::bind(&wayland).map_err(|e| failed(place::WAYLAND, e))?;
+    let listener =
+        UnixListener::bind(runtime.join(place::WAYLAND)).map_err(|e| failed(place::WAYLAND, e))?;
 
     ask("Start", id)?;
     let stream = UnixStream::connect(&start).map_err(|e| failed("the app's sandbox", e))?;
     let process = beize_varlink::peer_pidfd(&stream).map_err(|e| failed("the sandbox", e))?;
     context(id, &listener, &process)?;
     drop(listener);
-    if !say(&stream, &launch) {
+    if say(&stream, &launch) != Some(true) {
         return Err(Refused::failed("the app's sandbox ended at once"));
     }
     drop(lock);
@@ -268,11 +298,11 @@ fn private(dir: &Path) -> Result<(), Refused> {
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(e)
 }
 
-/// Says what to start; whether the sandbox heard it: one that is ending does
-/// not answer.
-fn say(mut stream: &UnixStream, launch: &Launch) -> bool {
-    let mut heard = [0];
-    launch.write(&mut stream).is_ok() && matches!(stream.read(&mut heard), Ok(1))
+/// Says what to start; whether it started, or `None` if nobody answered.
+fn say(mut stream: &UnixStream, launch: &Launch) -> Option<bool> {
+    let mut started = [0];
+    launch.write(&mut stream).ok()?;
+    matches!(stream.read(&mut started), Ok(1)).then_some(started == [1])
 }
 
 /// Until the app has ended. The sandbox ends the app when this end closes;

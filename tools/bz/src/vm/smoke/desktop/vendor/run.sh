@@ -12,9 +12,8 @@
     echo "SEEN run $(ls /run | tr '\n' ' ')"
     echo "SEEN state $(ls /var/lib 2>/dev/null | tr '\n' ' ')"
     echo "SEEN disks $(ls /dev | grep -c -E '^(sd|vd|nvme)')"
-    echo "SEEN processes $(ls /proc | grep -c '^[0-9]')"
     echo "SEEN rights $(sed -n 's/^\(CapBnd\|NoNewPrivs\|Seccomp\):[[:space:]]*//p' /proc/self/status | tr '\n' ' ')"
     echo "SEEN namespace $(unshare --user true 2>/dev/null && echo made || echo refused)"
-    echo x 2>/dev/null > "$0" && echo "SEEN own files changed"
+    echo "SEEN files $(sed -n 's|^[^ ]* [^ ]* [^ ]* [^ ]* /opt/test/app \(r[ow]\).*|\1|p' /proc/self/mountinfo)"
 } >> "$HOME/seen" 2>&1
 exec /usr/lib/beize/beize-terminal

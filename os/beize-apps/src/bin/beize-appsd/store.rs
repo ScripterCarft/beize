@@ -107,6 +107,11 @@ impl Store {
         versions
     }
 
+    /// Whether `version` is here: whole, as it came by one rename.
+    pub fn has(&self, version: &str) -> bool {
+        self.versions().iter().any(|v| v == version)
+    }
+
     /// Takes over what was unpacked, as `version`, which starts from now on.
     pub fn take(&self, app: &Recipe, version: &str) -> Result<(), Refused> {
         fs::create_dir_all(&self.dir).map_err(|e| failed(&self.dir, &e))?;
@@ -130,12 +135,29 @@ impl Store {
             gone(&place)?;
             fs::copy(Recipe::beside(file), &place).map_err(|e| failed(&place, &e))?;
         }
+        // On the disk before anything starts from it.
+        File::open(&new)
+            .and_then(|dir| Ok(rustix::fs::syncfs(&dir)?))
+            .map_err(|e| failed(&new, &e))?;
         let target = self.dir.join(version);
-        gone(&target)?;
         fs::rename(&new, &target).map_err(|e| failed(&target, &e))?;
+        self.switch(app, version)
+    }
+
+    /// `version`, which is here, starts from now on.
+    pub fn switch(&self, app: &Recipe, version: &str) -> Result<(), Refused> {
         self.start_with(version)?;
         gone(&self.dir.join(LEFT))?;
-        self.share(app, &target)?;
+        self.show(app)
+    }
+
+    /// The version that starts is in the dock, and none is here of no use.
+    /// Again each time it is looked for: a change cut short is mended so, and
+    /// a new recipe shows.
+    pub fn show(&self, app: &Recipe) -> Result<(), Refused> {
+        if let Some(files) = self.files() {
+            self.share(app, &files)?;
+        }
         self.tidy();
         Ok(())
     }
@@ -174,7 +196,7 @@ impl Store {
     /// Versions neither started nor kept as the one before go, but those an
     /// app that was open during an update still runs from: its sandbox holds
     /// a lock on them (`beize-app-init`). They go with a later one.
-    pub fn tidy(&self) {
+    fn tidy(&self) {
         let keep = [self.current(), self.previous(), self.left()];
         for old in self.versions() {
             if keep.iter().flatten().any(|k| *k == old) {

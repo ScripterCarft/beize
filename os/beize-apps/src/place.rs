@@ -3,6 +3,10 @@
 //! its sandbox. `beize-app` makes them as the person, `beize-appsd` puts them
 //! into the sandbox as its home and `$XDG_RUNTIME_DIR`, `beize-app-init`
 //! checks there that both are the person's.
+//!
+//! The app can write in both. So nothing outside the sandbox takes a path in
+//! them for what it was: the runtime directory is made anew for each sandbox,
+//! and what only `beize-app` needs lies beside it.
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -11,12 +15,9 @@ use std::path::{Path, PathBuf};
 /// runtime directory: what it knows as `$WAYLAND_DISPLAY`.
 pub const WAYLAND: &str = "wayland-0";
 /// Where `beize-app-init` hears what to start: a [`Launch`] per connection,
-/// answered with one byte. The sandbox ends the app when the first of them
-/// closes.
+/// answered with one byte, 1 if it started. The sandbox ends the app when the
+/// first of them closes.
 pub const START: &str = "beize-start";
-/// Held while `beize-app` starts the sandbox: two starts at once make one.
-pub const LOCK: &str = "beize-lock";
-
 /// The app's data, below the person's home.
 pub fn data(home: &Path, id: &str) -> PathBuf {
     home.join(".local/share/beize-apps").join(id)
@@ -25,6 +26,11 @@ pub fn data(home: &Path, id: &str) -> PathBuf {
 /// The app's runtime directory, below the person's.
 pub fn runtime(runtime: &Path, id: &str) -> PathBuf {
     runtime.join("beize-apps").join(id)
+}
+
+/// Held while `beize-app` starts the sandbox: two starts at once make one.
+pub fn lock(runtime: &Path, id: &str) -> PathBuf {
+    runtime.join("beize-apps").join(format!("{id}.lock"))
 }
 
 /// The most a start may say: addresses to open, no documents.

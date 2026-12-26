@@ -56,7 +56,7 @@ fn catalog(url: &str) -> String {
          files = \"opt/test/app\"\nrun = \"run\"\nargs = [\"--always\"]\nicon = \"icon_{{}}.png\"\n\
          [apt]\nurl = \"{url}\"\nsuite = \"stable\"\ncomponent = \"main\"\n\
          package = \"test-app\"\nkey = \"test-app.gpg\"\n\
-         [rights]\ndownloads = \"The test looks\"\n[add]\n\"added\" = \"added.png\"\n"
+         [rights]\nsound = \"The test listens\"\ndownloads = \"The test looks\"\n[add]\n\"added\" = \"added.png\"\n"
     );
     let put = |name: &str, bytes: &[u8]| {
         format!(
@@ -143,6 +143,100 @@ fn ended(shell: &Shell) -> Result<()> {
     }
 }
 
+/// Through the app's own connection a program is offered no more than an app:
+/// neither the shell's part, nor a way to pose as another app.
+fn offered_as_an_app(shell: &Shell) -> Result<()> {
+    const UNIT: &str = "beize-testclient-offered";
+    let (_, lines) = shell.attempt(&format!(
+        "systemd-run --user --unit={UNIT} --collect -p SyslogIdentifier={UNIT} \
+             -E WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/beize-apps/test-app/wayland-0 \
+             /run/t/beize-testclient; \
+         for i in $(seq 150); do journalctl --user -t {UNIT} -o cat | grep -q '^configure ' && break; \
+             sleep 0.2; [ $i -lt 150 ]; done; \
+         journalctl --user -t {UNIT} -o cat; systemctl --user stop {UNIT}"
+    ))?;
+    let offered: Vec<&str> = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("globals "))
+        .with_context(|| format!("no globals through the app's connection: {lines:?}"))?
+        .split(' ')
+        .collect();
+    ensure!(
+        offered.contains(&"xdg_wm_base")
+            && ![
+                "wp_security_context_manager_v1",
+                "zwlr_layer_shell_v1",
+                "beize_shell_v1"
+            ]
+            .iter()
+            .any(|own| offered.contains(own)),
+        "an app in its sandbox is offered more than an app's: {offered:?}"
+    );
+    Ok(())
+}
+
+/// Links where the person, or the app, can put them: root follows none into
+/// what is not the person's, and `beize-app`, outside the sandbox, none the
+/// app left for it.
+fn links(shell: &Shell) -> Result<()> {
+    const PULSE: &str = "$XDG_RUNTIME_DIR/pulse/native";
+    const DATA: &str = "~/.local/share/beize-apps/test-app/Downloads";
+    // What systemd would mount for them, as root.
+    let foreign = "/run/vendor/test-app.gpg";
+    for (link, undo, says) in [
+        (
+            "mv ~/Downloads ~/kept; ln -s /run/vendor ~/Downloads".to_owned(),
+            "rm ~/Downloads; mv ~/kept ~/Downloads".to_owned(),
+            "/home/smoke/Downloads is not this person.s",
+        ),
+        (
+            format!("mv {PULSE} {PULSE}.kept; ln -s {foreign} {PULSE}"),
+            format!("mv {PULSE}.kept {PULSE}"),
+            "/run/user/1000/pulse/native is not this person.s",
+        ),
+        (
+            format!("rmdir {DATA}; ln -s /tmp {DATA}"),
+            format!("rm {DATA}"),
+            "/home/smoke/Downloads: ",
+        ),
+    ] {
+        let said = format!("run0 journalctl -b -o cat -u {SANDBOX} | found '{says}' | wc -l");
+        shell.capture(&link)?;
+        let before = shell.capture(&said)?;
+        // Were it let in, it would stay.
+        let (_, lines) = shell.attempt(
+            "systemd-run --user --quiet --wait --pipe -p RuntimeMaxSec=20 beize-app run test-app",
+        )?;
+        ensure!(
+            lines.iter().any(|l| l.contains("did not start")),
+            "the app started over what is not the person's ({says:?}): {lines:?}"
+        );
+        ended(shell)?;
+        let after = shell.capture(&said)?;
+        ensure!(
+            before != after,
+            "the sandbox was not refused for {says:?}: {before:?}, {after:?}"
+        );
+        shell.capture(&undo)?;
+    }
+    // What the app can leave for the next start.
+    shell.capture(
+        "cd $XDG_RUNTIME_DIR/beize-apps/test-app; rm -rf *; mkdir pulse; \
+         for f in beize-lock beize-start wayland-0 pulse/native; do ln -s ~/private $f; done; cd",
+    )?;
+    open(shell, "fifth", "")?;
+    wait_for_dock(shell, |apps| apps.iter().any(|a| a == "test-app running"))?;
+    let lines = shell.capture("cat ~/private")?;
+    ensure!(
+        lines == ["private"],
+        "a link the app left emptied the person's file: {lines:?}"
+    );
+    shell.capture("systemctl --user stop fifth.service")?;
+    ended(shell)?;
+    say!("  ok: no link leads root or the launcher to what is not the app's");
+    Ok(())
+}
+
 pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed) -> Result<()> {
     let mut phases = Phases(Instant::now());
     let machine = desktop_machine(paths, installed, "smoke-app-from-vendor")?;
@@ -225,6 +319,7 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
         ("state", ""),
         ("disks", "0"),
         ("namespace", "refused"),
+        ("files", "ro"),
         // No capability, never any new right, a system call filter.
         ("rights", "0000000000000000 1 2"),
     ] {
@@ -236,18 +331,24 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
     }
     let (runtime, run) = (seen(&shell, "runtime")?, seen(&shell, "run")?);
     ensure!(
-        runtime[0] == "beize-lock beize-start pulse wayland-0" && run[0] == "host user",
+        runtime[0] == "beize-start pulse wayland-0" && run[0] == "host user",
         "the app reaches the session's own sockets: {runtime:?}, {run:?}"
-    );
-    ensure!(
-        seen(&shell, "own files changed")?.is_empty(),
-        "the app could change its own files"
     );
     let lines = shell.capture(&format!("systemctl show -P Slice -P BindsTo {SANDBOX}"))?;
     ensure!(
         lines.iter().any(|l| l == "user-1000-apps.slice")
             && lines.iter().any(|l| l.contains("session-")),
         "the app's unit does not belong to the person's session: {lines:?}"
+    );
+    // Its program not to be started for a moment: what is open stays open.
+    const PROGRAM: &str = "/var/lib/beize/apps/test-app/1.0/run";
+    shell.capture(&format!("run0 mv {PROGRAM} {PROGRAM}.away"))?;
+    refused(&shell, "run test-app", "could not open this")?;
+    shell.capture(&format!("run0 mv {PROGRAM}.away {PROGRAM}"))?;
+    let still = shell.capture(&format!("systemctl is-active {SANDBOX}"))?;
+    ensure!(
+        still == ["active"],
+        "a start that failed ended the app that was open: {still:?}"
     );
     say!("  ok: two starts share one sandbox, which shows the app its own and Downloads only");
     phases.done("sandbox");
@@ -285,9 +386,14 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
         seen(&shell, "version")?.last().map(String::as_str) == Some("1.1"),
         "opened again it should be the new version"
     );
+    offered_as_an_app(&shell)?;
     shell.capture("systemctl --user stop fourth.service")?;
     ended(&shell)?;
+    links(&shell)?;
+    phases.done("links");
 
+    let whole = "stat -c %i /var/lib/beize/apps/test-app/1.1";
+    let before = shell.capture(whole)?;
     works(
         &shell,
         "rollback test-app",
@@ -295,9 +401,17 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
     )?;
     works(&shell, "update test-app", "was left on purpose")?;
     works(&shell, "install test-app", "test-app 1.1 is installed")?;
-    // An old list, played back.
+    let after = shell.capture(whole)?;
+    ensure!(
+        before == after,
+        "forward again replaced the version that was here, perhaps in use: {before:?}, {after:?}"
+    );
+    // An old list, played back. What a change cut short left out is mended.
     OLD.publish(&place)?;
+    shell.capture("run0 rm /var/lib/beize/app-share/applications/test-app.desktop")?;
+    wait_for_dock(&shell, |apps| apps == ["beize-terminal"])?;
     works(&shell, "update test-app", "1.1 is the newest")?;
+    wait_for_dock(&shell, |apps| apps == ["beize-terminal", "test-app"])?;
     works(&shell, "info test-app", "Installed: 1.1")?;
     // The daily look, as the system does it.
     let lines = shell.capture(

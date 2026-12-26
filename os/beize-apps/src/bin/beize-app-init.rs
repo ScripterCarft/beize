@@ -4,23 +4,24 @@
 //! sandboxes over one profile would each take it for theirs. It collects
 //! what ends, as every PID 1 must, and ends with the last process.
 //!
-//! Before anything of the app runs it looks at what the sandbox was given:
-//! home, runtime directory and Downloads must be the person's. systemd
-//! follows links in their paths as root, and the person could have changed
-//! one of them meanwhile.
+//! Before anything of the app runs it looks at what the sandbox was given of
+//! the person's: each must be mounted at its place and be theirs. systemd
+//! follows links as root, in the path it takes from and in the one it mounts
+//! at, and both lead through directories the person can write: without this
+//! a link would show them what only another account may read.
 
 use std::ffi::c_int;
 use std::fs::File;
 use std::io::Write;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::MetadataExt;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
 use beize_apps::place::{Launch, START};
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, StatxAttributes, StatxFlags, openat, statx};
 
 /// Who starts the sandbox says at once what to start in it.
 const FIRST_WITHIN: c_int = 30_000;
@@ -34,11 +35,16 @@ unsafe extern "C" {
 
 fn main() -> ExitCode {
     let command: Vec<String> = std::env::args().skip(1).collect();
-    let [files, program, args @ ..] = &command[..] else {
-        eprintln!("usage: beize-app-init <the app's files> <program> [arguments]");
+    let mut parts = command.splitn(2, |word| word == "--");
+    let (Some([files, given @ ..]), Some([program, args @ ..])) = (parts.next(), parts.next())
+    else {
+        eprintln!(
+            "usage: beize-app-init <the app's files> <what is the person's>... -- \
+             <program> [arguments]"
+        );
         return ExitCode::from(2);
     };
-    match run(files, program, args) {
+    match run(files, given, program, args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");
@@ -47,23 +53,17 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(files: &str, program: &str, args: &[String]) -> Result<(), String> {
+fn run(files: &str, given: &[String], program: &str, args: &[String]) -> Result<(), String> {
     // Held until the end: an update leaves this version here so long.
     let files = File::open(files).map_err(|e| format!("{files}: {e}"))?;
     files.lock_shared().map_err(|e| e.to_string())?;
-    let place = |name: &str| {
-        std::env::var_os(name)
-            .map(PathBuf::from)
-            .ok_or_else(|| format!("{name} is not set"))
-    };
-    let (home, runtime) = (place("HOME")?, place("XDG_RUNTIME_DIR")?);
-    for path in [&home, &runtime, &home.join("Downloads")] {
-        belongs_to_person(path)?;
+    for path in given {
+        is_the_persons(path)?;
     }
     let signals = Signals::block()?;
-    let socket = runtime.join(START);
-    // Left by a sandbox that ended before this one.
-    let _ = std::fs::remove_file(&socket);
+    let socket = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(|dir| Path::new(&dir).join(START))
+        .ok_or("XDG_RUNTIME_DIR is not set")?;
     let listener = UnixListener::bind(&socket).map_err(|e| format!("{START}: {e}"))?;
     // SAFETY: a NUL-terminated string that sd_notify only reads.
     unsafe { sd_notify(1, c"READY=1".as_ptr()) };
@@ -83,14 +83,21 @@ fn run(files: &str, program: &str, args: &[String]) -> Result<(), String> {
         }
         if said {
             match listener.accept().and_then(|(stream, _)| hear(stream)) {
-                Ok((mut stream, launch)) => {
-                    start(program, args, &launch)?;
-                    let _ = stream.write_all(&[1]);
-                    if !started {
-                        started = true;
-                        starter = Some(stream);
+                Ok((mut stream, launch)) => match start(program, args, &launch) {
+                    Ok(()) => {
+                        let _ = stream.write_all(&[1]);
+                        if !started {
+                            started = true;
+                            starter = Some(stream);
+                        }
                     }
-                }
+                    Err(e) if !started => return Err(e),
+                    // What runs already goes on.
+                    Err(e) => {
+                        eprintln!("{e}");
+                        let _ = stream.write_all(&[0]);
+                    }
+                },
                 Err(e) => eprintln!("{START}: {e}"),
             }
         }
@@ -141,15 +148,30 @@ fn parent(stat: &str) -> Option<c_int> {
     rest.split_whitespace().nth(1)?.parse().ok()
 }
 
-/// `path` as the sandbox has it is the person's own.
-fn belongs_to_person(path: &Path) -> Result<(), String> {
-    // SAFETY: always succeeds.
-    let person = unsafe { libc::getuid() };
-    match std::fs::metadata(path) {
-        Ok(found) if found.uid() == person && found.is_dir() => Ok(()),
-        Ok(_) => Err(format!("{} is not this person's", path.display())),
-        Err(e) => Err(format!("{}: {e}", path.display())),
+/// What lies at `path`, step by step: a link on the way is no directory.
+/// Not `openat2`, which `RestrictSUIDSGID=` keeps from the sandbox.
+fn without_links(path: &str) -> rustix::io::Result<OwnedFd> {
+    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mut there = openat(CWD, "/", flags, Mode::empty())?;
+    for part in path.split('/').filter(|part| !part.is_empty()) {
+        there = openat(&there, part, flags, Mode::empty())?;
     }
+    Ok(there)
+}
+
+/// Something is mounted at `path` itself, not where a link there leads, and
+/// it is the person's own.
+fn is_the_persons(path: &str) -> Result<(), String> {
+    let found = without_links(path)
+        .and_then(|there| statx(&there, c"", AtFlags::EMPTY_PATH, StatxFlags::UID))
+        .map_err(|e| format!("{path}: {e}"))?;
+    if !found.stx_attributes.contains(StatxAttributes::MOUNT_ROOT) {
+        return Err(format!("{path}: nothing was mounted there"));
+    }
+    if found.stx_uid != rustix::process::getuid().as_raw() {
+        return Err(format!("{path} is not this person's"));
+    }
+    Ok(())
 }
 
 fn hear(mut stream: UnixStream) -> std::io::Result<(UnixStream, Launch)> {

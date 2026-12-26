@@ -207,17 +207,19 @@ fn properties(
     let scope = vec![format!("session-{session}.scope")];
 
     let mut binds = vec![
-        bind(&text(&place::data(home, &app.id))?, &text(home)?),
-        bind(&text(&place::runtime(&host, &app.id))?, &runtime),
+        (text(&place::data(home, &app.id))?, text(home)?),
+        (text(&place::runtime(&host, &app.id))?, runtime.clone()),
     ];
     if app.rights.sound.is_some() {
         let socket = format!("{runtime}/pulse/native");
-        binds.push(bind(&socket, &socket));
+        binds.push((socket.clone(), socket));
     }
     if app.rights.downloads.is_some() {
         let downloads = text(&home.join("Downloads"))?;
-        binds.push(bind(&downloads, &downloads));
+        binds.push((downloads.clone(), downloads));
     }
+    // What is the person's: init looks at each (`beize-app-init`).
+    let given = binds.clone();
     // The graphics cards to draw with, not the screens (`card*`).
     for entry in std::fs::read_dir("/dev/dri")
         .into_iter()
@@ -226,11 +228,13 @@ fn properties(
     {
         let device = text(&entry.path())?;
         if device.starts_with("/dev/dri/renderD") {
-            binds.push(bind(&device, &device));
+            binds.push((device.clone(), device));
         }
     }
     let inside = format!("/{}", app.files);
-    let mut command = vec![INIT.to_owned(), inside.clone(), app.program()];
+    let mut command = vec![INIT.to_owned(), inside.clone()];
+    command.extend(given.into_iter().map(|(_, to)| to));
+    command.extend(["--".to_owned(), app.program()]);
     command.extend(app.args.iter().cloned());
     let environment = [
         format!("HOME={}", text(home)?),
@@ -267,7 +271,10 @@ fn properties(
             ),
         ),
         ("Environment", Value::strs(&environment)),
-        ("BindPaths", mount(binds)),
+        (
+            "BindPaths",
+            mount(binds.iter().map(|(from, to)| bind(from, to)).collect()),
+        ),
         (
             "BindReadOnlyPaths",
             mount(vec![bind(&text(files)?, &inside)]),

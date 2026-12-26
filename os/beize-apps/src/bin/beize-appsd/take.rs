@@ -27,10 +27,7 @@ pub fn tree(from: &Path, files: &str, to: &Path) -> io::Result<()> {
     }
     at::mkdirat(CWD, to, Mode::from_raw_mode(0o755))?;
     let target = at::openat(CWD, to, READ_DIR, Mode::empty())?;
-    copy(&source, &target, DEPTH)?;
-    // On the disk before anything starts from it.
-    at::syncfs(&target)?;
-    Ok(())
+    copy(&source, &target, DEPTH)
 }
 
 fn copy(from: &OwnedFd, to: &OwnedFd, depth: u32) -> io::Result<()> {

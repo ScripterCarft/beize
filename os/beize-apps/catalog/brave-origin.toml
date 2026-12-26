@@ -11,10 +11,8 @@ run = "brave"
 args = ["--no-default-browser-check"]
 icon = "product_logo_{}.png"
 categories = ["Network", "WebBrowser"]
+# Addresses only: a file outside Downloads is not in its sandbox.
 mime = [
-  "text/html",
-  "application/xhtml+xml",
-  "application/pdf",
   "x-scheme-handler/http",
   "x-scheme-handler/https",
 ]
