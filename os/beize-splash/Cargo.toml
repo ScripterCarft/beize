@@ -14,7 +14,7 @@ beize-mark = { path = "../beize-mark" }
 beize-screen = { path = "../beize-screen" }
 # The ioctls and buffers to draw into, as the compositor's (Smithay's)
 # version.
-drm = "0.14"
+drm = "0.15"
 # Signals held back, which rustix does not offer.
 libc = "0.2"
 rustix = { version = "1.1", default-features = false, features = ["event", "fs", "std", "time"] }
