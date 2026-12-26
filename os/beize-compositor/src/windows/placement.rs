@@ -3,6 +3,7 @@
 //! 0028 §2).
 
 use super::*;
+use crate::state::ClientState;
 
 pub(super) fn with_place<T>(window: &Window, f: impl FnOnce(&mut Place) -> T) -> T {
     // The map is only touched from the event loop, so never borrowed twice.
@@ -195,15 +196,23 @@ pub(super) fn zone(
 
 /// The window's app, for the log.
 pub fn app_id(window: &Window) -> String {
-    let id = window.toplevel().and_then(|toplevel| {
-        with_states(toplevel.wl_surface(), |states| {
-            states
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .and_then(|d| d.lock().ok().and_then(|d| d.app_id.clone()))
-        })
-    });
-    id.unwrap_or_else(|| "(no app id)".into())
+    named(window).unwrap_or_else(|| "(no app id)".into())
+}
+
+/// The app `window` is of: the one whose sandbox it comes from, else what
+/// it calls itself.
+pub fn named(window: &Window) -> Option<String> {
+    let surface = window.toplevel()?.wl_surface();
+    let sandboxed = surface
+        .client()
+        .and_then(|client| client.get_data::<ClientState>()?.sandboxed.clone());
+    if let Some(app) = sandboxed {
+        return Some(app.to_string());
+    }
+    with_states(surface, |states| {
+        let data = states.data_map.get::<XdgToplevelSurfaceData>()?;
+        data.lock().ok()?.app_id.clone()
+    })
 }
 
 /// The size a drag from `initial` by `delta` on `edges` asks for, within

@@ -432,6 +432,25 @@ impl State {
                 );
             elements.extend(drawn.into_iter().map(Element::Surface));
         }
+        // What an app drags, below the pointer.
+        if goes.is_none()
+            && !locked
+            && let Some((surface, at)) = &self.dragged
+        {
+            let place = (self.pointer + at.to_f64())
+                .to_physical(scale)
+                .to_i32_round();
+            let drawn: Vec<WaylandSurfaceRenderElement<VkRenderer>> =
+                render_elements_from_surface_tree(
+                    gpu.renderer(),
+                    surface,
+                    place,
+                    scale,
+                    1.0,
+                    Kind::Unspecified,
+                );
+            elements.extend(drawn.into_iter().map(Element::Surface));
+        }
         // The panels as the shell drew them, or those kept of a shell that
         // failed; lent to this frame and taken back after it.
         if locked || self.kept.is_none() {
@@ -910,10 +929,16 @@ impl State {
         self.down.as_ref().is_some_and(|down| down.left)
     }
 
+    /// The pointer's image and what is dragged with it, as apps drew them.
+    fn pointer_surfaces(&self) -> impl Iterator<Item = &WlSurface> {
+        let dragged = self.dragged.as_ref().map(|(surface, _)| surface);
+        self.cursor.surface().into_iter().chain(dragged)
+    }
+
     /// Each surface of the pointer's image, if an app drew it: no element of
     /// a frame by itself, so the frame's states do not name it.
     pub fn each_pointer_surface(&self, mut f: impl FnMut(&WlSurface, &SurfaceData)) {
-        if let Some(surface) = self.cursor.surface() {
+        for surface in self.pointer_surfaces() {
             with_surface_tree_downward(
                 surface,
                 (),
@@ -1021,7 +1046,7 @@ impl State {
             for window in self.space.elements().chain(&self.off_screen) {
                 window.take_presentation_feedback(&mut feedback, on, flags);
             }
-            if let Some(surface) = self.cursor.surface() {
+            for surface in self.pointer_surfaces() {
                 take_presentation_feedback_surface_tree(
                     surface,
                     &mut feedback,
@@ -1260,7 +1285,7 @@ impl State {
             self.hidden_tick(at);
         }
         let shown = shows.then(|| output.clone());
-        if let Some(surface) = self.cursor.surface() {
+        for surface in self.pointer_surfaces() {
             send_frames_surface_tree(surface, &output, time, Some(HIDDEN_FRAMES), |_, _| {
                 shown.clone()
             });

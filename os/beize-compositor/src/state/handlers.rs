@@ -3,6 +3,8 @@
 
 use std::os::fd::OwnedFd;
 
+use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+use smithay::wayland::compositor::with_states;
 use smithay::wayland::selection::{SelectionSource, SelectionTarget};
 
 use super::*;
@@ -44,7 +46,7 @@ impl CompositorHandler for State {
         // its picture first, while the renderer still has its buffer.
         if let Some(window) = self.window_for(surface)
             && self.space.element_geometry(&window).is_some()
-            && smithay::wayland::compositor::with_states(surface, |states| {
+            && with_states(surface, |states| {
                 matches!(
                     states
                         .cached_state
@@ -81,6 +83,20 @@ impl CompositorHandler for State {
         crate::shell::committed(self, surface);
         crate::layers::committed(self, surface);
         self.cursor.committed(surface);
+        if let Some((icon, at)) = &mut self.dragged
+            && icon == surface
+        {
+            // The app says with each picture where it lies to the pointer.
+            *at += with_states(surface, |states| {
+                states
+                    .cached_state
+                    .get::<SurfaceAttributes>()
+                    .current()
+                    .buffer_delta
+                    .take()
+                    .unwrap_or_default()
+            });
+        }
         self.changed();
     }
 }
@@ -94,7 +110,7 @@ impl State {
     /// flashed so (0.5.141).
     fn unconfigured_buffer(&self, surface: &WlSurface) -> bool {
         use smithay::wayland::compositor::BufferAssignment;
-        let attached = smithay::wayland::compositor::with_states(surface, |states| {
+        let attached = with_states(surface, |states| {
             matches!(
                 states
                     .cached_state
@@ -256,7 +272,23 @@ impl DataDeviceHandler for State {
     }
 }
 
-impl ClientDndGrabHandler for State {}
+impl ClientDndGrabHandler for State {
+    /// The picture of what is dragged goes with the pointer.
+    fn started(
+        &mut self,
+        _source: Option<WlDataSource>,
+        icon: Option<WlSurface>,
+        _seat: Seat<State>,
+    ) {
+        self.dragged = icon.map(|surface| (surface, Point::default()));
+        self.changed();
+    }
+
+    fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<State>) {
+        self.dragged = None;
+        self.changed();
+    }
+}
 
 impl ServerDndGrabHandler for State {}
 

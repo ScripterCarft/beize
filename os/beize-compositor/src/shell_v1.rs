@@ -131,12 +131,11 @@ fn shown(state: &State, window: &Window) -> Shown {
     let Some(toplevel) = window.toplevel() else {
         return Shown::default();
     };
-    let (app_id, title) = with_states(toplevel.wl_surface(), |states| {
+    let title = with_states(toplevel.wl_surface(), |states| {
         states
             .data_map
             .get::<XdgToplevelSurfaceData>()
-            .and_then(|d| d.lock().ok().map(|d| (d.app_id.clone(), d.title.clone())))
-            .unwrap_or_default()
+            .and_then(|d| d.lock().ok()?.title.clone())
     });
     let mut bits = beize_window_v1::State::empty();
     if toplevel.with_pending_state(|s| s.states.contains(XdgState::Activated)) {
@@ -150,7 +149,7 @@ fn shown(state: &State, window: &Window) -> Shown {
         };
     }
     Shown {
-        app_id: crate::app_menu::cut(app_id.unwrap_or_default()),
+        app_id: crate::app_menu::cut(crate::windows::named(window).unwrap_or_default()),
         title: crate::app_menu::cut(beize_draw::text::title_line(&title.unwrap_or_default())),
         state: bits.bits(),
     }

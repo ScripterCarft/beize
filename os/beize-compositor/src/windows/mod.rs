@@ -67,6 +67,7 @@ use tracing::info;
 use crate::decorations::{bar_height, frame};
 use crate::state::State;
 
+mod family;
 mod grabs;
 mod lifecycle;
 mod placement;
@@ -126,14 +127,7 @@ fn forget_off_screen(window: &Window) {
 /// Whether two windows are of one app: the same app id, or the same window
 /// where its app named none – as the shell counts them (ADR 0028 §3).
 fn same_app(a: &Window, b: &Window) -> bool {
-    let named = |window: &Window| {
-        let toplevel = window.toplevel()?;
-        with_states(toplevel.wl_surface(), |states| {
-            let data = states.data_map.get::<XdgToplevelSurfaceData>()?;
-            data.lock().ok()?.app_id.clone()
-        })
-        .filter(|id| !id.is_empty())
-    };
+    let named = |window: &Window| placement::named(window).filter(|id| !id.is_empty());
     a == b || named(a).is_some_and(|id| named(b) == Some(id))
 }
 

@@ -74,7 +74,7 @@ impl State {
                 self.focus(Some(window));
             } else if let Some(active) = active {
                 // It went on top by being mapped: the active one stays in front.
-                self.space.raise_element(&active, true);
+                self.raise(&active, true);
                 self.changed();
             } else {
                 // Nothing to stay in front: it is the active one, and has the
@@ -174,7 +174,10 @@ impl State {
             .collect();
         let bar = bar_height(window);
         let size = (size.w, size.h + bar).into();
-        initial_place(self.window_area(), size, &taken) + Point::from((0, bar))
+        let at = self
+            .dialog_place(window, size)
+            .unwrap_or_else(|| initial_place(self.window_area(), size, &taken));
+        at + Point::from((0, bar))
     }
 
     /// A window that is gone, placed, minimized or not yet placed.

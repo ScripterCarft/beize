@@ -81,7 +81,10 @@ use smithay::wayland::fifo::{FifoBarrierCachedState, FifoManagerState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::idle_inhibit::{IdleInhibitHandler, IdleInhibitManagerState};
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
+use smithay::wayland::pointer_constraints::PointerConstraintsState;
 use smithay::wayland::presentation::{PresentationState, Refresh};
+use smithay::wayland::relative_pointer::RelativePointerManagerState;
+use smithay::wayland::security_context::SecurityContextState;
 use smithay::wayland::selection::SelectionHandler;
 use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
@@ -94,6 +97,7 @@ use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::tablet_manager::TabletSeatHandler;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::xdg_activation::XdgActivationState;
+use smithay::wayland::xdg_foreign::XdgForeignState;
 use smithay::{
     delegate_commit_timing, delegate_compositor, delegate_cursor_shape, delegate_data_device,
     delegate_dmabuf, delegate_drm_syncobj, delegate_fifo, delegate_fractional_scale,
@@ -177,6 +181,8 @@ pub struct State {
     _commit_timing: CommitTimingManagerState,
     _viewporter: ViewporterState,
     _fractional_scale: FractionalScaleManagerState,
+    _security_context: SecurityContextState,
+    pub xdg_foreign: XdgForeignState,
     pub activation: XdgActivationState,
     _idle_inhibit: IdleInhibitManagerState,
 
@@ -292,6 +298,10 @@ pub struct State {
     pub revealed: Option<Side>,
     pub fullscreen_front: bool,
     cursor: Cursor,
+    /// What an app's drag shows at the pointer, and where to it.
+    dragged: Option<(WlSurface, Point<i32, Logical>)>,
+    _pointer_constraints: PointerConstraintsState,
+    _relative_pointer: RelativePointerManagerState,
     clock: Clock<Monotonic>,
     /// Something on the screen may have changed.
     pub redraw: bool,
@@ -360,6 +370,8 @@ pub struct ClientState {
     pub lock: bool,
     /// The shell said its panels are drawn (`beize_shell_v1.ready`).
     pub ready: AtomicBool,
+    /// The app whose sandbox it is in (`sandbox`).
+    pub sandboxed: Option<Arc<str>>,
     /// Its pictures on the GPU.
     pictures: Share,
     /// Where the shell's end is told, with whether it was ready
@@ -484,6 +496,9 @@ impl State {
             // Apps draw at the screen's scale (ADR 0034 §5): told it per
             // surface (`tell_scale`).
             _fractional_scale: FractionalScaleManagerState::new::<State>(&display),
+            // A sandboxed app's connection (`sandbox`).
+            _security_context: crate::sandbox::offer(&display),
+            xdg_foreign: XdgForeignState::new::<State>(&display),
             activation: XdgActivationState::new::<State>(&display),
             // Video players and presentations keep the screen on (`idle`).
             _idle_inhibit: IdleInhibitManagerState::new::<State>(&display),
@@ -544,6 +559,9 @@ impl State {
             revealed: None,
             fullscreen_front: false,
             cursor: Cursor::new(crate::login::greeter()),
+            dragged: None,
+            _pointer_constraints: PointerConstraintsState::new::<State>(&display),
+            _relative_pointer: RelativePointerManagerState::new::<State>(&display),
             clock,
             redraw: false,
             only_pointer: false,
@@ -679,12 +697,21 @@ struct Kept {
 }
 
 /// Inserts a client that connected to the socket, knowing whether it is
-/// the shell (`trust`).
-pub fn insert_client(state: &mut State, stream: std::os::unix::net::UnixStream) {
-    let program = crate::trust::program(&stream).unwrap_or_else(|e| {
-        warn!("which program a client is: {e}");
+/// the shell (`trust`), or to that of `sandboxed`'s sandbox: then it is an
+/// app, whatever else.
+pub fn insert_client(
+    state: &mut State,
+    stream: std::os::unix::net::UnixStream,
+    sandboxed: Option<Arc<str>>,
+) {
+    let program = if sandboxed.is_some() {
         Program::App
-    });
+    } else {
+        crate::trust::program(&stream).unwrap_or_else(|e| {
+            warn!("which program a client is: {e}");
+            Program::App
+        })
+    };
     let shell = program == Program::Shell;
     let lock = program == Program::Lock;
     if shell {
@@ -696,6 +723,7 @@ pub fn insert_client(state: &mut State, stream: std::os::unix::net::UnixStream) 
     let data = ClientState {
         shell,
         lock,
+        sandboxed,
         ended: shell.then(|| state.shell_ended.clone()),
         ..ClientState::default()
     };

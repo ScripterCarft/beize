@@ -26,6 +26,7 @@ use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
 
 use crate::apps;
 use crate::decorations::Hit;
+use crate::hold::Hold;
 use crate::shell_v1::{MediaKey, VolumeKey};
 use crate::state::State;
 use crate::switcher::SwitcherKey;
@@ -57,13 +58,22 @@ pub fn handle(state: &mut State, event: InputEvent<LibinputInputBackend>) {
         InputEvent::PointerMotion { event } => {
             state.pointer_rests = state.sleeps();
             let to = state.pointer + event.delta();
-            move_to(state, to, event.time_msec());
+            let hold = state.hold();
+            if hold == Hold::None || hold == Hold::Within && state.hold_allows(to) {
+                move_to(state, to, event.time_msec());
+            }
+            state.moved_by(event.delta(), event.delta_unaccel(), event.time());
+            if let Some(pointer) = state.seat.get_pointer() {
+                pointer.frame(state);
+            }
         }
         InputEvent::PointerMotionAbsolute { event } => {
             state.pointer_rests = state.sleeps();
             let area = state.screen_area();
             let to = event.position_transformed(area.size) + area.loc.to_f64();
-            move_to(state, to, event.time_msec());
+            if state.hold() != Hold::Still {
+                move_to(state, to, event.time_msec());
+            }
         }
         InputEvent::PointerButton { event } => button::<LibinputInputBackend>(state, &event),
         InputEvent::PointerAxis { event } => axis::<LibinputInputBackend>(state, &event),

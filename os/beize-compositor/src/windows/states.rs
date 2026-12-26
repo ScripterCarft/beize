@@ -269,7 +269,7 @@ impl State {
         let active = self.active_window().as_ref() == Some(&window);
         if active && self.space.element_location(&window).is_some() {
             if self.beize_holds_keyboard() {
-                self.space.raise_element(&window, true);
+                self.raise(&window, true);
                 self.changed();
             } else {
                 self.focus(Some(window));

@@ -185,7 +185,7 @@ impl State {
         }
         let surface = window.as_ref().and_then(|window| {
             // Raising activates it too (Smithay sets the state itself).
-            self.space.raise_element(window, true);
+            self.raise(window, true);
             window.set_activated(true);
             Some(window.toplevel()?.wl_surface().clone())
         });

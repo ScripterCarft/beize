@@ -38,6 +38,7 @@ mod genie;
 mod glass;
 mod gpu;
 mod gpu_events;
+mod hold;
 mod idle;
 mod input;
 mod keyboard;
@@ -50,6 +51,7 @@ mod opening;
 mod output;
 mod pacing;
 mod render;
+mod sandbox;
 mod scale;
 mod scene;
 mod schedule;
@@ -241,7 +243,7 @@ fn run() -> Result<()> {
     );
     handle
         .insert_source(socket, |stream, _, state| {
-            state::insert_client(state, stream)
+            state::insert_client(state, stream, None)
         })
         .map_err(|e| error(format!("Wayland socket: {}", e.error)))?;
 

@@ -334,6 +334,7 @@ impl State {
         };
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, to, SERIAL_COUNTER.next_serial());
+        self.hold_ends_without_keyboard();
     }
 
     /// Before sleep, and as the screen goes off: the window with the keyboard
