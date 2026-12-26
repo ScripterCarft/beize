@@ -590,6 +590,7 @@ pub(super) fn framed(
     click(qmp, screen, on_bar(below_bar)?, 2)?;
     park(qmp, screen)?;
     wait_for_pattern(shell, machine, moved, size, "framed-restored")?;
+    let moved = frame_on_the_way(shell, machine, qmp, screen, moved, size)?;
     let close = (
         i32::try_from(moved.0 + CLOSE_X)?,
         i32::try_from(moved.1 - TITLE_BAR / 2)?,
@@ -609,6 +610,90 @@ pub(super) fn framed(
          maximized it below the bar and back, its close button closed it"
     );
     Ok(())
+}
+
+/// A client that opens larger than the screen, as GTK 3's file dialog did
+/// (its buttons lay below the screen): it is asked to fit the window area
+/// and then fills it.
+pub(super) fn too_large(shell: &Shell, machine: &Machine, screen: (usize, usize)) -> Result<()> {
+    const UNIT: &str = "beize-testclient-large";
+    shell.capture(&format!(
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --large"
+    ))?;
+    let area = (screen.0, screen.1 - MENU_BAR - DOCK_ZONE);
+    wait_for_configure(shell, UNIT, area)?;
+    wait_for_pattern(shell, machine, (0, MENU_BAR), area, "too-large")?;
+    shell.capture(&format!("systemctl --user stop {UNIT} || true"))?;
+    say!("  ok: a client that opened larger than the screen was asked to fit it, and did");
+    Ok(())
+}
+
+/// A client that opens maximized, as a browser closed so: taken off that, it
+/// goes to the size it chooses in the middle, not into the corner, and is
+/// told that size (Chromium's frame was larger than its content without).
+pub(super) fn opened_maximized(
+    shell: &Shell,
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+) -> Result<()> {
+    const UNIT: &str = "beize-testclient-maximized";
+    const CHOSEN: (usize, usize) = (640, 480);
+    shell.capture(&format!(
+        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --maximized"
+    ))?;
+    let area = (screen.0, screen.1 - MENU_BAR - DOCK_ZONE);
+    wait_for_pattern(shell, machine, (0, MENU_BAR), area, "opened-maximized")?;
+    keys(qmp, &["meta_l+down"])?;
+    let centred = (
+        (screen.0 - CHOSEN.0) / 2,
+        MENU_BAR + (area.1 - CHOSEN.1) / 2,
+    );
+    wait_for_pattern(shell, machine, centred, CHOSEN, "off-maximized")?;
+    let lines = shell.capture(&format!(
+        "for i in $(seq 100); do journalctl --user -t {UNIT} -o cat | grep -q '^named 640x480' && break; \
+         sleep 0.1; [ $i -lt 100 ]; done; systemctl --user stop {UNIT} || true; echo stopped"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "stopped"),
+        "the window that opened maximized was not told the size it chose: {lines:?}"
+    );
+    say!("  ok: a client that opened maximized went to its own size in the middle and was told it");
+    Ok(())
+}
+
+/// The framed client gives its frame up and asks for it again while its
+/// window is open, as Chromium does with its setting: where there is room
+/// above it the content stays, right below the menu bar it makes room – the
+/// bar once lay under the menu bar. Returns where the content is then.
+fn frame_on_the_way(
+    shell: &Shell,
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+    at: (usize, usize),
+    size: (usize, usize),
+) -> Result<(usize, usize)> {
+    let inside = |(x, y): (usize, usize), down: usize| -> Result<(i32, i32)> {
+        Ok((i32::try_from(x + BAR_GRIP_X)?, i32::try_from(y + down)?))
+    };
+    right_click(qmp, screen, inside(at, size.1 / 2)?)?;
+    park(qmp, screen)?;
+    wait_for_pattern(shell, machine, at, size, "frame-given-up")?;
+    // By its own top rows, right below the menu bar.
+    let top = (at.0, MENU_BAR);
+    drag_window(shell, qmp, screen, inside(at, 8)?, inside(top, 8)?)?;
+    park(qmp, screen)?;
+    wait_for_pattern(shell, machine, top, size, "without-frame-at-the-top")?;
+    right_click(qmp, screen, inside(top, size.1 / 2)?)?;
+    park(qmp, screen)?;
+    let below_bar = (at.0, MENU_BAR + TITLE_BAR);
+    wait_for_pattern(shell, machine, below_bar, size, "framed-at-the-top")?;
+    say!(
+        "  ok: it gave its frame up and its content stayed; right below the menu bar it asked \
+         for the frame again and made room for it"
+    );
+    Ok(below_bar)
 }
 
 /// A client crops and scales its buffer (wp_viewporter): its window has

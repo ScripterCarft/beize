@@ -1,6 +1,7 @@
 //! A window's life: mapped with its first commit, its commits, unmapped
 //! and destroyed.
 
+use super::states::one_size;
 use super::*;
 
 impl State {
@@ -8,7 +9,10 @@ impl State {
     /// first configure and is placed once it has content (`committed`).
     pub fn new_window(&mut self, toplevel: ToplevelSurface) {
         let area = self.window_area();
-        toplevel.with_pending_state(|state| state.bounds = Some(area.size));
+        toplevel.with_pending_state(|state| {
+            state.bounds = Some(area.size);
+            set_tiled(state, None);
+        });
         self.unmapped.push(Window::new_wayland_window(toplevel));
     }
 
@@ -49,7 +53,8 @@ impl State {
                 with_place(&window, |place| place.unplaced = true);
                 self.screen_area().loc
             } else {
-                self.place_anew(&window, size)
+                let fits = self.fit(&window, size);
+                self.place_anew(&window, fits)
             };
             info!(
                 "window {} {}x{} at {},{}",
@@ -59,6 +64,7 @@ impl State {
                 at.x,
                 at.y
             );
+            with_place(&window, |place| place.bar = bar_height(&window));
             self.space.map_element(window.clone(), at, false);
             // It grows in, out of its app's symbol if the dock started it,
             // but for fullscreen (ADR 0032 §5).
@@ -110,15 +116,26 @@ impl State {
                 return Some(half_place(self.window_area(), half, size, bar));
             }
             let unplaced = std::mem::take(&mut place.unplaced);
+            let barred = std::mem::replace(&mut place.bar, bar) != bar;
+            // A bar new since then lies above that place.
+            let in_reach = |at| constrain_content(self.window_area(), window, size, at);
             if let Some(at) = place.unmaximized_at.take() {
-                return Some(at);
+                return Some(in_reach(at));
             }
             if unplaced {
+                // The app chose its size itself: named back, as Mutter does with
+                // each configure. Without it Chromium kept a window geometry
+                // larger than its content.
+                let size = self.fit(window, size);
+                toplevel.with_pending_state(|state| state.size = Some(size));
+                toplevel.send_pending_configure();
                 let at = self.place_anew(window, size);
                 info!("window {} placed at {},{}", app_id(window), at.x, at.y);
                 return Some(at);
             }
-            let resize = place.resize?;
+            let Some(resize) = place.resize else {
+                return barred.then(|| in_reach(location));
+            };
             if let Some(released) = resize.released
                 && !resizing
             {
@@ -162,6 +179,24 @@ impl State {
             let frame = crate::decorations::frame_on(window, geometry, self.scale());
             self.animations.placed(window, frame, acked);
         }
+    }
+
+    /// The size a new window of `size` opens at: one larger than the window
+    /// area is asked once to fit it, as KWin does (`keepInArea`) – GTK 3
+    /// and Chromium do not heed the bounds, and a file dialog's buttons lay
+    /// below the screen. One that has a single size keeps it.
+    fn fit(&self, window: &Window, size: Size<i32, Logical>) -> Size<i32, Logical> {
+        let Some(toplevel) = window.toplevel() else {
+            return size;
+        };
+        let area = self.window_area().size;
+        let fits = Size::from((size.w.min(area.w), size.h.min(area.h - bar_height(window))));
+        if fits == size || one_size(toplevel) {
+            return size;
+        }
+        toplevel.with_pending_state(|state| state.size = Some(fits));
+        toplevel.send_pending_configure();
+        fits
     }
 
     /// Where a window of `size` opens among the others.

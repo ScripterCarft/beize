@@ -6,6 +6,9 @@ vendor = "Brave Software"
 summary = "Browse the web"
 files = "opt/brave.com/brave-origin"
 run = "brave"
+# Beize has no setting for a default app yet: the bar that asks for it on
+# every start had a button that did nothing.
+args = ["--no-default-browser-check"]
 icon = "product_logo_{}.png"
 categories = ["Network", "WebBrowser"]
 mime = [

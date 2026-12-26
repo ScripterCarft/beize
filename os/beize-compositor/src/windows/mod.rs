@@ -97,7 +97,7 @@ struct Place {
     restore: Option<Rectangle<i32, Logical>>,
     /// Where it was before it went fullscreen.
     before_fullscreen: Option<Rectangle<i32, Logical>>,
-    /// It opened fullscreen: no place of its own yet.
+    /// It opened fullscreen or maximized: no place of its own yet.
     unplaced: bool,
     /// Where it goes once it commits its size without being maximized or
     /// fullscreen.
@@ -108,6 +108,9 @@ struct Place {
     off_screen_at: Option<Point<i32, Logical>>,
     /// Off the screen because its app was hidden, not minimized.
     hidden: bool,
+    /// How high the compositor's title bar was with its last commit: an app
+    /// may ask for it, or give it up, while its window is open.
+    bar: i32,
 }
 
 /// Whether `window` is off the screen because its app was hidden
@@ -346,6 +349,23 @@ mod tests {
             Some(Zone::Maximized)
         );
         assert_eq!(zone(screen, screen, (640.0, 1.0).into()), None);
+    }
+
+    #[test]
+    fn a_window_on_no_half_is_tiled_all_around() {
+        let mut state = smithay::wayland::shell::xdg::ToplevelState::default();
+        for half in [Some(Half::Left), Some(Half::Right), None] {
+            placement::set_tiled(&mut state, half);
+            assert_eq!(placement::half_in(&state), half);
+        }
+        for side in [
+            XdgState::TiledLeft,
+            XdgState::TiledRight,
+            XdgState::TiledTop,
+            XdgState::TiledBottom,
+        ] {
+            assert!(state.states.contains(side));
+        }
     }
 
     #[test]

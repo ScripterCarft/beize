@@ -111,7 +111,12 @@ pub(super) fn snap_pending(toplevel: &ToplevelSurface) -> Option<Half> {
     toplevel.with_pending_state(|state| half_in(state))
 }
 
-/// Sets or clears the xdg states of a half in `state`.
+/// Sets the xdg states of a half in `state`, or those of a window anywhere
+/// else: tiled on all four sides, whatever its place. The compositor cuts the
+/// corners and draws the shadow of every window, and an app that hears this
+/// leaves out its own, as niri asks with `prefer-no-csd`. Chromium
+/// miscounted its shadow after a start maximized: its window kept a frame
+/// larger than its content, and shrank with each start.
 pub(super) fn set_tiled(
     state: &mut smithay::wayland::shell::xdg::ToplevelState,
     half: Option<Half>,
@@ -124,13 +129,13 @@ pub(super) fn set_tiled(
     ] {
         state.states.unset(tiled);
     }
-    if let Some(half) = half {
-        state.states.set(XdgState::TiledTop);
-        state.states.set(XdgState::TiledBottom);
-        state.states.set(match half {
-            Half::Left => XdgState::TiledLeft,
-            Half::Right => XdgState::TiledRight,
-        });
+    state.states.set(XdgState::TiledTop);
+    state.states.set(XdgState::TiledBottom);
+    if half != Some(Half::Right) {
+        state.states.set(XdgState::TiledLeft);
+    }
+    if half != Some(Half::Left) {
+        state.states.set(XdgState::TiledRight);
     }
 }
 

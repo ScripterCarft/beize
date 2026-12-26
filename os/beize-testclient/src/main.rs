@@ -10,7 +10,8 @@
 //! the M key maximizes it and back (the compositor's side of both, ADR
 //! 0028 §2). `--server-side` asks the compositor for its frame instead, as
 //! Qt does (xdg-decoration), and prints the mode it is given; its top rows
-//! are then pattern only. `--own-frame` draws a magenta edge around the
+//! are then pattern only; a right click there gives the frame up and asks
+//! for it again, as Chromium's setting does. `--own-frame` draws a magenta edge around the
 //! pattern and names the pattern alone as the window (its geometry), as GTK
 //! and Chromium do with their shadows.
 //!
@@ -43,6 +44,12 @@
 //! `--viewport` shows the pattern through wp_viewporter: the part from
 //! `VIEWPORT_SOURCE` – off centre, so its quadrants split at three
 //! quarters – scaled to `VIEWPORT_SIZE`, the window's size.
+//!
+//! `--large` chooses a size larger than any screen, whatever the bounds, as
+//! GTK 3's file dialog does.
+//!
+//! `--maximized` opens maximized, as Chromium does that was closed so; each
+//! configure that names a size prints `named` then.
 //!
 //! `--activation` opens a second window once the first is active and, once
 //! that one is, minimizes the first and asks for it to become active again
@@ -147,6 +154,8 @@ const CHOSEN_SIZE: (i32, i32) = (640, 480);
 /// the size it is shown in, 1.5 times.
 const VIEWPORT_SOURCE: (f64, f64, f64, f64) = (80.0, 60.0, 320.0, 240.0);
 const VIEWPORT_SIZE: (i32, i32) = (480, 360);
+/// `--large`: more than the screen of the tests.
+const LARGE_SIZE: (i32, i32) = (2000, 1500);
 /// `--activation`: the second window, white.
 const SECOND_SIZE: (i32, i32) = (320, 240);
 /// The buffers `--fifo` draws into, as a swapchain of three.
@@ -160,6 +169,7 @@ const TIMED_FIRST: Duration = Duration::from_millis(100);
 const TITLE: f64 = 32.0;
 /// The left button and the M key (linux/input-event-codes.h).
 const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
 const KEY_M: u32 = 50;
 
 type Result<T> = std::result::Result<T, String>;
@@ -186,6 +196,8 @@ struct Options {
     server_side: bool,
     own_frame: bool,
     viewport: bool,
+    large: bool,
+    maximized: bool,
     activation: bool,
     inhibit: bool,
     syncobj: bool,
@@ -214,6 +226,8 @@ fn options() -> Result<Options> {
         server_side: false,
         own_frame: false,
         viewport: false,
+        large: false,
+        maximized: false,
         activation: false,
         inhibit: false,
         syncobj: false,
@@ -242,6 +256,8 @@ fn options() -> Result<Options> {
             "--server-side" => options.server_side = true,
             "--own-frame" => options.own_frame = true,
             "--viewport" => options.viewport = true,
+            "--large" => options.large = true,
+            "--maximized" => options.maximized = true,
             "--activation" => options.activation = true,
             "--inhibit" => options.inhibit = true,
             "--syncobj" => options.syncobj = true,
@@ -277,6 +293,8 @@ struct App {
     maximized: bool,
     /// The compositor draws the window's frame (`--server-side`).
     framed: bool,
+    /// Its frame's object (`--server-side`).
+    decoration: Option<ZxdgToplevelDecorationV1>,
     /// The window's role, if it draws an edge of its own (`--own-frame`).
     own_frame: Option<XdgSurface>,
     /// A press on the top strip asks for the move twice, as an app that
@@ -284,6 +302,10 @@ struct App {
     move_twice: bool,
     /// Where the pointer is on the window, down.
     pointer_y: f64,
+    /// Without a size from the compositor, a large one (`--large`).
+    large: bool,
+    /// Says when a configure names a size (`--maximized`).
+    says_named: bool,
     /// The size the compositor asked for; 0 means "choose".
     size: (i32, i32),
     /// The next draw damages everything (after a configure).
@@ -523,6 +545,9 @@ fn run() -> Result<()> {
     let toplevel = xdg_surface.get_toplevel(&qh, ());
     toplevel.set_title("beize-testclient".into());
     toplevel.set_app_id("beize-testclient".into());
+    if options.maximized {
+        toplevel.set_maximized();
+    }
     // Kept until the end: dropping it would not end it, but its frame
     // ends with it in the protocol.
     let decoration = if options.server_side {
@@ -545,6 +570,9 @@ fn run() -> Result<()> {
         seat,
         maximized: false,
         framed: false,
+        decoration,
+        large: options.large,
+        says_named: options.maximized,
         own_frame: options.own_frame.then(|| xdg_surface.clone()),
         move_twice: options.move_twice,
         pointer_y: 0.0,
@@ -596,7 +624,7 @@ fn run() -> Result<()> {
     // toplevel first, while its surface still shows – the compositor draws
     // its picture then (ADR 0032) –, its decoration before it, as the
     // protocol wants.
-    if let Some(decoration) = decoration {
+    if let Some(decoration) = app.decoration.take() {
         decoration.destroy();
     }
     app.toplevel.destroy();
@@ -692,6 +720,7 @@ impl App {
         // The viewport gives the window its size, from this buffer.
         match self.size {
             _ if self.viewport.is_some() => CHOSEN_SIZE,
+            (0, _) | (_, 0) if self.large => LARGE_SIZE,
             (0, _) | (_, 0) => CHOSEN_SIZE,
             size => size,
         }
@@ -1222,6 +1251,9 @@ impl Dispatch<XdgSurface, ()> for App {
             xdg_surface.ack_configure(serial);
             let (w, h) = app.size();
             println!("configure {w}x{h}");
+            if app.says_named && app.size.0 > 0 {
+                println!("named {w}x{h}");
+            }
             app.full = true;
             app.set_opaque(qh);
             // `--fifo` and `--timed` draw on their own pace once started;
@@ -1437,6 +1469,16 @@ impl Dispatch<WlPointer, ()> for App {
                     "button {button:#x} {}",
                     if pressed { "pressed" } else { "released" }
                 );
+                if pressed
+                    && button == BTN_RIGHT
+                    && let Some(decoration) = &app.decoration
+                {
+                    decoration.set_mode(if app.framed {
+                        zxdg_toplevel_decoration_v1::Mode::ClientSide
+                    } else {
+                        zxdg_toplevel_decoration_v1::Mode::ServerSide
+                    });
+                }
                 if pressed && button == BTN_LEFT && app.pointer_y < TITLE && !app.framed {
                     app.toplevel._move(&app.seat, serial);
                     if app.move_twice {
