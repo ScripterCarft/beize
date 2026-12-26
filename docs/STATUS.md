@@ -21,7 +21,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
-- **Brave Origin** lässt sich installieren (`beize-app install brave-origin`, ADR 0039, Stufe 2), am PC noch nicht gesehen. **1Password** läuft nur im Versuch
+- **Brave Origin** lässt sich installieren (`beize-app install brave-origin`, ADR 0039, Stufe 2) und lief am PC (26.12.); offen sind vier Funde (Punkt 4). **1Password** läuft nur im Versuch
   (Stufe 3).
 
 ## Als Nächstes
@@ -129,7 +129,25 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
 3. **Vor den Apps: erledigt** (25.12.). Mit den Apps zu entscheiden: Einfügen mit der mittleren
    Taste, Eingabemethoden (`text-input-v3`), Bilder in der Zwischenablage behalten. Nur entworfen: der Schutz gegen ältere signierte
    Versionen (ADR 0020, „Epoche“).
-4. **Apps installieren** (C3, ADR 0039): **Stufe 1 (Bibliotheken) und 2 (Brave) sind gebaut**, geprüft in der VM. Offen: Messbau (unten).
+4. **Apps installieren** (C3, ADR 0039): **Stufe 1 (Bibliotheken) und 2 (Brave) sind gebaut**, am PC gemessen (0.5.161, 26.12.).
+   **Zuerst, vor Stufe 3: die Funde aus 0.5.161** (Logs `~/hw-logs/results-20261226-215524`; Installieren, Download, Ton, Video, Scrollen gut):
+   1. **Rauch im Kontrollzentrum zurückholen** (Besitzer 26.12.: „muss gut aussehen, aber das tat er damals“). Der weiche Blur zwischen und
+      um die Kacheln (130 px auslaufend, vom Besitzer am 29.10. an Mock-ups gewählt) entfiel am 28.11. mit ADR 0033 §6 (`dda690c`), beim
+      Umbau auf ein Glasrezept. Altes Rezept: `git show dda690c^:docs/adr/0028-shell.md`, „Rauch“; Code in `dda690c^`. Neu auf dem
+      Kawase-Blur von heute bauen, GPU-Zeit vorher und nachher messen, als Bild zeigen; ADR 0033 §6 und 0028 §5 ändern.
+   2. **Braves Grafikprozess stürzte einmal ab, danach hing Brave rund 20 s.** 487,8 s: `gsp: mmu fault`, `rc engn:00000001 type:31`,
+      Kanal 6 (`brave[2331]`) beendet, in Brave `ZINK: vkQueueSubmit failed (VK_ERROR_DEVICE_LOST)`. Der Desktop lief weiter. Das Fenster
+      ging bei 488,4 s zu, drei Starts aus dem Dock (489, 497, 503 s) blieben ohne Fenster, bis die alte Sandbox bei 509,6 s endete.
+      Zwei Fragen: warum die Karte den Fehler meldet (zink auf NVK; unser Mesa-Patch 0001 gibt Adressen verzögert frei, zuerst
+      ohne ihn prüfen), und warum der neue Start so lange auf die alte Sandbox wartet.
+   3. **Maximiert, dann an der Leiste kleiner gezogen:** Schatten unten und rechts zu lang, dazwischen das Hintergrundbild. Der Rahmen ist
+      also größer als das, was Brave zeichnet. Zuerst in der VM mit Brave nachstellen; der Smoke prüft es bisher nur mit dem Testprogramm.
+   4. **Start zu langsam** (Besitzer: „1,5 s, eher lahm“): Klick → Fenster 1,1 s beim ersten, 0,85 s beim zweiten Mal, davon rund 0,15 s
+      bis zur Sandbox. Messen, was Brave selbst braucht (dasselbe ohne Sandbox), dann entscheiden.
+   - Zu entscheiden: Nach dem Aufwachen lief das Video schon hinter der Sperre weiter. Vorbilder nachsehen, evtl. beim Schlafen anhalten (MPRIS).
+   - Der Messwert „Brave zeichnet nicht mit dem Prozessor“ ist kein Beleg: Der Vulkan-Loader lädt lavapipe immer mit. Besser prüfen,
+     welches Gerät zink nimmt.
+   - Versuchsdateien (`~/scratch/apps`, `build/trial-apps`, `build/work/variant-desktop/trial-apps*`): nach Stufe 3 löschen.
    **Danach Stufe 3 (1Password).** Seine Apps: Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker
    (Systemdienst) danach, mit eigenem ADR.
    **Auftrag (Besitzer 25.12.):** Alle Stufen selbst entscheiden, bauen und im Bild prüfen; ihm bleibt der Messbau. Schnelle Apps,
@@ -179,14 +197,16 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.161 (Brave):** gebaut (`measure/desktop-0.5.161` in `~/beize-mess`, 26.12.), wartet auf `./bz release` vom Besitzer. `beize-app install brave-origin`, dann im Dock öffnen: Video mit Ton, flüssig scrollen bei 240 Hz,
-Tabs, Download, Abmelden mit offenem Brave, ein Theme aus dem Web Store, `beize-app remove brave-origin`. Danach Schlafen mit offenem Brave.
+Noch keiner geplant. Der nächste misst die Korrekturen aus Punkt 4 und kommt, wenn der Besitzer mag, erstmals über GitHub als
+Vorabversion (`docs/hardware.md`); der Stick trägt dann nur Testskript und Logs.
+
+0.5.161 (26.12., Brave): Funde in Punkt 4. Schlafen mit offenem Brave gut, kein Dienst gescheitert.
 
 Davor 0.5.160 (25.12.): Update mit „Update and Restart…“, Start ohne F8, Zeiger bleibt in der Ecke, kein Flackern bei Menüs und
 Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14 s), Schlafen: alles gut.
 
 - **Am PC noch nicht gesehen:**
-  - Titelleiste fremder Apps folgt hell und dunkel; OpenGL über `zink` auf der echten Karte (mit Brave, 0.5.161).
+  - Titelleiste fremder Apps folgt hell und dunkel.
   - Regler im Kontrollzentrum aus der Blase heraus ziehen: ruckte in 0.5.160 (Besitzer), behoben (`input::held_by_menu`), in der VM belegt.
   - „Forgot your password?“ am Greeter und neues Passwort mit dem Recovery-Key. Die Zeile kommt erst nach drei falschen Passwörtern; das
     Testskript sagte das nicht.
