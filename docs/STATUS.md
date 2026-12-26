@@ -144,6 +144,12 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - Aus dem Design-Gutachten offen: helle Haarlinie innen an dunklen Fenstern, Titelzusatz „ - Brave Origin“ kürzen, wenn er
      dem App-Namen gleicht. App-Menü in Beizes Menüleiste: später, eigenes ADR.
    - Gebaut, aber ohne Test im echten Bild: gezogene Symbole (Drag-and-drop), Dialoge über ihrem Fenster (nur die Rechnung ist getestet).
+   - **Installiert wird im Terminal** (Besitzer 26.12.: „effizient und schnell“, braucht eine gute CLI). Die App dafür (Stufe 6) hat
+     keine Eile. Der CLI fehlen, mit Stufe 3: Tab-Vervollständigung, kurze Namen (`brave`), bei Tippfehlern der nächste Name.
+   - **Suche** (Wunsch 26.12.; Vorbild Spotlight, `docs/VISION.md`, Super-Taste, ADR 0028): nach Stufe 4, vor Stufe 5, damit nicht jede
+     App ins Dock muss. Zuerst nur Apps öffnen; Dateien, Rechner und Einstellungen später.
+   - **Sift, danach Dateien auf dem Schreibtisch** (Wunsch 26.12.: ziehen und ablegen): nach den Apps, eigenes ADR. Der Dateidialog aus
+     Stufe 4 wird so gebaut, dass Sift seine Liste übernimmt.
    - Mit Stufe 4 (Bus): xdg-activation für Links, Medien-Kachel holt die App, echte Spieler ansehen.
    - Fehler in Chromium (Rand nach Start im maximierten Zustand, §Folgen): nach `docs/upstream.md`, wenn der Besitzer ihn melden will.
 5. **Mitteilungen** (C1): `org.freedesktop.Notifications` in der Shell, auf Beize-Glas, mit dem
