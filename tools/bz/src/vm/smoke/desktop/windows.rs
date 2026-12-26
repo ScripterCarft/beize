@@ -631,6 +631,8 @@ pub(super) fn too_large(shell: &Shell, machine: &Machine, screen: (usize, usize)
 /// A client that opens maximized, as a browser closed so: taken off that, it
 /// goes to the size it chooses in the middle, not into the corner, and is
 /// told that size (Chromium's frame was larger than its content without).
+/// The size it chooses later is its own too: the next configure, of a change
+/// of focus, does not take it back. Dragged off, it follows the pointer.
 pub(super) fn opened_maximized(
     shell: &Shell,
     machine: &Machine,
@@ -639,9 +641,12 @@ pub(super) fn opened_maximized(
 ) -> Result<()> {
     const UNIT: &str = "beize-testclient-maximized";
     const CHOSEN: (usize, usize) = (640, 480);
-    shell.capture(&format!(
-        "systemd-run --user --unit={UNIT} -p SyslogIdentifier={UNIT} /run/t/beize-testclient --maximized"
-    ))?;
+    /// os/beize-testclient, `GROWN_SIZE`.
+    const GROWN: (usize, usize) = (700, 520);
+    let open = format!(
+        "systemd-run --user --unit={UNIT} --collect -p SyslogIdentifier={UNIT} /run/t/beize-testclient --maximized"
+    );
+    shell.capture(&open)?;
     let area = (screen.0, screen.1 - MENU_BAR - DOCK_ZONE);
     wait_for_pattern(shell, machine, (0, MENU_BAR), area, "opened-maximized")?;
     keys(qmp, &["meta_l+down"])?;
@@ -652,13 +657,87 @@ pub(super) fn opened_maximized(
     wait_for_pattern(shell, machine, centred, CHOSEN, "off-maximized")?;
     let lines = shell.capture(&format!(
         "for i in $(seq 100); do journalctl --user -t {UNIT} -o cat | grep -q '^named 640x480' && break; \
-         sleep 0.1; [ $i -lt 100 ]; done; systemctl --user stop {UNIT} || true; echo stopped"
+         sleep 0.1; [ $i -lt 100 ]; done; echo named"
     ))?;
     ensure!(
-        lines.iter().any(|l| l == "stopped"),
+        lines.iter().any(|l| l == "named"),
         "the window that opened maximized was not told the size it chose: {lines:?}"
     );
-    say!("  ok: a client that opened maximized went to its own size in the middle and was told it");
+    keys(qmp, &["g"])?;
+    wait_for_pattern(shell, machine, centred, GROWN, "grown")?;
+    until_compositor_says(shell, "switcher chose .*", || keys(qmp, &["alt+tab"]))?;
+    wait_for_configure(shell, UNIT, GROWN)?;
+    shell.capture(&format!("systemctl --user stop {UNIT}"))?;
+
+    shell.capture(&open)?;
+    wait_for_pattern(shell, machine, (0, MENU_BAR), area, "maximized-again")?;
+    // Far right on its bar: the window is as far to the left of the pointer
+    // as its own width says, not the screen's.
+    let grip = (
+        i32::try_from(screen.0 * 7 / 8)?,
+        i32::try_from(MENU_BAR + 8)?,
+    );
+    let to = by(grip, (-200, 120));
+    drag_window(shell, qmp, screen, grip, to)?;
+    park(qmp, screen)?;
+    let held = (usize::try_from(to.0)? - CHOSEN.0 * 7 / 8, MENU_BAR + 120);
+    wait_for_pattern(shell, machine, held, CHOSEN, "dragged-off-maximized")?;
+    shell.capture(&format!("systemctl --user stop {UNIT}"))?;
+    say!(
+        "  ok: a client that opened maximized went to its own size in the middle and was told it, \
+         kept the one it chose later, and followed the pointer that dragged it off"
+    );
+    Ok(())
+}
+
+/// A client that holds the pointer where it is, as a game in the browser
+/// (pointer-constraints), keeps it with a button held too, and loses it with
+/// the keyboard.
+pub(super) fn held_pointer(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    const UNIT: &str = "beize-testclient-lock";
+    let until = |line: &str| -> Result<Vec<String>> {
+        let (_, said) = shell.attempt(&format!(
+            "for i in $(seq 150); do journalctl --user -t {UNIT} -o cat | grep -q '^{line}' && break; \
+             sleep 0.2; [ $i -lt 150 ]; done; journalctl --user -t {UNIT} -o cat"
+        ))?;
+        ensure!(
+            said.iter().any(|l| l.starts_with(line)),
+            "the client that holds the pointer never said {line:?}: {said:?}"
+        );
+        Ok(said)
+    };
+    shell.capture(&format!(
+        "systemd-run --user --unit={UNIT} --collect -p SyslogIdentifier={UNIT} /run/t/beize-testclient --lock-pointer"
+    ))?;
+    until("configure ")?;
+    until("keyboard focus")?;
+    let (at, size) = last_placed(shell, "beize-testclient")?;
+    let on = point((at.0 + size.0 / 2, at.1 + size.1 / 2), (0, 0))?;
+    // The hold comes with a movement on the window.
+    drag(qmp, screen, on, by(on, (20, 0)), false)?;
+    until("pointer locked")?;
+    let away = by(on, (120, 60));
+    button(qmp, screen, away, true)?;
+    drag(qmp, screen, away, (0, 0), false)?;
+    button(qmp, screen, (0, 0), false)?;
+    let said = until("button 0x110 released")?;
+    let since: Vec<&String> = said
+        .iter()
+        .skip_while(|l| *l != "pointer locked")
+        .skip(1)
+        .collect();
+    ensure!(
+        since == ["button 0x110 pressed", "button 0x110 released"],
+        "the pointer did not stay where the client holds it while a button was held: {since:?}"
+    );
+    until_compositor_says(shell, "switcher chose .*", || keys(qmp, &["alt+tab"]))?;
+    until("pointer unlocked")?;
+    shell.capture(&format!("systemctl --user stop {UNIT}"))?;
+    park(qmp, screen)?;
+    say!(
+        "  ok: a client held the pointer where it was, a button down or not, until another window \
+         had the keyboard"
+    );
     Ok(())
 }
 

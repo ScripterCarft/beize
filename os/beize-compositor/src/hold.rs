@@ -4,7 +4,7 @@
 //! window may, only while the pointer is on it, and Beize's own keys go on
 //! working: whatever takes the keyboard away gives the pointer back.
 
-use smithay::input::pointer::{PointerHandle, RelativeMotionEvent};
+use smithay::input::pointer::{ClickGrab, PointerHandle, RelativeMotionEvent};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
 use smithay::wayland::compositor::get_parent;
@@ -53,7 +53,10 @@ impl State {
         else {
             return Hold::None;
         };
-        if pointer.is_grabbed() || pointer.current_focus().as_ref() != Some(&surface) {
+        // A button held on the window changes nothing: one shoots while one
+        // turns. A window that is dragged, a file or an open menu does.
+        let elsewhere = pointer.with_grab(|_, grab| !grab.as_any().is::<ClickGrab<State>>());
+        if elsewhere == Some(true) || pointer.current_focus().as_ref() != Some(&surface) {
             return Hold::None;
         }
         let may = self.has_keyboard(&surface);

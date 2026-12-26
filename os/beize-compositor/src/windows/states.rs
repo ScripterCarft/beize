@@ -426,8 +426,8 @@ impl State {
         let restore = with_place(&window, |place| {
             let restore = place.restore.take();
             place.unmaximized_at = at.or(restore.map(|r| r.loc));
-            // It opened maximized: a new place among the others.
-            place.unplaced = place.unmaximized_at.is_none();
+            // It opened maximized: neither size nor place of its own yet.
+            place.unplaced = restore.is_none();
             restore
         });
         toplevel.with_pending_state(|state| {

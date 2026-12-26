@@ -926,6 +926,7 @@ pub(super) fn desktop(
     own_frame(&shell, &machine)?;
     too_large(&shell, &machine, screen)?;
     opened_maximized(&shell, &machine, &qmp, screen)?;
+    held_pointer(&shell, &qmp, screen)?;
     activation(&shell)?;
     hidden_window(&shell, &qmp)?;
     new_window(&shell, &qmp)?;

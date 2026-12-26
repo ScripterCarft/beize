@@ -1,6 +1,7 @@
 //! A window's life: mapped with its first commit, its commits, unmapped
 //! and destroyed.
 
+use super::grabs::left_edge;
 use super::states::one_size;
 use super::*;
 
@@ -119,9 +120,7 @@ impl State {
             let barred = std::mem::replace(&mut place.bar, bar) != bar;
             // A bar new since then lies above that place.
             let in_reach = |at| constrain_content(self.window_area(), window, size, at);
-            if let Some(at) = place.unmaximized_at.take() {
-                return Some(in_reach(at));
-            }
+            let dragged_to = place.unmaximized_at.take();
             if unplaced {
                 // The app chose its size itself: named back, as Mutter does with
                 // each configure. Without it Chromium kept a window geometry
@@ -129,17 +128,26 @@ impl State {
                 let size = self.fit(window, size);
                 toplevel.with_pending_state(|state| state.size = Some(size));
                 toplevel.send_pending_configure();
-                let at = self.place_anew(window, size);
+                let at = match (dragged_to, place.grip.take()) {
+                    (Some(at), Some(grip)) => in_reach((left_edge(grip, size.w), at.y).into()),
+                    (Some(at), None) => in_reach(at),
+                    (None, _) => self.place_anew(window, size),
+                };
                 info!("window {} placed at {},{}", app_id(window), at.x, at.y);
                 return Some(at);
             }
+            if let Some(at) = dragged_to {
+                return Some(in_reach(at));
+            }
             let Some(resize) = place.resize else {
+                keeps_its_size(toplevel, size);
                 return barred.then(|| in_reach(location));
             };
             if let Some(released) = resize.released
                 && !resizing
             {
                 place.resize = None;
+                keeps_its_size(toplevel, size);
                 // How long the window took to settle: a client that
                 // drew each size the pointer asked for lags behind it.
                 info!(
@@ -255,4 +263,20 @@ impl State {
         crate::input::refresh_pointer(self);
         self.changed();
     }
+}
+
+/// Every configure names a size, a change of focus too: for a window that
+/// floats the one it has. The one it was once given would take back what its
+/// app chose since – a dialog that grew. As Mutter, which names the window's
+/// own size each time.
+fn keeps_its_size(toplevel: &ToplevelSurface, size: Size<i32, Logical>) {
+    let heard = toplevel.current_state().size;
+    toplevel.with_pending_state(|state| {
+        let floats = !state.states.contains(XdgState::Maximized)
+            && !state.states.contains(XdgState::Fullscreen)
+            && half_in(state).is_none();
+        if floats && state.size.is_some() && state.size == heard {
+            state.size = Some(size);
+        }
+    });
 }

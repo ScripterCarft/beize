@@ -27,6 +27,12 @@ impl MoveGrab {
                 self.leave_maximized(state);
             }
         }
+        if let Some(across) = self.across
+            && with_place(&self.window, |place| place.unmaximized_at.is_none())
+        {
+            self.take_size(across, self.window.geometry().size);
+            self.across = None;
+        }
         let area = state.window_area();
         // No place is offered that the window would not take.
         let any_size = !self.window.toplevel().is_some_and(super::states::one_size);
@@ -47,6 +53,7 @@ impl MoveGrab {
         // Still waiting for the size from before it was maximized: the new
         // place goes with that commit.
         let waiting = with_place(&self.window, |place| {
+            place.grip = self.across.map(|across| (location.x, across));
             place.unmaximized_at.as_mut().map(|to| *to = at).is_some()
         });
         if !waiting {
@@ -63,15 +70,20 @@ impl MoveGrab {
             return;
         };
         let restored = with_place(&self.window, |place| place.restore.map(|r| r.size));
-        if let Some(size) = restored {
-            let x = self.start.location.x;
-            let across =
-                (x - f64::from(self.initial.loc.x)) / f64::from(self.initial.size.w.max(1));
-            let left = x - across * f64::from(size.w);
-            self.initial = Rectangle::new((left.round() as i32, self.initial.loc.y).into(), size);
+        let from_left = self.start.location.x - f64::from(self.initial.loc.x);
+        let across = from_left / f64::from(self.initial.size.w.max(1));
+        match restored {
+            Some(size) => self.take_size(across, size),
+            None => self.across = Some(across),
         }
         state.animations.stop_reshape(&self.window);
         state.unmaximize(&toplevel, Some(self.initial.loc));
+    }
+
+    /// As if the drag had begun on the window at `size`.
+    fn take_size(&mut self, across: f64, size: Size<i32, Logical>) {
+        let left = left_edge((self.start.location.x, across), size.w);
+        self.initial = Rectangle::new((left, self.initial.loc.y).into(), size);
     }
 
     /// The button is up: the window goes where the pointer says, and comes
@@ -89,6 +101,12 @@ impl MoveGrab {
             None => {}
         }
     }
+}
+
+/// The left edge of a window `width` wide that the pointer, at `x`, holds
+/// `across` of its width from there.
+pub(super) fn left_edge((x, across): (f64, f64), width: i32) -> i32 {
+    (x - across * f64::from(width)).round() as i32
 }
 
 impl ResizeGrab {
@@ -350,6 +368,7 @@ impl State {
             initial: geometry,
             holds,
             drags: false,
+            across: None,
             zone: None,
         };
         self.set_grab(grab, serial);
@@ -389,6 +408,7 @@ impl State {
             initial: geometry,
             holds,
             drags: false,
+            across: None,
             zone: None,
         };
         self.set_grab(grab, serial);

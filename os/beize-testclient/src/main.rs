@@ -49,7 +49,11 @@
 //! GTK 3's file dialog does.
 //!
 //! `--maximized` opens maximized, as Chromium does that was closed so; each
-//! configure that names a size prints `named` then.
+//! configure that names a size prints `named` then. The G key gives the window
+//! another size of its app's own choice.
+//!
+//! `--lock-pointer` holds the pointer where it is, as a game does
+//! (pointer-constraints), and prints when it has it and when not.
 //!
 //! `--activation` opens a second window once the first is active and, once
 //! that one is, minimizes the first and asks for it to become active again
@@ -115,6 +119,10 @@ use wayland_protocols::wp::fifo::v1::client::{
 use wayland_protocols::wp::idle_inhibit::zv1::client::{
     zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
 };
+use wayland_protocols::wp::pointer_constraints::zv1::client::{
+    zwp_locked_pointer_v1::{self, ZwpLockedPointerV1},
+    zwp_pointer_constraints_v1::{Lifetime, ZwpPointerConstraintsV1},
+};
 use wayland_protocols::wp::presentation_time::client::{
     wp_presentation::{self, WpPresentation},
     wp_presentation_feedback::{self, WpPresentationFeedback},
@@ -171,6 +179,9 @@ const TITLE: f64 = 32.0;
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 const KEY_M: u32 = 50;
+const KEY_G: u32 = 34;
+/// What the G key gives the window.
+const GROWN_SIZE: (i32, i32) = (700, 520);
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -198,6 +209,7 @@ struct Options {
     viewport: bool,
     large: bool,
     maximized: bool,
+    lock_pointer: bool,
     activation: bool,
     inhibit: bool,
     syncobj: bool,
@@ -228,6 +240,7 @@ fn options() -> Result<Options> {
         viewport: false,
         large: false,
         maximized: false,
+        lock_pointer: false,
         activation: false,
         inhibit: false,
         syncobj: false,
@@ -258,6 +271,7 @@ fn options() -> Result<Options> {
             "--viewport" => options.viewport = true,
             "--large" => options.large = true,
             "--maximized" => options.maximized = true,
+            "--lock-pointer" => options.lock_pointer = true,
             "--activation" => options.activation = true,
             "--inhibit" => options.inhibit = true,
             "--syncobj" => options.syncobj = true,
@@ -289,6 +303,8 @@ struct App {
     surface: WlSurface,
     toplevel: XdgToplevel,
     seat: WlSeat,
+    /// Holds the pointer (`--lock-pointer`).
+    constraints: Option<ZwpPointerConstraintsV1>,
     /// As the last configure said.
     maximized: bool,
     /// The compositor draws the window's frame (`--server-side`).
@@ -561,6 +577,11 @@ fn run() -> Result<()> {
         None
     };
     surface.commit();
+    let constraints = options
+        .lock_pointer
+        .then(|| globals.bind(&qh, 1..=1, ()))
+        .transpose()
+        .map_err(missing("zwp_pointer_constraints_v1"))?;
 
     let mut app = App {
         compositor,
@@ -568,6 +589,7 @@ fn run() -> Result<()> {
         surface,
         toplevel,
         seat,
+        constraints,
         maximized: false,
         framed: false,
         decoration,
@@ -1354,7 +1376,7 @@ impl Dispatch<WlBuffer, u32> for App {
 
 impl Dispatch<WlSeat, ()> for App {
     fn event(
-        _: &mut App,
+        app: &mut App,
         seat: &WlSeat,
         event: wl_seat::Event,
         _: &(),
@@ -1369,7 +1391,11 @@ impl Dispatch<WlSeat, ()> for App {
                 seat.get_keyboard(qh, ());
             }
             if capabilities.contains(wl_seat::Capability::Pointer) {
-                seat.get_pointer(qh, ());
+                let pointer = seat.get_pointer(qh, ());
+                if let Some(constraints) = &app.constraints {
+                    let for_good = Lifetime::Persistent;
+                    constraints.lock_pointer(&app.surface, &pointer, None, for_good, qh, ());
+                }
             }
         }
     }
@@ -1419,6 +1445,14 @@ impl Dispatch<WlKeyboard, ()> for App {
             } => {
                 let pressed = state == wl_keyboard::KeyState::Pressed;
                 println!("key {key} {}", if pressed { "pressed" } else { "released" });
+                if pressed && key == KEY_G {
+                    app.size = GROWN_SIZE;
+                    app.full = true;
+                    if let Err(e) = app.draw(qh) {
+                        eprintln!("beize-testclient: {e}");
+                        app.running = false;
+                    }
+                }
                 if pressed && key == KEY_M {
                     if app.maximized {
                         app.toplevel.unset_maximized();
@@ -1486,6 +1520,23 @@ impl Dispatch<WlPointer, ()> for App {
                     }
                 }
             }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ZwpLockedPointerV1, ()> for App {
+    fn event(
+        _: &mut App,
+        _: &ZwpLockedPointerV1,
+        event: zwp_locked_pointer_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<App>,
+    ) {
+        match event {
+            zwp_locked_pointer_v1::Event::Locked => println!("pointer locked"),
+            zwp_locked_pointer_v1::Event::Unlocked => println!("pointer unlocked"),
             _ => {}
         }
     }
@@ -1669,6 +1720,7 @@ delegate_noop!(App: ignore XdgActivationV1);
 delegate_noop!(App: ignore ZwpIdleInhibitManagerV1);
 delegate_noop!(App: ignore ZwpIdleInhibitorV1);
 delegate_noop!(App: ignore WpViewporter);
+delegate_noop!(App: ignore ZwpPointerConstraintsV1);
 delegate_noop!(App: ignore WpViewport);
 delegate_noop!(App: ignore ZxdgDecorationManagerV1);
 delegate_noop!(App: ignore WpFifoManagerV1);

@@ -102,6 +102,9 @@ struct Place {
     /// Where it goes once it commits its size without being maximized or
     /// fullscreen.
     unmaximized_at: Option<Point<i32, Logical>>,
+    /// Dragged there without a size from before: the pointer, and how far
+    /// across the window it is; its size says where the left edge goes.
+    grip: Option<(f64, f64)>,
     /// Being resized: which edges move, and the window before.
     resize: Option<Resize>,
     /// Where it was when it was minimized or hidden.
@@ -187,6 +190,9 @@ struct MoveGrab {
     /// The pointer has moved `DRAG_THRESHOLD` from the press: until then a
     /// click (the first of a double click) moves and snaps nothing.
     drags: bool,
+    /// It opened maximized: how far across it the pointer is, until its app
+    /// chose a size.
+    across: Option<f64>,
     /// Where it goes when the button is released now.
     zone: Option<Zone>,
 }
