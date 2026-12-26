@@ -131,18 +131,17 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    Versionen (ADR 0020, „Epoche“).
 4. **Apps installieren** (C3, ADR 0039): **Stufe 1 (Bibliotheken) und 2 (Brave) sind gebaut**, am PC gemessen (0.5.161, 26.12.).
    **Zuerst, vor Stufe 3: die Funde aus 0.5.161** (Logs `~/hw-logs/results-20261226-215524`; Installieren, Download, Ton, Video, Scrollen gut):
-   1. **Rauch im Kontrollzentrum zurückholen** (Besitzer 26.12.: „muss gut aussehen, aber das tat er damals“). Der weiche Blur zwischen und
-      um die Kacheln (130 px auslaufend, vom Besitzer am 29.10. an Mock-ups gewählt) entfiel am 28.11. mit ADR 0033 §6 (`dda690c`), beim
-      Umbau auf ein Glasrezept. Altes Rezept: `git show dda690c^:docs/adr/0028-shell.md`, „Rauch“; Code in `dda690c^`. Neu auf dem
-      Kawase-Blur von heute bauen, GPU-Zeit vorher und nachher messen, als Bild zeigen; ADR 0033 §6 und 0028 §5 ändern.
-   2. **Braves Grafikprozess stürzte einmal ab, danach hing Brave rund 20 s.** 487,8 s: `gsp: mmu fault`, `rc engn:00000001 type:31`,
-      Kanal 6 (`brave[2331]`) beendet, in Brave `ZINK: vkQueueSubmit failed (VK_ERROR_DEVICE_LOST)`. Der Desktop lief weiter. Das Fenster
-      ging bei 488,4 s zu, drei Starts aus dem Dock (489, 497, 503 s) blieben ohne Fenster, bis die alte Sandbox bei 509,6 s endete.
-      Zwei Fragen: warum die Karte den Fehler meldet (zink auf NVK; unser Mesa-Patch 0001 gibt Adressen verzögert frei, zuerst
-      ohne ihn prüfen), und warum der neue Start so lange auf die alte Sandbox wartet.
-   3. **Maximiert, dann an der Leiste kleiner gezogen:** Schatten unten und rechts zu lang, dazwischen das Hintergrundbild. Der Rahmen ist
-      also größer als das, was Brave zeichnet. Zuerst in der VM mit Brave nachstellen; der Smoke prüft es bisher nur mit dem Testprogramm.
-   4. **Start zu langsam** (Besitzer: „1,5 s, eher lahm“): Klick → Fenster 1,1 s beim ersten, 0,85 s beim zweiten Mal, davon rund 0,15 s
+   1. **Am PC messen (nächster Messbau):**
+      - Rauch ums Kontrollzentrum (ADR 0033 §6, in der VM geprüft): GPU-Zeit beim Öffnen und mit Video dahinter, und gewöhnliches Scrollen bei
+        geschlossenem Kontrollzentrum, denn er steckt im Shader jeder Fläche.
+      - **Braves Grafikabsturz** (487,8 s: `gsp: mmu fault`, `rc … type:31`, Kanal 6 beendet, `VK_ERROR_DEVICE_LOST`): sehr wahrscheinlich
+        unser Mesa-Patch 0001, am PC noch nicht belegt. Er gab einen Adressbereich zurück, bevor der Kernel ihn gelöst hatte; nouveaus eigener
+        Code, herausgelöst und in dieser Reihenfolge ausgeführt, macht daraus genau diesen Seitenfehler (`~/scratch/vmm`). Der Patch gibt den
+        Bereich jetzt erst zurück, wenn das Lösen gelaufen ist. Prüfen: kein `mmu fault` nach einer Stunde Brave mit Minimieren und Video, und
+        `freed N GPU objects` weiter unter 1 ms.
+   2. **Nach dem Absturz hing Brave 20 s.** Nicht die Sandbox: Alle Starts liefen in der alten, und dort wartet Chromium selbst 20 s auf seinen
+      hängenden Hauptprozess, bevor es ihn beendet. Offen: warum er nach dem Verlust der Karte hängt.
+   3. **Start zu langsam** (Besitzer: „1,5 s, eher lahm“): Klick → Fenster 1,1 s beim ersten, 0,85 s beim zweiten Mal, davon rund 0,15 s
       bis zur Sandbox. Messen, was Brave selbst braucht (dasselbe ohne Sandbox), dann entscheiden.
    - Zu entscheiden: Nach dem Aufwachen lief das Video schon hinter der Sperre weiter. Vorbilder nachsehen, evtl. beim Schlafen anhalten (MPRIS).
    - Der Messwert „Brave zeichnet nicht mit dem Prozessor“ ist kein Beleg: Der Vulkan-Loader lädt lavapipe immer mit. Besser prüfen,
@@ -173,6 +172,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
 5. **Mitteilungen** (C1): `org.freedesktop.Notifications` in der Shell, auf Beize-Glas, mit dem
    allgemeinen Weg „eine Fläche geht mit ihrem Bild“. Damit sagt `boot-health` einen schlechten Start,
    und Dienste, die sich nicht heilen, melden sich.
+   **Für später, zusammen damit** (Besitzer 26.12., „für späte Zukunft“): aus dem Demo-Glas echtes Glas machen. Die Effekte von heute
+   wirken unrealistisch; besser aussehen, dabei etwa gleich schnell oder schneller, dann alles überarbeiten (`docs/facelift.md`).
 6. **AirDrop und AirPlay nativ** (Besitzer 2.12.): nach 4 und 2, vor dem Facelift, eigenes ADR mit
    Belegen. Ohne App, eigene Dienste, Hardware bis ~20 € erlaubt. Erst AirDrop, dann AirPlay senden,
    zuletzt empfangen. **Null Last ohne Nutzung.** Nichts als „geht nicht“ abhaken: selbst belegen

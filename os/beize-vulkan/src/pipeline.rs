@@ -102,6 +102,32 @@ pub const ROUND: u32 = 4096;
 /// A triangle in `color`, as `STROKE`: its corners `bottom[0..2]`,
 /// `bottom[2..4]` and `texel`.
 pub const TRIANGLE: u32 = 8192;
+/// Smoke (ADR 0033 §6): the texture is what lies behind, sharp, 1:1;
+/// `color` its halvings by Dual Kawase (`SMOKE_OFFSET`), each a slot of the
+/// texture array, a fifth in `bottom[2]`; the first `bottom[1]` of them
+/// there. Blurred by `sigma` px
+/// in the rounded rectangle `clip` with corners of `radius`, less and less
+/// over `bottom[0]` px around it.
+pub const SMOKE: u32 = 16384;
+/// The distance of the taps of a smoke's halvings, in texels: the shader
+/// counts on it for how wide each blurs. One, so no texel between them is
+/// left out: at the glass's 2 the first halving showed every stroke of a
+/// text thrice.
+pub const SMOKE_OFFSET: f32 = 1.0;
+/// The most halvings a smoke reads: enough for 5 pt at a scale of 3.
+pub const SMOKE_HALVINGS: u32 = 5;
+
+/// How wide a smoke's `k`th halving blurs, shown through the shader's cubic
+/// filter: the variance along each axis in px². A pass down has 1/4 for the
+/// mean of two by two texels it reads and `SMOKE_OFFSET`² / 2 for half its
+/// weight lying that far out, each in the texels of its source; the cubic
+/// B-spline adds a third of a texel² of the halving's own.
+pub fn smoke_variance(k: u32) -> f32 {
+    let pass = 0.25 + SMOKE_OFFSET * SMOKE_OFFSET / 2.0;
+    let texels = 4.0_f32.powi(k as i32);
+    pass * (texels - 1.0) / 3.0 + texels / 3.0
+}
+
 /// With `GLASS`: the rim is one line of 1 px, the same all round.
 pub const FLAT_RIM: u32 = 131072;
 /// With `SOLID`: only a line `bottom[0]` px wide along the shape's edge.

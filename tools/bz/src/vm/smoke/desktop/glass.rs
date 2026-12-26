@@ -148,6 +148,19 @@ pub(super) fn control_center_glass(
          prove nothing"
     );
     let behind = mean_luminance(&closed, capsule.0.clone(), capsule.1.clone());
+    // The smoke (ADR 0033 §6): beside the tiles the text is blurred, past
+    // its reach it is what it was, pixel for pixel.
+    let rows = glass.1.clone();
+    let beside = left - 14..left - 4;
+    let past = left - SMOKE_REACH - 60..left - SMOKE_REACH - 2;
+    let sharp_beside = detail(&closed, beside.clone(), rows.clone());
+    let sharp_past = detail(&closed, past.clone(), rows.clone());
+    ensure!(
+        sharp_beside >= TEXT_DETAIL && sharp_past >= TEXT_DETAIL,
+        "the terminal shows no text beside the control center ({sharp_beside:.1}, \
+         {sharp_past:.1}): the check would prove nothing"
+    );
+    let smoke_keeps = std::cell::Cell::new(0.0);
     open_control_center(shell, qmp, screen)?;
     let measured = std::cell::Cell::new((0.0, 0.0, 0.0));
     let check = |shown: &Image, tint: f64, density: f64, light: bool| -> Result<()> {
@@ -162,6 +175,22 @@ pub(super) fn control_center_glass(
         ensure!(
             (tone - expected).abs() <= GLASS_TOLERANCE,
             "the control center's glass is {tone:.3}, not {expected:.3} (dense over {behind:.3})"
+        );
+        let kept = detail(shown, beside.clone(), rows.clone()) / sharp_beside;
+        ensure!(
+            kept < SMOKE_KEEPS,
+            "beside the control center the text keeps {kept:.2} of its detail: no smoke around \
+             the tiles"
+        );
+        smoke_keeps.set(kept);
+        let changed = rows.clone().find_map(|y| {
+            past.clone()
+                .find(|&x| shown.pixel(x, y) != closed.pixel(x, y))
+                .map(|x| (x, y))
+        });
+        ensure!(
+            changed.is_none(),
+            "past the smoke's reach the screen changed at {changed:?}"
         );
         // The title's strongest ink: its darkest pixel in the light, its
         // lightest in the dark.
@@ -182,6 +211,7 @@ pub(super) fn control_center_glass(
     self::screen(machine, "glass-open")?
         .write_png(&machine.screens.join("control-center-light.png"))?;
     let (light_tone, light_expected, light_contrast) = measured.get();
+    smoke_blurs_again(shell, machine, &unit, (left, top), screen.0)?;
     let tile = control(shell, screen, "appearance")?;
     // The dark background's strip behind the menu bar comes back from the
     // GPU without a frame waiting for it (`Backdrop::measure`), and arrives.
@@ -200,9 +230,68 @@ pub(super) fn control_center_glass(
         "  ok: over a terminal full of text the control center's dense glass hid the text and \
          came out at {light_tone:.3} light ({light_expected:.3} by its recipe), {dark_tone:.3} \
          dark ({dark_expected:.3}); its title held {light_contrast:.1}:1 and \
-         {dark_contrast:.1}:1; the dark background's tone came back from the GPU"
+         {dark_contrast:.1}:1; the smoke beside its tiles kept {:.2} of the text's detail, and \
+         past its reach every pixel was as before, and blurred again it took nothing of the \
+         tiles; the dark background's tone came back from the GPU",
+        smoke_keeps.get()
     );
     Ok(())
+}
+
+/// Something changes where only the smoke reads, further from the tiles than
+/// their glass does: the smoke is blurred again, the glass is not. Beside a
+/// tile it stays what it was – with the tile itself in the blur, it glowed.
+/// `(left, top)`: the control center's corner on a screen `width` wide, which
+/// the terminal of `unit` fills.
+fn smoke_blurs_again(
+    shell: &Shell,
+    machine: &Machine,
+    unit: &str,
+    (left, top): (usize, usize),
+    width: usize,
+) -> Result<()> {
+    // Between the glass's reach (`LIVE_MARGIN`, 64) and the smoke's.
+    let ring = left - 112..left - 72;
+    // Right of Now Playing, along its straight side; the row above its middle.
+    let tile = left + CONTROL_CENTER_WIDTH;
+    let beside = (tile + 2..tile + 12, top + 40..top + 124);
+    let rows = top + 50..top + 110;
+    let before = self::screen(machine, "smoke-before")?;
+    // Two white cells in the middle of the ring, the cursor where it was.
+    let said = shell.capture(&format!(
+        "d=/sys/fs/cgroup$(systemctl --user show -P ControlGroup '{unit}'); t=; \
+         for p in $(cat \"$d/cgroup.procs\"); do [ \"$(cat /proc/$p/comm)\" = bash ] && \
+         t=/proc/$p/fd/1; done; set -- $(stty -F \"$t\" size); \
+         printf '\\0337\\033[3;%dH\\033[7m  \\033[m\\0338' $(({at} * $2 / {width})) > \"$t\"; \
+         echo BEIZE-CELLS-${{2:+written}}",
+        at = left - 92,
+    ))?;
+    ensure!(
+        said.iter().any(|l| l == "BEIZE-CELLS-written"),
+        "no cells went to the terminal: {said:?}"
+    );
+    wait_until_screen(machine, "smoke-again", |shown| {
+        let differs = |xs: std::ops::Range<usize>, ys: std::ops::Range<usize>, by: u8| {
+            ys.into_iter().find_map(|y| {
+                xs.clone()
+                    .find(|&x| {
+                        let (now, was) = (shown.pixel(x, y), before.pixel(x, y));
+                        now.iter().zip(was).any(|(&a, b)| a.abs_diff(b) > by)
+                    })
+                    .map(|x| (x, y))
+            })
+        };
+        ensure!(
+            differs(ring.clone(), rows.clone(), 60).is_some(),
+            "nothing changed in the ring only the smoke reads, {ring:?}"
+        );
+        let glows = differs(beside.0.clone(), beside.1.clone(), CHANNEL_TOLERANCE);
+        ensure!(
+            glows.is_none(),
+            "the tile glows into the smoke, blurred again, at {glows:?}"
+        );
+        Ok(())
+    })
 }
 
 /// The compositor measured a dark background behind the menu bar
@@ -230,6 +319,11 @@ pub(super) fn extreme_luminance(
 /// How much of the text's detail dense glass keeps (`detail`): blurred and
 /// four fifths tinted, nearly nothing.
 pub(super) const GLASS_KEEPS: f64 = 0.1;
+/// How far the smoke around the control center reaches (`beize-draw`'s
+/// tokens, `SMOKE`), and how much of the text's detail it may keep some
+/// 10 px from the tiles, blurred there by about 4 px.
+const SMOKE_REACH: usize = 120;
+const SMOKE_KEEPS: f64 = 0.35;
 /// The glass's tone against its recipe (relative luminance): the blur's
 /// mean against the surface's, the grain.
 pub(super) const GLASS_TOLERANCE: f64 = 0.04;

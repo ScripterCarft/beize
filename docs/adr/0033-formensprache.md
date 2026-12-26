@@ -129,8 +129,21 @@ Die **Menüleiste über einem Vollbild** liegt auf dichtem Glas, die Schrift nac
 Erscheinungsbild: so hält sie über jedem Vollbild den Kontrast des Tests (auf dünnem Glas über
 einem weißen Vollbild hielt helle Schrift ~1,3 : 1). macOS zeigt die Leiste dort deckend.
 
+**Rauch um die Kacheln** (Besitzer 26.12.: „ganz weich wie bei Apple, nur zum Unterstützen, keine Kante zu sehen, aber
+auch nicht zu lang“): Was um das Kontrollzentrum liegt, ist an den Kacheln leicht verwischt (Sigma 5 px) und wird nach außen
+schärfer, mit dem Quadrat dessen, was von 120 px übrig ist; nach rund 80 px sieht man nichts mehr davon. Er lag bis zum 28.11.
+schon einmal dort (130 px, 4 px, mit einem Knick, wo Text aufhörte, lesbar zu sein) und entfiel mit dem Umbau auf dieses eine Glas.
+
+- **Kein zweiter Blur:** dieselben Halbierungen wie beim Glas, nur mit halbem Schritt, damit keine Geisterstriche entstehen; je Pixel
+  werden die zwei nächsten nach ihrer Varianz gemischt und kubisch gelesen (`quad.frag`, `smoke`). Deshalb gehen hier die gemischten
+  Stufen, die ADR 0028 einmal wegen Blöcken und Doppelkanten verwarf. Nachgerechnet gegen einen echten Gauß: kein Band, kein Sprung.
+- Er liegt hinter jeder Leiste, damit deren Schrift scharf bleibt, und verbirgt nichts. Beim Schließen wird er schärfer statt
+  durchsichtig: Überblendet sähe man beides.
+- **Kosten:** eine Kopie und drei kleine Durchgänge, und nur, wenn sich dahinter etwas ändert; ein stilles Bild kostet nichts.
+- Nur die Shell bekommt ihn, einer App wird er nicht gezeichnet (ADR 0028 §1).
+
 **Entfallen:** das flüssige Glas (`clear`, `liquid`: Wölbung, Lichtbrechung, Lichtlinien, Schein,
-Seitenabdunklung, Milch, Tonkurve, Farbvertiefung), der Rauch, der Schatten `LIQUID`. Das System
+Seitenabdunklung, Milch, Tonkurve, Farbvertiefung), der Schatten `LIQUID`. Das System
 wird einfacher und billiger: ein Blur je Fläche statt Gauß mit Tönung je Quad und Rauchmaske.
 
 Vorbilder: NSVisualEffectView (ein Mechanismus, Materialien als Dichten: `.menu`, `.popover`,
@@ -187,7 +200,7 @@ pixelgenau in der Galerie (`bz smoke --only gallery`) zu sehen, wird vom Gutacht
 der Besitzer nimmt sie auf Hardware ab:
 
 1. **Material:** `tokens`, Beize-Glas in drei Dichten, Dock und Kontrollzentrum darauf; flüssiges
-   Glas und Rauch werden entfernt.
+   Glas und Rauch werden entfernt (der Rauch kam am 26.12. neu zurück, §6).
 2. **Menüs, Dialoge, Feld, Alt+Tab, Pillen:** Radien, Abstände, Farben; Gefahr mit 4,5 : 1;
    die Auswahl in Alt+Tab als „Fläche gewählt“ statt Vollblau.
 3. **Fenster, Titelleiste, Menüleiste.**
@@ -199,7 +212,7 @@ der Besitzer nimmt sie auf Hardware ab:
   dunkle Schrift im Hellen), die Menüleiste über Vollbild, Radien und Abstände von Dialog, Alt+Tab
   und Feld, der Akzent, das Fehlerrot, Gewichte. Layout und Maße von Dock und Kontrollzentrum
   bleiben, wie abgenommen.
-- Weniger Code: `clear_glass`, `liquid_tone`, die Rauchmaske und ihre Smoke-Prüfungen gehen;
+- Weniger Code: `clear_glass`, `liquid_tone`, die alte Rauchmaske und ihre Smoke-Prüfungen gehen;
   neue Prüfungen kommen für die Dichten und die Kontraste.
 - Neue Flächen (Mitteilungen, Suche, Sperrbildschirm, Einstellungen) haben ihre Werte schon,
   bevor sie gebaut werden.

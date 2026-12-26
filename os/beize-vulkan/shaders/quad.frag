@@ -288,7 +288,109 @@ vec4 glass(vec4 sampled) {
     return lit;
 }
 
+// Smoke (ADR 0033 §6, src/pipeline.rs `SMOKE`): what lies behind, blurred
+// around `clip` less and less, by a sigma per pixel. No loop over taps:
+// between the sharp picture and its halvings (Dual Kawase, backdrop.frag),
+// the two whose blur lies next to the one wanted are mixed so that their
+// variance is the one wanted, as a mip chain gives depth of field. Each is
+// read through a cubic B-spline, so no halving shows its texels; on the
+// colours as encoded, as the frame blends.
+
+// The variance of a halving in px² (src/pipeline.rs, `smoke_variance`).
+float smoke_variance(float k) {
+    float texels = exp2(2.0 * k);
+    return 0.25 * (texels - 1.0) + texels / 3.0;
+}
+
+// The slot of the `k`th halving. By comparing, not by an index into the
+// vector (`RHO0`).
+uint smoke_slot(float k) {
+    return uint(k < 1.5 ? color.x : k < 2.5 ? color.y : k < 3.5 ? color.z
+        : k < 4.5 ? color.w : bottom.z);
+}
+
+// The `k`th halving at `at` (0 to 1) through a cubic B-spline, in four
+// bilinear reads (Sigg and Hadwiger, GPU Gems 2, ch. 20). Its size from the
+// sharp picture's, each half of the one before, rounded up (`glass_sizes`):
+// asked of the texture (textureSize), lavapipe answered for a whole group of
+// pixels with the size of one's, and a line showed wherever the halvings
+// change.
+vec3 cubic(float k, vec2 at) {
+    uint slot = smoke_slot(k);
+    vec2 size = ceil(round(1.0 / texel) * exp2(-k));
+    vec2 p = at * size - 0.5;
+    vec2 f = fract(p);
+    vec2 i = p - f + 0.5;
+    vec2 g = 1.0 - f;
+    vec2 w0 = g * g * g / 6.0;
+    vec2 w1 = 2.0 / 3.0 - 0.5 * f * f * (2.0 - f);
+    vec2 w3 = f * f * f / 6.0;
+    vec2 low = w0 + w1;
+    vec2 a = (i - 1.0 + w1 / low) / size;
+    vec2 b = (i + 1.0 + w3 / (1.0 - low)) / size;
+    vec3 top = mix(textureLod(sampler2D(textures[nonuniformEXT(slot)], linear), b, 0.0).rgb,
+                   textureLod(sampler2D(textures[nonuniformEXT(slot)], linear), vec2(a.x, b.y), 0.0).rgb,
+                   low.x);
+    vec3 bottom_row = mix(textureLod(sampler2D(textures[nonuniformEXT(slot)], linear), vec2(b.x, a.y), 0.0).rgb,
+                          textureLod(sampler2D(textures[nonuniformEXT(slot)], linear), a, 0.0).rgb,
+                          low.x);
+    return mix(top, bottom_row, low.y);
+}
+
+// The sharp picture blurred by a variance up to `BARELY` px²: the mean of
+// four bilinear reads that far off each way, which is that variance exactly:
+// along each axis 1/4, 1/2, 1/4 at the most. Further off, the middle would
+// weigh less than its neighbours, and every stroke show twice.
+const float BARELY = 0.5;
+
+vec3 barely(vec2 at, float variance) {
+    vec2 d = variance * texel;
+    return 0.25 * (textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at + d, 0.0).rgb
+        + textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at - d, 0.0).rgb
+        + textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at + vec2(d.x, -d.y), 0.0).rgb
+        + textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at - vec2(d.x, -d.y), 0.0).rgb);
+}
+
+vec3 smoke() {
+    float away = max(edge_distance(gl_FragCoord.xy, clip, rounding.x), 0.0);
+    // Its square: thinner at once from the edge, and it ends without one.
+    float t = clamp(1.0 - away / bottom.x, 0.0, 1.0);
+    float sigma = rounding.y * t * t;
+    float variance = sigma * sigma;
+    vec2 at = uv * texel;
+    if (variance < 0.001) {
+        return texelFetch(sampler2D(textures[nonuniformEXT(texture)], linear), ivec2(uv), 0).rgb;
+    }
+    if (variance <= BARELY) {
+        return barely(at, variance);
+    }
+    float most = smoke_variance(1.0);
+    if (variance <= most) {
+        return mix(barely(at, BARELY), cubic(1.0, at),
+                   (variance - BARELY) / (most - BARELY));
+    }
+    // The halvings either side of it.
+    float k = 1.0;
+    float least = most;
+    for (; k < bottom.y - 0.5; k += 1.0) {
+        most = smoke_variance(k + 1.0);
+        if (variance <= most) {
+            break;
+        }
+        least = most;
+    }
+    if (k > bottom.y - 0.5) {
+        return cubic(k, at);
+    }
+    return mix(cubic(k, at), cubic(k + 1.0, at),
+               (variance - least) / (most - least));
+}
+
 void main() {
+    if ((flags & SMOKE) != 0u) {
+        result = vec4(smoke(), 1.0);
+        return;
+    }
     if ((flags & SHADOW) != 0u) {
         // Never under the shape it falls from (`bottom`): drawn in front
         // of glass, outside it only.

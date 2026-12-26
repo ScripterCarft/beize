@@ -7,6 +7,8 @@
 //! lifted and tinted for the appearance (NSVisualEffectView's materials,
 //! Windows' Acrylic and Mica work so); a frame adds grain and a rim of
 //! light, per pixel (`GLASS`), where a client asked for it (`glass`).
+//! Around the control center's tiles what lies behind is blurred too, less
+//! and less away from them (`Backdrop::smoke`).
 //!
 //! The menu bar has no background, as macOS' since 26: a faint darkening
 //! scrim within it, from its top edge to nothing at its bottom – barely
@@ -19,7 +21,7 @@
 //! shows the bar opaque there).
 
 use crate::error::{Context, Result, error};
-use crate::render::{Dim, Material, VkMapping, VkRenderer, VkTexture};
+use crate::render::{Dim, Material, SmokeLook, VkMapping, VkRenderer, VkTexture};
 use beize_draw::{measures, tokens};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
@@ -36,7 +38,7 @@ use std::sync::{Arc, Mutex};
 use crate::animation::Pose;
 use crate::corners::{Effects, Shadow};
 use crate::glass::{self, GlassState, Shape};
-use beize_vulkan::pipeline::corner_extent;
+use beize_vulkan::pipeline::{SMOKE_HALVINGS, SMOKE_OFFSET, corner_extent, smoke_variance};
 
 /// Light or dark: the background's colours, the glass's tint, and the
 /// shell's ink (it hears it over beize-shell-v1).
@@ -353,6 +355,8 @@ impl Backdrop {
             region: None,
             reads: None,
             blur: None,
+            see_through: false,
+            smoke: None,
             opacity: 1.0,
         }
     }
@@ -387,6 +391,8 @@ impl Backdrop {
             region: None,
             reads: None,
             blur: None,
+            see_through: false,
+            smoke: None,
             opacity: 1.0,
         }
     }
@@ -528,6 +534,81 @@ impl Backdrop {
         self.glass_of(&surface, &ghost.state, None, ids, at, pose)
     }
 
+    /// The smoke the shell asked for around the glass of `surface` in `place`
+    /// (`tokens::SMOKE`): what lies there blurred, sharp again `reach` away;
+    /// to lie behind every panel, so the menu bar's text stays sharp. It
+    /// stays where it is as its dialog moves, and gets sharper as it fades:
+    /// a blur blended over the sharp picture would show both.
+    pub fn smoke(
+        &self,
+        surface: &WlSurface,
+        place: Rectangle<i32, Logical>,
+        pose: Pose,
+    ) -> Option<Glass> {
+        let smoke = with_states(surface, |states| {
+            states.cached_state.get::<GlassState>().current().smoke
+        })?;
+        self.smoke_of(surface, smoke, place, pose)
+    }
+
+    /// A ghost's smoke in `place`, as `pose` shows it.
+    pub fn ghost_smoke(
+        &self,
+        ghost: &Ghost,
+        place: Rectangle<i32, Logical>,
+        pose: Pose,
+    ) -> Option<Glass> {
+        self.smoke_of(&ghost.surface, ghost.state.smoke?, place, pose)
+    }
+
+    fn smoke_of(
+        &self,
+        surface: &WlSurface,
+        (rect, radius): (Rectangle<i32, Logical>, f32),
+        place: Rectangle<i32, Logical>,
+        pose: Pose,
+    ) -> Option<Glass> {
+        let around = self.on_screen(place.loc, rect);
+        let look = SmokeLook {
+            around,
+            radius: crate::scale::length(radius, self.scale),
+            reach: crate::scale::length(tokens::SMOKE.reach, self.scale),
+            sigma: crate::scale::length(tokens::SMOKE.sigma, self.scale)
+                * pose.opacity.clamp(0.0, 1.0),
+        };
+        let reach = look.reach.ceil() as i32;
+        let reached = |rect: Rectangle<i32, Physical>| {
+            Rectangle::new(
+                (rect.loc.x - reach, rect.loc.y - reach).into(),
+                (rect.size.w + 2 * reach, rect.size.h + 2 * reach).into(),
+            )
+            .intersection(Rectangle::from_size(self.size))
+        };
+        let bounds = reached(around)?;
+        // As far as it may come to reach: a module growing out of its tile
+        // takes the smoke with it, within the popup.
+        let whole = self.on_screen((0, 0).into(), place).merge(around);
+        Some(Glass {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            pieces: Vec::new(),
+            bounds,
+            shows: glass::Material::Thin,
+            texture: None,
+            covers: bounds,
+            live: Some(Behind::Smoke(surface.clone())),
+            region: None,
+            reads: reached(whole),
+            blur: None,
+            see_through: false,
+            smoke: Some(Smoke {
+                look,
+                pictures: None,
+            }),
+            opacity: 1.0,
+        })
+    }
+
     /// The glass of `state` at `at`, cut to `own` (an app's), by `ids`
     /// (its own, its commit, its shadows'), as `pose` shows it.
     fn glass_of(
@@ -602,6 +683,8 @@ impl Backdrop {
             region: None,
             reads,
             blur: None,
+            see_through: false,
+            smoke: None,
             opacity: pose.opacity,
         };
         Some((glass, shadows))
@@ -658,14 +741,37 @@ impl Backdrop {
 }
 
 /// What live glass lies below: a panel that asked for it, the menu bar
-/// over a fullscreen window (`plate`), or the place a dragged window would
-/// snap to.
+/// over a fullscreen window (`plate`), the place a dragged window would
+/// snap to, or a panel's smoke.
 #[derive(Clone, PartialEq)]
 pub enum Behind {
     /// A panel's glass, the part of it (`Glass::split`).
     Panel(WlSurface, usize),
     Plate,
     SnapPreview,
+    Smoke(WlSurface),
+}
+
+/// A smoke (`Backdrop::smoke`): how it blurs, and what it reads –
+/// `LiveGlass`'s copy of what lies behind and its halvings.
+struct Smoke {
+    look: SmokeLook,
+    pictures: Option<Arc<Mutex<LiveBlur>>>,
+}
+
+/// How what lies behind a smoke of `sigma` px is halved: as often as it
+/// takes to blur that much (`smoke_variance`), its colours as they are.
+fn smoke_material(sigma: f32) -> Material {
+    let down = (1..SMOKE_HALVINGS)
+        .find(|&k| smoke_variance(k) >= sigma * sigma)
+        .unwrap_or(SMOKE_HALVINGS);
+    Material {
+        down,
+        up: 0,
+        offset: SMOKE_OFFSET,
+        saturation: 1.0,
+        tint: [0.0; 4],
+    }
 }
 
 /// How light the background is behind the menu bar, the scrim over it as
@@ -839,7 +945,7 @@ pub struct Glass {
     /// its place in the frame – what lies there is drawn again when it is
     /// blurred.
     region: Option<Rectangle<i32, Physical>>,
-    /// While its dialog grows or shrinks: where it reads, the whole shape
+    /// While its dialog grows or shrinks, and for a smoke: where it reads, the whole shape
     /// and the shown one, so the pictures it blurs through keep their size
     /// – read where it showed, they were made anew each frame (audit of
     /// 0.5.130), and blurred again.
@@ -847,6 +953,10 @@ pub struct Glass {
     /// Live glass blurred again in this frame: by the frame itself, of what
     /// it drew behind it (`Effects::blur_behind`).
     blur: Option<Arc<Mutex<LiveBlur>>>,
+    /// A smoke instead of glass.
+    smoke: Option<Smoke>,
+    /// Hides nothing behind it in this frame (`hides_nothing`).
+    see_through: bool,
     /// Fades in and out with its dialog (`animation`), 1 whole.
     opacity: f32,
 }
@@ -900,10 +1010,24 @@ impl Glass {
                     region: None,
                     reads: None,
                     blur: None,
+                    see_through: false,
+                    smoke: None,
                     opacity: self.opacity,
                 })
             })
             .collect()
+    }
+
+    /// A smoke behind it is blurred again in this frame and reads what lies
+    /// below: left out there, the glass itself, still on the screen, would
+    /// glow out of its edges.
+    pub fn hides_nothing(&mut self) {
+        self.see_through = true;
+    }
+
+    /// Whether it is a smoke (`Backdrop::smoke`).
+    pub fn is_smoke(&self) -> bool {
+        self.smoke.is_some()
     }
 
     /// The frame blurs what lies behind it again.
@@ -964,10 +1088,19 @@ impl Element for Glass {
     }
 
     /// All of each piece but its corners: what lies below is not drawn – but
-    /// when the frame blurs it again, which reads what lies below, or when
-    /// it has nothing to show.
+    /// when the frame blurs it again or a smoke behind it (`see_through`),
+    /// which reads what lies below, or when it has nothing to show.
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
-        if self.blur.is_some() || self.texture.is_none() || self.opacity < 1.0 {
+        if let Some(smoke) = &self.smoke {
+            // What lies behind is in it, blurred or not.
+            return if self.blur.is_none() && smoke.pictures.is_some() {
+                OpaqueRegions::from_slice(&[Rectangle::from_size(self.place().size)])
+            } else {
+                OpaqueRegions::default()
+            };
+        }
+        let reads = self.blur.is_some() || self.see_through;
+        if reads || self.texture.is_none() || self.opacity < 1.0 {
             return OpaqueRegions::default();
         }
         let origin = self.geometry(scale).loc;
@@ -1014,6 +1147,20 @@ impl<R: Effects> RenderElement<R> for Glass {
                 }
                 Err(e) => tracing::warn!("live glass: {e:?}"),
             }
+        }
+        if let Some(smoke) = &self.smoke {
+            if let Some(pictures) = &smoke.pictures
+                && let Ok(pictures) = pictures.lock()
+                && pictures.drawn
+                && let Some(copy) = &pictures.copy
+            {
+                let look = SmokeLook {
+                    around: Rectangle::new(smoke.look.around.loc + origin, smoke.look.around.size),
+                    ..smoke.look
+                };
+                R::draw_smoke(frame, dst, damage, copy, &pictures.chain, &look);
+            }
+            return Ok(());
         }
         let Some(texture) = texture else {
             return Ok(());
@@ -1102,6 +1249,9 @@ pub struct LiveGlass {
     /// frame: moved within a kept region, they are drawn again though the
     /// blur stays.
     pieces: Vec<(Rectangle<i32, Physical>, u32)>,
+    /// How a smoke blurred at the last frame: another look is drawn again,
+    /// from the same halvings.
+    smoke: Option<SmokeLook>,
     blur: Arc<Mutex<LiveBlur>>,
     id: Id,
     commit: CommitCounter,
@@ -1116,6 +1266,7 @@ impl LiveGlass {
             look: None,
             seen: Vec::new(),
             pieces: Vec::new(),
+            smoke: None,
             blur: Arc::new(Mutex::new(LiveBlur {
                 how: Appearance::Light.material(glass::Material::Thin),
                 chain: Vec::new(),
@@ -1148,8 +1299,9 @@ impl LiveGlass {
                         })
             }
             Behind::Plate => plated,
-            // Gone with the drag: its blur costs nothing until the next.
-            Behind::SnapPreview => shown.contains(&self.behind),
+            // Gone with the drag, or the control center: its blur costs
+            // nothing until the next.
+            Behind::SnapPreview | Behind::Smoke(_) => shown.contains(&self.behind),
         }
     }
 
@@ -1157,7 +1309,8 @@ impl LiveGlass {
     /// frame, with what lies `behind` it (front to back): blurred again by
     /// the frame if something there changed since the last, else the last
     /// blur. The blur reaches as far in points at any scale: its steps
-    /// grow with the factor.
+    /// grow with the factor. `smokes` behind it do not count: what lies
+    /// behind them does, and glass blurs far more than they do.
     pub fn update<E: RenderElement<VkRenderer>>(
         &mut self,
         renderer: &mut VkRenderer,
@@ -1165,9 +1318,15 @@ impl LiveGlass {
         glass: &mut Glass,
         (screen, scale): (Size<i32, Physical>, Scale<f64>),
         appearance: Appearance,
+        smokes: &[Id],
     ) -> Result<()> {
         let s = glass.reads.unwrap_or(glass.bounds);
-        let margin = crate::scale::pixels(LIVE_MARGIN, scale);
+        // A smoke blurs nothing where it ends: it reads no further.
+        let margin = if glass.is_smoke() {
+            0
+        } else {
+            crate::scale::pixels(LIVE_MARGIN, scale)
+        };
         let around = Rectangle::new(
             (s.loc.x - margin, s.loc.y - margin).into(),
             (s.size.w + 2 * margin, s.size.h + 2 * margin).into(),
@@ -1179,7 +1338,7 @@ impl LiveGlass {
             behind
                 .iter()
                 .rev()
-                .filter(|e| e.geometry(scale).overlaps(region))
+                .filter(|e| e.geometry(scale).overlaps(region) && !smokes.contains(e.id()))
                 .map(|e| Seen {
                     id: e.id().clone(),
                     commit: e.current_commit(),
@@ -1214,13 +1373,20 @@ impl LiveGlass {
             .iter()
             .map(|p| (p.rect, (p.opacity * glass.opacity).to_bits()))
             .collect();
-        if pieces != self.pieces && !again {
+        let smoke = glass.smoke.as_ref().map(|s| s.look);
+        if (pieces != self.pieces || smoke != self.smoke) && !again {
             self.commit.increment();
         }
         self.pieces = pieces;
+        self.smoke = smoke;
         if again {
-            blur.how = appearance.material(glass.shows);
-            blur.how.offset = crate::scale::length(blur.how.offset, scale);
+            blur.how = if smoke.is_some() {
+                smoke_material(crate::scale::length(tokens::SMOKE.sigma, scale))
+            } else {
+                let mut how = appearance.material(glass.shows);
+                how.offset = crate::scale::length(how.offset, scale);
+                how
+            };
             let size = (region.size.w, region.size.h).into();
             let blur = &mut *blur;
             renderer.prepare_glass(size, &blur.how, &mut blur.chain)?;
@@ -1232,6 +1398,9 @@ impl LiveGlass {
         } else if let Some(last) = blur.chain.last() {
             glass.texture = Some(last.clone());
             glass.covers = region;
+        }
+        if let Some(smoke) = &mut glass.smoke {
+            smoke.pictures = Some(self.blur.clone());
         }
         glass.region = Some(region);
         glass.id = self.id.clone();
@@ -1379,6 +1548,19 @@ mod tests {
         // Their margins touching, they are blurred as one.
         let near = piece(1420 + 2 * 64 - 1, 1250, 40, 40);
         assert_eq!(parts(&[field, near], 64), vec![vec![0, 1]]);
+    }
+
+    /// A smoke is halved as often as its blur takes, at every scale: its
+    /// last halving blurs at least as much, the one before less.
+    #[test]
+    fn a_smoke_is_halved_as_often_as_it_blurs() {
+        for scale in [1.0, 1.25, 1.5, 2.0, 3.0] {
+            let sigma = tokens::SMOKE.sigma * scale;
+            let how = smoke_material(sigma);
+            assert!(smoke_variance(how.down) >= sigma * sigma, "at {scale}");
+            assert!(smoke_variance(how.down - 1) < sigma * sigma, "at {scale}");
+        }
+        assert_eq!(smoke_material(tokens::SMOKE.sigma).down, 3);
     }
 
     /// The table gives what decoding each pixel's colours gave, scrim and all.

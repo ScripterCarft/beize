@@ -30,6 +30,9 @@ pub struct Glass {
     pub shapes: Vec<GlassShape>,
     pub density: Density,
     pub shadow: Shadow,
+    /// Behind this rectangle with round corners of the radius, and around
+    /// it, what lies behind is blurred too (`tokens::SMOKE`).
+    pub smoke: Option<(Rect, f32)>,
 }
 
 /// The shadow below a glass, by its height (`beize_draw::tokens`).
@@ -86,6 +89,7 @@ impl Glass {
             shapes: vec![GlassShape::new(rect, radius, rim)],
             density,
             shadow: Shadow::None,
+            smoke: None,
         }
     }
 }
@@ -434,6 +438,20 @@ impl Glasses {
             Shadow::Floating => beize_glass_v1::Shadow::Floating,
             Shadow::Resting => beize_glass_v1::Shadow::Resting,
         });
+        let none = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+        };
+        let (r, radius) = glass.smoke.unwrap_or((none, 0.0));
+        proxy.set_smoke(
+            r.x.round() as i32,
+            r.y.round() as i32,
+            r.w.round() as i32,
+            r.h.round() as i32,
+            f64::from(radius),
+        );
     }
 }
 

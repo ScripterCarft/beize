@@ -16,7 +16,7 @@ use smithay::backend::renderer::element::surface::{
 };
 use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
-use smithay::backend::renderer::element::{Id, Kind, RenderElementStates};
+use smithay::backend::renderer::element::{Element as _, Id, Kind, RenderElementStates};
 use smithay::backend::renderer::utils::CommitCounter;
 use smithay::desktop::{PopupManager, Space, Window, layer_map_for_output};
 use smithay::output::Output as WlOutput;
@@ -210,6 +210,7 @@ pub fn live_glass(
     screen: (Size<i32, Physical>, Scale<f64>),
     appearance: Appearance,
 ) {
+    let mut smokes = Vec::new();
     for i in (0..elements.len()).rev() {
         let (front, behind) = elements.split_at_mut(i + 1);
         let (in_front, glass) = front.split_at_mut(i);
@@ -227,14 +228,19 @@ pub fn live_glass(
                 &mut live[last]
             }
         };
-        if let Err(e) = glass_of.update(renderer, behind, glass, screen, appearance) {
+        if let Err(e) = glass_of.update(renderer, behind, glass, screen, appearance, &smokes) {
             warn!("live glass: {e}");
+        }
+        if glass.is_smoke() {
+            smokes.push(glass.id().clone());
         }
         if glass.blurring() {
             for element in in_front {
                 match element {
                     Element::Window(window) => window.hides_nothing(),
                     Element::Bar(bar) => bar.hides_nothing(),
+                    // Of a smoke it takes no notice (`LiveGlass::update`).
+                    Element::Glass(glass) => glass.hides_nothing(),
                     _ => {}
                 }
             }
@@ -417,15 +423,21 @@ pub fn panels(
     at: Duration,
     whose: Whose,
 ) -> Vec<PanelFrame> {
+    // Behind every panel above the windows: the bar's text stays sharp, and
+    // stays so while the control center closes.
+    let mut smokes = Vec::new();
     let mut drawn: Vec<PanelFrame> = animations
         .dialogs_closing(backdrop.as_deref_mut(), at)
         .into_iter()
         .filter(|_| whose != Whose::LockScreen)
-        .map(|(place, elements)| PanelFrame {
-            place,
-            upper: true,
-            overlay: true,
-            elements,
+        .map(|going| {
+            smokes.extend(going.smoke.map(|smoke| (going.place, smoke)));
+            PanelFrame {
+                place: going.place,
+                upper: true,
+                overlay: true,
+                elements: going.elements,
+            }
         })
         .collect();
     let map = layer_map_for_output(output);
@@ -445,10 +457,13 @@ pub fn panels(
         // The control center grows out of its button (`animations`).
         for (popup, offset) in PopupManager::popups_for_surface(panel.wl_surface()) {
             let popup_at = place.loc + offset - popup.geometry().loc;
-            let pose = animations.pose(
-                popup.wl_surface(),
-                Rectangle::new(popup_at, popup.geometry().size),
-                at,
+            let popup_place = Rectangle::new(popup_at, popup.geometry().size);
+            let pose = animations.pose(popup.wl_surface(), popup_place, at);
+            smokes.extend(
+                backdrop
+                    .as_deref()
+                    .and_then(|b| b.smoke(popup.wl_surface(), popup_place, pose))
+                    .map(|smoke| (popup_place, smoke)),
             );
             surface_with_glass(
                 renderer,
@@ -490,6 +505,17 @@ pub fn panels(
             elements,
         });
     }
+    let last = drawn.iter().rposition(|panel| panel.upper);
+    let after = last.map_or(0, |i| i + 1);
+    drawn.splice(
+        after..after,
+        smokes.into_iter().map(|(place, smoke)| PanelFrame {
+            place,
+            upper: true,
+            overlay: true,
+            elements: vec![Element::Glass(smoke)],
+        }),
+    );
     drawn
 }
 

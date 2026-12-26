@@ -31,7 +31,8 @@ use beize_vulkan::barrier::{
     COLOR_WRITE, NONE, SAME, SHADER_READ, TRANSFER_READ, TRANSFER_WRITE, barrier, barriers,
 };
 use beize_vulkan::pipeline::{
-    Attachment, DIMMED, GLASS, Pipelines, SHADOW, STRIP, Strips, corner_extent,
+    Attachment, DIMMED, GLASS, Pipelines, SHADOW, SMOKE, SMOKE_HALVINGS, STRIP, Strips,
+    corner_extent,
 };
 
 /// Round corners for what a frame draws (`VkFrame::set_rounding`), in the
@@ -133,6 +134,17 @@ pub(super) struct Insert {
     pub region: Rectangle<i32, Physical>,
     pub copy: VkTexture,
     pub passes: Vec<Pass>,
+}
+
+/// How a smoke blurs (`VkFrame::draw_smoke`), in pixels: by `sigma` within
+/// `around`, a rectangle with corners of `radius`, and less and less over
+/// `reach` around it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SmokeLook {
+    pub around: Rectangle<i32, Physical>,
+    pub radius: f32,
+    pub reach: f32,
+    pub sigma: f32,
 }
 
 /// What darkens the background (`VkFrame::draw_background`).
@@ -359,6 +371,54 @@ impl<'frame, 'buffer> VkFrame<'frame, 'buffer> {
             self.recorded.blend.push(blend);
         }
         self.uses(glass);
+    }
+
+    /// Smoke (ADR 0033 §6) in `dst`, cut to its `damage`: `behind`, what
+    /// lies there as the frame drew it, blurred through its `halvings`
+    /// (`blur_behind`) as `look` has it. Opaque: where nothing is blurred
+    /// it shows what lies there.
+    pub fn draw_smoke(
+        &mut self,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        behind: &VkTexture,
+        halvings: &[VkTexture],
+        look: &SmokeLook,
+    ) {
+        let there = halvings.len().min(SMOKE_HALVINGS as usize);
+        if there == 0 || dst.size.w <= 0 || dst.size.h <= 0 {
+            return;
+        }
+        let mapping = Mapping {
+            src: Rectangle::from_size((f64::from(dst.size.w), f64::from(dst.size.h)).into()),
+            dst,
+            transform: Transform::Normal,
+        };
+        let fb = self.space.framebuffer_rect(look.around);
+        // Exact in an f32 below 2^24, as `draw_background`'s.
+        let slot = |k: usize| halvings.get(k).map_or(0.0, |t| t.0.gpu.slot as f32);
+        let parts: Vec<_> = geometry::absolute(dst, damage).collect();
+        for part in parts {
+            let mut quad = geometry::quad(&self.space, part, Some((&mapping, behind.0.size)));
+            quad.flags = SMOKE;
+            quad.texture = behind.0.gpu.slot;
+            quad.color = [slot(0), slot(1), slot(2), slot(3)];
+            quad.clip = [
+                fb.loc.x as f32,
+                fb.loc.y as f32,
+                fb.size.w as f32,
+                fb.size.h as f32,
+            ];
+            quad.radius = look.radius;
+            quad.sigma = look.sigma;
+            quad.bottom = [look.reach.max(1.0), there as f32, slot(4), 0.0];
+            self.recorded.quads.push(quad);
+            self.recorded.blend.push(false);
+        }
+        self.uses(behind);
+        for halving in &halvings[..there] {
+            self.uses(halving);
+        }
     }
 
     /// The background (`Backdrop::background`), `src` of `texture` in `dst`,

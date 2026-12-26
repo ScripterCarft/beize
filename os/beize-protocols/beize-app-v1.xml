@@ -128,6 +128,24 @@
       </description>
       <arg name="opacity" type="fixed"/>
     </request>
+
+    <request name="set_smoke">
+      <description summary="what lies around the glass, blurred">
+        What lies behind a rectangle with round corners of radius, in the
+        surface's coordinates, is blurred, and around it less and less, as
+        far as the compositor's design has it (ADR 0033 §6): what lies
+        behind does not show sharp between and beside the glass's shapes.
+        It reaches beyond the surface, lies behind every panel, takes no
+        input and comes and goes with the surface. Only for the shell: an
+        app's is ignored, its glass stays on its surface. A width or height
+        of 0: none, as until set. Double-buffered as the shape.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="radius" type="fixed"/>
+    </request>
   </interface>
 
   <interface name="beize_menu_manager_v1" version="1">

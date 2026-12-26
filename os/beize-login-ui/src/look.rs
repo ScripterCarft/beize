@@ -164,6 +164,7 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
         shapes: Vec::new(),
         density: Density::Dense,
         shadow: Shadow::Resting,
+        smoke: None,
     };
     let palette = tokens::palette(shown.appearance);
     // Whole points: a glyph's picture is kept per quarter of one.

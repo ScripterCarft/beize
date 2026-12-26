@@ -350,6 +350,7 @@ impl Menu {
             }],
             density: Density::Dense,
             shadow: Shadow::Floating,
+            smoke: None,
         }
     }
 

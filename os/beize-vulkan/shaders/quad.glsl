@@ -35,6 +35,7 @@ const uint ENCODE = 1024u;
 const uint STROKE = 2048u;
 const uint ROUND = 4096u;
 const uint TRIANGLE = 8192u;
+const uint SMOKE = 16384u;
 const uint FLAT_RIM = 131072u;
 const uint RING = 262144u;
 const uint STRIP = 524288u;

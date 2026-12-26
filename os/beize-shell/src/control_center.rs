@@ -436,6 +436,7 @@ impl Hud {
             shapes: vec![GlassShape::new(Hud::tile(), tokens::RADIUS_SURFACE, true)],
             density: Density::Dense,
             shadow: Shadow::Resting,
+            smoke: None,
         }
     }
 
@@ -1021,6 +1022,28 @@ impl ControlCenter {
             shapes,
             density: Density::Dense,
             shadow: Shadow::Resting,
+            smoke: Some((self.whole(grown), tokens::RADIUS_SURFACE)),
+        }
+    }
+
+    /// The tiles as one: what lies between and around them is blurred
+    /// (`Glass::smoke`); from the grid's height to the module's as far as it
+    /// has `grown`.
+    fn whole(&self, grown: f32) -> Rect {
+        let bottom = |tiles: &[(Tile, Rect, f32)]| {
+            tiles.iter().map(|(_, r, _)| r.y + r.h).fold(GAP, f32::max)
+        };
+        let end = bottom(&self.tiles);
+        let from = if self.module.is_some() {
+            bottom(&self.grid)
+        } else {
+            end
+        };
+        Rect {
+            x: 0.0,
+            y: GAP,
+            w: self.size.0 as f32,
+            h: from + (end - from) * grown.clamp(0.0, 1.0) - GAP,
         }
     }
 

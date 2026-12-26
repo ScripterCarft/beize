@@ -430,6 +430,7 @@ impl Dialog {
             }],
             density: Density::Dense,
             shadow: Shadow::Floating,
+            smoke: None,
         }
     }
 

@@ -146,3 +146,6 @@ Apple Design Resources. „Sift“ heißt Beizes Dateimanager.
 - Lautstärke-Regler beim Erscheinen: steht heute sofort auf dem neuen Wert (`glide` in
   `shell/control.rs`); ob er vom alten Wert gleitet, am Vorbild entscheiden (Besitzer 0.5.142).
 - Systemklänge, wenn das Facelift Klänge wählt; benannte Größen der Skalierung in den Einstellungen.
+- **Echtes Glas statt Demo-Glas** (Besitzer 26.12., für späte Zukunft, zusammen mit den Mitteilungen): Blur, Licht und Tiefe wirken
+  heute unrealistisch. Ziel ist besser aussehendes Glas, das etwa gleich schnell oder schneller ist als heute; dann alle Flächen
+  überarbeiten. Dazu gehört der Rauch ums Kontrollzentrum (ADR 0033 §6): weich, kaum Blur, keine Kante.

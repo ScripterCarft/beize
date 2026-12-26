@@ -10,7 +10,7 @@
 //! maximized window has neither, its edges are the screen's.
 
 use crate::render::geometry::Mesh;
-use crate::render::{Dim, Material, VkFrame, VkRenderer, VkTexture};
+use crate::render::{Dim, Material, SmokeLook, VkFrame, VkRenderer, VkTexture};
 use beize_draw::tokens::{self, Elevation};
 use beize_vulkan::pipeline::CORNER_EXTENT;
 use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};
@@ -92,6 +92,15 @@ pub trait Effects: Renderer<TextureId = VkTexture> {
         chain: &[VkTexture],
         copy: &mut Option<VkTexture>,
     ) -> Result<VkTexture, Self::Error>;
+    /// What lies behind, blurred around a place (`VkFrame::draw_smoke`).
+    fn draw_smoke(
+        frame: &mut Self::Frame<'_, '_>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        behind: &VkTexture,
+        halvings: &[VkTexture],
+        look: &SmokeLook,
+    );
     /// The background, darkened (`VkFrame::draw_background`).
     fn draw_background(
         frame: &mut Self::Frame<'_, '_>,
@@ -106,6 +115,17 @@ pub trait Effects: Renderer<TextureId = VkTexture> {
 }
 
 impl Effects for VkRenderer {
+    fn draw_smoke(
+        frame: &mut VkFrame<'_, '_>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        behind: &VkTexture,
+        halvings: &[VkTexture],
+        look: &SmokeLook,
+    ) {
+        frame.draw_smoke(dst, damage, behind, halvings, look);
+    }
+
     fn draw_background(
         frame: &mut VkFrame<'_, '_>,
         texture: &VkTexture,

@@ -315,9 +315,9 @@ Punkt darunter, rechts der Papierkorb (kommt mit dem Dateimanager).
 Kacheln aus dichtem Beize-Glas (§6, ADR 0033) unter dem rechten Ende der Menüleiste, **ohne
 Panel**: jede liegt für sich auf dem Schreibtisch, wie das Kontrollzentrum von macOS 26
 (Besitzer 28.10.), mit dem aufliegenden Schatten. Ein Popup der Leiste; ein Klick daneben
-schließt es, und daneben fällt er durch (Eingabe-Region nur auf den Kacheln). Bis 0.6 aus
-flüssigem Glas mit Rauch um die Kacheln; am 28.11. kurz eine Fläche mit Kacheln darauf, die der
-Besitzer verwarf.
+schließt es, und daneben fällt er durch (Eingabe-Region nur auf den Kacheln). Um die
+Kacheln und zwischen ihnen ist, was dahinter liegt, leicht verwischt und läuft weich aus („Rauch“, ADR 0033 §6; das Popup
+wächst nicht mit ihm). Bis 0.6 aus flüssigem Glas; am 28.11. kurz eine Fläche mit Kacheln darauf, die der Besitzer verwarf.
 
 - **Raster** gemessen an Apples Pressebild (3840 px, ~3,94 px je pt über die Versalhöhe der
   Leiste): vier Spalten zu 64 pt mit 12 pt Abstand, in Beize × 1,25 und 6,5 % kleiner (Besitzer
@@ -383,8 +383,8 @@ Schatten; gilt mit ihrem nächsten Commit), und zeichnet darauf nur ihren Inhalt
   Gegenseite, dazwischen fast keine; je Pixel aus der Abstandsfunktion der Ecken, kostet
   praktisch nichts. Gleichmäßig rundum ist ein Schalter im Shader (`RIM_FOLLOWS_LIGHT`).
 - **Entfallen mit ADR 0033** (bis 0.6 gebaut, Verlauf in den Commits): das flüssige Glas des
-  Docks und der Kacheln (Wölbung, Lichtbrechung, Lichtlinien, Schein, Milch, Tonkurve), der
-  Rauch um die Kacheln und die Gauß-Pässe dafür.
+  Docks und der Kacheln (Wölbung, Lichtbrechung, Lichtlinien, Schein, Milch, Tonkurve) und die
+  Gauß-Pässe für den alten Rauch.
 - **Erscheinungsbild:** Hell oder Dunkel ist eine Systemeinstellung, nicht eine Eigenschaft
   des Bildes; Vorgabe Hell wie macOS. Das Glas nimmt die Tönung dazu, der Hintergrund seine
   Fassung, die Shell ihre Schrift (der Compositor sagt es ihr über `beize-shell-v1`). Die

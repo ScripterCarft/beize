@@ -92,6 +92,14 @@ pub fn is_dialog(surface: &WlSurface) -> bool {
     })
 }
 
+/// A closed dialog as a frame draws it (`Animations::dialogs_closing`).
+pub struct DialogGoing {
+    pub place: Rectangle<i32, Logical>,
+    pub elements: Vec<scene::Element>,
+    /// Behind every panel.
+    pub smoke: Option<crate::backdrop::Glass>,
+}
+
 impl Animations {
     /// A dialog of the shell's shows for the first time: it appears from
     /// its next frame.
@@ -284,7 +292,7 @@ impl Animations {
         &mut self,
         mut backdrop: Option<&mut Backdrop>,
         at: Duration,
-    ) -> Vec<(Rectangle<i32, Logical>, Vec<scene::Element>)> {
+    ) -> Vec<DialogGoing> {
         let mut drawn = Vec::new();
         for closing in self.dialogs_closing.iter_mut().rev() {
             let shown = closing.shown.at(at).clamp(0.0, 1.0);
@@ -313,7 +321,15 @@ impl Animations {
                 elements.extend(shadows.into_iter().map(scene::Element::Shadow));
                 elements.push(scene::Element::Glass(glass));
             }
-            drawn.push((closing.place, elements));
+            let smoke = match (backdrop.as_deref_mut(), &closing.ghost) {
+                (Some(backdrop), Some(ghost)) => backdrop.ghost_smoke(ghost, closing.place, pose),
+                _ => None,
+            };
+            drawn.push(DialogGoing {
+                place: closing.place,
+                elements,
+                smoke,
+            });
         }
         drawn
     }
