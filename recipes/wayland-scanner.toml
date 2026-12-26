@@ -2,6 +2,8 @@
 # protocols while building (wayland, Mesa, the Vulkan loader). From the
 # release the image's libwayland comes from, as ukify comes from Beize's
 # own systemd: code it generates matches the library it links against.
+# Its .pc file names its place from where it lies: a measuring build copies the
+# tools into a folder of its own (ci/measure.sh), where the old path is not.
 name = "wayland-scanner"
 source_from = "wayland"
 stage = "toolchain"
@@ -10,7 +12,7 @@ stage = "toolchain"
 script = '''
 meson setup . "$SRC" --prefix="$TOOLS" --libdir=lib --buildtype=release \
   -Dlibraries=false -Dscanner=true -Ddtd_validation=false \
-  -Ddocumentation=false -Dtests=false
+  -Ddocumentation=false -Dtests=false -Dpkgconfig.relocatable=true
 MAKEFLAGS="$JOBSERVER" meson compile
 meson install --no-rebuild --quiet
 '''
