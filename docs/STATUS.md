@@ -141,13 +141,19 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
         `freed N GPU objects` weiter unter 1 ms.
    2. **Nach dem Absturz hing Brave 20 s.** Nicht die Sandbox: Alle Starts liefen in der alten, und dort wartet Chromium selbst 20 s auf seinen
       hängenden Hauptprozess, bevor es ihn beendet. Offen: warum er nach dem Verlust der Karte hängt.
-   3. **Start zu langsam** (Besitzer: „1,5 s, eher lahm“): Klick → Fenster 1,1 s beim ersten, 0,85 s beim zweiten Mal, davon rund 0,15 s
-      bis zur Sandbox. Messen, was Brave selbst braucht (dasselbe ohne Sandbox), dann entscheiden.
+   3. **Start zu langsam** (Besitzer: „1,5 s, eher lahm“): am PC Klick → Fenster 1,1 s beim ersten, 0,8 s bei den nächsten Malen; davon 0,1 s
+      bis zur Sandbox, der Rest ist Brave selbst. In der VM (26.12., je 5 Starts, warm) 290 ms mit Sandbox, 240 ms ohne: Sie kostet 50 ms und ist
+      nicht der Grund. Vermutet, nicht belegt: das Einrichten der Karte (NVK), rund 0,3 s vor dem ersten Bild. Im nächsten Messbau
+      `~/scratch/start.sh` mitlaufen lassen (Sandbox, ohne, ohne Bus, ohne GPU), dazu ein `--trace-startup`; dann entscheiden.
    - Zu entscheiden: Nach dem Aufwachen lief das Video schon hinter der Sperre weiter. Vorbilder nachsehen, evtl. beim Schlafen anhalten (MPRIS).
    - Der Messwert „Brave zeichnet nicht mit dem Prozessor“ ist kein Beleg: Der Vulkan-Loader lädt lavapipe immer mit. Besser prüfen,
      welches Gerät zink nimmt.
    - Versuchsdateien (`~/scratch/apps`, `build/trial-apps`, `build/work/variant-desktop/trial-apps*`): nach Stufe 3 löschen.
-   **Danach Stufe 3 (1Password).** Seine Apps: Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker
+   **Stufe 3 (1Password), angefangen 26.12.**, Zweig `stufe3-1password` (nur hier, Versuchscode im Szenario): Rezept und Schlüssel stehen, 1Password
+   installiert sich aus der Quelle des Herstellers und öffnet in seiner Sandbox mit Beizes Titelleiste. **Offen, zuerst:** Erkennt es Brave, wenn
+   beide eine eigene Prozessliste haben? Der Versuch (`~/scratch/op/pair.sh`, `verdict.sh`) griff nicht: Der Ordner für die Einstellungen
+   der Unit muss `app-brave\x2dorigin@.service.d` heißen. Danach Schlüsselbund, Entsperren (polkit), SSH-Agent, CLI.
+   **Stufe 3 (1Password).** Seine Apps: Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker
    (Systemdienst) danach, mit eigenem ADR.
    **Auftrag (Besitzer 25.12.):** Alle Stufen selbst entscheiden, bauen und im Bild prüfen; ihm bleibt der Messbau. Schnelle Apps,
    wenig Logik, nichts Gebasteltes, je App ein eigener Test von etwa einer Minute.
