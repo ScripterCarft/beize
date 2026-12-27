@@ -13,6 +13,12 @@ tag = "v{version}"
 commit = "0bc2624d4871e4f23725c5fede7d1b177220e170"
 keyring = "sequoia-sqv"
 
+# Crates moved on from sqv 1.6.0's Cargo.lock, as in ntpd-rs, until sqv
+# releases with them.
+[cargo.update]
+ctutils = { version = "0.4.9", why = "RUSTSEC-2026-0385" }
+serde = { version = "1.0.230", why = "1.0.229 yanked" }
+
 [build]
 script = '''
 "$CARGO" fetch --locked --manifest-path "$SRC/Cargo.toml"
@@ -41,6 +47,12 @@ license = "LGPL-2.0-or-later"
 cpe = ["cpe:2.3:a:sequoia-pgp:sequoia-sqv"]
 # Its crates, checked against RustSec by `bz cve`.
 cargo-lock = "Cargo.lock"
+
+[sbom.cve-ignore]
+# Checked 2026-12-27: in the lock only, for the backend that --features
+# crypto-openssl leaves out. And sqv knows no secret: it checks signatures.
+"RUSTSEC-2023-0071" = "rsa is not built"
+"RUSTSEC-2026-0387" = "crypto-bigint is not built"
 
 [files]
 image = ["usr/bin/sqv"]
