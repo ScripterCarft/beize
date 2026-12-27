@@ -253,8 +253,6 @@ Einstellung, die dann zur Laufzeit umschaltet.
   gesagt der eine Punkt, an dem Beize nicht wie macOS sein kann. Ist ein Menü offen, führt
   Bewegung auf einen Nachbarn und die Pfeiltasten dorthin (macOS). Kürzel zeigt das Menü nur,
   die App behandelt sie selbst.
-- **Maße der Menüs:** seit 27.12. Apples eigene (Zeile 24, Text 13), nicht mehr × 1,25 wie Leiste und Dock: dem Besitzer zu groß, unter
-  Windows sind sie kleiner. Apps mit GTK oder Chromium bekommen dafür Inter in 9 pt (`titlebar/gtk.rs`).
 - **Rechtsklick-Menüs:** derselbe Baustein auf Glas, an einer Stelle der App
   (`App::context_popup`), deaktivierte Einträge und Kürzel. Nur was an dieser Stelle gilt (HIG), die
   App betreffendes steht in der Leiste und im Dock. Terminal: Kopieren, Einfügen, Alles auswählen; hat ein Programm die Maus, gilt Shift+Rechtsklick (VTE, Alacritty).
@@ -270,7 +268,7 @@ Einstellung, die dann zur Laufzeit umschaltet.
   sperren das System auch nicht). Aufbau und Maße aus dem Alert der HIG (`alert-macos@2x.png`, in
   325 px Breite): Text links, die Knöpfe nebeneinander, „Cancel“ links, die Aktion rechts, je halb
   so breit (Besitzer, 15.11., am Mock-up, ADR 0031; 148 statt 191 px hoch), ein Alert mit nur OK
-  über die volle Breite. Knöpfe 35 hoch mit 8 Abstand, 20 vom Rand; Schrift 15. Ecken 26 und Titel zu Text 8
+  über die volle Breite. Knöpfe 35 hoch mit 8 Abstand, 20 vom Rand; Schrift wie in Menüs. Ecken 26 und Titel zu Text 8
   statt der 37,5 und 16 der HIG (Besitzer, 31.10., im Betrieb „sehr rund“). Pfeile und Tab wählen einen
   Knopf, zu sehen an einem blauen Umriss von 2 px erst ab dem Druck, Return und Leertaste nehmen
   ihn; der erste Druck verlässt die Aktion. „Über“ nutzt denselben Dialog mit nur OK.
