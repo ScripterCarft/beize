@@ -1,7 +1,7 @@
 # Stand und offene Punkte
 
 Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den ADRs,
-Messwerte der Hardware-Tests in `~/hw-logs` (ausgewertete in `archiv/`). Hier wird
+Messwerte der Hardware-Tests in `~/hw-logs`, seit 27.12. alle gepackt: `archiv/results-….tar.zst`. Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
 ## Stand (25.12.2026)
