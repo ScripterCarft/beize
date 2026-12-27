@@ -227,6 +227,10 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
+**0.5.163** (Tag `measure/desktop-0.5.163`) ist gebaut und voll getestet (27.12.). Es fehlen: der Besitzer signiert (`~/beize-mess`,
+`./bz release`) und stellt ihn auf GitHub, Claude kopiert das Testskript auf den Stick (`ci/measure.sh stick`). Das Skript dauert etwa 15 Minuten:
+ansehen, sperren ohne Schlafen, zweimal schlafen. Danach löscht der Besitzer das Release.
+
 **0.5.162 gemessen (27.12.)**, das Release ist wieder gelöscht, Logs in `~/hw-logs/results/results-20261227-213352`. Gut: Update über „Check Now“ von GitHub, Rand nach dem
 Maximieren, Brave zeigt sein Fenster im Sandkasten nach 0,8–0,9 s (das erste Mal 1,7), 1Password anmelden, ausfüllen, kopiertes Passwort
 nach zwei Minuten weg. Kein Bild vor seiner Zeit; spät 0,46 % (0.5.161: 0,64 %), fast alle an der GPU. Danach behoben, **der nächste
