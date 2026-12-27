@@ -616,6 +616,15 @@ pub(super) fn still(shell: &Shell, what: &str, watched: &[Watched]) -> Result<()
         left.is_empty(),
         "test programs still run before the {what} is watched still: {left:?}"
     );
+    // The looks for a newer Beize and newer apps come by themselves, the
+    // first 2 to 7 minutes after the start, and the shell rightly wakes to
+    // show them: on 27.12. one fell into the window. They stay off for the
+    // rest of this machine; one that is under way ends first.
+    shell.capture(
+        "run0 systemctl stop beize-update-check.timer beize-app-update.timer && \
+         while systemctl list-units --state=active,activating,deactivating --plain --no-legend \
+         'beize-update-check.service' 'beize-app-update.service' | grep -q .; do sleep 0.2; done",
+    )?;
     pause::on_purpose(RUN_ENDED, "the run of frames before this has to end");
     let names = watched.iter().map(|w| w.name).collect::<Vec<_>>().join(" ");
     // Per program with a watchdog: its main thread's voluntary switches and
