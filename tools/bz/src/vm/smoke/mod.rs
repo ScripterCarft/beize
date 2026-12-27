@@ -82,6 +82,8 @@ enum Scenario {
     UpdateByItself,
     AppFromVendor,
     Brave,
+    OnePassword,
+    OnePasswordPair,
     Desktop,
     DesktopSession,
     DesktopLock,
@@ -144,7 +146,7 @@ const AFTER_INSTALL: [Scenario; 32] = [
 
 /// What runs only when named (`--only`): a tool, or a test of what is another's
 /// and comes from the internet.
-const ON_REQUEST: [Scenario; 3] = [Gallery, ControlCenter, Brave];
+const ON_REQUEST: [Scenario; 5] = [Gallery, ControlCenter, Brave, OnePassword, OnePasswordPair];
 
 impl Scenario {
     fn title(self) -> &'static str {
@@ -198,6 +200,10 @@ impl Scenario {
                 "Beize finds the next version by itself, and Update and Restart… starts it"
             }
             Brave => "The real Brave has Beize's window buttons and ends whole when signing out",
+            OnePassword => {
+                "The real 1Password unlocks and locks with Beize and leaves nothing behind"
+            }
+            OnePasswordPair => "The real 1Password and Brave reach each other, and nothing else",
             AppFromVendor => {
                 "An app from its vendor is installed, runs in its sandbox, is updated and removed"
             }
@@ -262,6 +268,8 @@ impl Scenario {
                 | UpdateByItself
                 | AppFromVendor
                 | Brave
+                | OnePassword
+                | OnePasswordPair
                 | DesktopSession
                 | DesktopLock
                 | DesktopCrash
@@ -338,6 +346,8 @@ impl Scenario {
                 desktop::update_by_itself(paths, smoke.installed()?, smoke.next_release()?)
             }
             Brave => desktop::brave(paths, smoke.installed()?),
+            OnePassword => desktop::one_password(paths, smoke.installed()?),
+            OnePasswordPair => desktop::one_password_pair(paths, smoke.installed()?),
             AppFromVendor => desktop::app_from_vendor(paths, smoke.installed()?),
             Desktop => desktop::desktop(paths, smoke.installed()?, smoke.part),
             DesktopSession => desktop::desktop_session(paths, smoke.installed()?),

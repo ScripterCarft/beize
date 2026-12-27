@@ -98,6 +98,8 @@ enum Action {
     Media(MediaKey),
     /// Super+L, as Windows and GNOME.
     Lock,
+    /// An installed app's own (`app_keys`): its id and its action.
+    App(String, String),
 }
 
 fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
@@ -141,13 +143,15 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
             }
             // Locked, only the volume and Super+L; the VT keys stay held back.
             let locked = state.locked();
-            match action(
-                modifiers,
-                keysym.modified_sym(),
-                keysym.raw_latin_sym_or_raw_current_sym(),
-            )
-            .filter(|a| !locked || matches!(a, Action::VtKey | Action::Volume(_) | Action::Lock))
-            {
+            let latin = keysym.raw_latin_sym_or_raw_current_sym();
+            match action(modifiers, keysym.modified_sym(), latin)
+                .or_else(|| {
+                    let (app, action) = state.app_keys.find(modifiers, latin)?;
+                    Some(Action::App(app, action))
+                })
+                .filter(|a| {
+                    !locked || matches!(a, Action::VtKey | Action::Volume(_) | Action::Lock)
+                }) {
                 Some(action) => {
                     state.taken_keys.insert(code);
                     FilterResult::Intercept(Some(action))
@@ -161,6 +165,10 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
         // No app runs at the greeter (ADR 0036 §1.3).
         Some(Action::OpenTerminal) if crate::login::greeter() => {}
         Some(Action::OpenTerminal) => apps::open_terminal(),
+        Some(Action::App(..)) if crate::login::greeter() || state.overlay_keyboard.is_some() => {}
+        Some(Action::App(app, action)) => {
+            crate::app_keys::AppKeys::run(&app, &action);
+        }
         Some(Action::ToggleFullscreen) => {
             let active = keyboard
                 .current_focus()

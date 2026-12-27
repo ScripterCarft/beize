@@ -1,0 +1,39 @@
+[Unit]
+Description=1Password's helper for the browser it fills in
+Documentation=file:/usr/share/beize/apps/1password.toml
+# The one file on the whole computer with a right of its own, setgid (ADR 0039
+# §5): 1Password's vendor asks for it, so that the browser cannot reach into
+# the helper. The group owns nothing and has no member. It lies in a file
+# system only root reaches; only a browser's sandbox has it at a path.
+Requires=run-beize-helper.mount
+After=run-beize-helper.mount
+
+[Service]
+Type=oneshot
+# Anew with each start of the browser: from the version that is current.
+ExecStart=/usr/bin/install -d -m 0755 /run/beize/helper/1Password
+ExecStart=/usr/bin/install -g onepassword -m 2755 /var/lib/beize/apps/1password/current/1Password-BrowserSupport /run/beize/helper/new
+ExecStart=/usr/bin/mv -T /run/beize/helper/new /run/beize/helper/1Password/1Password-BrowserSupport
+ProtectSystem=strict
+ReadWritePaths=/run/beize/helper
+CapabilityBoundingSet=CAP_CHOWN CAP_FSETID
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+KeyringMode=private

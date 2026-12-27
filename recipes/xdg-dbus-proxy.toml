@@ -1,0 +1,31 @@
+# xdg-dbus-proxy: a D-Bus socket that lets only named calls through, for an
+# app in its sandbox (ADR 0039 §3); Flatpak's. beize-app starts it.
+name = "xdg-dbus-proxy"
+version = "0.1.9"
+stage = "target"
+deps = ["gcc", "glibc", "glib"]
+
+# Signed by Simon McVittie, dbus' maintainer too.
+[source]
+latest = { release-monitoring = 58434 }
+git = "https://github.com/flatpak/xdg-dbus-proxy.git"
+tag = "{version}"
+commit = "72b40c8f6d9d585cfbdb249690724f740d207087"
+keyring = "dbus"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --buildtype=release --wrap-mode=nodownload \
+  -Dman=disabled -Dtests=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As its COPYING and sources state it.
+license = "LGPL-2.1-or-later"
+cpe = ["cpe:2.3:a:flatpak:xdg-dbus-proxy"]
+
+[files]
+image = ["usr/bin/xdg-dbus-proxy"]

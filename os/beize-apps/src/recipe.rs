@@ -39,6 +39,27 @@ pub struct Rights {
     /// It builds sandboxes of its own inside Beize's (user, PID and network
     /// namespaces): a browser for its pages.
     pub own_sandbox: Option<String>,
+    /// Some calls to the system's services ([`Recipe::system_bus`]).
+    pub system_bus: Option<String>,
+    /// The clipboard without a window in front (`ext-data-control-v1`): the
+    /// compositor offers it to nobody else.
+    pub clipboard: Option<String>,
+}
+
+/// The action that locks an app with the desktop; `beize-app lock` runs it.
+pub const LOCK: &str = "lock";
+
+/// Something an app does besides opening, in the recipe
+/// `id = ["Name", "Ctrl+Shift+Space", "--argument"]`. The keys work wherever
+/// the keyboard is (the compositor's `app_keys`), so no two apps may have the
+/// same; empty for none. The one called `lock` runs when the desktop locks,
+/// if the app is open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Action {
+    pub id: String,
+    pub name: String,
+    pub keys: String,
+    pub args: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +80,19 @@ pub struct Recipe {
     pub categories: Vec<String>,
     pub mime: Vec<String>,
     pub rights: Rights,
+    /// What it may on the system's bus, as `xdg-dbus-proxy` takes it: `call`
+    /// a method, hear a `broadcast`. All else there does not exist for it.
+    pub system_bus: Vec<String>,
+    /// No process of it reads another's memory, for this reason: what reports
+    /// its crashes has nothing to write to its folder.
+    pub closed_memory: Option<String>,
+    /// What a person who knows it elsewhere will miss: they are told.
+    pub missing: Vec<String>,
+    /// What it prints is thrown away, for this reason; else it goes to the
+    /// journal, which others read when something is wrong.
+    pub quiet: Option<String>,
+    /// What else it can be started for: with what, and by which keys.
+    pub actions: Vec<Action>,
     /// Files Beize adds: the place below `files`, and the file beside the
     /// recipe.
     pub add: Vec<(String, String)>,
@@ -113,16 +147,41 @@ impl Recipe {
     /// by `beize-app`, never by the vendor's own `Exec`.
     pub fn desktop_file(&self) -> String {
         let list = |items: &[String]| items.iter().map(|i| format!("{i};")).collect::<String>();
+        let ids: Vec<String> = self.actions.iter().map(|a| a.id.clone()).collect();
+        let actions: String = self
+            .actions
+            .iter()
+            .map(|a| {
+                let keys = match a.keys.as_str() {
+                    "" => String::new(),
+                    keys => format!("X-KDE-Shortcuts={keys}\n"),
+                };
+                format!(
+                    "\n[Desktop Action {}]\nName={}\nExec=/usr/bin/beize-app {} {} {}\n{keys}",
+                    a.id,
+                    a.name,
+                    if a.id == LOCK { LOCK } else { "run" },
+                    self.id,
+                    a.args.join(" "),
+                )
+            })
+            .collect();
+        // For the compositor, which reads this where only root writes.
+        let clipboard = match self.rights.clipboard {
+            Some(_) => "X-Beize-Clipboard=true\n",
+            None => "",
+        };
         format!(
             "[Desktop Entry]\nType=Application\nName={}\nComment={}\nIcon={}\n\
              Exec=/usr/bin/beize-app run {} %U\nCategories={}\nMimeType={}\n\
-             StartupNotify=true\n",
+             StartupNotify=true\n{clipboard}Actions={}\n{actions}",
             self.name,
             self.summary,
             self.id,
             self.id,
             list(&self.categories),
             list(&self.mime),
+            list(&ids),
         )
     }
 }
@@ -133,6 +192,19 @@ pub fn parse(id: &str, text: &str) -> Result<Recipe, String> {
     let mut apt = top.table("apt")?;
     let mut rights = top.table("rights")?;
     let mut add = top.table("add")?;
+    let mut actions = top.table("actions")?;
+    let mut bus = top.table("system-bus")?;
+    let mut system_bus = Vec::new();
+    for kind in ["call", "broadcast"] {
+        for rule in bus.lines(kind)? {
+            if !names_one_service(&rule) {
+                return Err(format!(
+                    "system-bus {kind}: {rule:?} is no service=method@path"
+                ));
+            }
+            system_bus.push(format!("--{kind}={rule}"));
+        }
+    }
     let recipe = Recipe {
         id: id.to_owned(),
         name: top.line("name")?,
@@ -144,6 +216,9 @@ pub fn parse(id: &str, text: &str) -> Result<Recipe, String> {
         icon: top.line("icon")?,
         categories: top.lines("categories")?,
         mime: top.lines("mime")?,
+        quiet: top.maybe("quiet")?,
+        closed_memory: top.maybe("closed-memory")?,
+        missing: top.lines("missing")?,
         apt: Apt {
             url: apt.line("url")?,
             suite: apt.path("suite")?,
@@ -155,18 +230,49 @@ pub fn parse(id: &str, text: &str) -> Result<Recipe, String> {
             sound: rights.maybe("sound")?,
             downloads: rights.maybe("downloads")?,
             own_sandbox: rights.maybe("own-sandbox")?,
+            system_bus: rights.maybe("system-bus")?,
+            clipboard: rights.maybe("clipboard")?,
         },
+        system_bus,
+        actions: actions
+            .keys()
+            .into_iter()
+            .map(|id| match actions.lines(&id)?.as_slice() {
+                [name, rest @ ..] if valid_id(&id) => {
+                    // Keys hold a "+", arguments begin with a dash.
+                    let (keys, args) = match rest {
+                        [keys, args @ ..] if !keys.starts_with('-') => (keys.clone(), args),
+                        args => (String::new(), args),
+                    };
+                    if args.is_empty() || !args.iter().all(|a| plain(a)) {
+                        return Err(format!("actions {id}: its arguments"));
+                    }
+                    Ok(Action {
+                        id,
+                        name: name.clone(),
+                        keys,
+                        args: args.to_vec(),
+                    })
+                }
+                _ => Err(format!(
+                    "actions {id}: its name, its keys if any, its arguments"
+                )),
+            })
+            .collect::<Result<_, String>>()?,
         add: add
             .keys()
             .into_iter()
             .map(|place| Ok((place.clone(), add.path(&place)?)))
             .collect::<Result<_, String>>()?,
     };
-    for table in [top, apt, rights, add] {
+    for table in [top, apt, rights, add, actions, bus] {
         table.done()?;
     }
     if !recipe.apt.url.starts_with("https://") && !is_test() {
         return Err("a vendor's place must be https://".into());
+    }
+    if recipe.system_bus.is_empty() != recipe.rights.system_bus.is_none() {
+        return Err("system-bus: what it may, and in rights the reason".into());
     }
     if !recipe.files.starts_with("opt/") {
         return Err("files: only a directory below opt".into());
@@ -178,6 +284,34 @@ pub fn parse(id: &str, text: &str) -> Result<Recipe, String> {
         return Err(format!("add: {place:?} is no path"));
     }
     Ok(recipe)
+}
+
+/// `service=interface.Method@/path`, all three said: no service as a whole.
+fn names_one_service(rule: &str) -> bool {
+    let name = |n: &str| {
+        n.contains('.')
+            && n.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    };
+    rule.split_once('=').is_some_and(|(service, rest)| {
+        rest.split_once('@').is_some_and(|(method, path)| {
+            name(service)
+                && name(method)
+                && path.starts_with('/')
+                && path
+                    .trim_end_matches('*')
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_'))
+        })
+    })
+}
+
+/// An argument that is one in a desktop file's `Exec` too, as it stands.
+fn plain(arg: &str) -> bool {
+    !arg.is_empty()
+        && arg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'=' | b'.' | b'/'))
 }
 
 /// The smoke test's vendor is the machine around the VM, without a
@@ -302,8 +436,13 @@ package = "app"
 key = "app.gpg"
 [rights]
 sound = "It plays"
+system-bus = "It asks"
 [add]
 "share/first" = "app.first"
+[actions]
+quick = ["Quick", "Ctrl+Shift+Space", "--quick"]
+[system-bus]
+call = ["org.example.Lock=org.example.Lock.Ask@/org/example/Lock"]
 "#;
 
     #[test]
@@ -313,9 +452,17 @@ sound = "It plays"
         assert_eq!(recipe.rights.sound.as_deref(), Some("It plays"));
         assert_eq!(recipe.rights.downloads, None);
         assert_eq!(recipe.add, [("share/first".into(), "app.first".into())]);
+        assert_eq!(
+            recipe.system_bus,
+            ["--call=org.example.Lock=org.example.Lock.Ask@/org/example/Lock"]
+        );
         let desktop = recipe.desktop_file();
         assert!(desktop.contains("\nExec=/usr/bin/beize-app run app %U\n"));
         assert!(desktop.contains("\nMimeType=text/html;\n"));
+        assert!(desktop.ends_with(
+            "\nActions=quick;\n\n[Desktop Action quick]\nName=Quick\n\
+             Exec=/usr/bin/beize-app run app --quick\nX-KDE-Shortcuts=Ctrl+Shift+Space\n"
+        ));
     }
 
     #[test]
@@ -332,6 +479,15 @@ sound = "It plays"
             ("icon_{}.png", "icon.png"),
             ("share/first", "../../etc/x"),
             ("mime = [\"text/html\"]", "mime = \"text/html\""),
+            ("\"--quick\"", "\"--quick; evil\""),
+            ("system-bus = \"It asks\"\n", ""),
+            ("=org.example.Lock.Ask@/org/example/Lock", ""),
+            ("=org.example.Lock.Ask@", "=*@"),
+            ("@/org/example/Lock", ""),
+            (
+                "[\"Quick\", \"Ctrl+Shift+Space\", \"--quick\"]",
+                "[\"Quick\"]",
+            ),
         ] {
             assert!(GOOD.contains(from), "{from}");
             assert!(parse("app", &GOOD.replace(from, to)).is_err(), "{to}");

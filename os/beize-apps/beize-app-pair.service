@@ -1,0 +1,42 @@
+[Unit]
+Description=The user namespace 1Password shares with the browser it fills in
+Documentation=file:/usr/share/beize/apps/1password.toml
+# Why: os/beize-apps, pair.rs. It lasts as long as one of the two apps runs.
+StopWhenUnneeded=yes
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/sleep infinity
+ExecStartPost=+/usr/bin/ln -sfn /proc/${MAINPID}/ns/user /run/beize/app-pair
+ExecStopPost=+/usr/bin/rm -f /run/beize/app-pair
+# The same numbers inside: 1Password asks for the group of its helper.
+PrivateUsers=identity
+DynamicUser=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+IPAddressDeny=any
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+KeyringMode=private
+UMask=0077

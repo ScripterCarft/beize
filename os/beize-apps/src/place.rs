@@ -18,6 +18,21 @@ pub const WAYLAND: &str = "wayland-0";
 /// answered with one byte, 1 if it started. The sandbox ends the app when the
 /// first of them closes.
 pub const START: &str = "beize-start";
+/// Where `xdg-open` in the sandbox says which address to open: a [`Launch`],
+/// answered as at [`START`]. `beize-app`, outside, opens it in the browser.
+pub const LINKS: &str = "beize-links";
+/// What tells `xdg-open` that it is in a sandbox, and where that is.
+pub const LINKS_VARIABLE: &str = "BEIZE_LINKS";
+/// The system's bus as the app may use it (`recipe`, `system_bus`).
+pub const SYSTEM_BUS: &str = "system-bus";
+/// What tells `beize-app-init` to throw away what the app prints.
+pub const QUIET_VARIABLE: &str = "BEIZE_QUIET";
+/// What tells `beize-app-init` where [`START`] is.
+pub const START_VARIABLE: &str = "BEIZE_START";
+/// Where [`open`] lies in the app's runtime directory: as `$XDG_RUNTIME_DIR`
+/// for the app itself, under its name for the other.
+pub const OPEN: &str = "open";
+
 /// The app's data, below the person's home.
 pub fn data(home: &Path, id: &str) -> PathBuf {
     home.join(".local/share/beize-apps").join(id)
@@ -28,9 +43,29 @@ pub fn runtime(runtime: &Path, id: &str) -> PathBuf {
     runtime.join("beize-apps").join(id)
 }
 
+/// Where an app keeps the sockets it opens for others (`pair`), below the
+/// person's runtime directory: beside its own, which holds what reaches into
+/// its sandbox. It stays while either of the two starts anew.
+pub fn open(runtime: &Path, id: &str) -> PathBuf {
+    runtime.join("beize-apps").join(format!("{id}.open"))
+}
+
 /// Held while `beize-app` starts the sandbox: two starts at once make one.
 pub fn lock(runtime: &Path, id: &str) -> PathBuf {
     runtime.join("beize-apps").join(format!("{id}.lock"))
+}
+
+/// The scheme of `address`, `https` of a web page, if it is one a program can
+/// be given: whole, without anything to quote, and no argument of its own.
+/// Only an app that says it opens that scheme gets it (`desktop::opens`).
+pub fn scheme(address: &str) -> Option<&str> {
+    let (scheme, rest) = address.split_once(':')?;
+    let letters = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+    (scheme.starts_with(|c: char| c.is_ascii_lowercase())
+        && scheme.bytes().all(letters)
+        && !rest.trim_matches('/').is_empty()
+        && rest.bytes().all(|b| b.is_ascii_graphic()))
+    .then_some(scheme)
 }
 
 /// The most a start may say: addresses to open, no documents.
@@ -39,6 +74,9 @@ pub const MAX_LAUNCH: usize = 256 * 1024;
 /// One start of the app, the first or another while it runs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Launch {
+    /// The desktop locks, and the app with it: `args` are what it says so
+    /// with. Answered once it did; an app that does not is ended.
+    pub lock: bool,
     /// The desktop is dark.
     pub dark: bool,
     /// The activation token its window shows with; empty for none.
@@ -47,7 +85,7 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// Its length, then `dark` or `light`, the token and the arguments, each
+    /// Its length, then `open` or `lock`, `dark` or `light`, the token and the arguments, each
     /// ended by a NUL: none of them can hold one.
     pub fn write(&self, to: &mut impl Write) -> io::Result<()> {
         let bytes = self.to_bytes();
@@ -73,8 +111,9 @@ impl Launch {
 
     fn to_bytes(&self) -> Vec<u8> {
         let look = if self.dark { "dark" } else { "light" };
+        let how = if self.lock { "lock" } else { "open" };
         let mut bytes = Vec::new();
-        for text in [look, &self.token]
+        for text in [how, look, &self.token]
             .into_iter()
             .chain(self.args.iter().map(String::as_str))
         {
@@ -89,12 +128,18 @@ impl Launch {
             .ok()?
             .strip_suffix('\0')?
             .split('\0');
+        let lock = match texts.next()? {
+            "lock" => true,
+            "open" => false,
+            _ => return None,
+        };
         let dark = match texts.next()? {
             "dark" => true,
             "light" => false,
             _ => return None,
         };
         Some(Launch {
+            lock,
             dark,
             token: texts.next()?.to_owned(),
             args: texts.map(str::to_owned).collect(),
@@ -107,10 +152,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_address_is_whole_and_no_argument() {
+        assert_eq!(scheme("https://example.org/?q=%20x#y"), Some("https"));
+        assert_eq!(scheme("http://localhost:8080"), Some("http"));
+        assert_eq!(scheme("onepassword://sso?code=1"), Some("onepassword"));
+        for odd in [
+            "https://",
+            "https://example.org/a b",
+            "https://example.org/\n--flag",
+            "HTTPS://x",
+            "/etc/passwd",
+            "x-scheme-handler/https:x",
+            "--profile=/tmp",
+            "",
+        ] {
+            assert_eq!(scheme(odd), None, "{odd}");
+        }
+    }
+
+    #[test]
     fn a_launch_arrives_as_it_was_sent() {
         for launch in [
             Launch::default(),
             Launch {
+                lock: true,
                 dark: true,
                 token: "t-1".into(),
                 args: vec!["https://example.org/ä b".into(), String::new()],
@@ -124,7 +189,14 @@ mod tests {
         }
         assert!(Launch::read(&mut [255u8; 8].as_slice()).is_err());
         // Nothing of ours.
-        for odd in [&b""[..], b"dark", b"dark\0", b"grey\0\0", b"dark\0\xff\0"] {
+        for odd in [
+            &b""[..],
+            b"open\0dark",
+            b"open\0dark\0",
+            b"open\0grey\0\0",
+            b"shut\0dark\0\0",
+            b"open\0dark\0\xff\0",
+        ] {
             assert_eq!(Launch::parse(odd), None);
         }
     }

@@ -14,6 +14,7 @@
 //! Asked on a short thread of its own with its own connection: the caller's
 //! loop never waits for the manager, and what goes wrong lands in the log.
 
+use std::path::PathBuf;
 use std::thread;
 
 use tracing::{info, warn};
@@ -24,8 +25,29 @@ use crate::{Manager, Property, desktop};
 /// in `xdg_toplevel.app_id`), with the activation `token` its first window
 /// shows with, if one was made for it.
 pub fn start(app_id: &str, token: Option<String>) {
-    let unit = match instance() {
-        Ok(random) => format!("app-{}@{random}.service", escape(app_id)),
+    start_from(None, app_id, token);
+}
+
+/// Runs the additional `action` that `file`, the desktop file of `app_id`,
+/// names. That very file: a person's own of the same name does not count.
+pub fn start_action(file: PathBuf, app_id: &str, action: &str) {
+    start_from(Some((file, action.to_owned())), app_id, None);
+}
+
+/// Has the app `app_id` open `address`, and waits until it was asked to.
+pub fn open(app_id: &str, address: &str, token: Option<String>) -> Result<(), String> {
+    let unit = unit(app_id).map_err(|e| e.to_string())?;
+    run(app_id, None, &[address.to_owned()], &unit, token)
+}
+
+/// A new instance's unit.
+fn unit(app_id: &str) -> std::io::Result<String> {
+    Ok(format!("app-{}@{}.service", escape(app_id), instance()?))
+}
+
+fn start_from(action: Option<(PathBuf, String)>, app_id: &str, token: Option<String>) {
+    let unit = match unit(app_id) {
+        Ok(unit) => unit,
         Err(e) => {
             warn!("starting {app_id}: no random instance name: {e}");
             return;
@@ -34,7 +56,7 @@ pub fn start(app_id: &str, token: Option<String>) {
     let app_id = app_id.to_owned();
     let spawned = thread::Builder::new()
         .name("app start".into())
-        .spawn(move || match run(&app_id, &unit, token) {
+        .spawn(move || match run(&app_id, action, &[], &unit, token) {
             Ok(()) => info!("started {unit}"),
             Err(e) => warn!("starting {unit}: {e}"),
         });
@@ -43,14 +65,31 @@ pub fn start(app_id: &str, token: Option<String>) {
     }
 }
 
-/// Starts `unit` running the app `app_id`, with `token`.
-fn run(app_id: &str, unit: &str, token: Option<String>) -> Result<(), String> {
-    let (path, entry) = desktop::find(app_id).ok_or("no desktop file")?;
+/// Starts `unit` running the app `app_id` with `what` to open, and `token`.
+fn run(
+    app_id: &str,
+    action: Option<(PathBuf, String)>,
+    what: &[String],
+    unit: &str,
+    token: Option<String>,
+) -> Result<(), String> {
+    let (path, entry) = match action {
+        None => desktop::find(app_id).ok_or("no desktop file")?,
+        Some((path, id)) => {
+            let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            let mut entry = desktop::entry(&text).ok_or("no desktop file")?;
+            entry.exec = desktop::action(&text, &id)
+                .ok_or_else(|| format!("no action {id:?}"))?
+                .exec;
+            (path, entry)
+        }
+    };
     let exec = entry
         .exec
         .as_deref()
         .ok_or("its desktop file has no Exec")?;
-    let argv = desktop::command(exec, &entry, &path).ok_or("its Exec is malformed")?;
+    let mut argv = desktop::command(exec, &entry, &path).ok_or("its Exec is malformed")?;
+    argv.extend_from_slice(what);
     let program = argv
         .first()
         .and_then(|name| desktop::program(name))

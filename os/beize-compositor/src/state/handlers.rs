@@ -309,6 +309,12 @@ impl IdleInhibitHandler for State {
     }
 }
 
+impl IdleNotifierHandler for State {
+    fn idle_notifier_state(&mut self) -> &mut IdleNotifierState<State> {
+        &mut self.idle_notifier
+    }
+}
+
 /// cursor-shape-v1 also names tablet tools' images; Beize has no tablets
 /// yet, so nothing is needed of it.
 impl TabletSeatHandler for State {}
@@ -326,6 +332,7 @@ delegate_cursor_shape!(State);
 delegate_presentation!(State);
 delegate_fifo!(State);
 delegate_idle_inhibit!(State);
+delegate_idle_notify!(State);
 delegate_commit_timing!(State);
 delegate_viewporter!(State);
 delegate_fractional_scale!(State);

@@ -12,6 +12,11 @@ pub struct Entry {
     pub name: Option<String>,
     pub icon: Option<String>,
     pub exec: Option<String>,
+    /// The keys that run it from anywhere, Plasma's `X-KDE-Shortcuts`
+    /// (`Ctrl+Shift+Space`).
+    pub keys: Option<String>,
+    /// The types and `x-scheme-handler/`s it opens.
+    pub mime: Vec<String>,
 }
 
 /// The desktop file of `app_id` and what it says; none for an id that is
@@ -49,11 +54,29 @@ pub fn data_dirs() -> Vec<PathBuf> {
 /// `Name`, `Icon` and `Exec` of the `[Desktop Entry]` group, unescaped;
 /// none for an entry that is `Hidden` (deleted, by the spec).
 pub fn entry(text: &str) -> Option<Entry> {
+    group(text, "[Desktop Entry]")
+}
+
+/// The entry's additional action `id` (the spec's `[Desktop Action id]`).
+pub fn action(text: &str, id: &str) -> Option<Entry> {
+    group(text, &format!("[Desktop Action {id}]")).filter(|a| a.exec.is_some())
+}
+
+/// The ids of its additional actions.
+pub fn actions(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(|line| {
+        line.trim()
+            .strip_prefix("[Desktop Action ")?
+            .strip_suffix(']')
+    })
+}
+
+fn group(text: &str, header: &str) -> Option<Entry> {
     let mut in_entry = false;
     let mut found = Entry::default();
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
-            in_entry = line == "[Desktop Entry]";
+            in_entry = line == header;
             continue;
         }
         if !in_entry || line.starts_with('#') {
@@ -67,6 +90,11 @@ pub fn entry(text: &str) -> Option<Entry> {
             "Name" => found.name = Some(value),
             "Icon" => found.icon = Some(value),
             "Exec" => found.exec = Some(value),
+            "X-KDE-Shortcuts" => found.keys = Some(value),
+            "MimeType" => {
+                let types = value.split(';').filter(|t| !t.is_empty());
+                found.mime = types.map(str::to_owned).collect();
+            }
             "Hidden" if value.trim() == "true" => return None,
             _ => {}
         }
@@ -76,6 +104,23 @@ pub fn entry(text: &str) -> Option<Entry> {
         name: given(found.name),
         icon: given(found.icon),
         exec: given(found.exec),
+        keys: given(found.keys),
+        mime: found.mime,
+    })
+}
+
+/// An app that opens `mime`: the first by its id, the person's own before the
+/// system's. Beize has no setting for it yet.
+pub fn opens(mime: &str) -> Option<String> {
+    data_dirs().iter().find_map(|dir| {
+        let files = std::fs::read_dir(dir.join("applications")).ok()?;
+        let mut ids: Vec<String> = files
+            .flatten()
+            .filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".desktop")?.to_owned()))
+            .filter(|id| find(id).is_some_and(|(_, e)| e.mime.iter().any(|m| m == mime)))
+            .collect();
+        ids.sort();
+        ids.into_iter().next()
     })
 }
 
@@ -205,7 +250,7 @@ mod tests {
         Entry {
             name: Some(name.into()),
             icon: Some(icon.into()),
-            exec: None,
+            ..Entry::default()
         }
     }
 
@@ -220,8 +265,18 @@ mod tests {
                 name: Some("Terminal App".into()),
                 icon: Some("utilities-terminal".into()),
                 exec: Some("x %U".into()),
+                keys: None,
+                mime: Vec::new(),
             })
         );
+        let browser = entry("[Desktop Entry]\nMimeType=text/html;x-scheme-handler/https;\n");
+        assert_eq!(
+            browser.unwrap().mime,
+            ["text/html", "x-scheme-handler/https"]
+        );
+        assert_eq!(actions(text).collect::<Vec<_>>(), ["new"]);
+        assert_eq!(action(text, "new").unwrap().exec.as_deref(), Some("y"));
+        assert_eq!(action(text, "old"), None);
         assert_eq!(entry("[Desktop Entry]\nName=X\nHidden=true\n"), None);
         assert_eq!(entry("[Other]\nName=X\n"), Some(Entry::default()));
     }

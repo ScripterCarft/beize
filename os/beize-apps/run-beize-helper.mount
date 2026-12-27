@@ -1,0 +1,10 @@
+[Unit]
+Description=The file system of 1Password's helper (beize-app-helper.service)
+Documentation=file:/usr/lib/systemd/system/beize-app-helper.service
+
+[Mount]
+What=tmpfs
+Where=/run/beize/helper
+Type=tmpfs
+# Not nosuid, unlike /, /usr and /run: only root gets in.
+Options=mode=0700,nodev,size=64M,nr_inodes=16

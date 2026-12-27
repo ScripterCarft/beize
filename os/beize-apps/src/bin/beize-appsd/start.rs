@@ -13,9 +13,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use beize_apps::place;
-use beize_apps::recipe::Recipe;
-use beize_apps::{Refused, error};
+use beize_apps::recipe::{self, Recipe};
+use beize_apps::{Refused, error, pair, place};
 use beize_systemd::apps::escape;
 use beize_systemd::bus::{Bus, Event, Value};
 use beize_systemd::login::desktop_session;
@@ -205,6 +204,17 @@ fn properties(
     let host = PathBuf::from(format!("/run/user/{uid}"));
     let runtime = text(&host)?;
     let scope = vec![format!("session-{session}.scope")];
+    let mut after = scope.clone();
+    // The other of a pair, if it is installed too (`pair`).
+    let mut partners = Vec::new();
+    for id in pair::partners(&app.id) {
+        let partner = recipe::read(id)?;
+        if let Some(files) = Store::of(&partner).files() {
+            partners.push((format!("/{}", partner.files), files));
+        }
+    }
+    let fills_in = app.id == pair::PASSWORDS && !partners.is_empty();
+    let filled_in = app.id != pair::PASSWORDS && !partners.is_empty();
 
     let mut binds = vec![
         (text(&place::data(home, &app.id))?, text(home)?),
@@ -218,8 +228,19 @@ fn properties(
         let downloads = text(&home.join("Downloads"))?;
         binds.push((downloads.clone(), downloads));
     }
+    let own_open = format!("{runtime}/{}", place::OPEN);
+    let open = (
+        text(&place::open(&host, pair::PASSWORDS))?,
+        own_open.clone(),
+    );
     // What is the person's: init looks at each (`beize-app-init`).
-    let given = binds.clone();
+    let mut given = binds.clone();
+    if fills_in || filled_in {
+        given.push(open.clone());
+    }
+    if fills_in {
+        binds.push(open.clone());
+    }
     // The graphics cards to draw with, not the screens (`card*`).
     for entry in std::fs::read_dir("/dev/dri")
         .into_iter()
@@ -236,27 +257,93 @@ fn properties(
     command.extend(given.into_iter().map(|(_, to)| to));
     command.extend(["--".to_owned(), app.program()]);
     command.extend(app.args.iter().cloned());
-    let environment = [
+    let mut read_only = vec![bind(&text(files)?, &inside)];
+    if fills_in {
+        // It looks at the browser's program, at the path that one has.
+        for (inside, files) in &partners {
+            read_only.push(bind(&text(files)?, inside));
+        }
+    } else if filled_in {
+        // It meets the other at the sockets in there and puts none in their
+        // place: through one of them 1Password hears that it is to lock.
+        read_only.push(bind(&open.0, &open.1));
+        after.push(pair::HELPER_UNIT.to_owned());
+        let host = text(&Recipe::beside(pair::HOST))?;
+        read_only.push(bind(&host, pair::HOST_INSIDE));
+        // Without it the browser starts all the same.
+        read_only.push(bound(pair::HELPER, pair::HELPER_INSIDE, true));
+    }
+    let mut environment = vec![
         format!("HOME={}", text(home)?),
-        format!("XDG_RUNTIME_DIR={runtime}"),
-        format!("WAYLAND_DISPLAY={}", place::WAYLAND),
+        // What 1Password opens for others lies apart from what is its own.
+        format!(
+            "XDG_RUNTIME_DIR={}",
+            if fills_in { &own_open } else { &runtime }
+        ),
+        format!("WAYLAND_DISPLAY={runtime}/{}", place::WAYLAND),
+        // There is none, and nobody is to find one that somebody put where
+        // programs look without being told.
+        "DBUS_SESSION_BUS_ADDRESS=disabled:".to_owned(),
+        format!("{}={runtime}/{}", place::START_VARIABLE, place::START),
+        format!("{}={runtime}/{}", place::LINKS_VARIABLE, place::LINKS),
         "XDG_SESSION_TYPE=wayland".to_owned(),
         "XDG_CURRENT_DESKTOP=Beize".to_owned(),
         "LANG=C.UTF-8".to_owned(),
     ];
+    if app.quiet.is_some() {
+        environment.push(format!("{}=1", place::QUIET_VARIABLE));
+    }
+    if !app.system_bus.is_empty() {
+        let bus = place::SYSTEM_BUS;
+        environment.push(format!("DBUS_SYSTEM_BUS_ADDRESS=unix:path={runtime}/{bus}"));
+    }
     let namespaces = if app.rights.own_sandbox.is_some() {
         USER_NAMESPACE | PID_NAMESPACE | NETWORK_NAMESPACE
     } else {
         0
     };
     let mount = |list: Vec<Value>| Value::Array("(ssbt)".into(), list);
-    Ok(named([
+    let yes_no = |yes: bool| Value::str(if yes { "yes" } else { "no" });
+    let mut properties = vec![
+        // Its own list of processes: its first is beize-app-init, and with
+        // that all end. 1Password has to see the browser's.
+        ("PrivatePIDs", yes_no(!fills_in)),
+        // The helper is setgid: the one file in this sandbox that is.
+        ("NoNewPrivileges", Value::Bool(!filled_in)),
+    ];
+    if app.closed_memory.is_some() {
+        // Besides what `beize-sandbox.conf` refuses; false: these, not all
+        // others.
+        let calls = ["@debug", "process_vm_readv", "process_vm_writev"];
+        let refused = Value::strs(&calls.map(str::to_owned));
+        let filter = Value::Struct(vec![Value::Bool(false), refused]);
+        properties.push(("SystemCallFilter", filter));
+    }
+    if fills_in || filled_in {
+        after.push(pair::USERS_UNIT.to_owned());
+        properties.push(("Requires", Value::strs(&[pair::USERS_UNIT.to_owned()])));
+        properties.push(("UserNamespacePath", Value::str(pair::USERS)));
+    }
+    if filled_in {
+        properties.push(("Wants", Value::strs(&[pair::HELPER_UNIT.to_owned()])));
+    }
+    properties.extend([
         ("Description", Value::str(&app.name)),
         ("User", Value::str(&uid.to_string())),
-        ("Slice", Value::str(&slice(uid))),
+        // polkit finds the person's session, and with it who shows its
+        // question, only from the slice that has their name. Full memory
+        // ends no app there: who asks for passwords goes last.
+        (
+            "Slice",
+            Value::str(&if app.system_bus.is_empty() {
+                slice(uid)
+            } else {
+                format!("user-{uid}.slice")
+            }),
+        ),
         // Hard, whatever the app does: it ends with the session.
         ("BindsTo", Value::strs(&scope)),
-        ("After", Value::strs(&scope)),
+        ("After", Value::strs(&after)),
         ("CollectMode", Value::str("inactive-or-failed")),
         ("Type", Value::str("notify")),
         (
@@ -275,20 +362,22 @@ fn properties(
             "BindPaths",
             mount(binds.iter().map(|(from, to)| bind(from, to)).collect()),
         ),
-        (
-            "BindReadOnlyPaths",
-            mount(vec![bind(&text(files)?, &inside)]),
-        ),
+        ("BindReadOnlyPaths", mount(read_only)),
         ("RestrictNamespaces", Value::U64(namespaces)),
-    ]))
+    ]);
+    Ok(named(properties))
 }
 
 fn bind(from: &str, to: &str) -> Value {
+    // Not there is an error: `beize-app` makes them.
+    bound(from, to, false)
+}
+
+fn bound(from: &str, to: &str, may_miss: bool) -> Value {
     Value::Struct(vec![
         Value::str(from),
         Value::str(to),
-        // Not there is an error: `beize-app` makes them.
-        Value::Bool(false),
+        Value::Bool(may_miss),
         Value::U64(MS_REC),
     ])
 }

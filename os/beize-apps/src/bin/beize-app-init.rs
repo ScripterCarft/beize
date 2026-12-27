@@ -16,11 +16,10 @@ use std::io::Write;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
-use beize_apps::place::{Launch, START};
+use beize_apps::place::{Launch, QUIET_VARIABLE, START, START_VARIABLE};
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, StatxAttributes, StatxFlags, openat, statx};
 
 /// Who starts the sandbox says at once what to start in it.
@@ -61,9 +60,8 @@ fn run(files: &str, given: &[String], program: &str, args: &[String]) -> Result<
         is_the_persons(path)?;
     }
     let signals = Signals::block()?;
-    let socket = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(|dir| Path::new(&dir).join(START))
-        .ok_or("XDG_RUNTIME_DIR is not set")?;
+    adopt()?;
+    let socket = std::env::var_os(START_VARIABLE).ok_or("nobody said where to listen")?;
     let listener = UnixListener::bind(&socket).map_err(|e| format!("{START}: {e}"))?;
     // SAFETY: a NUL-terminated string that sd_notify only reads.
     unsafe { sd_notify(1, c"READY=1".as_ptr()) };
@@ -83,8 +81,13 @@ fn run(files: &str, given: &[String], program: &str, args: &[String]) -> Result<
         }
         if said {
             match listener.accept().and_then(|(stream, _)| hear(stream)) {
+                Ok((mut stream, launch)) if launch.lock => {
+                    // Its processes end with this one.
+                    locked(start(program, args, &launch)?)?;
+                    let _ = stream.write_all(&[1]);
+                }
                 Ok((mut stream, launch)) => match start(program, args, &launch) {
-                    Ok(()) => {
+                    Ok(_) => {
                         let _ = stream.write_all(&[1]);
                         if !started {
                             started = true;
@@ -120,19 +123,30 @@ fn run(files: &str, given: &[String], program: &str, args: &[String]) -> Result<
     }
 }
 
+/// What loses its parent becomes ours, also where the sandbox has no list of
+/// processes of its own (`pair`) and this is not its first.
+fn adopt() -> Result<(), String> {
+    // SAFETY: sets one attribute of this process.
+    match unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } {
+        0 => Ok(()),
+        _ => Err(format!("prctl: {}", std::io::Error::last_os_error())),
+    }
+}
+
 /// Asks the app to end: its first processes, which end theirs – a browser
 /// whose pages all end at once takes that for a crash. What lost its parent
 /// became ours, an app that started itself anew too. Each once, though the
 /// sandbox may be asked by its starter and by systemd: a second SIGTERM kills
 /// Chromium while it still writes down what was open.
 fn end_children(asked: &mut Vec<c_int>) -> Result<(), String> {
+    let own = std::process::id().cast_signed();
     let processes = std::fs::read_dir("/proc").map_err(|e| format!("/proc: {e}"))?;
     let pids = processes
         .flatten()
         .filter_map(|p| p.file_name().to_str()?.parse::<c_int>().ok());
     for pid in pids {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-        if parent(&stat) == Some(1) && !asked.contains(&pid) {
+        if parent(&stat) == Some(own) && !asked.contains(&pid) {
             asked.push(pid);
             // SAFETY: a child not yet collected: its PID is its own.
             unsafe { libc::kill(pid, libc::SIGTERM) };
@@ -180,9 +194,40 @@ fn hear(mut stream: UnixStream) -> std::io::Result<(UnixStream, Launch)> {
     Ok((stream, launch))
 }
 
-fn start(program: &str, args: &[String], launch: &Launch) -> Result<(), String> {
+/// Until the start that tells the app to lock has ended well: it has told it.
+/// An app that could not be told is not left open behind a locked desktop.
+/// One that hangs was told, and reads it when it goes on.
+fn locked(teller: c_int) -> Result<(), String> {
+    const WITHIN: Duration = Duration::from_secs(5);
+    let since = std::time::Instant::now();
+    while since.elapsed() < WITHIN {
+        let mut status = 0;
+        // SAFETY: a valid out pointer, and a child nobody else waits for.
+        match unsafe { libc::waitpid(teller, &mut status, libc::WNOHANG) } {
+            0 => std::thread::sleep(Duration::from_millis(20)),
+            ended
+                if ended == teller && libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 =>
+            {
+                return Ok(());
+            }
+            _ => {
+                return Err(format!(
+                    "the app did not lock (status {status}): it is ended"
+                ));
+            }
+        }
+    }
+    Err("the app could not be told to lock: it is ended".into())
+}
+
+/// Starts it; its process.
+fn start(program: &str, args: &[String], launch: &Launch) -> Result<c_int, String> {
     let mut command = Command::new(program);
     command.args(args).args(&launch.args);
+    command.env_remove(START_VARIABLE);
+    if std::env::var_os(QUIET_VARIABLE).is_some() {
+        command.stdout(Stdio::null()).stderr(Stdio::null());
+    }
     // GTK's own way to name a theme and its dark side.
     command.env(
         "GTK_THEME",
@@ -208,7 +253,7 @@ fn start(program: &str, args: &[String], launch: &Launch) -> Result<(), String> 
     // Collected by `collect` with all the others, not through its handle.
     command
         .spawn()
-        .map(drop)
+        .map(|child| child.id().cast_signed())
         .map_err(|e| format!("{program}: {e}"))
 }
 

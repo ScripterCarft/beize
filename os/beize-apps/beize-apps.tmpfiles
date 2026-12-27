@@ -3,3 +3,5 @@
 d /var/lib/beize 0755 - - -
 d /var/lib/beize/app-share 0755 - - -
 d /var/lib/beize/app-share/applications 0755 - - -
+# Where 1Password meets the browser it fills in (pair.rs): root's alone.
+d /run/beize 0700 root root -

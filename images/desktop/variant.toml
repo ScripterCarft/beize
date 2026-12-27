@@ -36,7 +36,7 @@ packages = [
   "libx11-compose",
   "pipewire", "wireplumber", "pulseaudio", "alsa-ucm-conf", "rtkit",
   "bluez", "iwd", "hostapd",
-  "beize-apps",
+  "beize-apps", "xdg-dbus-proxy",
   "gtk3", "libxcomposite", "libxdamage", "libxrandr", "nss", "cups",
   "noto-fonts", "noto-sans-cjk", "noto-color-emoji", "liberation-fonts",
 ]

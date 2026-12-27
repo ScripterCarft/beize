@@ -434,6 +434,7 @@ Schatten; gilt mit ihrem nächsten Commit), und zeichnet darauf nur ihren Inhalt
 | Super+R | Beize-Menü, zweimal: schließt es | Besitzer |
 | Alt+F4 | Fenster schließen | Windows, GNOME |
 | Strg+Alt+T | neues Terminal (bleibt) | Ubuntu |
+| Strg+Shift+Leertaste | 1Passwords Quick Access, wenn es installiert ist (ADR 0039 §7) | 1Password |
 
 Super gehört der Shell, keine App bekommt Super-Kürzel. Damit ist der Punkt aus ADR 0027 §9
 erledigt: Strg+Shift+C/V im Terminal ist endgültig.

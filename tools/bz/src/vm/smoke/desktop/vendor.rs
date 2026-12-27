@@ -103,6 +103,31 @@ fn refused(shell: &Shell, what: &str, says: &str) -> Result<()> {
     Ok(())
 }
 
+/// As a person types, with the image's own catalog: a part of the name, a
+/// slip, and Tab.
+fn names(shell: &Shell) -> Result<()> {
+    works(shell, "info brave", "Brave Origin by Brave Software")?;
+    refused(shell, "info barve", "Did you mean brave-origin?")?;
+    let lines = shell.capture(
+        "bash -ic '_completion_loader beize-app; echo LOADED $?; complete -p beize-app' 2>/dev/null; \
+         beize-app complete beize-app br install",
+    )?;
+    ensure!(
+        [
+            "LOADED 124",
+            "complete -C 'beize-app complete' beize-app",
+            "brave-origin"
+        ]
+        .iter()
+        .all(|l| lines.iter().any(|line| line == l)),
+        "Tab does not offer what beize-app can take: {lines:?}"
+    );
+    say!(
+        "  ok: beize-app takes a part of a name, names the nearest after a slip, and offers with Tab"
+    );
+    Ok(())
+}
+
 /// Starts the app as the dock does: in a unit of the person's manager, which
 /// lives as long as the app.
 fn open(shell: &Shell, unit: &str, what: &str) -> Result<()> {
@@ -166,12 +191,31 @@ fn offered_as_an_app(shell: &Shell) -> Result<()> {
             && ![
                 "wp_security_context_manager_v1",
                 "zwlr_layer_shell_v1",
-                "beize_shell_v1"
+                "beize_shell_v1",
+                "ext_data_control_manager_v1"
             ]
             .iter()
             .any(|own| offered.contains(own)),
         "an app in its sandbox is offered more than an app's: {offered:?}"
     );
+    Ok(())
+}
+
+/// Crashing, it leaves no copy of its memory on the disk.
+fn crashes(shell: &Shell) -> Result<()> {
+    let lines = shell.capture(&format!(
+        "d=\"/sys/fs/cgroup$(systemctl show -P ControlGroup {SANDBOX})\"; \
+         p=$(sort -n \"$d/cgroup.procs\" | tail -n 1); kill -SEGV $p; run0 sh -c 'for i in $(seq 100); do \
+             journalctl -b -o cat | grep -q \"Process '$p' (.*) of user\" && break; \
+             sleep 0.2; [ $i -lt 100 ] || echo BEIZE-IN-VAIN; done; \
+             echo DUMPS $(ls /var/lib/systemd/coredump | wc -l)'"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "DUMPS 0"),
+        "an app that crashed left its memory on the disk: {lines:?}"
+    );
+    ended(shell)?;
+    say!("  ok: an app that crashes leaves no copy of its memory");
     Ok(())
 }
 
@@ -252,6 +296,7 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
     };
     let qmp = machine.qmp();
     sign_in(&shell, &machine, &qmp)?;
+    names(&shell)?;
     shell.capture(&catalog(server.url().trim_end_matches('/')))?;
     phases.done("boot and sign-in");
 
@@ -332,7 +377,7 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
     }
     let (runtime, run) = (seen(&shell, "runtime")?, seen(&shell, "run")?);
     ensure!(
-        runtime[0] == "beize-start pulse wayland-0" && run[0] == "host user",
+        runtime[0] == "beize-links beize-start pulse wayland-0" && run[0] == "host user",
         "the app reaches the session's own sockets: {runtime:?}, {run:?}"
     );
     let lines = shell.capture(&format!("systemctl show -P Slice -P BindsTo {SANDBOX}"))?;
@@ -388,8 +433,7 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
         "opened again it should be the new version"
     );
     offered_as_an_app(&shell)?;
-    shell.capture("systemctl --user stop fourth.service")?;
-    ended(&shell)?;
+    crashes(&shell)?;
     links(&shell)?;
     phases.done("links");
 

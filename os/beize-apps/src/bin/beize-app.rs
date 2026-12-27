@@ -7,17 +7,23 @@
 //! (`wp_security_context_v1`), and stays until the app has ended. Logging out
 //! ends it, and it the app, while the desktop is still there. If the app runs
 //! already it only passes on what to open.
+//!
+//! As `xdg-open` it opens a web page in the browser, as every program on Linux
+//! asks for it. An app in its sandbox reaches no other app: there it asks the
+//! `beize-app run` outside, which stands by while the app runs.
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, IsTerminal, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use beize_apps::place::{self, Launch};
-use beize_apps::{INTERFACE, Refused, SOCKET, error, valid_id};
+use beize_apps::recipe::CATALOG;
+use beize_apps::{INTERFACE, Refused, SOCKET, error, names, pair, valid_id};
 use beize_varlink::client::call;
 use beize_varlink::json::{self, Json, Object};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -35,14 +41,44 @@ usage: beize-app                      the apps, and which are installed
        beize-app update [<app>]       one, or all that are installed
        beize-app rollback <app>       the version before, until a newer one than this appears
        beize-app remove <app>         your data in it stays
-       beize-app run <app> [files or addresses]";
+       beize-app run <app> [files or addresses]
+<app> is its name in the list, or as much of it as says which one: brave";
+
+/// The desktop files of the installed apps (`beize-appsd`).
+const INSTALLED: &str = "/var/lib/beize/app-share/applications";
 
 /// Whose sandboxes these are, for the compositor.
 const ENGINE: &str = "io.beize.Apps";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut args = std::env::args();
+    let called = args.next().unwrap_or_default();
+    let args: Vec<String> = args.collect();
+    if Path::new(&called)
+        .file_name()
+        .is_some_and(|n| n == "xdg-open")
+    {
+        return match xdg_open(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err((code, reason)) => {
+                eprintln!("xdg-open: {reason}");
+                ExitCode::from(code)
+            }
+        };
+    }
+    let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let catalog = names::ids(Path::new(CATALOG), ".toml");
+    // The shell's Tab: the command, the word so far, the one before it.
+    if let ["complete", _, word, before] = args[..] {
+        let installed = names::ids(Path::new(INSTALLED), ".desktop");
+        for offer in names::offers(word, before, &catalog, &installed) {
+            println!("{offer}");
+        }
+        return ExitCode::SUCCESS;
+    }
+    if let Some(id) = args.get(1).and_then(|typed| names::meant(typed, &catalog)) {
+        args[1] = id;
+    }
     let done = match args[..] {
         [] | ["list"] => list(),
         ["info", id] => info(id),
@@ -62,6 +98,8 @@ fn main() -> ExitCode {
             );
         }),
         ["run", id, ref what @ ..] => run(id, what),
+        // From its desktop file, when the desktop locks.
+        ["lock", id, ref with @ ..] => lock(id, with),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -69,8 +107,15 @@ fn main() -> ExitCode {
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
-        Err(Refused(_, reason)) => {
+        Err(Refused(name, reason)) => {
             eprintln!("beize-app: {reason}");
+            if name == error::NO_APP
+                && let Some(id) = args
+                    .get(1)
+                    .and_then(|typed| names::nearest(typed, &catalog))
+            {
+                eprintln!("Did you mean {id}?");
+            }
             ExitCode::FAILURE
         }
     }
@@ -117,7 +162,16 @@ fn version(answer: &Json) -> String {
 
 fn change(method: &str, id: &str) -> Result<(), Refused> {
     match ask(method, id) {
-        Ok(answer) => println!("{id} {} is installed.", version(&answer)),
+        Ok(answer) => {
+            println!("{id} {} is installed.", version(&answer));
+            if method == "Install" {
+                each(|app| {
+                    if app.str("id") == Some(id) {
+                        missing(app);
+                    }
+                })?;
+            }
+        }
         // That there is nothing newer is what one wants to hear.
         Err(Refused(error::NO_UPDATE, reason)) => println!("{reason}."),
         Err(refused) => return Err(refused),
@@ -146,6 +200,17 @@ fn list() -> Result<(), Refused> {
     })
 }
 
+/// What somebody who knows the app elsewhere would look for in vain.
+fn missing(app: &Object) {
+    let missing = app.strs("missing");
+    if !missing.is_empty() {
+        println!("Not in Beize yet:");
+    }
+    for what in missing {
+        println!("  {what}");
+    }
+}
+
 fn info(id: &str) -> Result<(), Refused> {
     let mut found = false;
     each(|app| {
@@ -162,6 +227,7 @@ fn info(id: &str) -> Result<(), Refused> {
         for right in app.strs("rights") {
             println!("  {right}");
         }
+        missing(app);
     })?;
     if found {
         Ok(())
@@ -194,6 +260,81 @@ fn update_all() -> ExitCode {
     code
 }
 
+/// `xdg-open ADDRESS`, with its exit codes: 1 for a wrong call, 3 for nothing
+/// that opens it, 4 for having failed.
+fn xdg_open(args: &[String]) -> Result<(), (u8, String)> {
+    let [address] = args else {
+        return Err((1, "usage: xdg-open <address>".into()));
+    };
+    let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
+    let Some(links) = std::env::var_os(place::LINKS_VARIABLE) else {
+        return open(address, token).map_err(|e| (3, e));
+    };
+    let launch = Launch {
+        lock: false,
+        dark: false,
+        token: token.unwrap_or_default(),
+        args: vec![address.clone()],
+    };
+    let stream = UnixStream::connect(links).map_err(|e| (4, e.to_string()))?;
+    match say(&stream, &launch) {
+        Some(true) => Ok(()),
+        _ => Err((4, "no app opened it; the journal says why".into())),
+    }
+}
+
+/// Has the app that says it opens such addresses open `address`: the browser a
+/// web page, 1Password what a page hands back to it (`onepassword://`).
+fn open(address: &str, token: Option<String>) -> Result<(), String> {
+    let scheme = place::scheme(address).ok_or("that is no address")?;
+    let app = beize_systemd::desktop::opens(&format!("x-scheme-handler/{scheme}"))
+        .ok_or_else(|| format!("no app here opens {scheme}: addresses"))?;
+    beize_systemd::apps::open(&app, address, token)
+}
+
+/// Tells the app to lock, if it runs. Its sandbox answers once it did.
+fn lock(id: &str, with: &[&str]) -> Result<(), Refused> {
+    let persons = std::env::var_os("XDG_RUNTIME_DIR")
+        .ok_or_else(|| Refused::failed("XDG_RUNTIME_DIR is not set"))?;
+    let runtime = place::runtime(Path::new(&persons), id);
+    let Ok(stream) = UnixStream::connect(runtime.join(place::START)) else {
+        return Ok(());
+    };
+    let launch = Launch {
+        lock: true,
+        args: with.iter().map(|w| (*w).to_owned()).collect(),
+        ..Launch::default()
+    };
+    match say(&stream, &launch) {
+        Some(true) => Ok(()),
+        _ => Err(Refused::failed(format!("{id} did not lock and was ended"))),
+    }
+}
+
+/// The links being opened: no app needs more at once, and one that asks
+/// without end uses up nothing here.
+static LINKS: AtomicUsize = AtomicUsize::new(0);
+const MOST_LINKS: usize = 4;
+
+/// What the app asks at [`place::LINKS`]: one address to open.
+fn link(mut stream: UnixStream) {
+    const MOMENT: std::time::Duration = std::time::Duration::from_secs(2);
+    let _ = stream.set_read_timeout(Some(MOMENT));
+    let opened = match Launch::read(&mut stream) {
+        Ok(Launch { token, args, .. }) => match args.as_slice() {
+            [address] => open(address, Some(token).filter(|t| !t.is_empty())),
+            _ => Err("the app asked for no one address".into()),
+        },
+        Err(e) => Err(e.to_string()),
+    };
+    // Not which: that is nobody's business who reads the journal.
+    match &opened {
+        Ok(()) => eprintln!("beize-app: opened a link"),
+        Err(e) => eprintln!("beize-app: opening a link: {e}"),
+    }
+    let _ = stream.write_all(&[u8::from(opened.is_ok())]);
+}
+
 fn failed(what: &str, e: impl std::fmt::Display) -> Refused {
     Refused::failed(format!("{what}: {e}"))
 }
@@ -212,6 +353,7 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
     let persons = variable("XDG_RUNTIME_DIR")?;
     let runtime = place::runtime(&persons, id);
     let launch = Launch {
+        lock: false,
         dark: dark(&home),
         token: std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default(),
         args: what.iter().map(|w| (*w).to_owned()).collect(),
@@ -260,13 +402,31 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
     ] {
         fs::create_dir_all(&dir).map_err(|e| failed(&dir.display().to_string(), e))?;
     }
+    // Where it meets the app it is a pair with, whichever starts first.
+    if let [_, ..] = pair::partners(id) {
+        private(&place::open(&persons, pair::PASSWORDS))?;
+        private(&runtime.join(place::OPEN))?;
+        if id != pair::PASSWORDS {
+            symlink(
+                Path::new(place::OPEN).join(pair::SOCKET),
+                runtime.join(pair::SOCKET),
+            )
+            .map_err(|e| failed(pair::SOCKET, e))?;
+        }
+    }
     private(&runtime.join("pulse"))?;
     let sound = runtime.join("pulse/native");
     File::create(&sound).map_err(|e| failed(&sound.display().to_string(), e))?;
     let listener =
         UnixListener::bind(runtime.join(place::WAYLAND)).map_err(|e| failed(place::WAYLAND, e))?;
 
-    ask("Start", id)?;
+    let links =
+        UnixListener::bind(runtime.join(place::LINKS)).map_err(|e| failed(place::LINKS, e))?;
+
+    let answer = ask("Start", id)?;
+    let rules = answer.object().object("parameters");
+    let rules = rules.map(|p| p.strs("system_bus")).unwrap_or_default();
+    let _bus = system_bus(&rules, &runtime)?;
     let stream = UnixStream::connect(&start).map_err(|e| failed("the app's sandbox", e))?;
     let process = beize_varlink::peer_pidfd(&stream).map_err(|e| failed("the sandbox", e))?;
     context(id, &listener, &process)?;
@@ -275,7 +435,32 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
         return Err(Refused::failed("the app's sandbox ended at once"));
     }
     drop(lock);
-    stay(&stream)
+    stay(&stream, &links)
+}
+
+/// The system's bus with only what `rules` name, as Flatpak gives it to its
+/// apps: a program of its own beside the sandbox, on a socket in the app's
+/// `runtime` directory. It ends when what this returns is closed.
+fn system_bus(rules: &[String], runtime: &Path) -> Result<Option<std::io::PipeReader>, Refused> {
+    const PROXY: &str = "/usr/bin/xdg-dbus-proxy";
+    if rules.is_empty() {
+        return Ok(None);
+    }
+    let e = |e| failed(PROXY, e);
+    let (mut ours, its) = std::io::pipe().map_err(e)?;
+    // Its standard output is the pipe it says on that it is ready, and
+    // whose other end it watches.
+    Command::new(PROXY)
+        .args(["--fd=1", "unix:path=/run/dbus/system_bus_socket"])
+        .arg(runtime.join(place::SYSTEM_BUS))
+        .arg("--filter")
+        .args(rules)
+        .stdin(Stdio::null())
+        .stdout(its)
+        .spawn()
+        .map_err(e)?;
+    ours.read_exact(&mut [0]).map_err(e)?;
+    Ok(Some(ours))
 }
 
 /// Whether the desktop is dark, as the person chose it.
@@ -305,11 +490,11 @@ fn say(mut stream: &UnixStream, launch: &Launch) -> Option<bool> {
     matches!(stream.read(&mut started), Ok(1)).then_some(started == [1])
 }
 
-/// Until the app has ended. The sandbox ends the app when this end closes;
-/// asked to end, this one closes it and waits.
-fn stay(stream: &UnixStream) -> Result<(), Refused> {
+/// Until the app has ended, opening the links it asks for. The sandbox ends
+/// the app when this end closes; asked to end, this one closes it and waits.
+fn stay(stream: &UnixStream, links: &UnixListener) -> Result<(), Refused> {
     // SAFETY: a signal set filled in before it is used, both calls read it
-    // only; this process has one thread.
+    // only; this process has one thread so far, later ones take it over.
     let signals = unsafe {
         let mut set = std::mem::zeroed();
         libc::sigemptyset(&mut set);
@@ -322,14 +507,14 @@ fn stay(stream: &UnixStream) -> Result<(), Refused> {
     if signals < 0 {
         return Err(failed("signalfd", std::io::Error::last_os_error()));
     }
-    let mut fds = [stream.as_raw_fd(), signals].map(|fd| libc::pollfd {
+    let mut fds = [stream.as_raw_fd(), signals, links.as_raw_fd()].map(|fd| libc::pollfd {
         fd,
         events: libc::POLLIN,
         revents: 0,
     });
     loop {
-        // SAFETY: two entries, alive during the call.
-        if unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) } < 0 {
+        // SAFETY: three entries, alive during the call.
+        if unsafe { libc::poll(fds.as_mut_ptr(), 3, -1) } < 0 {
             let e = std::io::Error::last_os_error();
             if e.kind() == ErrorKind::Interrupted {
                 continue;
@@ -338,6 +523,22 @@ fn stay(stream: &UnixStream) -> Result<(), Refused> {
         }
         if fds[0].revents != 0 {
             return Ok(());
+        }
+        // Beside this: an app that is slow to say which keeps nobody waiting.
+        if fds[2].revents != 0
+            && let Ok((stream, _)) = links.accept()
+        {
+            if LINKS.fetch_add(1, Relaxed) < MOST_LINKS {
+                std::thread::spawn(move || {
+                    link(stream);
+                    LINKS.fetch_sub(1, Relaxed);
+                });
+            } else {
+                LINKS.fetch_sub(1, Relaxed);
+            }
+        }
+        if fds[1].revents == 0 {
+            continue;
         }
         // Asked once is enough; from then on only the app's end counts.
         let _ = stream.shutdown(std::net::Shutdown::Write);

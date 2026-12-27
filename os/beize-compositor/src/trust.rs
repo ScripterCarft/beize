@@ -77,7 +77,7 @@ pub enum Program {
 /// running, an answer missing) says an app.
 pub fn program(stream: &UnixStream) -> Result<Program> {
     let peer = cgroup_of(&peer_pidfd(stream)?)?;
-    let slice = slice()?;
+    let slice = slice_path()?;
     let is = |unit: &str| std::fs::metadata(slice.join(unit)).is_ok_and(|m| m.ino() == peer);
     Ok(if is(crate::login::shell_unit()) {
         Program::Shell
@@ -86,6 +86,27 @@ pub fn program(stream: &UnixStream) -> Result<Program> {
     } else {
         Program::App
     })
+}
+
+/// Whether the program at the other end of `stream` runs in the sandbox
+/// `beize-appsd` made for `app`. Any program of the person's can make a
+/// connection that says it is that app (`sandbox`); only the system's service
+/// manager puts a process into this unit's cgroup.
+pub fn in_sandbox(stream: &UnixStream, app: &str) -> Result<bool> {
+    let peer = cgroup_of(&peer_pidfd(stream)?)?;
+    let uid = rustix::process::getuid().as_raw();
+    let slice = format!("user-{uid}.slice");
+    let own = slice_path()?;
+    let persons = own
+        .ancestors()
+        .find(|dir| dir.file_name().is_some_and(|n| *n == *slice))
+        .context("the compositor runs in no slice of the person's")?;
+    let unit = format!("app-{}@{uid}.service", beize_systemd::apps::escape(app));
+    // With the person's session, or with the apps full memory may end.
+    let apps = persons.join(format!("user-{uid}-apps.slice"));
+    Ok([persons, &apps]
+        .iter()
+        .any(|dir| std::fs::metadata(dir.join(&unit)).is_ok_and(|m| m.ino() == peer)))
 }
 
 /// The process that connected, as a pidfd.
@@ -137,7 +158,7 @@ fn cgroup_of(pidfd: &OwnedFd) -> Result<u64> {
 
 /// The slice the compositor runs in, with the shell's and the lock
 /// screen's units next to its own: its cgroup directory.
-fn slice() -> Result<PathBuf> {
+fn slice_path() -> Result<PathBuf> {
     let own = std::fs::read_to_string("/proc/self/cgroup").context("/proc/self/cgroup")?;
     // cgroup v2 only: one line, "0::/path".
     let path = own

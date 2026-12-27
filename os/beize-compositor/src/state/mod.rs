@@ -80,6 +80,7 @@ use smithay::wayland::drm_syncobj::{DrmSyncobjHandler, DrmSyncobjState, supports
 use smithay::wayland::fifo::{FifoBarrierCachedState, FifoManagerState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::idle_inhibit::{IdleInhibitHandler, IdleInhibitManagerState};
+use smithay::wayland::idle_notify::{IdleNotifierHandler, IdleNotifierState};
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::pointer_constraints::PointerConstraintsState;
 use smithay::wayland::presentation::{PresentationState, Refresh};
@@ -90,6 +91,7 @@ use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
     set_data_device_focus,
 };
+use smithay::wayland::selection::ext_data_control::DataControlState;
 use smithay::wayland::shell::wlr_layer::{Layer, WlrLayerShellState};
 use smithay::wayland::shell::xdg::XdgShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
@@ -101,8 +103,8 @@ use smithay::wayland::xdg_foreign::XdgForeignState;
 use smithay::{
     delegate_commit_timing, delegate_compositor, delegate_cursor_shape, delegate_data_device,
     delegate_dmabuf, delegate_drm_syncobj, delegate_fifo, delegate_fractional_scale,
-    delegate_idle_inhibit, delegate_output, delegate_presentation, delegate_seat, delegate_shm,
-    delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_idle_inhibit, delegate_idle_notify, delegate_output, delegate_presentation,
+    delegate_seat, delegate_shm, delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
 };
 use tracing::{error, info, warn};
 
@@ -120,6 +122,7 @@ use crate::opening::{Opening, Veil};
 use crate::output::{FLIP_TIMEOUT, Frame, Info, Moved};
 use crate::pacing::Parts;
 use crate::render::{Share, VkTexture};
+use crate::sandbox::Sandboxed;
 use crate::scene::{self, Element};
 use crate::syncobj::{self, Holds};
 use crate::trust::Program;
@@ -182,9 +185,15 @@ pub struct State {
     _viewporter: ViewporterState,
     _fractional_scale: FractionalScaleManagerState,
     _security_context: SecurityContextState,
+    pub data_control: DataControlState,
+    /// The connections of the apps in a sandbox, for as long as they are.
+    pub sandboxes: Vec<(ClientId, Arc<str>)>,
     pub xdg_foreign: XdgForeignState,
     pub activation: XdgActivationState,
     _idle_inhibit: IdleInhibitManagerState,
+    pub idle_notifier: IdleNotifierState<State>,
+    /// When it was last told of input.
+    idle_told: Duration,
 
     pub seat: Seat<State>,
     pub keyboard: KeyboardHandle<State>,
@@ -196,6 +205,7 @@ pub struct State {
     /// Keys pressed for the compositor (`input`): their release stays with
     /// it too, the window never hears of them.
     pub taken_keys: HashSet<Keycode>,
+    pub app_keys: crate::app_keys::AppKeys,
     pub space: Space<Window>,
     /// New windows until their first content places them (`windows`).
     pub unmapped: Vec<Window>,
@@ -371,7 +381,7 @@ pub struct ClientState {
     /// The shell said its panels are drawn (`beize_shell_v1.ready`).
     pub ready: AtomicBool,
     /// The app whose sandbox it is in (`sandbox`).
-    pub sandboxed: Option<Arc<str>>,
+    pub sandboxed: Option<Sandboxed>,
     /// Its pictures on the GPU.
     pictures: Share,
     /// Where the shell's end is told, with whether it was ready
@@ -498,16 +508,22 @@ impl State {
             _fractional_scale: FractionalScaleManagerState::new::<State>(&display),
             // A sandboxed app's connection (`sandbox`).
             _security_context: crate::sandbox::offer(&display),
+            data_control: crate::sandbox::offer_clipboard(&display),
+            sandboxes: Vec::new(),
             xdg_foreign: XdgForeignState::new::<State>(&display),
             activation: XdgActivationState::new::<State>(&display),
             // Video players and presentations keep the screen on (`idle`).
             _idle_inhibit: IdleInhibitManagerState::new::<State>(&display),
+            // Apps that do something when nobody is there: 1Password locks.
+            idle_notifier: IdleNotifierState::new(&display, handle.clone()),
+            idle_told: Duration::ZERO,
             seat_state,
             seat,
             keyboard,
             keyboards: Vec::new(),
             layout,
             taken_keys: HashSet::new(),
+            app_keys: crate::app_keys::AppKeys::read(),
             space: Space::default(),
             unmapped: Vec::new(),
             off_screen: Vec::new(),
@@ -702,8 +718,8 @@ struct Kept {
 pub fn insert_client(
     state: &mut State,
     stream: std::os::unix::net::UnixStream,
-    sandboxed: Option<Arc<str>>,
-) {
+    sandboxed: Option<Sandboxed>,
+) -> Option<ClientId> {
     let program = if sandboxed.is_some() {
         Program::App
     } else {
@@ -728,9 +744,16 @@ pub fn insert_client(
         ..ClientState::default()
     };
     match state.display.insert_client(stream, Arc::new(data)) {
-        Ok(client) if lock => state.lock_screen_connected(client.id()),
-        Ok(_) => {}
-        Err(e) => warn!("a client could not connect: {e}"),
+        Ok(client) => {
+            if lock {
+                state.lock_screen_connected(client.id());
+            }
+            Some(client.id())
+        }
+        Err(e) => {
+            warn!("a client could not connect: {e}");
+            None
+        }
     }
 }
 

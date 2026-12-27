@@ -83,6 +83,7 @@
 mod clipboard;
 mod grabs;
 mod helper;
+mod idle;
 mod paced;
 mod protocol;
 mod syncobj;
@@ -460,6 +461,10 @@ fn run() -> Result<()> {
         Some("--copy") => return clipboard::copy(&args.next().ok_or("--copy needs a text")?),
         Some("--paste") => return clipboard::paste(),
         Some("--held-menu") => return grabs::hold(),
+        Some("--idle") => {
+            let after = args.next().and_then(|ms| ms.parse().ok());
+            return idle::run(after.ok_or("--idle needs milliseconds")?);
+        }
         Some("--paced") => {
             return paced::run(&args.next().ok_or("--paced needs pointer or window")?);
         }

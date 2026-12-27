@@ -11,6 +11,8 @@
 //! - `beize-app` is the command, and how the dock starts an app.
 
 pub mod apt;
+pub mod names;
+pub mod pair;
 pub mod place;
 pub mod recipe;
 pub mod version;

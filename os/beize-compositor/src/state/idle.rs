@@ -36,6 +36,15 @@ impl State {
     /// computer goes to sleep.
     pub fn input_came(&mut self) {
         let now = self.now();
+        // Setting each app's timer anew costs little, but not for each of a
+        // mouse's thousand reports a second. One that says it is idle hears
+        // at once: that was more than a second ago.
+        const OFTEN: Duration = Duration::from_secs(1);
+        if now.saturating_sub(self.idle_told) >= OFTEN {
+            self.idle_told = now;
+            let seat = self.seat.clone();
+            self.idle_notifier.notify_activity(&seat);
+        }
         if let Some(rest) = &mut self.rest {
             if !rest.wake(now) {
                 return;

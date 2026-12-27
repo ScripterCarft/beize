@@ -212,7 +212,7 @@ pub fn named(window: &Window) -> Option<String> {
         .client()
         .and_then(|client| client.get_data::<ClientState>()?.sandboxed.clone());
     if let Some(app) = sandboxed {
-        return Some(app.to_string());
+        return Some(app.app.to_string());
     }
     with_states(surface, |states| {
         let data = states.data_map.get::<XdgToplevelSurfaceData>()?;

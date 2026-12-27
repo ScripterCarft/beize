@@ -18,6 +18,9 @@ script = '''
 # it bash falls back to its own termcap reading /etc/termcap, which Beize
 # has not, and Readline knows no terminal (no wrapping, no clearing to the
 # end of the line). Named here, so a missing ncurses fails the link.
+# And a start file of the system's for interactive shells, as Debian's and
+# Arch's bash have one, but in /usr (below).
+export CFLAGS="${CFLAGS:-} -DSYS_BASHRC='\"/usr/lib/bash/bashrc\"'"
 "$SRC/configure" \
   --host="$TARGET" --build="$("$SRC/support/config.guess")" --prefix=/usr \
   --without-bash-malloc --disable-nls --with-curses \
@@ -31,6 +34,15 @@ make DESTDIR="$PKG" install
 # command: without this build's sysroot (as Yocto's bash recipe does).
 sed -i "s# --sysroot=$SYSROOT##" "$PKG/usr/bin/bashbug" "$PKG/usr/lib/bash/Makefile.inc"
 ln -s bash "$PKG/usr/bin/sh"
+# A command's completions are read when Tab first asks for them (the example
+# in Bash's own manual, "Programmable Completion"), from where bash-completion
+# has them.
+cat > "$PKG/usr/lib/bash/bashrc" <<'END'
+_completion_loader() {
+  . "/usr/share/bash-completion/completions/${1##*/}" > /dev/null 2>&1 && return 124
+}
+complete -D -F _completion_loader -o bashdefault -o default
+END
 '''
 
 [sbom]

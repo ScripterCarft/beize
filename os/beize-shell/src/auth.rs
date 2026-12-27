@@ -605,7 +605,7 @@ fn open(
     };
     let asker_id = request
         .subject_pid()
-        .and_then(polkit::user_unit)
+        .and_then(polkit::unit)
         .and_then(|unit| app_id(&unit));
     let asker = asker_id
         .as_deref()
@@ -715,8 +715,9 @@ fn login(uid: u32) -> Option<String> {
     Some(name.to_string_lossy().into_owned())
 }
 
-/// The app of a unit in the user's service manager: `app-<id>@<random>.service`
-/// as Beize starts apps (systemd's desktop integration), its id unescaped
+/// The app of a unit: `app-<id>@<random>.service` as Beize starts apps
+/// (systemd's desktop integration), or `app-<id>@<uid>.service`, the sandbox of
+/// one from its vendor; its id unescaped
 /// as `systemd-escape` escaped it.
 fn app_id(unit: &str) -> Option<String> {
     let name = unit.strip_prefix("app-")?;

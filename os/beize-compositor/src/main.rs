@@ -25,6 +25,7 @@
 
 mod activation;
 mod animation;
+mod app_keys;
 mod app_menu;
 mod apps;
 mod backdrop;
@@ -243,7 +244,7 @@ fn run() -> Result<()> {
     );
     handle
         .insert_source(socket, |stream, _, state| {
-            state::insert_client(state, stream, None)
+            state::insert_client(state, stream, None);
         })
         .map_err(|e| error(format!("Wayland socket: {}", e.error)))?;
 
@@ -262,6 +263,23 @@ fn run() -> Result<()> {
                 .map_err(|e| error(format!("layout changes: {}", e.error)))?;
         }
         Err(e) => warn!("layout changes are not followed: {e}"),
+    }
+
+    match app_keys::Watch::new() {
+        Ok(watch) => {
+            handle
+                .insert_source(
+                    Generic::new(watch, Interest::READ, Mode::Level),
+                    |_, watch, state| {
+                        if watch.changed() {
+                            state.app_keys = app_keys::AppKeys::read();
+                        }
+                        Ok(PostAction::Continue)
+                    },
+                )
+                .map_err(|e| error(format!("the apps' keys: {}", e.error)))?;
+        }
+        Err(e) => warn!("the apps' keys are not followed: {e}"),
     }
 
     handle

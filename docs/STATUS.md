@@ -21,8 +21,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 - **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
   ist, in `docs/werkbank.md`.
 - **Upstream:** nur in `docs/upstream.md`.
-- **Brave Origin** lässt sich installieren (`beize-app install brave-origin`, ADR 0039, Stufe 2) und lief am PC (26.12.); offen sind vier Funde (Punkt 4). **1Password** läuft nur im Versuch
-  (Stufe 3).
+- **Brave Origin** lässt sich installieren (`beize-app install brave-origin`, ADR 0039, Stufe 2) und lief am PC (26.12.); offen sind vier Funde (Punkt 4). **1Password** läuft
+  und ist mit Brave gekoppelt (Stufe 3, in der VM geprüft).
 
 ## Als Nächstes
 
@@ -149,10 +149,24 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - Der Messwert „Brave zeichnet nicht mit dem Prozessor“ ist kein Beleg: Der Vulkan-Loader lädt lavapipe immer mit. Besser prüfen,
      welches Gerät zink nimmt.
    - Versuchsdateien (`~/scratch/apps`, `build/trial-apps`, `build/work/variant-desktop/trial-apps*`): nach Stufe 3 löschen.
-   **Stufe 3 (1Password), angefangen 26.12.**, Zweig `stufe3-1password` (nur hier, Versuchscode im Szenario): Rezept und Schlüssel stehen, 1Password
-   installiert sich aus der Quelle des Herstellers und öffnet in seiner Sandbox mit Beizes Titelleiste. **Offen, zuerst:** Erkennt es Brave, wenn
-   beide eine eigene Prozessliste haben? Der Versuch (`~/scratch/op/pair.sh`, `verdict.sh`) griff nicht: Der Ordner für die Einstellungen
-   der Unit muss `app-brave\x2dorigin@.service.d` heißen. Danach Schlüsselbund, Entsperren (polkit), SSH-Agent, CLI.
+   **Stufe 3 (1Password), Stand 27.12.:** installiert sich aus der Quelle des Herstellers, öffnet mit Beizes Titelleiste, und Braves Erweiterung
+   erreicht es, beide in eigener Sandbox (ADR 0039 §5, §7; `bz smoke --only one-password --only one-password-pair`). Es entsperrt mit dem
+   Passwort von Beize, sperrt mit dem Desktop und bei Untätigkeit, kopiert, und seine Links gehen in Brave auf. Offen: Schlüsselbund,
+   SSH-Agent, CLI. Mit einem Konto prüft es der Besitzer am PC: ausfüllen, Quick Access (Strg+Shift+Leertaste), entsperren, dass es mit dem
+   Desktop und nach der Zeit sperrt, und dass ein kopiertes Passwort wieder aus der Zwischenablage geht.
+   **Review vor der Anmeldung des Besitzers** (27.12.; er hat nur sein echtes Konto): Ein Agent ging jeden Zugriff und Ablauf durch. Zwei Funde
+   sperrten die Anmeldung, beide behoben und geprüft: Brave konnte in 1Passwords Ordner schreiben, Chromiums Absturzmelder Speicher auf die
+   Platte. Ebenso: Sperren ohne Bestätigung, `onepassword://`, gespeicherte Dateien im versteckten Ordner. Nachgeprüft: **Er darf sich
+   anmelden.** Bekannte Grenzen:
+   - Was 1Password speichert, liegt in „Downloads“, auch für Brave lesbar: einen unverschlüsselten Export nach Gebrauch löschen.
+   - Friert 1Password ein, sperrt es erst, wenn es weiterläuft; der Sperrbildschirm von Beize gilt trotzdem.
+   - polkit: Ein gekapertes 1Password könnte nach einer fremden Aktion fragen; der Dialog nennt den Prozess, um den es geht, nicht den Fragenden.
+   - Kopiert eine App ohne Fenster davor, hält der Compositor die App mit der Tastatur für die Besitzerin (betrifft nur nicht geheimen Text).
+   - Brave hat seinen Absturzmelder noch, der offene Grafikabsturz braucht ihn. Bis dahin kann ein Absturz von Brave ein gerade ausgefülltes
+     Passwort auf die verschlüsselte Platte schreiben. Danach `closed-memory` auch für Brave.
+   **Keine Funktion scheitert leise** (Besitzer 27.12.): Jede geht, fragt oder sagt sichtbar, dass es sie noch nicht gibt; für jede App. Bei
+   1Password zeigt `beize-app info 1password`, was fehlt. Noch leise: eine Adresse, die keine App öffnet („Im Ordner zeigen“, `mailto:`).
+   Eine sichtbare Meldung dafür kommt mit den Mitteilungen.
    **Stufe 3 (1Password).** Seine Apps: Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker
    (Systemdienst) danach, mit eigenem ADR.
    **Auftrag (Besitzer 25.12.):** Alle Stufen selbst entscheiden, bauen und im Bild prüfen; ihm bleibt der Messbau. Schnelle Apps,
@@ -168,9 +182,12 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      dem App-Namen gleicht. App-Menü in Beizes Menüleiste: später, eigenes ADR.
    - Gebaut, aber ohne Test im echten Bild: gezogene Symbole (Drag-and-drop), Dialoge über ihrem Fenster (nur die Rechnung ist getestet).
    - **Installiert wird im Terminal** (Besitzer 26.12.: „effizient und schnell“, braucht eine gute CLI). Die App dafür (Stufe 6) hat
-     keine Eile. Der CLI fehlen, mit Stufe 3: Tab-Vervollständigung, kurze Namen (`brave`), bei Tippfehlern der nächste Name.
+     keine Eile. Die CLI vervollständigt mit Tab, nimmt kurze Namen (`brave`) und nennt bei Tippfehlern den nächsten.
    - **Suche** (Wunsch 26.12.; Vorbild Spotlight, `docs/VISION.md`, Super-Taste, ADR 0028): nach Stufe 4, vor Stufe 5, damit nicht jede
      App ins Dock muss. Zuerst nur Apps öffnen; Dateien, Rechner und Einstellungen später.
+   - **Maximierte Fenster und Titelleiste** (Wunsch 26.12.), nach oder zwischen den Apps, **vor Einstellungen und Sift:** Drückt man Grün, stört
+     oben der Streifen Hintergrund hinter der Menüleiste und unten der um das Dock; macOS löst das anders. Vollbild ist keine Antwort, man will
+     die Uhr sehen. Dazu: was an unserer Titelleiste besser geht. Vorbilder ansehen, erst als Bild zeigen (heute: ADR 0028, „Snap“).
    - **Sift, danach Dateien auf dem Schreibtisch** (Wunsch 26.12.: ziehen und ablegen): nach den Apps, eigenes ADR. Der Dateidialog aus
      Stufe 4 wird so gebaut, dass Sift seine Liste übernimmt.
    - Mit Stufe 4 (Bus): xdg-activation für Links, Medien-Kachel holt die App, echte Spieler ansehen.

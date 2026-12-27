@@ -245,6 +245,7 @@ impl State {
             return;
         }
         info!("locked");
+        self.lock_apps();
         self.switcher_end();
         // A menu, a drag: whatever holds the pointer or the keyboard.
         if let Some(mut grab) = self.popup_grab.take() {

@@ -11,7 +11,7 @@
 //! - `Rollback` id → version: the version before; the one left does not come
 //!   back by itself.
 //! - `Remove` id: the app goes, a person's data stays.
-//! - `Start` id: the app's sandbox for whoever asks, who must be at the
+//! - `Start` id → system_bus: the app's sandbox for whoever asks, who must be at the
 //!   desktop here.
 
 mod start;
@@ -21,6 +21,7 @@ mod take;
 use std::fs::File;
 use std::process::ExitCode;
 
+use beize_apps::pair;
 use beize_apps::recipe::{self, Recipe, Rights};
 use beize_apps::{
     FETCH_INTERFACE, FETCH_SOCKET, INTERFACE, Refused, UNPACK_INTERFACE, UNPACK_SOCKET, error,
@@ -44,7 +45,9 @@ fn main() -> ExitCode {
         }
         let app = recipe::read(params.str("id").unwrap_or(""))?;
         if method == "Start" {
-            return start::start(&app, caller.uid).map(|()| String::new());
+            start::start(&app, caller.uid)?;
+            let rules: Vec<String> = app.system_bus.iter().map(|r| json::string(r)).collect();
+            return Ok(format!("\"system_bus\":[{}]", rules.join(",")));
         }
         if !matches!(method, "Install" | "Update" | "Rollback" | "Remove") {
             return Err(Refused::failed(format!("no method {method:?}")));
@@ -86,13 +89,15 @@ fn list() -> Result<String, Refused> {
     let mut apps = Vec::new();
     for app in recipe::all()? {
         let store = Store::of(&app);
+        let missing: Vec<String> = app.missing.iter().map(|m| json::string(m)).collect();
         let mut entry = format!(
-            "{{\"id\":{},\"name\":{},\"vendor\":{},\"summary\":{},\"rights\":[{}]",
+            "{{\"id\":{},\"name\":{},\"vendor\":{},\"summary\":{},\"rights\":[{}],\"missing\":[{}]",
             json::string(&app.id),
             json::string(&app.name),
             json::string(&app.vendor),
             json::string(&app.summary),
-            rights(&app.rights).join(",")
+            rights(&app.id, &app.rights).join(","),
+            missing.join(","),
         );
         for (name, version) in [("version", store.current()), ("previous", store.previous())] {
             if let Some(version) = version {
@@ -104,11 +109,21 @@ fn list() -> Result<String, Refused> {
     Ok(format!("\"apps\":[{}]", apps.join(",")))
 }
 
-fn rights(rights: &Rights) -> Vec<String> {
+fn rights(id: &str, rights: &Rights) -> Vec<String> {
+    let pair = match pair::partners(id) {
+        [] => None,
+        _ if id == pair::PASSWORDS => {
+            Some("It checks that it is Brave that asks, and sees the names of open programs".into())
+        }
+        _ => Some("It asks 1Password to fill in, if that is installed".into()),
+    };
     [
+        ("Passwords", &pair),
         ("Sound and microphone", &rights.sound),
         ("Downloads folder", &rights.downloads),
         ("Sandboxes of its own", &rights.own_sandbox),
+        ("Your password and the lock", &rights.system_bus),
+        ("Clipboard", &rights.clipboard),
     ]
     .into_iter()
     .filter_map(|(what, why)| Some(json::string(&format!("{what}: {}", why.as_ref()?))))

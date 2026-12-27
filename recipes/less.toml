@@ -32,5 +32,5 @@ image = [
   "usr/libexec/lessecho",
 ]
 build = [
-  { path = "usr/libexec/less-osc8-open", why = "opens hyperlinks with xdg-open, which Beize does not have" },
+  { path = "usr/libexec/less-osc8-open", why = "opens a link in the text (Ctrl+O Ctrl+O) with xdg-open; nobody tried it in Beize yet" },
 ]

@@ -50,6 +50,7 @@ const LINE: usize = 4 * 512 + 64;
 unsafe extern "C" {
     fn sd_uid_get_display(uid: u32, session: *mut *mut c_char) -> c_int;
     fn sd_pid_get_user_unit(pid: c_int, unit: *mut *mut c_char) -> c_int;
+    fn sd_pid_get_unit(pid: c_int, unit: *mut *mut c_char) -> c_int;
 }
 
 unsafe extern "C" {
@@ -445,16 +446,23 @@ pub fn own_uid() -> u32 {
     unsafe { getuid() }
 }
 
-/// The unit in the user's service manager the process `pid` runs in.
-pub fn user_unit(pid: u32) -> Option<String> {
+/// The unit the process `pid` runs in: in the user's service manager, or, as
+/// the apps in Beize's sandbox (ADR 0039 §3), in the system's.
+pub fn unit(pid: u32) -> Option<String> {
     let pid = c_int::try_from(pid).ok()?;
     let mut unit = ptr::null_mut();
-    // SAFETY: valid out pointer; the result is ours (`take`).
-    let r = unsafe { sd_pid_get_user_unit(pid, &mut unit) };
+    // SAFETY: valid out pointers; the result is ours (`take`), and the second
+    // call only follows one that gave none.
+    let r = unsafe {
+        match sd_pid_get_user_unit(pid, &mut unit) {
+            0.. => 0,
+            _ => sd_pid_get_unit(pid, &mut unit),
+        }
+    };
     if r < 0 {
         return None;
     }
-    // SAFETY: allocated by sd_pid_get_user_unit.
+    // SAFETY: allocated by the one that answered.
     unsafe { take(unit) }
 }
 
