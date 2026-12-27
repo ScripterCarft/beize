@@ -2,7 +2,7 @@
 
 Nur gelesen. Nichts gebaut, keine VM gestartet, nichts geändert.
 
-- Code: Baum `~/scratch/last/f1b`. Zeilennummern gelten dort.
+- Code: Stand vom 22.12.; die Zeilennummern gelten dort.
 - Abbild: `~/beize/build/work/variant-desktop/usr-tree/usr`.
 - Hardware: `~/hw-logs/results-20261221-191012` (0.5.146, RTX 3070 Ti, 2560×1440, 240 Hz). Ruhe: `~/hw-logs/idle-1.txt`, `idle-2.txt` (Oktober, noch ohne Desktop).
 

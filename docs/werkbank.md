@@ -18,7 +18,7 @@
   - Upstream-Tests: systemd-Integrationstests mit mkosi aus `~/upstream/mkosi` (Klon); in WSL
     vorher die tote `resolv.conf` im Tools-Tree durch eine leere Datei ersetzen und
     `/mnt/wsl/resolv.conf` über den Link `/etc/resolv.conf` kopieren (`~/upstream/werkzeuge/cs-test70.sh`).
-    iwds Autotests unter UML: Kernel `~/scratch/linux-uml` (v7.3-rc6, regulatory.db per
+    iwds Autotests unter UML: Kernel `~/upstream/linux-uml` (v7.3-rc6, regulatory.db per
     `CONFIG_EXTRA_FIRMWARE_DIR`), hostapd aus Beizes Testbau mit Wrapper
     (`~/upstream/werkzeuge/iwd-test.sh`), `-S` ohne `.py`; `tools/hwsim` (mehr als zwei Adressen) und
     `tools/run-tests` (Python 3.14: `fork`) brauchen lokale Änderungen (git stash

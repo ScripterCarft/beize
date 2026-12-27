@@ -51,9 +51,17 @@ for d in $(find hw-logs -maxdepth 1 -name 'results-*' -type d -mtime +$TAGE); do
   [ "$AUFR" = 1 ] && mkdir -p hw-logs/archiv && p="hw-logs/archiv/${d##*/}.tar.zst" && tar -I 'zstd -19 -T0' -C hw-logs -cf "$p" "${d##*/}" && zstd -t -q "$p" && rm -rf "$d" && echo "   gepackt"
 done
 echo "-- lose im Home (gehoert dort nicht hin): $(find . -maxdepth 1 ! -name '.*' ! -name beize ! -name hw-logs ! -name upstream ! -name scratch -printf '%f ')"
-echo "-- ~/scratch (Wegwerf-Arbeit; Skripte *.sh bleiben):"
-find scratch -mindepth 1 -maxdepth 1 -mtime +$TAGE ! -name '*.sh' -printf '   LOESCHBAR %p\n'
-[ "$AUFR" = 1 ] && find scratch -mindepth 1 -maxdepth 1 -mtime +$TAGE ! -name '*.sh' -exec rm -rf {} +
+echo "-- ~/scratch (Wegwerf-Arbeit; was eine Notiz nennt oder ein git-Baum ist, bleibt):"
+find scratch -mindepth 1 -maxdepth 1 -mtime +$TAGE -printf '%f\n' | while IFS= read -r n; do
+  if grep -rqF --include='*.md' --include='*.sh' -- "scratch/$n" beize/docs beize/ci beize/CLAUDE.md upstream/EINREICHEN.md upstream/vorgaenge upstream/werkzeuge; then
+    echo "   GENANNT scratch/$n: erst an einen festen Platz"
+  elif [ -n "$(find "scratch/$n" -maxdepth 3 -name .git -print -quit)" ]; then
+    echo "   GIT scratch/$n: erst nachsehen, ob seine Commits woanders sind"
+  else
+    echo "   LOESCHBAR scratch/$n"
+    [ "$AUFR" = 1 ] && rm -rf -- "scratch/$n"
+  fi
+done
 [ "$AUFR" = 1 ] && sudo -n fstrim / >/dev/null
 true
 '@

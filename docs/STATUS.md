@@ -50,7 +50,7 @@ Prüfungen grün). Der Besitzer: Schlafen „super smooth“, Aufwachen „direk
   `kernel/patches/0012` behebt es und war erst in 0.5.156.
 - **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
   statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
-- **Korrekturen an nouveau** (`~/scratch/nvfix`, Branch `stop`; Patches in `~/scratch/nouveau-measure`) nicht nach `main`: Sie beheben Folgen,
+- **Korrekturen an nouveau** (`~/upstream/vorgaenge/nouveau-stop`) nicht nach `main`: Sie beheben Folgen,
   eine führt zum Absturz.
 - **Falscher Speicherzugriff der GPU nach dem Schlafen: behoben, auf der Karte belegt** (0.5.153, Logs `~/hw-logs/results-20261223-231010-loop`):
   mit den Patches 0 Fehler in rund 80 Durchgängen, mit der alten Reihenfolge 12 in 48. Zeichnen nach dem Schlaf 0,05 ms je MP wie davor, ohne
@@ -136,7 +136,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
         geschlossenem Kontrollzentrum, denn er steckt im Shader jeder Fläche.
       - **Braves Grafikabsturz** (487,8 s: `gsp: mmu fault`, `rc … type:31`, Kanal 6 beendet, `VK_ERROR_DEVICE_LOST`): sehr wahrscheinlich
         unser Mesa-Patch 0001, am PC noch nicht belegt. Er gab einen Adressbereich zurück, bevor der Kernel ihn gelöst hatte; nouveaus eigener
-        Code, herausgelöst und in dieser Reihenfolge ausgeführt, macht daraus genau diesen Seitenfehler (`~/scratch/vmm`). Der Patch gibt den
+        Code, herausgelöst und in dieser Reihenfolge ausgeführt, macht daraus genau diesen Seitenfehler (`~/upstream/vorgaenge/nouveau-vmm-unref`). Der Patch gibt den
         Bereich jetzt erst zurück, wenn das Lösen gelaufen ist. Prüfen: kein `mmu fault` nach einer Stunde Brave mit Minimieren und Video, und
         `freed N GPU objects` weiter unter 1 ms.
    2. **Nach dem Absturz hing Brave 20 s.** Nicht die Sandbox: Alle Starts liefen in der alten, und dort wartet Chromium selbst 20 s auf seinen
@@ -144,11 +144,10 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    3. **Start zu langsam** (Besitzer: „1,5 s, eher lahm“): am PC Klick → Fenster 1,1 s beim ersten, 0,8 s bei den nächsten Malen; davon 0,1 s
       bis zur Sandbox, der Rest ist Brave selbst. In der VM (26.12., je 5 Starts, warm) 290 ms mit Sandbox, 240 ms ohne: Sie kostet 50 ms und ist
       nicht der Grund. Vermutet, nicht belegt: das Einrichten der Karte (NVK), rund 0,3 s vor dem ersten Bild. Im nächsten Messbau
-      `~/scratch/start.sh` mitlaufen lassen (Sandbox, ohne, ohne Bus, ohne GPU), dazu ein `--trace-startup`; dann entscheiden.
+      `~/hw-logs/start.sh` mitlaufen lassen (Sandbox, ohne, ohne Bus, ohne GPU), dazu ein `--trace-startup`; dann entscheiden.
    - Zu entscheiden: Nach dem Aufwachen lief das Video schon hinter der Sperre weiter. Vorbilder nachsehen, evtl. beim Schlafen anhalten (MPRIS).
    - Der Messwert „Brave zeichnet nicht mit dem Prozessor“ ist kein Beleg: Der Vulkan-Loader lädt lavapipe immer mit. Besser prüfen,
      welches Gerät zink nimmt.
-   - Versuchsdateien (`~/scratch/apps`, `build/trial-apps`, `build/work/variant-desktop/trial-apps*`): nach Stufe 3 löschen.
    **Stufe 3 (1Password), Stand 27.12.:** installiert sich aus der Quelle des Herstellers, öffnet mit Beizes Titelleiste, und Braves Erweiterung
    erreicht es, beide in eigener Sandbox (ADR 0039 §5, §7; `bz smoke --only one-password --only one-password-pair`). Es entsperrt mit dem
    Passwort von Beize, sperrt mit dem Desktop und bei Untätigkeit, kopiert, und seine Links gehen in Brave auf. Offen: Schlüsselbund,
@@ -281,7 +280,7 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
   Verbindung ein `a2dp_setup` für beide Richtungen; eine Seite bekam keine Antwort, oder bluetoothd stürzte ab. Vorher rot in 4 von
   etwa 8 ganzen Läufen, danach 9 von 9 Verbindungen unter Last gut (ohne Gegenprobe im selben Lauf). Offen: Review-Agent, dann upstream.
 - **Bluetooth, neu koppeln bleibt stehen** (`bluetooth`, `lost_key`, einmal am 23.12. im Messbau, Logs
-  `~/scratch/1798058464-09-smoke-bluetooth.*`): Die Gegenseite verbindet sich mit dem alten Schlüssel, während Beize „found again, pairing“
+  `~/hw-logs/bluetooth-lost-key/`): Die Gegenseite verbindet sich mit dem alten Schlüssel, während Beize „found again, pairing“
   sagt; danach kam 60 s lang keine Antwort, die Ursache ist nicht belegt. Beize beendet ein solches Koppeln jetzt selbst mit „Couldn't Pair“.
 - **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
   Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
@@ -289,6 +288,10 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
 - **Medien:** kein Cover (braucht einen abgeschotteten Bild-Dienst, ADR 0035 §5).
 - **Skalierung:** kein Gate-Szenario bei Faktor ≠ 1 (1,5 nur in der Galerie), bis das Facelift Fehler
   zeigt. NVIDIA über HDMI hat kein DDC/CI (nouveau mit GSP).
+- **Ein Bild zu früh** (`wp_commit_timing`, `desktop`, einmal am 27.12. im Gate, alle VMs unter Last, 20–45 ms je Bild): 1 von 29 kam einen
+  Bildwechsel vor seiner Zeit. Vermutet: Der Compositor gibt frei, was bis zum angepeilten Bildwechsel fällig ist (`release_timed`), das Bild
+  wird aber schon beim vorigen fertig. Zu tun: nicht früher zeigen als angepeilt, wenn etwas Zeitgebundenes darin ist.
+- **Eine VM blieb vor dem Kernel stehen** (`desktop-lock`, derselbe Lauf): nach „starting Boot0002“ 120 s nichts. Einmal, Ursache offen.
 - **NVK:** eine Tabelle im Shader las Unsinn (Treiberfehler erschlossen, Reproduzierer fehlt; Kommentare
   in `quad.frag`, `backdrop.frag`, `quad.vert`).
 - **Fehler anderer, nach einem Beleg upstream:** WirePlumber `g_closure_unref` und „Stale file handle“,

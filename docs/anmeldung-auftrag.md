@@ -8,7 +8,7 @@ fortschrittlich anfühlen. Der heutige Greeter funktioniert, aber er findet ihn 
 
 ## Stand (20.12.2026): A ist freigegeben und gebaut, noch nicht auf Hardware gesehen
 
-Entwürfe in `~/scratch/anmeldung`, die Bewegung zum Anklicken in `bewegung/motion.html`. Der Besitzer dazu:
+Die Entwürfe sind gelöscht, der Code ist die Fassung. Der Besitzer dazu:
 „A ist sehr gut“, sauber wie bei Apple, **Datum und Uhr immer weiß**, falsch = kurz wackeln und leicht rot, und ein
 Übergang mit Wirkung. Neues schnell, wiederverwendbar und nur das Nötige; Glas mit Lichtbrechung später.
 
