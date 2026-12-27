@@ -18,11 +18,13 @@ use crate::tokens;
 const FINE: u32 = 8;
 
 /// A browser's strip of tabs, and its toolbar with the active tab: the strip
-/// is darker in light, so that the active tab stands out as in Safari.
+/// is darker in light, so that the active tab stands out as in Safari. And
+/// what its menus lie on.
 struct Strip {
     strip: u32,
     strip_idle: u32,
     toolbar: u32,
+    menu: u32,
 }
 
 const fn strip(appearance: Appearance) -> Strip {
@@ -31,11 +33,13 @@ const fn strip(appearance: Appearance) -> Strip {
             strip: 0xe2e2e2,
             strip_idle: 0xebebeb,
             toolbar: 0xf3f3f3,
+            menu: 0xfafafa,
         },
         Appearance::Dark => Strip {
             strip: 0x2b2b2b,
             strip_idle: 0x303030,
             toolbar: 0x3d3d3d,
+            menu: 0x333333,
         },
     }
 }
@@ -174,6 +178,7 @@ fn css(appearance: Appearance) -> String {
         strip,
         strip_idle,
         toolbar,
+        menu,
     } = strip(appearance);
     let (base, idle) = match appearance {
         Appearance::Light => ("gtk-contained.css", "idle"),
@@ -185,6 +190,10 @@ fn css(appearance: Appearance) -> String {
     // Chromium draws the line below its toolbar as the border of this box
     // (`kColorNativeBoxFrameBorder`, ui/gtk/gtk_color_mixers.cc).
     let line = hex(on(palette.line, toolbar));
+    // Chromium's menus, 1Password's too: their symbols have one colour on every
+    // row (`kColorMenuIcon`), dark on Adwaita's blue below the pointer. So the
+    // row stays quiet and its text as it is.
+    let row = hex(on(palette.fill_chosen, menu));
     let radius = tokens::RADIUS_ELEMENT;
     // GTK keeps 16 points for a button's icon, whatever the button's size:
     // the circle is a picture in the middle of it, and what is missing to the
@@ -212,7 +221,10 @@ fn css(appearance: Appearance) -> String {
          box.frame {{ border-color: {line}; }}\n\
          *:selected, treeview.view:selected, treeview.view:selected:focus, selection,\n\
          *:selected selection, textview text selection, entry selection {{\n  \
-         background-color: {accent}; color: #ffffff;\n}}\n\n\
+         background-color: {accent}; color: #ffffff;\n}}\n\
+         menu, .menu, .context-menu {{ background-color: #{menu:06x}; }}\n\
+         menu menuitem, .menu menuitem {{ color: {ink}; }}\n\
+         menu menuitem:hover, .menu menuitem:hover {{ background-color: {row}; color: {ink}; }}\n\n\
          button.titlebutton:not(.appmenu),\n\
          headerbar.default-decoration button.titlebutton,\n\
          .default-decoration.titlebar:not(headerbar) button.titlebutton {{\n  \
@@ -260,8 +272,11 @@ fn the_gtk_theme_is_this_title_bars() {
             files.push((format!("{name}{suffix}.png"), png(&made, CIRCLE * scale)));
         }
     }
+    // 9 pt are 12 px, the size Chromium's own measures are made for, and what
+    // it takes on Windows; at 11 its menus and 1Password's were larger than
+    // there (the owner, 27.12.).
     let settings =
-        "[Settings]\ngtk-decoration-layout=close,minimize,maximize:\ngtk-font-name=Inter 11\n";
+        "[Settings]\ngtk-decoration-layout=close,minimize,maximize:\ngtk-font-name=Inter 9\n";
     files.push(("settings.ini".into(), settings.into()));
     for (name, appearance) in [
         ("gtk.css", Appearance::Light),

@@ -5,6 +5,7 @@
 //! its maximized place, and is still whole after signing out.
 
 use super::*;
+use crate::vm::console::move_to;
 
 const APP: &str = "brave-origin";
 const PREFERENCES: &str =
@@ -32,6 +33,55 @@ fn grey_run(screen: &Image, row: usize) -> usize {
         longest = longest.max(run);
     }
     longest
+}
+
+/// The row under the pointer in the menu of a right click on Brave's tab:
+/// Beize's quiet grey, on which its dark symbols show (Adwaita's blue hid
+/// them), and hardly higher than on Windows (28), whose text has 12 px: at 11 pt,
+/// 15 px and one more of Chromium's own, the owner found it large.
+fn quiet_menu(
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+    ((x, y), _): Window,
+) -> Result<()> {
+    /// `fill_chosen` on the menu's ground (os/beize-draw/src/titlebar/gtk.rs).
+    const ROW: [u8; 3] = [0xdc; 3];
+    const HIGHEST: usize = 29;
+    let tab = (x + 160, y + 20);
+    let row = (tab.0 + 90, tab.1 + 60);
+    let at = |(x, y): (usize, usize)| -> Result<(i32, i32)> {
+        Ok((i32::try_from(x)?, i32::try_from(y)?))
+    };
+    // Brave offers something the first time it is touched, which takes the
+    // menu away: Escape closes that, and the next click has it. Its page
+    // twinkles, so there is no rest to wait for.
+    let mut height = 0;
+    let mut seen = [0; 3];
+    for _ in 0..6 {
+        right_click(qmp, screen, at(tab)?)?;
+        pause::look_again(Duration::from_secs(1));
+        move_to(qmp, screen, at(row)?)?;
+        pause::look_again(Duration::from_secs(1));
+        let shown = self::screen(machine, "brave-menu")?;
+        // The menu opens at the pointer: this is the space before its text.
+        let column = tab.0 + 7;
+        let is = |y: &usize| shown.pixel(column, *y) == ROW;
+        height = (0..=row.1).rev().take_while(is).count()
+            + (row.1 + 1..shown.height).take_while(is).count();
+        seen = shown.pixel(column, row.1);
+        keys(qmp, &["esc"])?;
+        if height > 0 {
+            break;
+        }
+    }
+    ensure!(
+        (18..=HIGHEST).contains(&height),
+        "the row under the pointer in Brave's menu is {height} high, its colour {seen:x?}"
+    );
+    park(qmp, screen)?;
+    say!("  ok: the row under the pointer in its menu is quiet grey, {height} high");
+    Ok(())
 }
 
 /// Dragged off its maximized place by its strip of tabs, Brave is as wide as
@@ -200,6 +250,7 @@ pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Resul
     .map_err(|(_, e)| e)?;
     say!("  ok: its strip, its toolbar and the line below are Beize's neutral grey");
 
+    quiet_menu(&machine, &qmp, screen, window)?;
     off_maximized(&shell, &machine, &qmp, screen, w)?;
 
     signed_out(&shell, &qmp, screen)?;

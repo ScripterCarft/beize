@@ -18,6 +18,9 @@ box.frame { border-color: #e0e0e0; }
 *:selected selection, textview text selection, entry selection {
   background-color: #0064d2; color: #ffffff;
 }
+menu, .menu, .context-menu { background-color: #fafafa; }
+menu menuitem, .menu menuitem { color: #1d1d1d; }
+menu menuitem:hover, .menu menuitem:hover { background-color: #dcdcdc; color: #1d1d1d; }
 
 button.titlebutton:not(.appmenu),
 headerbar.default-decoration button.titlebutton,
