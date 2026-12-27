@@ -209,7 +209,7 @@ pub fn draw<T: EventListener>(
             }
         }
         let hidden = cell.flags.contains(Flags::HIDDEN);
-        if !hidden && cell.c != ' ' && cell.c != '\0' {
+        if !hidden && drawn(cell.c) {
             let bold = cell.flags.contains(Flags::BOLD);
             let font = if bold { &fonts.bold } else { &fonts.regular };
             let x = PADDING + column as f32 * cw;
@@ -329,6 +329,13 @@ pub fn point(x: f64, y: f64, cells: &Cells, columns: usize, lines: usize, offset
     Point::new(Line(line - offset as i32), Column(column))
 }
 
+/// Whether a cell has something to draw. A tab stays in the cell it was
+/// written to, for copying, and no font has a glyph for it: `ls` in columns
+/// showed a box behind each name.
+fn drawn(c: char) -> bool {
+    c != ' ' && !c.is_control()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -364,5 +371,11 @@ mod tests {
             palette(&colors, NamedColor::Background as usize),
             rgb(0x000000)
         );
+    }
+
+    #[test]
+    fn a_tab_is_nothing_to_draw() {
+        assert_eq!(['\t', ' ', '\0'].map(drawn), [false; 3]);
+        assert_eq!(['a', '│', '\u{e0b0}'].map(drawn), [true; 3]);
     }
 }
