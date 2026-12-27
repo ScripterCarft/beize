@@ -124,7 +124,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    `~/hw-logs/results-20261224-230929`). 0.5.159 kam mit dem neuen Updater: 11 von 249 MiB geholt, in 3,1 s installiert, Neustart aus dem Menü
    ohne F8. „Check Now“ fragte GitHub und sagte „up to date“. Der blaue Punkt im Menü kam danach, auf dem PC noch nicht gesehen. Offen:
    - **Der Weg über GitHub** ist erst mit dem ersten Release des Besitzers prüfbar (Schritte: `docs/hardware.md`).
-   - Messbauten kommen danach ohne Stick als Vorabversion (`--prerelease`, ein Befehl). Testskript und Logs brauchen ihn weiter.
+   - Messbauten kommen danach über GitHub als ganzes Release (eine Vorabversion findet „Check Now“ nicht). Testskript und Logs brauchen ihn weiter.
    - Ein schlankeres Image (Größe je Paket).
 3. **Vor den Apps: erledigt** (25.12.). Mit den Apps zu entscheiden: Einfügen mit der mittleren
    Taste, Eingabemethoden (`text-input-v3`), Bilder in der Zwischenablage behalten. Nur entworfen: der Schutz gegen ältere signierte

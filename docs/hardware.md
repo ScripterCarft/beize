@@ -27,8 +27,9 @@ Beize holt sich eine veröffentlichte Version selbst, wenn schon der Updater vom
    $r = "\\wsl.localhost\Ubuntu-26.04\home\joe\beize\build\out\desktop\release\<neu>"
    gh release create <neu> -R ScripterCarft/beize --title "Beize <neu>" --notes "" (Get-ChildItem $r).FullName
    ```
-   Ab dann laden alle Beize-Rechner sie binnen eines Tages. Ein Messbau bekommt zusätzlich `--prerelease`: Den
-   lädt niemand von selbst, nur `run0 beize-update install https://github.com/ScripterCarft/beize/releases/download/<neu>`.
+   Ab dann laden alle Beize-Rechner sie binnen eines Tages. Ein Messbau (Ordner in
+   `beize-mess`) geht genauso, solange nur der Besitzer Beize nutzt: Eine Vorabversion fände „Check Now“ nicht. Nach dem Update macht er ihn auf
+   GitHub zur Vorabversion („Set as a pre-release“), dann lädt ihn niemand sonst.
 3. In Beize: Beize-Menü → „About Beize“ → „Check Now“, oder warten. Dann „Update and Restart…“. Es kommt ohne `F8` zu Beize
    zurück.
 
