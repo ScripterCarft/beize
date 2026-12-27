@@ -68,6 +68,11 @@ pub struct Client {
     led: Option<(String, CString)>,
 }
 
+// SAFETY: libcurl lets a handle go from thread to thread, as long as one at a
+// time uses it (libcurl-thread(3)); a transfer needs `&mut`, and no reference
+// to the handle is ever given out.
+unsafe impl Send for Client {}
+
 /// Where the callback writes, and what it may take.
 struct Sink<'a> {
     handle: *mut c_void,
@@ -161,6 +166,11 @@ impl Client {
         } else {
             Err(Refused::failed("libcurl refused an option"))
         }
+    }
+
+    /// Starts where `other`'s redirects led, instead of asking the way again.
+    pub fn follow(&mut self, other: &Client) {
+        self.led.clone_from(&other.led);
     }
 
     /// Reads `url` from byte `start` on, `len` bytes or to its end; more

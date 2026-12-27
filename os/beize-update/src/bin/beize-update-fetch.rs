@@ -19,6 +19,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use beize_service::http::{self, Miss};
 use beize_update::blocks::{self, Range};
@@ -31,6 +32,13 @@ use beize_varlink::json::Object;
 
 /// How much arrives between two tellings of the progress.
 const STEP: u64 = 1024 * 1024;
+/// So many pieces of a file come at once, as browsers do it: each takes
+/// 0.1 s to GitHub and back, however small, and an update is up to 256 of them
+/// (0.5.162: 33 s for 50 MB, one after the other).
+const AT_ONCE: usize = 6;
+/// The largest piece: each is held in memory until those before it are
+/// written.
+const PIECE: u64 = 1024 * 1024;
 
 fn main() -> ExitCode {
     beize_update::serve(FETCH_INTERFACE, |method, params, caller| match method {
@@ -40,6 +48,9 @@ fn main() -> ExitCode {
         _ => Err(Refused::failed(format!("no method {method:?}"))),
     })
 }
+
+/// What servers hear of who asks.
+const AGENT: &std::ffi::CStr = c"beize-update";
 
 /// Where a release comes from.
 enum Source {
@@ -51,7 +62,7 @@ impl Source {
     fn parse(text: &str) -> Result<Self, Refused> {
         if text.starts_with("https://") || text.starts_with("http://") {
             let base = text.trim_end_matches('/').to_owned();
-            Ok(Self::Url(base, http::Client::new(c"beize-update")?))
+            Ok(Self::Url(base, http::Client::new(AGENT)?))
         } else if text.starts_with('/') {
             Ok(Self::Directory(text.to_owned()))
         } else {
@@ -249,19 +260,119 @@ fn fetch(
         };
     }
     let mut out = Telling::new(&mut file, have, tell);
-    // How much of the ranges before this one is there.
+    let pieces = pieces(ranges, have);
+    let Source::Url(base, client) = source else {
+        for piece in pieces {
+            source
+                .read(name, piece.start, Some(piece.len), piece.len, &mut out)
+                .map_err(refused)?;
+        }
+        return Ok(());
+    };
+    at_once(&format!("{base}/{name}"), client, &pieces, &mut out).map_err(refused)
+}
+
+/// What is missing of `ranges` after their first `have` bytes, in order, no
+/// piece longer than `PIECE`.
+fn pieces(ranges: &[Range], have: u64) -> Vec<Range> {
     let mut skip = have;
+    let mut pieces = Vec::new();
     for range in ranges {
         let there = skip.min(range.len);
         skip -= there;
-        if there < range.len {
-            let len = range.len - there;
-            source
-                .read(name, range.start + there, Some(len), len, &mut out)
-                .map_err(refused)?;
+        let (mut start, end) = (range.start + there, range.start + range.len);
+        while start < end {
+            let len = PIECE.min(end - start);
+            pieces.push(Range { start, len });
+            start += len;
         }
     }
-    Ok(())
+    pieces
+}
+
+/// A piece on its way: what came of it, and nothing more once nobody wants it.
+struct Piece<'a> {
+    data: Vec<u8>,
+    ended: &'a AtomicBool,
+}
+
+impl Write for Piece<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if self.ended.load(Ordering::Relaxed) {
+            return Err(std::io::Error::other("nobody wants it any more"));
+        }
+        self.data.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Fetches `pieces` of `url`, `AT_ONCE` at a time, and writes them in their
+/// order: `out` holds what was asked for from its start on without a gap, so
+/// that a download cut short goes on. Each of the connections has every
+/// `AT_ONCE`th piece and waits with it until those before are written.
+fn at_once(
+    url: &str,
+    client: &mut http::Client,
+    pieces: &[Range],
+    out: &mut dyn Write,
+) -> Result<(), Miss> {
+    let Some((first, rest)) = pieces.split_first() else {
+        return Ok(());
+    };
+    // Alone: it shows the others the way, and whether there are ranges.
+    let mut out = Counted { out, bytes: 0 };
+    client.get(url, first.start, Some(first.len), first.len, &mut out)?;
+    let early = || Miss::from(Refused::failed(format!("{url} ended early")));
+    if out.bytes < first.len {
+        return Err(early());
+    }
+    let mut clients = Vec::new();
+    for _ in 0..AT_ONCE.min(rest.len()) {
+        let mut one = http::Client::new(AGENT)?;
+        one.follow(client);
+        clients.push(one);
+    }
+    let ended = &AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let (count, mut come) = (clients.len(), Vec::new());
+        for (i, mut client) in clients.into_iter().enumerate() {
+            let (sender, receiver) = std::sync::mpsc::sync_channel(0);
+            come.push(receiver);
+            scope.spawn(move || {
+                for piece in rest.iter().skip(i).step_by(count) {
+                    let data = Vec::new();
+                    let mut came = Piece { data, ended };
+                    let done = client.get(url, piece.start, Some(piece.len), piece.len, &mut came);
+                    let all = came.data.len() as u64 == piece.len;
+                    let done = done.and_then(|()| all.then_some(()).ok_or_else(early));
+                    let failed = done.is_err();
+                    if sender.send((came.data, done)).is_err() || failed {
+                        break;
+                    }
+                }
+            });
+        }
+        let mut written = Ok(());
+        for (i, _) in rest.iter().enumerate() {
+            // What came of a piece that failed is kept as well.
+            written = match come[i % count].recv() {
+                Ok((data, done)) => out
+                    .write_all(&data)
+                    .map_err(|e| Refused::failed(e.to_string()).into())
+                    .and(done),
+                Err(_) => Err(Refused::failed("a connection ended without a word").into()),
+            };
+            if written.is_err() {
+                break;
+            }
+        }
+        ended.store(true, Ordering::Relaxed);
+        written
+    })
 }
 
 /// The part as it grows, telling how far it is.
@@ -322,6 +433,8 @@ fn clear(keep: impl Fn(&str) -> bool) -> Result<(), Refused> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+
     use super::*;
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
@@ -471,6 +584,123 @@ mod tests {
             first,
             "the redirect is asked for only when it must be"
         );
+    }
+
+    /// A server that answers a connection's requests one by one and different
+    /// connections at once, the later of a file's pieces sooner; from
+    /// `breaks` on it hangs up in the middle. How many it answered at once.
+    fn many(file: Vec<u8>, breaks: usize) -> (String, std::sync::Arc<[AtomicUsize; 2]>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let counts = std::sync::Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
+        let told = counts.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let (file, counts) = (file.clone(), counts.clone());
+                std::thread::spawn(move || {
+                    let mut stream = BufReader::new(stream.unwrap());
+                    let (mut line, mut range) = (String::new(), (0, 0));
+                    while stream.read_line(&mut line).unwrap_or(0) > 0 {
+                        if let Some(rest) = line.strip_prefix("Range: bytes=") {
+                            let (a, b) = rest.trim().split_once('-').unwrap();
+                            range = (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap());
+                        }
+                        if line == "\r\n" {
+                            let now = counts[0].fetch_add(1, Ordering::SeqCst) + 1;
+                            counts[1].fetch_max(now, Ordering::SeqCst);
+                            let body = &file[range.0..=range.1];
+                            let late = 30 - 30 * range.0 / file.len();
+                            std::thread::sleep(std::time::Duration::from_millis(late as u64));
+                            counts[0].fetch_sub(1, Ordering::SeqCst);
+                            let head = format!(
+                                "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\n\r\n",
+                                body.len()
+                            );
+                            let body = if range.0 >= breaks { &body[..3] } else { body };
+                            let _ = stream
+                                .get_mut()
+                                .write_all(&[head.as_bytes(), body].concat());
+                            if range.0 >= breaks {
+                                return;
+                            }
+                        }
+                        line.clear();
+                    }
+                });
+            }
+        });
+        (base, told)
+    }
+
+    #[test]
+    fn pieces_come_at_once_and_lie_in_their_order() {
+        let file: Vec<u8> = (0..60_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let ranges: Vec<Range> = (0..50)
+            .map(|i| Range {
+                start: i * 1200,
+                len: 100 + i,
+            })
+            .collect();
+        let wanted: Vec<u8> = ranges
+            .iter()
+            .flat_map(|r| &file[r.start as usize..][..r.len as usize])
+            .copied()
+            .collect();
+        let part = part("at-once", b"");
+        // Hung up on in the middle, it keeps what lies there without a gap.
+        let (base, _) = many(file.clone(), 30 * 1200);
+        let mut source = Source::parse(&base).unwrap();
+        assert!(fetch(&mut source, "file", &ranges, 9000, &part, &mut |_| true).is_err());
+        let there = fs::read(&part).unwrap();
+        let before: u64 = ranges[..30].iter().map(|r| r.len).sum();
+        assert_eq!(there.len() as u64, before + 3);
+        assert_eq!(there, wanted[..there.len()]);
+        // And goes on there.
+        let (base, counts) = many(file, usize::MAX);
+        let mut source = Source::parse(&base).unwrap();
+        fetch(&mut source, "file", &ranges, 9000, &part, &mut |_| true).unwrap();
+        assert_eq!(fs::read(&part).unwrap(), wanted);
+        let most = counts[1].load(Ordering::SeqCst);
+        assert!((2..=AT_ONCE).contains(&most), "{most} at once");
+        // Nobody wants it any more: it ends instead of fetching on.
+        struct Unwanted;
+        impl Write for Unwanted {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("unwanted"))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut client = http::Client::new(AGENT).unwrap();
+        let url = format!("{base}/file");
+        assert!(at_once(&url, &mut client, &ranges, &mut Unwanted).is_err());
+        fs::remove_file(&part).unwrap();
+    }
+
+    #[test]
+    fn a_long_range_comes_in_pieces() {
+        let ranges = [
+            Range { start: 5, len: 10 },
+            Range {
+                start: 100,
+                len: 2 * PIECE + 7,
+            },
+        ];
+        let is = |have| -> Vec<(u64, u64)> {
+            pieces(&ranges, have)
+                .iter()
+                .map(|p| (p.start, p.len))
+                .collect()
+        };
+        let (second, third) = (100 + PIECE, 100 + 2 * PIECE);
+        assert_eq!(is(0), [(5, 10), (100, PIECE), (second, PIECE), (third, 7)]);
+        assert_eq!(is(4), [(9, 6), (100, PIECE), (second, PIECE), (third, 7)]);
+        assert_eq!(
+            is(12),
+            [(102, PIECE), (102 + PIECE, PIECE), (102 + 2 * PIECE, 5)]
+        );
+        assert_eq!(is(17 + 2 * PIECE), []);
     }
 
     #[test]
