@@ -227,8 +227,10 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-Noch keiner geplant. Der nächste misst die Korrekturen aus Punkt 4 und kommt, wenn der Besitzer mag, erstmals über GitHub als
-Vorabversion (`docs/hardware.md`); der Stick trägt dann nur Testskript und Logs.
+**0.5.162** ist gebaut und getestet (27.12., Tag `measure/desktop-0.5.162`), der Besitzer signiert ihn (`./bz release` in `~/beize-mess`). Er
+kommt erstmals über GitHub: als ganzes Release, denn „Check Now“ findet keine Vorabversion; nach dem Update macht der Besitzer es zur
+Vorabversion (Messbauten schreiben Absturzbilder der Sperre). Der Stick trägt nur Testskript und Logs. Zu messen: die Korrekturen aus
+Punkt 4; ein Passwort gleich nach dem Aufwachen tippen; kein Bild vor seiner Zeit (`hw-test.sh`).
 
 0.5.161 (26.12., Brave): Funde in Punkt 4. Schlafen mit offenem Brave gut, kein Dienst gescheitert.
 
