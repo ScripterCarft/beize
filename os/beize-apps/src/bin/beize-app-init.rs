@@ -26,6 +26,8 @@ use rustix::fs::{AtFlags, CWD, Mode, OFlags, StatxAttributes, StatxFlags, openat
 const FIRST_WITHIN: c_int = 30_000;
 /// A start is said in one breath.
 const SAID_WITHIN: Duration = Duration::from_secs(2);
+/// The app told to lock has heard it.
+const LOCKS_WITHIN: Duration = Duration::from_secs(5);
 
 #[link(name = "systemd")]
 unsafe extern "C" {
@@ -83,7 +85,7 @@ fn run(files: &str, given: &[String], program: &str, args: &[String]) -> Result<
             match listener.accept().and_then(|(stream, _)| hear(stream)) {
                 Ok((mut stream, launch)) if launch.lock => {
                     // Its processes end with this one.
-                    locked(start(program, args, &launch)?)?;
+                    locked(start(program, args, &launch)?, LOCKS_WITHIN)?;
                     let _ = stream.write_all(&[1]);
                 }
                 Ok((mut stream, launch)) => match start(program, args, &launch) {
@@ -197,14 +199,17 @@ fn hear(mut stream: UnixStream) -> std::io::Result<(UnixStream, Launch)> {
 /// Until the start that tells the app to lock has ended well: it has told it.
 /// An app that could not be told is not left open behind a locked desktop.
 /// One that hangs was told, and reads it when it goes on.
-fn locked(teller: c_int) -> Result<(), String> {
-    const WITHIN: Duration = Duration::from_secs(5);
-    let since = std::time::Instant::now();
-    while since.elapsed() < WITHIN {
+///
+/// `within` is time in which it could run. The clock goes on while systemd
+/// holds the person's programs still for a sleep, and falling asleep alone
+/// took 6.5 s: by the clock 1Password was ended on waking (0.5.162).
+fn locked(teller: c_int, within: Duration) -> Result<(), String> {
+    const LOOK: Duration = Duration::from_millis(20);
+    for _ in 0..within.as_millis() / LOOK.as_millis() {
         let mut status = 0;
         // SAFETY: a valid out pointer, and a child nobody else waits for.
         match unsafe { libc::waitpid(teller, &mut status, libc::WNOHANG) } {
-            0 => std::thread::sleep(Duration::from_millis(20)),
+            0 => std::thread::sleep(LOOK),
             ended
                 if ended == teller && libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 =>
             {
@@ -335,5 +340,63 @@ mod tests {
         assert_eq!(parent("7 (brave) S 1 7 7 0"), Some(1));
         assert_eq!(parent("8 (x) S 1 (y) S 7 8 8 0"), Some(7));
         assert_eq!(parent(""), None);
+    }
+
+    /// Runs only as a process of its own, held still by the test below.
+    #[test]
+    #[ignore = "started by a_sleep_is_no_time_to_lock_in"]
+    fn waits_for_a_lock() {
+        let reads = ["-c", "read _"].map(String::from);
+        let teller = start("sh", &reads, &Launch::default()).unwrap();
+        println!("WAITS");
+        locked(teller, Duration::from_millis(600)).unwrap();
+    }
+
+    #[test]
+    fn a_sleep_is_no_time_to_lock_in() {
+        use std::io::{BufRead, BufReader};
+        let run = |held: Duration, tell: bool| {
+            let mut waits = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "--nocapture",
+                    "tests::waits_for_a_lock",
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut said = BufReader::new(waits.stdout.take().unwrap());
+            let mut line = String::new();
+            while !line.contains("WAITS") {
+                line.clear();
+                assert_ne!(said.read_line(&mut line).unwrap(), 0);
+            }
+            let id = waits.id() as c_int;
+            if !held.is_zero() {
+                // SAFETY: signals to a child not yet waited for.
+                unsafe { libc::kill(id, libc::SIGSTOP) };
+                std::thread::sleep(held);
+                // SAFETY: as above.
+                unsafe { libc::kill(id, libc::SIGCONT) };
+                // It looks at once; the app answers a moment later.
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let mut teller = waits.stdin.take().unwrap();
+            if tell {
+                teller.write_all(b"\n").unwrap();
+            }
+            let told = waits.wait().unwrap().success();
+            // Whoever was never told reads until this end closes.
+            drop(teller);
+            told
+        };
+        assert!(
+            run(Duration::from_millis(1500), true),
+            "held still, then told"
+        );
+        assert!(!run(Duration::ZERO, false), "never told");
     }
 }
