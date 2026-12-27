@@ -32,7 +32,16 @@ pub(super) struct Server {
     port: u16,
     stop: Arc<AtomicBool>,
     sent: Arc<AtomicU64>,
-    resumed: Arc<Mutex<Vec<(String, u64)>>>,
+    cut: Arc<Mutex<Option<Cut>>>,
+}
+
+/// Where `Way::CutOnce` ended an answer.
+#[derive(Clone, Debug)]
+pub(super) struct Cut {
+    pub(super) file: String,
+    pub(super) at: u64,
+    /// Whether the file was asked for from there on since.
+    pub(super) resumed: bool,
 }
 
 impl Server {
@@ -48,8 +57,8 @@ impl Server {
         let stopped = Arc::clone(&stop);
         let sent = Arc::new(AtomicU64::new(0));
         let counted = Arc::clone(&sent);
-        let resumed = Arc::new(Mutex::new(Vec::new()));
-        let resumes = Arc::clone(&resumed);
+        let cut = Arc::new(Mutex::new(None));
+        let cuts = Arc::clone(&cut);
         let dir = dir.to_owned();
         thread::spawn(move || {
             for stream in listener.incoming() {
@@ -57,7 +66,7 @@ impl Server {
                     break;
                 }
                 if let Ok(stream) = stream {
-                    let _ = answer(stream, &dir, &mut way, &counted, &resumes);
+                    let _ = answer(stream, &dir, &mut way, &counted, &cuts);
                 }
             }
         });
@@ -65,7 +74,7 @@ impl Server {
             port,
             stop,
             sent,
-            resumed,
+            cut,
         })
     }
 
@@ -74,9 +83,9 @@ impl Server {
         self.sent.load(Ordering::SeqCst)
     }
 
-    /// The files asked for from a byte on to their end, and from which.
-    pub(super) fn resumed(&self) -> Vec<(String, u64)> {
-        self.resumed.lock().map(|r| r.clone()).unwrap_or_default()
+    /// Where it cut an answer short, once it did.
+    pub(super) fn cut(&self) -> Option<Cut> {
+        self.cut.lock().ok()?.clone()
     }
 
     /// The server's address as the guest sees it.
@@ -138,7 +147,7 @@ fn answer(
     dir: &Path,
     way: &mut Way,
     sent: &AtomicU64,
-    resumed: &Mutex<Vec<(String, u64)>>,
+    cut: &Mutex<Option<Cut>>,
 ) -> io::Result<()> {
     let mut reader = BufReader::new(stream);
     let mut request = String::new();
@@ -162,11 +171,11 @@ fn answer(
                 .find_map(|h| range_of(h, all))
                 .filter(|_| *way != Way::WholeFiles);
             let (first, len) = part.unwrap_or((0, all));
-            if first > 0
-                && first + len == all
-                && let (Some(name), Ok(mut resumed)) = (name, resumed.lock())
+            let name = name.unwrap_or_default().to_string_lossy();
+            if let Ok(mut cut) = cut.lock()
+                && let Some(cut) = cut.as_mut()
             {
-                resumed.push((name.to_string_lossy().into_owned(), first));
+                cut.resumed |= cut.file == name && cut.at == first;
             }
             let status = match part {
                 Some((_, 0)) => "416 Range Not Satisfiable\r\n".to_owned(),
@@ -184,6 +193,13 @@ fn answer(
             let len = match *way {
                 Way::CutOnce(at) if len > at => {
                     *way = Way::Ranges;
+                    if let Ok(mut cut) = cut.lock() {
+                        *cut = Some(Cut {
+                            file: name.into_owned(),
+                            at: first + at,
+                            resumed: false,
+                        });
+                    }
                     at
                 }
                 _ => len,
@@ -268,6 +284,9 @@ mod tests {
         let cut = Server::answering(&dir, Way::CutOnce(1)).unwrap();
         assert!(ask(&cut).ends_with("\r\n\r\nn"));
         assert!(ask(&cut).ends_with("\r\n\r\nnte"));
+        // Asked for from its start again, not from where it was cut.
+        let cut = cut.cut().unwrap();
+        assert!(cut.file == "file" && cut.at == 3 && !cut.resumed, "{cut:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

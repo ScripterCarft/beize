@@ -343,8 +343,9 @@ pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Pa
         .machine
         .copy_as(paths, "smoke-interrupted-update")?;
     let version = next_version();
-    // Longer than the lists: it cuts the hash tree, always fetched whole.
-    const CUT: u64 = 1024 * 1024;
+    // Longer than the lists, shorter than the largest piece of a file, 1 MiB
+    // (`beize-update-fetch`): it cuts the first large one.
+    const CUT: u64 = 768 * 1024;
     let server = Server::answering(good, Way::CutOnce(CUT))?;
     let shell = Shell::boot(
         &machine,
@@ -376,10 +377,10 @@ pub(super) fn interrupted_update(paths: &Paths, installed: &Installed, good: &Pa
         "the update never began writing a slot: {lines:?}"
     );
     shell.stop()?;
-    let resumed = server.resumed();
+    let cut = server.cut().context("no answer was cut short")?;
     ensure!(
-        resumed.contains(&(file_of(good, ".usr.verity")?, CUT)),
-        "after the cut the update should have gone on at {CUT}: {resumed:?}"
+        cut.resumed,
+        "after the cut the update should have gone on there: {cut:?}"
     );
     say!("  ok: a download cut short went on where it was cut");
     drop(server);
