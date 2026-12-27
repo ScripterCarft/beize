@@ -193,8 +193,11 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - Fehler in Chromium (Rand nach Start im maximierten Zustand, §Folgen): nach `docs/upstream.md`, wenn der Besitzer ihn melden will.
    **„Reset“** (Wunsch 27.12.), nach dem Messbau 0.5.162 und vor den nächsten Apps: Beize schlank, sauber und für den Besitzer
    offensichtlich machen. Je Teil fragen: Wird das gebraucht? Liegt es dort, wo man es sucht? Erst eine Seite zeigen (was es gibt, wozu,
-   wie groß, was weg oder zusammen kann), er entscheidet, dann umbauen. Kein Umbau nebenbei. Dazu gehören die Fehler, die nur manchmal
-   kommen (unten „Ein Bild zu früh“, „Eine VM blieb vor dem Kernel stehen“): Ursache beheben und mit einem Test absichern, der sie erzwingt.
+   wie groß, was weg oder zusammen kann), er entscheidet, dann umbauen. Kein Umbau nebenbei. Fehler, die nur
+   manchmal kommen: Ursache belegen, beheben und mit einem Test absichern, der sie erzwingt (Besitzer 27.12.: „soll nie wieder kommen“).
+   **Beize baut Beize** (Wunsch 27.12., mit dem Reset): bauen, testen und Claude Code direkt auf Beize, auf der vorhandenen Samsung, statt in WSL.
+   Es fehlt: KVM im Kernel (`# CONFIG_KVM is not set`), eine Umgebung zum Bauen getrennt vom System, Claude Code dort geprüft, der Git-Schlüssel
+   aus 1Password. **Messbauten per Klick:** ein Schalter „Testversionen“; heute findet „Check Now“ nur ganze Releases, keine Vorabversion.
 5. **Mitteilungen** (C1): `org.freedesktop.Notifications` in der Shell, auf Beize-Glas, mit dem
    allgemeinen Weg „eine Fläche geht mit ihrem Bild“. Damit sagt `boot-health` einen schlechten Start,
    und Dienste, die sich nicht heilen, melden sich.
@@ -292,10 +295,10 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
 - **Medien:** kein Cover (braucht einen abgeschotteten Bild-Dienst, ADR 0035 §5).
 - **Skalierung:** kein Gate-Szenario bei Faktor ≠ 1 (1,5 nur in der Galerie), bis das Facelift Fehler
   zeigt. NVIDIA über HDMI hat kein DDC/CI (nouveau mit GSP).
-- **Ein Bild zu früh** (`wp_commit_timing`, `desktop`, einmal am 27.12. im Gate, alle VMs unter Last, 20–45 ms je Bild): 1 von 29 kam einen
-  Bildwechsel vor seiner Zeit. Vermutet: Der Compositor gibt frei, was bis zum angepeilten Bildwechsel fällig ist (`release_timed`), das Bild
-  wird aber schon beim vorigen fertig. Zu tun: nicht früher zeigen als angepeilt, wenn etwas Zeitgebundenes darin ist.
-- **Eine VM blieb vor dem Kernel stehen** (`desktop-lock`, derselbe Lauf): nach „starting Boot0002“ 120 s nichts. Einmal, Ursache offen.
+- **Eine VM startete nicht** (`desktop-lock`, einmal am 27.12., 120 s nichts): QEMU ab 10.2 verpasst mit `io_uring` manchmal einen Befehl an das
+  TPM (qemu-Meldung 4581, auch in 11.1.1 offen) und schläft, bis es jemand anstößt. Erzwungen ohne jede Last: 6 von 40 Starts, ohne `io_uring`
+  0 von 80. `bz` verbietet es QEMU (`machine::without_io_uring`); fällt weg, wenn QEMU es behebt. In der Fehlerzeile steht jetzt auch, was
+  die Prozessoren der VM tun (`console::cpus`).
 - **NVK:** eine Tabelle im Shader las Unsinn (Treiberfehler erschlossen, Reproduzierer fehlt; Kommentare
   in `quad.frag`, `backdrop.frag`, `quad.vert`).
 - **Fehler anderer, nach einem Beleg upstream:** WirePlumber `g_closure_unref` und „Stale file handle“,
@@ -316,10 +319,16 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
 - **Seltenes, nur verfolgen, wenn es wiederkommt** (das Log bleibt in `build/work/logs/failed`): der
   Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.);
   das Startlicht hart beendet, danach 10 s ein schwarzer Schirm statt seines letzten Bildes (`greeter-start`, einmal am 25.12.). Nicht
-  wiedergekommen in 200 Beendigungen mit SIGKILL (100 unter Last) und 24-mal derselben Folge; Beize beendet es mit SIGTERM. Beim nächsten Mal zuerst
+  wiedergekommen in 200 Beendigungen mit SIGKILL (100 unter Last) und 24-mal derselben Folge; Beize beendet es mit SIGTERM. Vielleicht der
+  Kernel-Fehler aus `kernel/patches/0014` (Konsolentext schwarz auf schwarz), nicht belegt. Beim nächsten Mal zuerst
   `logs/boot/smoke-greeter-start/light-left-screen.ppm` sichern: Der nächste Lauf überschreibt es.
-- **Der Rechner hielt einmal alle Test-VMs an** (25.12., 17:01:00 bis 17:01:25, zwei Szenarien rot, `beize-shell` vom Wächter beendet). Ursache offen;
-  Windows und WSL schrieben nichts. Erkennbar daran, dass alle Journale zur selben Uhrzeit eine Lücke haben. Vergleiche #41.
+- **Alle Test-VMs standen zugleich** (25. bis 27.12., bis 9 s, rot wurde jedes Mal ein anderes Szenario): zwei Ursachen, beide gemessen.
+  (1) `mkfs.erofs` packte für die Update-Szenarien auf allen 24 Kernen: läuft jetzt als SCHED_IDLE (`behind_the_machines`). (2) VMs in WSL sind
+  Maschinen in der Maschine: Hyper-V hat für den Speicher aller eine Tabelle (40960 Seiten). Wechselt eine virtuelle CPU den Kern, leert KVM
+  sie für alle; ist sie voll, räumt Hyper-V nur noch um (5 Mio. Einträge je Sekunde, jede VM unter Volllast ohne Fortschritt). Darum
+  verschachtelt je virtueller CPU ein fester Kern (`machine::Seat`) und höchstens 8000 MiB VMs zugleich (`NESTED_MEMORY_MIB`): längstes Bild
+  1,0 bis 2,2 s (vier Läufe) statt bis 9,4 s, der Smoke 350 statt 250 s. Ohne WSL, also auf Beize selbst, gilt beides nicht. Nachmessen: Windows-Leistungsindikatoren
+  „Hyper-V Hypervisor: virtueller Prozessor“, „Verschachtelte SLAT-Softpage-Fehler/Sek“ über 3 Mio. ist ein Stillstand.
 - **Später am Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf). Bis dahin wird am
   Testsystem nur geändert, was einen Fehler verdeckt oder falsch Alarm schlägt:
   - Ein frischer Agent baut Fehler ein und sucht Fallen: altes Abbild, falscher Stand im Bericht, Reste nach einem
