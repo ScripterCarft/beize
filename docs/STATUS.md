@@ -227,22 +227,21 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.162 gemessen (27.12.)**, Logs in `~/hw-logs/results/results-20261227-213352`. Gut: Update über „Check Now“ von GitHub, Rand nach dem
+**0.5.162 gemessen (27.12.)**, das Release ist wieder gelöscht, Logs in `~/hw-logs/results/results-20261227-213352`. Gut: Update über „Check Now“ von GitHub, Rand nach dem
 Maximieren, Brave zeigt sein Fenster im Sandkasten nach 0,8–0,9 s (das erste Mal 1,7), 1Password anmelden, ausfüllen, kopiertes Passwort
-nach zwei Minuten weg. Kein Bild vor seiner Zeit; spät 0,46 % (0.5.161: 0,64 %), fast alle an der GPU. Zu beheben:
+nach zwei Minuten weg. Kein Bild vor seiner Zeit; spät 0,46 % (0.5.161: 0,64 %), fast alle an der GPU. Danach behoben, **der nächste
+Messbau misst es:**
 
-- **1Password wird beim Schlafen beendet statt gesperrt**, danach will es sein eigenes Passwort. `beize-app-init` `locked()` wartet 5 s nach
-  der Uhr; systemd friert die App nach 0,4 s ein, das Einschlafen dauert 6,5 s, beim Auftauen ist die Frist schon vorbei. Nur eigene
-  Laufzeit zählen, mit Test, der einfriert. Entsperren mit dem Beize-Passwort ist deshalb noch ungeprüft, Sperren ohne Schlafen auch.
-- **Update lädt Stück für Stück:** 35 s, davon 1,4 s Installieren. Bis zu 256 Stücke nacheinander, je rund 0,1 s Weg zu GitHub. Gemessen am
-  Windows-PC: 40 Stücke nacheinander 4,1 s, 8 zugleich 0,4 s. Also mehrere zugleich holen.
-- **Brave, Menüzeile unter dem Zeiger:** Adwaitas Blau, das Beizes GTK-Thema nicht ersetzt; Chromium nimmt für Symbole immer die eine Farbe von
-  `menu menuitem radio`, sie bleiben dunkel. `menu menuitem:hover` im Thema (`titlebar/gtk.rs`) ruhig grau, hell und dunkel.
-- **Rauch am Kontrollzentrum:** weich, aber „man merkt dass es ein Kasten ist … wie die alten Powerpoint effekte“. Neu angehen, erst im Bild.
+- 1Password bleibt beim Schlafen offen und gesperrt; dann auch: Entsperren mit dem Beize-Passwort (noch ungeprüft), Sperren ohne Schlafen.
+- Update holt sechs Stücke zugleich (0.5.162: 35 s, eins nach dem anderen). Wirkt erst beim Update, das der neue Stand selbst holt.
+- Menüs in Brave und 1Password: kleinere Schrift, Zeile unter dem Zeiger ruhig grau statt blau. Rauch ohne Kasten. Kein Kästchen für einen
+  Tabulator im Terminal. Die Bilder fand der Besitzer gut (27.12.).
+
+Offen davon:
+
 - **F8-Menü zeigt drei Einträge** (UEFI OS, Beize, Fallback Beize), das verwirrt. Prüfen, ob einer genügt, ohne den Rückfall zu verlieren.
-- **Video läuft nach dem Aufwachen hinter der Sperre weiter.** Entscheiden, was beim Sperren und Schlafen pausiert.
-- **Menüs sind ihm zu groß.** Beizes Zeilen: 30 px (24 pt × 1,25). Braves Abstände stehen fest im Programm. Kompaktere Beize-Menüs im Bild zeigen.
-- Quick Access hat eine feste Höhe (550 × 412): Beize gibt keine vor, der Compositor nimmt die Größe der App. Wohl 1Password unter Linux.
+- Video läuft nach dem Aufwachen hinter der Sperre weiter: so gelassen (Besitzer 27.12.).
+- Quick Access ist immer 412 px hoch: 1Passwords Linux-Fassung setzt Mindest- und Höchsthöhe darauf, Beize kann daran nichts ändern.
 
 0.5.161 (26.12., Brave): Funde in Punkt 4. Schlafen mit offenem Brave gut, kein Dienst gescheitert.
 

@@ -43,7 +43,7 @@ fn quiet_menu(
     machine: &Machine,
     qmp: &Path,
     screen: (usize, usize),
-    ((x, y), _): Window,
+    ((x, y), (w, _)): Window,
 ) -> Result<()> {
     /// `fill_chosen` on the menu's ground (os/beize-draw/src/titlebar/gtk.rs).
     const ROW: [u8; 3] = [0xdc; 3];
@@ -80,6 +80,23 @@ fn quiet_menu(
         "the row under the pointer in Brave's menu is {height} high, its colour {seen:x?}"
     );
     park(qmp, screen)?;
+    // What it offered points into its toolbar, where the next check measures.
+    let mut run = 0;
+    for _ in 0..6 {
+        run = grey_run(
+            &self::screen(machine, "brave-menu-closed")?,
+            y + TOOLBAR_LINE,
+        );
+        if run == w {
+            break;
+        }
+        keys(qmp, &["esc"])?;
+        pause::look_again(Duration::from_secs(1));
+    }
+    ensure!(
+        run == w,
+        "something still lies over Brave's toolbar: {run} of {w} are grey"
+    );
     say!("  ok: the row under the pointer in its menu is quiet grey, {height} high");
     Ok(())
 }
