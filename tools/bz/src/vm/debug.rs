@@ -204,8 +204,9 @@ impl Shell {
         if !booted {
             shell.still_there("while it booted")?;
             bail!(
-                "the system did not finish booting within {}s",
-                REPORT_TIMEOUT.as_secs()
+                "the system did not finish booting within {}s; its CPUs: {}",
+                REPORT_TIMEOUT.as_secs(),
+                super::console::what_cpus_do(machine)
             );
         }
         shell.wait_until_ready()?;

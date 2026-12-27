@@ -8,8 +8,10 @@ use std::process::Command;
 use anyhow::{Context, Result, bail, ensure};
 
 use super::console::{
-    Answers, REPORT_TIMEOUT, SMOKE_KEYMAP, SMOKE_TIME_ZONE, TAMPER_TIMEOUT, strip_ansi, watch_boot,
+    Answers, REFUSED, REPORT_TIMEOUT, SMOKE_KEYMAP, SMOKE_TIME_ZONE, TAMPER_TIMEOUT, strip_ansi,
+    watch_boot,
 };
+use super::debug::POWER_OFF_TIMEOUT;
 use super::machine::{Machine, SLIRP_DNS, SLIRP_GATEWAY};
 use super::report::{BootReport, REPORT_MARKER, Units};
 use crate::layout::{self, MIB};
@@ -86,15 +88,22 @@ pub(super) fn boot_healthy(
     expected_boot: u32,
     answers: &Answers,
 ) -> Result<HealthyBoot> {
-    let run = watch_boot(machine, REPORT_TIMEOUT, answers, BootReport::parse)?;
+    let run = watch_boot(
+        machine,
+        REPORT_TIMEOUT,
+        POWER_OFF_TIMEOUT,
+        answers,
+        BootReport::parse,
+    )?;
     ensure!(
         run.answer.is_some() || !run.prompted,
         "the boot asked for a passphrase: the TPM did not unlock the root partition"
     );
     let Some((report, elapsed)) = run.answer else {
         bail!(
-            "the system did not report within {}s",
-            REPORT_TIMEOUT.as_secs()
+            "the system did not report within {}s; its CPUs: {}",
+            REPORT_TIMEOUT.as_secs(),
+            run.cpus.as_deref().unwrap_or("not asked, it ended before")
         );
     };
     // All of it is read from one report: every fault is said, not the first.
@@ -481,7 +490,7 @@ pub(super) fn expect_rebound(
 /// partition: the boot asks for the recovery key (or, without one, fails to
 /// set up the volume) and nothing boots.
 pub(super) fn expect_root_locked(machine: &Machine, condition: &str) -> Result<()> {
-    let run = watch_boot(machine, TAMPER_TIMEOUT, &Answers::none(), |line| {
+    let run = watch_boot(machine, TAMPER_TIMEOUT, REFUSED, &Answers::none(), |line| {
         let line = strip_ansi(line);
         if line.contains(REPORT_MARKER) {
             Some(false)

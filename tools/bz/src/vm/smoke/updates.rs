@@ -9,8 +9,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 
-use super::Installed;
 use super::integrity::{damage_verity, failed_start};
+use super::{Installed, behind_the_machines};
 use crate::paths::Paths;
 use crate::say;
 use crate::tree;
@@ -628,8 +628,9 @@ pub(super) fn test_release(
     version: &str,
     dir: &Path,
 ) -> Result<()> {
-    let (built, said) =
-        util::capture(|| release::write(paths, keys, version, image::Target::Vm, dir));
+    let (built, said) = behind_the_machines(|| {
+        util::capture(|| release::write(paths, keys, version, image::Target::Vm, dir))
+    })?;
     if built.is_err() {
         said.into_iter().for_each(util::say_line);
     }

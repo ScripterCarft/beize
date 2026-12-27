@@ -561,6 +561,32 @@ fn longest_first(scenarios: &mut [Scenario], times: &str) {
     scenarios.sort_by_key(|s| std::cmp::Reverse(took(*s)));
 }
 
+/// Does `work`, building something, and what it starts with only the CPU time
+/// no test machine wants (SCHED_IDLE). Packing /usr takes every CPU for ten
+/// seconds, three times in a run; side by side with ten machines it left
+/// them a quarter of the host, all at once, and a frame took up to 16 s
+/// (measured 27.12.): whichever scenario waited for something then was red,
+/// each time another. `Room` counts the machines alone.
+fn behind_the_machines<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
+    let done = thread::scope(|scope| {
+        scope
+            .spawn(|| -> Result<T> {
+                // "<process>/task/<thread>": the thread's own policy, which
+                // its threads and programs inherit.
+                let thread = std::fs::read_link("/proc/thread-self")?;
+                let thread = thread.file_name().context("this thread's number")?;
+                util::output(
+                    Command::new("chrt")
+                        .args(["--idle", "--pid", "0"])
+                        .arg(thread),
+                )?;
+                Ok(work())
+            })
+            .join()
+    });
+    done.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 /// Where the release of the next version that the updates share lies.
 fn next_release_dir(paths: &Paths) -> PathBuf {
     paths.variant_work.join("smoke-next-release")
@@ -1059,6 +1085,23 @@ mod tests {
 
     /// What libinput says, and not the command that asks for it, which the
     /// log has, too.
+    #[test]
+    fn what_is_built_beside_the_machines_leaves_them_the_cpus() {
+        let policy = || {
+            let this = std::fs::read_link("/proc/thread-self").unwrap();
+            let mut chrt = Command::new("chrt");
+            chrt.arg("--pid").arg(this.file_name().unwrap());
+            // The program's own, inherited from the thread.
+            let program = util::output(Command::new("sh").args(["-c", "chrt --pid $$"])).unwrap();
+            (util::output(&mut chrt).unwrap(), program)
+        };
+        let (thread, program) = behind_the_machines(policy).unwrap();
+        assert!(thread.contains("SCHED_IDLE"), "{thread}");
+        assert!(program.contains("SCHED_IDLE"), "{program}");
+        // This thread stays as it was: the machines start from it.
+        assert!(!policy().0.contains("SCHED_IDLE"));
+    }
+
     #[test]
     fn a_log_says_that_input_was_lost() {
         let keys =

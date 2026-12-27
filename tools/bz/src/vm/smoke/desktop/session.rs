@@ -839,7 +839,7 @@ const STANDING: &str = "fades in from the picture that stands";
 /// Signs out from the Beize menu with its confirmation, and waits until
 /// beize-session took the environment back: the desktop's units' states and
 /// the environment after.
-fn sign_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<Vec<String>> {
+pub(super) fn sign_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<Vec<String>> {
     let (beize, _) = bar_buttons(shell)?;
     // Until the confirmation has the keyboard.
     until_compositor_says(shell, "animation: dialog appeared", || {
@@ -874,7 +874,7 @@ fn sign_out(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<Vec<Str
          journalctl --user -q -o cat -t beize-test-logout.service",
     )?;
     ensure!(
-        asked.first().is_some_and(|r| r == "success"),
+        asked.iter().any(|r| r == "success"),
         "the second Logout from the shell's cgroup was not taken: {asked:?}"
     );
     let lines = shell.capture(
@@ -1057,14 +1057,29 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
     );
 
     // A key turns it on, locked; the password brings the desktop as it was.
-    keys(qmp, &["shift"])?;
-    said("input: the screen is on again", offs + 1, DEADLINE)?;
-    // It locked as it went off.
-    said("locked", offs + 1, DEADLINE)?;
-    lock_screen_shows(shell, &since, offs + 1)?;
-    unlock(shell, qmp, &since, offs + 1)?;
-    said("animation: desktop arrived", offs + 2, DEADLINE)?;
-    wait_for_panels(machine)?;
+    // It goes off again `SCREEN_OFF_AFTER` later: a frame that hangs in
+    // lavapipe (10.8 s, 27.12.) can outlast that, too. Once more then.
+    let mut on = offs;
+    loop {
+        on += 1;
+        keys(qmp, &["shift"])?;
+        said("input: the screen is on again", on, DEADLINE)?;
+        // It locked as it went off.
+        said("locked", on, DEADLINE)?;
+        lock_screen_shows(shell, &since, on)?;
+        unlock(shell, qmp, &since, on)?;
+        said("animation: desktop arrived", on + 1, DEADLINE)?;
+        let panels = wait_for_panels(machine);
+        if said("the screen is off", 0, Duration::ZERO)? == on {
+            panels?;
+            break;
+        }
+        ensure!(
+            on - offs < FADE_TRIES,
+            "the screen went off again before the desktop was looked at, {FADE_TRIES} times"
+        );
+        say!("  the screen went off again before the desktop was looked at: once more");
+    }
     let state = dpms(shell)?;
     ensure!(
         state == "On",

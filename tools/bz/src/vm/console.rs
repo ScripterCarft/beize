@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 
-use super::machine::{Machine, Swtpm, qemu};
+use super::machine::{Machine, Seat, Swtpm, qemu};
 use crate::say;
 use crate::util;
 
@@ -81,6 +81,11 @@ thread_local! {
     pub(super) static LAST_CONSOLE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
+/// How long a boot that was refused is watched on: it need not power off,
+/// and all of it is waited for then. One that should gets
+/// `POWER_OFF_TIMEOUT`: 10 s were too short on a busy computer (27.12.).
+pub(super) const REFUSED: Duration = Duration::from_secs(10);
+
 /// Outcome of a headless boot.
 pub(super) struct BootRun<T> {
     /// First answer of the verdict function and the time it took to get there.
@@ -97,6 +102,8 @@ pub(super) struct BootRun<T> {
     pub(super) console: Vec<String>,
     /// The journal of the boot as `journalctl --output=json`, if it wrote one.
     pub(super) journal: Option<PathBuf>,
+    /// What the CPUs did when the time was up without an answer ([`cpus`]).
+    pub(super) cpus: Option<String>,
 }
 
 /// How many of systemd's prompts for a disk passphrase or recovery key
@@ -347,6 +354,55 @@ pub(super) fn screendump(socket: &Path, file: &Path) -> Result<()> {
     Keyboard::connect(socket)?.execute(&format!(
         r#"{{"execute": "screendump", "arguments": {{"filename": {filename}, "format": "{format}"}}}}"#
     ))
+}
+
+/// What the machine's CPUs do, looked at twice, a second apart: for one that
+/// says nothing. The firmware says its last word before it loads the kernel,
+/// the kernel none before the initrd: a machine that stood still between the
+/// two for 120 s left nothing to tell where (27.12.). A CPU that halts at the
+/// same place twice waits for an interrupt; one elsewhere runs; and where
+/// tells the firmware (low addresses) from the kernel (ffffffff…).
+fn cpus(socket: &Path) -> Result<String> {
+    let mut control = Keyboard::connect(socket)?;
+    let mut looks = Vec::new();
+    for look in 0..2 {
+        if look > 0 {
+            thread::sleep(Duration::from_secs(1));
+        }
+        let said = control.ask(
+            r#"{"execute": "human-monitor-command", "arguments": {"command-line": "info registers -a"}}"#,
+        )?;
+        looks.push(places(&said));
+    }
+    Ok(looks.join("; a second later "))
+}
+
+/// [`cpus`] for a message that is an error already.
+pub(super) fn what_cpus_do(machine: &Machine) -> String {
+    cpus(&machine.qmp()).unwrap_or_else(|e| format!("QEMU does not say ({e:#})"))
+}
+
+/// Of QEMU's `info registers -a`, as QMP returns it: each CPU's place, its
+/// flags (interrupts off or on) and whether it halts.
+fn places(said: &str) -> String {
+    let said: serde_json::Value = serde_json::from_str(said).unwrap_or_default();
+    let mut places = Vec::new();
+    let mut cpu = "CPU?";
+    for line in said["return"].as_str().unwrap_or_default().lines() {
+        let line = line.trim();
+        if line.starts_with("CPU#") {
+            cpu = line;
+        } else if line.starts_with("RIP=") || line.starts_with("EIP=") {
+            let part = |name: &str| line.split(' ').find(|word| word.starts_with(name));
+            let shown = ["RIP=", "EIP=", "RFL=", "EFL=", "SMM=", "HLT="]
+                .into_iter()
+                .filter_map(part)
+                .collect::<Vec<_>>()
+                .join(" ");
+            places.push(format!("{cpu} {shown}"));
+        }
+    }
+    places.join(", ")
 }
 
 /// Presses the machine's power button (ACPI), shortly.
@@ -662,11 +718,16 @@ impl Keyboard {
     }
 
     fn execute(&mut self, command: &str) -> Result<()> {
+        self.ask(command).map(drop)
+    }
+
+    /// What QEMU returns for `command`.
+    fn ask(&mut self, command: &str) -> Result<String> {
         writeln!(self.commands, "{command}")?;
         loop {
             let reply = self.reply()?;
             if reply.contains(r#""return""#) {
-                return Ok(());
+                return Ok(reply);
             }
             if reply.contains(r#""error""#) {
                 bail!("QEMU refused {command}: {}", reply.trim());
@@ -768,6 +829,7 @@ pub(super) struct Session {
     qemu_log: PathBuf,
     /// Kept until QEMU is stopped.
     _tpm: Swtpm,
+    _seat: Option<Seat>,
 }
 
 impl Session {
@@ -800,6 +862,7 @@ impl Session {
         // Left by a QEMU that was killed; QEMU would refuse to start.
         let _ = fs::remove_file(machine.qmp());
         let started = Instant::now();
+        let seat = Seat::take(machine);
         let mut qemu = qemu(machine, &tpm)?;
         for credential in credentials {
             qemu.args(["-smbios", credential]);
@@ -841,6 +904,9 @@ impl Session {
             .stderr(File::create(&qemu_log)?)
             .spawn()
             .context("starting qemu")?;
+        if let Some(seat) = &seat {
+            seat.seat(child.id());
+        }
         let stdout = child.stdout.take().context("qemu stdout")?;
         let stdin = Arc::new(Mutex::new(child.stdin.take().context("qemu stdin")?));
         let (tx, events) = mpsc::channel();
@@ -859,6 +925,7 @@ impl Session {
             journal,
             qemu_log,
             _tpm: tpm,
+            _seat: seat,
         })
     }
 
@@ -1135,6 +1202,7 @@ fn read_console(
 pub(super) fn watch_boot<T>(
     machine: &Machine,
     timeout: Duration,
+    power_off: Duration,
     answers: &Answers,
     verdict: impl Fn(&str) -> Option<T>,
 ) -> Result<BootRun<T>> {
@@ -1159,8 +1227,13 @@ pub(super) fn watch_boot<T>(
     {
         bail!("{why}");
     }
-    // A healthy guest powers off right after reporting; give it a moment.
-    let grace = Duration::from_secs(if answer.is_some() { 10 } else { 0 });
+    let cpus = (answer.is_none() && Instant::now() >= deadline).then(|| what_cpus_do(machine));
+    // A healthy guest powers off right after reporting; give it time.
+    let grace = if answer.is_some() {
+        power_off
+    } else {
+        Duration::ZERO
+    };
     let (powered_off, seen) = session.finish(grace)?;
     Ok(BootRun {
         answer,
@@ -1170,6 +1243,7 @@ pub(super) fn watch_boot<T>(
         prompts: seen.prompts,
         console: seen.console,
         journal: seen.journal,
+        cpus,
     })
 }
 
@@ -1230,6 +1304,16 @@ pub(super) fn strip_ansi(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_silent_machines_cpus_say_where_they_are() {
+        let said = r#"{"return": "\r\nCPU#0\r\nRAX=00 RBX=01\r\nRIP=000000007e1c2f41 RFL=00000246 [---Z-P-] CPL=0 II=0 A20=1 SMM=0 HLT=1\r\nES =0010\r\n\r\nCPU#1\r\nEIP=0000fff0 EFL=00000002 [-------] CPL=0 II=0 A20=1 SMM=0 HLT=0\r\n"}"#;
+        assert_eq!(
+            super::places(said),
+            "CPU#0 RIP=000000007e1c2f41 RFL=00000246 SMM=0 HLT=1, \
+             CPU#1 EIP=0000fff0 EFL=00000002 SMM=0 HLT=0"
+        );
+    }
 
     #[test]
     fn types_no_more_than_the_kernel_keeps() {

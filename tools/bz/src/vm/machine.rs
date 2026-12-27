@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 
 use super::console::{Answers, TAMPER_TIMEOUT, watch_boot};
+use super::debug::POWER_OFF_TIMEOUT;
 use crate::layout::{self, MIB};
 use crate::paths::Paths;
 use crate::say;
@@ -310,15 +311,20 @@ impl Room {
         let memory_kib = fs::read_to_string("/proc/meminfo")
             .ok()
             .and_then(|info| util::meminfo_kib(&info, "MemTotal"));
-        Self::of(cpus, memory_kib)
+        Self::of(cpus, memory_kib, nested())
     }
 
-    fn of(cpus: usize, memory_kib: Option<u64>) -> Self {
+    fn of(cpus: usize, memory_kib: Option<u64>, nested: bool) -> Self {
+        let memory_mib = memory_kib.map_or(u64::MAX, |kib| {
+            (kib / 1024).saturating_sub(HOST_RESERVE_MIB)
+        });
         Self {
             cpus: (cpus * 5 / 4).saturating_sub(4),
-            memory_mib: memory_kib.map_or(u64::MAX, |kib| {
-                (kib / 1024).saturating_sub(HOST_RESERVE_MIB)
-            }),
+            memory_mib: if nested {
+                memory_mib.min(NESTED_MEMORY_MIB)
+            } else {
+                memory_mib
+            },
         }
     }
 
@@ -344,6 +350,104 @@ impl Room {
     }
 }
 
+/// The host's CPUs a machine runs on, while it runs, where the host is a
+/// virtual machine itself.
+///
+/// There the hypervisor below keeps a table of its own for the memory of the
+/// machines in the machine, and KVM empties all of it each time a virtual CPU
+/// changes the CPU (`vmx_vcpu_load_vmcs`: `KVM_REQ_TLB_FLUSH`, INVEPT of all
+/// contexts), also what the other machines have in it. Under WSL that was 600
+/// times a second and 1.7 million entries to look at again, two CPUs for a
+/// machine's two virtual ones still 400 times; with one for each, once (27.12.).
+pub(super) struct Seat(Vec<usize>);
+
+/// How many machines run on each CPU.
+static SEATS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+impl Seat {
+    /// The CPUs the fewest machines run on; None if the host is no virtual
+    /// machine: its scheduler knows better.
+    pub(super) fn take(machine: &Machine) -> Option<Self> {
+        nested().then(|| {
+            let cpus = thread::available_parallelism().map_or(1, |n| n.get());
+            let mut taken = SEATS.lock().unwrap_or_else(PoisonError::into_inner);
+            taken.resize(cpus, 0);
+            Self(Self::fewest(&mut taken, machine.cpus()))
+        })
+    }
+
+    fn fewest(taken: &mut [usize], count: usize) -> Vec<usize> {
+        let mut free: Vec<usize> = (0..taken.len()).collect();
+        free.sort_by_key(|&cpu| taken[cpu]);
+        free.truncate(count);
+        for &cpu in &free {
+            taken[cpu] += 1;
+        }
+        free
+    }
+
+    /// Puts each virtual CPU of the QEMU `pid` on its CPU as soon as it is
+    /// there: until then it holds the guest's memory ready.
+    pub(super) fn seat(&self, pid: u32) {
+        let cpus = self.0.clone();
+        thread::spawn(move || {
+            let mut left: Vec<(String, usize)> = cpus
+                .into_iter()
+                .enumerate()
+                .map(|(n, cpu)| (format!("CPU {n}/KVM"), cpu))
+                .collect();
+            while let Ok(threads) = fs::read_dir(format!("/proc/{pid}/task")) {
+                for thread in threads.flatten() {
+                    let name = fs::read_to_string(thread.path().join("comm")).unwrap_or_default();
+                    let Some(at) = left.iter().position(|(n, _)| n == name.trim_end()) else {
+                        continue;
+                    };
+                    let (_, cpu) = left.swap_remove(at);
+                    let _ = Command::new("taskset")
+                        .args(["--cpu-list", "--pid", &cpu.to_string()])
+                        .arg(thread.file_name())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+                if left.is_empty() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        let mut taken = SEATS.lock().unwrap_or_else(PoisonError::into_inner);
+        for &cpu in &self.0 {
+            taken[cpu] -= 1;
+        }
+    }
+}
+
+/// Whether this computer is a virtual machine, as WSL and the CI's runners.
+fn nested() -> bool {
+    fs::read_to_string("/proc/cpuinfo").is_ok_and(|info| {
+        info.lines()
+            .find(|l| l.starts_with("flags"))
+            .is_some_and(|flags| flags.split_whitespace().any(|f| f == "hypervisor"))
+    })
+}
+
+/// What the VMs side by side may hold where the host is a virtual machine
+/// itself (`Seat`). The hypervisor below has one table for the memory of all of
+/// them, under WSL 40960 pages. With eleven machines (14 GiB) it was full, and
+/// for up to nine seconds at a time Hyper-V only moved its entries about, five
+/// million a second: every machine at full load and all but standing, a frame
+/// took up to 9.4 s, and whichever scenario waited then was red. That is what
+/// "all VMs stood still" was, 25. to 27.12. The longest frame with a CPU of its
+/// own for each virtual one: 14 GiB 3.1 s, 10.5 GB 1.7 s, 8 GB 1.0 to 2.2 s, for which a
+/// smoke test takes 350 s instead of 250.
+const NESTED_MEMORY_MIB: u64 = 8000;
+
 /// Certificates the firmware must hold after enrollment (profile "with
 /// Windows"): Beize's own, Microsoft's KEK (Windows' Secure Boot updates)
 /// and db (Windows boot manager, option ROMs).
@@ -363,10 +467,16 @@ fn enroll_keys(machine: &Machine) -> Result<()> {
     // Wait for the end of the enrollment, not its start: writing the
     // variables takes seconds on a slow CI runner, and only the reboot
     // after it gets the short grace period of `watch_boot`.
-    let run = watch_boot(machine, TAMPER_TIMEOUT, &Answers::none(), |line| {
-        line.contains("Secure Boot keys successfully enrolled")
-            .then_some(())
-    })?;
+    let run = watch_boot(
+        machine,
+        TAMPER_TIMEOUT,
+        POWER_OFF_TIMEOUT,
+        &Answers::none(),
+        |line| {
+            line.contains("Secure Boot keys successfully enrolled")
+                .then_some(())
+        },
+    )?;
     ensure!(
         run.answer.is_some(),
         "systemd-boot did not enroll the Secure Boot keys"
@@ -534,7 +644,7 @@ pub(super) fn clear_machines(work: &Path) -> Result<()> {
             continue;
         };
         if name.starts_with("smoke-") {
-            for part in [".img", "-vars.fd", "-vars.qmp", "-tpm"] {
+            for part in [".img", "-vars.fd", "-vars.qmp", "-vars.seccomp", "-tpm"] {
                 tree::remove(&work.join(format!("{name}{part}")))?;
             }
         }
@@ -583,7 +693,10 @@ pub(super) fn qemu(machine: &Machine, tpm: &Swtpm) -> Result<Command> {
     if !Path::new(OVMF_CODE).exists() {
         bail!("{OVMF_CODE} is missing; install the `ovmf` package");
     }
-    let mut cmd = Command::new("qemu-system-x86_64");
+    let mut cmd = without_io_uring(
+        &machine.vars.with_extension("seccomp"),
+        "qemu-system-x86_64",
+    )?;
     // Secure Boot firmware keeps its variables in SMM-protected flash.
     if kvm_available() {
         // A guest under KVM takes the wall clock from the host (kvmclock),
@@ -602,6 +715,8 @@ pub(super) fn qemu(machine: &Machine, tpm: &Swtpm) -> Result<Command> {
     // Only the devices named here, as a PC has them: QEMU's own default CD
     // drive took the kernel 0.25 s each boot (ata3, #39).
     cmd.arg("-nodefaults")
+        // Its threads have names: `Seat` looks for the virtual CPUs'.
+        .args(["-name", "debug-threads=on"])
         .args(["-global", "driver=cfi.pflash01,property=secure,value=on"])
         .arg("-smp")
         .arg(machine.cpus().to_string())
@@ -722,6 +837,44 @@ pub(super) fn qemu(machine: &Machine, tpm: &Swtpm) -> Result<Command> {
     Ok(cmd)
 }
 
+/// `program`, for which the kernel has no `io_uring`; `filter` is where the
+/// seccomp filter for it lies.
+///
+/// QEMU 10.2's main loop waits with it and at times misses that a command to
+/// the TPM is due (<https://gitlab.com/qemu-project/qemu/-/work_items/4581>,
+/// still in 11.1.1): the firmware then polls the TPM until something else
+/// wakes QEMU. On an idle host 6 of 40 starts hung so, without `io_uring` 0
+/// of 80 (27.12.). QEMU then waits with epoll.
+fn without_io_uring(filter: &Path, program: &str) -> Result<Command> {
+    const IO_URING_SETUP: u32 = 425;
+    const ENOSYS: u32 = 38;
+    // Classic BPF (linux/filter.h): code, jump if true, if false, value.
+    let program_text: [(u16, u8, u8, u32); 4] = [
+        // The system call's number,
+        (0x20, 0, 0, 0),
+        // if it is this one,
+        (0x15, 0, 1, IO_URING_SETUP),
+        // is unknown (SECCOMP_RET_ERRNO);
+        (0x06, 0, 0, 0x0005_0000 | ENOSYS),
+        // all others are allowed (SECCOMP_RET_ALLOW).
+        (0x06, 0, 0, 0x7fff_0000),
+    ];
+    let bytes: Vec<u8> = program_text
+        .iter()
+        .flat_map(|&(code, yes, no, value)| {
+            let [a, b] = code.to_ne_bytes();
+            let [c, d, e, f] = value.to_ne_bytes();
+            [a, b, yes, no, c, d, e, f]
+        })
+        .collect();
+    fs::write(filter, bytes).with_context(|| format!("writing {}", filter.display()))?;
+    let mut cmd = Command::new("setpriv");
+    cmd.args(["--no-new-privs", "--seccomp-filter"])
+        .arg(filter)
+        .arg(program);
+    Ok(cmd)
+}
+
 fn kvm_available() -> bool {
     fs::OpenOptions::new()
         .read(true)
@@ -734,7 +887,7 @@ fn kvm_available() -> bool {
 mod tests {
     use std::fs;
 
-    use super::{Room, clear_machines, without_preemption};
+    use super::{Room, Seat, clear_machines, without_io_uring, without_preemption};
 
     #[test]
     fn what_a_red_run_left_goes_and_the_installation_stays() {
@@ -742,7 +895,7 @@ mod tests {
         let _ = fs::remove_dir_all(&work);
         for machine in ["smoke", "smoke-sound", "run"] {
             fs::create_dir_all(work.join(format!("{machine}-tpm"))).unwrap();
-            for part in [".img", "-vars.fd", "-vars.qmp"] {
+            for part in [".img", "-vars.fd", "-vars.qmp", "-vars.seccomp"] {
                 fs::write(work.join(format!("{machine}{part}")), "").unwrap();
             }
         }
@@ -752,10 +905,23 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         left.sort();
-        let parts = ["-tpm", "-vars.fd", "-vars.qmp", ".img"];
+        let parts = ["-tpm", "-vars.fd", "-vars.qmp", "-vars.seccomp", ".img"];
         let stay = ["run", "smoke"].map(|m| parts.map(|p| format!("{m}{p}")));
         assert_eq!(left, stay.concat());
         fs::remove_dir_all(&work).unwrap();
+    }
+
+    #[test]
+    fn the_machines_run_without_io_uring() {
+        let filter = std::env::temp_dir().join(format!("bz-seccomp-{}", std::process::id()));
+        let said = without_io_uring(&filter, "perl")
+            .unwrap()
+            .args(["-e", "syscall(425, 1, 0); print $! + 0"])
+            .output()
+            .unwrap();
+        fs::remove_file(&filter).unwrap();
+        // ENOSYS; a kernel that has it would say EFAULT to that call.
+        assert_eq!(String::from_utf8_lossy(&said.stdout), "38", "{said:?}");
     }
 
     #[test]
@@ -763,17 +929,31 @@ mod tests {
         let side_by_side = |room: Room, drawing| {
             std::iter::successors(Some(room), |left| left.without(Room::of_vm(drawing))).count() - 1
         };
-        // The owner's PC under WSL: 24 CPUs, 15.5 GiB.
-        let pc = Room::of(24, Some(16_214_988));
+        // 24 CPUs, 15.5 GiB, no virtual machine.
+        let pc = Room::of(24, Some(16_214_988), false);
         assert_eq!(side_by_side(pc, true), 6);
         assert_eq!(side_by_side(pc, false), 11);
         // Beside the two whose frames are measured, as the gate begins.
         let drawing = Room::of_vm(true);
         let left = pc.without(drawing).and_then(|left| left.without(drawing));
         assert_eq!(left.map(|left| side_by_side(left, false)), Some(9));
+        // The owner's PC under WSL: the hypervisor below holds no more.
+        let wsl = Room::of(24, Some(16_214_988), true);
+        assert_eq!(side_by_side(wsl, true), 4);
+        assert_eq!(side_by_side(wsl, false), 6);
         // The CI's runner: none fits, so one at a time (`Smoke::next`).
-        let runner = Room::of(4, Some(16 * 1024 * 1024));
+        let runner = Room::of(4, Some(16 * 1024 * 1024), true);
         assert_eq!(side_by_side(runner, false), 0);
+    }
+
+    #[test]
+    fn each_virtual_cpu_has_the_cpu_with_the_fewest() {
+        let mut taken = vec![0; 6];
+        assert_eq!(Seat::fewest(&mut taken, 4), [0, 1, 2, 3]);
+        assert_eq!(Seat::fewest(&mut taken, 2), [4, 5]);
+        // All are taken: one more on each.
+        assert_eq!(Seat::fewest(&mut taken, 2), [0, 1]);
+        assert_eq!(taken, [2, 2, 1, 1, 1, 1]);
     }
 
     const NONE: &str = "CONFIG_PREEMPT_BUILD=y\nCONFIG_PREEMPT_NONE=y\nCONFIG_PREEMPT_DYNAMIC=y\n";

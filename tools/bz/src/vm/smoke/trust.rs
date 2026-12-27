@@ -7,12 +7,13 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::Installed;
+use super::{Installed, behind_the_machines};
 use crate::paths::Paths;
 use crate::say;
 use crate::tree;
 use crate::vm::checks::{boot_healthy, expect_rebound, expect_refused, expect_root_locked};
-use crate::vm::console::{Answers, REPORT_TIMEOUT, TAMPER_TIMEOUT, watch_boot};
+use crate::vm::console::{Answers, REFUSED, REPORT_TIMEOUT, TAMPER_TIMEOUT, watch_boot};
+use crate::vm::debug::POWER_OFF_TIMEOUT;
 use crate::vm::machine::{Machine, edit_firmware, new_tpm};
 use crate::vm::report::{BootReport, REPORT_MARKER};
 use crate::{image, layout, secureboot, util};
@@ -27,6 +28,7 @@ pub(super) fn changed_boot(paths: &Paths, installed: &Installed) -> Result<()> {
     let run = watch_boot(
         &machine,
         TAMPER_TIMEOUT,
+        REFUSED,
         &Answers::recovery_key(&installed.recovery_key),
         |line| line.contains("This start was changed").then_some(()),
     )?;
@@ -128,7 +130,13 @@ pub(super) fn secure_boot_off(paths: &Paths, installed: &Installed) -> Result<()
     expect_root_locked(&machine, "Secure Boot disabled")?;
     // The recovery key opens the data, but must not approve this state.
     let with_key = Answers::recovery_key(&installed.recovery_key);
-    let run = watch_boot(&machine, REPORT_TIMEOUT, &with_key, BootReport::parse)?;
+    let run = watch_boot(
+        &machine,
+        REPORT_TIMEOUT,
+        POWER_OFF_TIMEOUT,
+        &with_key,
+        BootReport::parse,
+    )?;
     ensure!(
         run.prompted && run.answer.is_some(),
         "with Secure Boot disabled the recovery key did not open the root partition"
@@ -159,15 +167,21 @@ pub(super) fn unsigned_uki(paths: &Paths, installed: &Installed) -> Result<()> {
                 layout::blessed_uki_name(layout::OS_VERSION)
             )),
     )?;
-    let run = watch_boot(&machine, TAMPER_TIMEOUT, &Answers::none(), |line| {
-        if line.contains(REPORT_MARKER) || line.contains("Welcome to") {
-            Some(false)
-        } else if line.contains("Access Denied") || line.contains("Access denied") {
-            Some(true)
-        } else {
-            None
-        }
-    })?;
+    let run = watch_boot(
+        &machine,
+        TAMPER_TIMEOUT,
+        REFUSED,
+        &Answers::none(),
+        |line| {
+            if line.contains(REPORT_MARKER) || line.contains("Welcome to") {
+                Some(false)
+            } else if line.contains("Access Denied") || line.contains("Access denied") {
+                Some(true)
+            } else {
+                None
+            }
+        },
+    )?;
     match run.answer {
         Some((true, _)) => say!("  ok: the unsigned kernel image was refused"),
         Some((false, _)) => bail!("an unsigned kernel image booted under Secure Boot"),
@@ -188,21 +202,23 @@ pub(super) fn owner_workflow(paths: &Paths) -> Result<()> {
     tree::remove(&dir)?;
     // What new-keys and sign tell the owner (files to commit, ...) is only
     // shown here when they fail.
-    let (disk, said) = util::capture(|| -> Result<PathBuf> {
-        let store = secureboot::Store::Directory(dir.join("store"));
-        let public = dir.join("public");
-        let microsoft = secureboot::microsoft_dir(paths);
-        let profile = secureboot::Profile::WithWindows;
-        secureboot::new_keys(&store, &public, &microsoft, profile)?;
-        ensure!(
-            secureboot::new_keys(&store, &public, &microsoft, profile).is_err(),
-            "new-keys replaced existing production keys"
-        );
-        let keys = secureboot::Keys::production(&store, &public)?;
-        let out = dir.join("out");
-        fs::create_dir_all(&out)?;
-        image::assemble(paths, &keys, layout::OS_VERSION, &out, image::Target::Vm)
-    });
+    let (disk, said) = behind_the_machines(|| {
+        util::capture(|| -> Result<PathBuf> {
+            let store = secureboot::Store::Directory(dir.join("store"));
+            let public = dir.join("public");
+            let microsoft = secureboot::microsoft_dir(paths);
+            let profile = secureboot::Profile::WithWindows;
+            secureboot::new_keys(&store, &public, &microsoft, profile)?;
+            ensure!(
+                secureboot::new_keys(&store, &public, &microsoft, profile).is_err(),
+                "new-keys replaced existing production keys"
+            );
+            let keys = secureboot::Keys::production(&store, &public)?;
+            let out = dir.join("out");
+            fs::create_dir_all(&out)?;
+            image::assemble(paths, &keys, layout::OS_VERSION, &out, image::Target::Vm)
+        })
+    })?;
     if disk.is_err() {
         said.into_iter().for_each(util::say_line);
     }
