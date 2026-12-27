@@ -25,10 +25,15 @@ use super::*;
 /// Holds udev's event of the GPU (class VGA) before its module loads: the
 /// worker waits, the queue stays busy, the driver comes after. beize-login
 /// waits for it at most 10 s from its own start on, and so starts later, too
-/// (`LATE_LOGIN`): in between there is time to look at the light.
+/// (`LATE_LOGIN`). Both wait for the test's word (`MAY_COME`), not for a time:
+/// until 27.12. the driver came after 14 s, and on a busy computer that was
+/// before the test had looked at the light (red twice that day).
 const SLOW_GPU: &str = "ACTION==\"add\", SUBSYSTEM==\"pci\", ATTR{class}==\"0x030000\", \
-                        PROGRAM==\"/usr/bin/sleep 14\"";
+                        PROGRAM==\"/usr/bin/bash /etc/beize-smoke-wait gpu\"";
 const LATE_LOGIN: &str = "/etc/systemd/system/beize-login.service.d/beize-smoke-late.conf";
+/// Waits for the test's word, a file: `<MAY_COME>login`, `<MAY_COME>gpu`.
+const WAIT: &str = "/etc/beize-smoke-wait";
+const MAY_COME: &str = "/run/beize-smoke-may-come-";
 /// Keeps the driver out of the initrd (`beize-gpu.service`).
 const LATE_GPU: &str = "io.systemd.credential:beize.late-gpu=1";
 const SLOW_GPU_RULE: &str = "/etc/udev/rules.d/01-beize-smoke-slow-gpu.rules";
@@ -61,6 +66,7 @@ pub(crate) fn greeter_start(paths: &Paths, installed: &Installed) -> Result<()> 
         false,
     )?;
     light_shows(&shell, &machine)?;
+    the_gpu_comes(&shell)?;
     shell.rest_of_the_start()?;
     checked(&shell, waits_for_the_gpu)?;
     shell.power_off()?;
@@ -128,7 +134,8 @@ fn on_the_gpu(shell: &Shell) -> Result<()> {
          {GREETER_COMPOSITOR} | grep -c \"only the firmware\" | sed \"s/^/BEIZE-FIRMWARE /\"; \
          journalctl -b -q -o cat -u beize-login.service | grep \"no GPU starts\" | sed \"s/^/BEIZE-SAID /\"; \
          mkdir -p /etc/udev/rules.d ${{late%/*}} && cp /tmp/slow-gpu.rules {SLOW_GPU_RULE} \
-         && printf \"[Service]\\nExecStartPre=/usr/bin/sleep 8\\n\" > $late'"
+         && printf \"until [ -e {MAY_COME}\\$1 ]; do sleep 0.1; done\\n\" > {WAIT} \
+         && printf \"[Service]\\nExecStartPre=/usr/bin/bash {WAIT} login\\n\" > $late'"
     ))?;
     ensure!(
         status == 0
@@ -231,6 +238,11 @@ fn light_from_the_initrd_on(shell: &Shell) -> Result<()> {
 /// of its own at the other end of a cable: a port that listens is reached from
 /// this computer and not from there, answers pass, and so does a ping. The
 /// image's `ip` knows no words for a cable's other end: the kernel names it.
+///
+/// That nothing answers is not told by waiting: until 27.12. a slow machine
+/// was red for it, and one slow enough would have been green with the port
+/// open. The ping leaves after the question at the port, on the same cable:
+/// once it is answered, so would the question be.
 fn firewall(shell: &Shell) -> Result<()> {
     let (_, lines) = shell.attempt(
         "run0 sh -c 'ip netns add far; ip link add near0 type veth; \
@@ -239,14 +251,17 @@ fn firewall(shell: &Shell) -> Result<()> {
          ip -n far addr add 198.51.100.2/24 dev far0; ip -n far link set far0 up; \
          systemd-run -q --unit=smoke-near systemd-socket-activate -l 0.0.0.0:7777 cat; \
          systemd-run -q --unit=smoke-far ip netns exec far systemd-socket-activate -l 0.0.0.0:7777 cat; \
-         for i in $(seq 50); do ss -Hltn | grep -q :7777 \
+         for i in $(seq 300); do ss -Hltn | grep -q :7777 \
          && ip netns exec far ss -Hltn | grep -q :7777 && break; sleep 0.1; \
-         [ $i -lt 50 ] || echo BEIZE-IN-VAIN; done; \
+         [ $i -lt 300 ] || echo BEIZE-IN-VAIN; done; \
          try() { name=$1; shift; \"$@\" >/dev/null 2>&1 && echo BEIZE-$name yes || echo BEIZE-$name no; }; \
-         try IN ip netns exec far timeout 1 bash -c \": <>/dev/tcp/198.51.100.1/7777\"; \
-         try HERE timeout 2 bash -c \": <>/dev/tcp/198.51.100.1/7777\"; \
-         try OUT timeout 2 bash -c \": <>/dev/tcp/198.51.100.2/7777\"; \
-         try PING ip netns exec far ping -c 1 -W 2 198.51.100.1; \
+         asks() { ip netns exec far ss -Htn state syn-sent dport = :7777 | grep -q .; }; \
+         in=$(ip netns exec far bash -c \": <>/dev/tcp/198.51.100.1/7777\" >/dev/null 2>&1 & echo $!); \
+         while kill -0 $in 2>/dev/null && ! asks; do sleep 0.05; done; \
+         try PING ip netns exec far ping -c 1 -W 60 198.51.100.1; \
+         asks && echo BEIZE-IN no || echo BEIZE-IN yes; kill $in 2>/dev/null; \
+         try HERE timeout 60 bash -c \": <>/dev/tcp/198.51.100.1/7777\"; \
+         try OUT timeout 60 bash -c \": <>/dev/tcp/198.51.100.2/7777\"; \
          systemctl stop smoke-near smoke-far; ip netns del far'",
     )?;
     let said: Vec<&str> = lines
@@ -256,10 +271,10 @@ fn firewall(shell: &Shell) -> Result<()> {
         .collect();
     ensure!(
         said == [
+            "BEIZE-PING yes",
             "BEIZE-IN no",
             "BEIZE-HERE yes",
-            "BEIZE-OUT yes",
-            "BEIZE-PING yes"
+            "BEIZE-OUT yes"
         ],
         "from outside only answers and a ping should come in: {lines:?}"
     );
@@ -333,6 +348,21 @@ fn light_shows(shell: &Shell, machine: &Machine) -> Result<()> {
     Ok(())
 }
 
+/// The light was looked at: beize-login may start, and once it waits for the
+/// GPU, that one's driver may come.
+fn the_gpu_comes(shell: &Shell) -> Result<()> {
+    let (status, lines) = shell.attempt(&format!(
+        "run0 sh -c 'touch {MAY_COME}login; for i in $(seq 300); do \
+         journalctl -b -q -o cat -u beize-login.service | grep -q \"waits while a GPU starts\" && break; \
+         sleep 0.1; [ $i -lt 300 ] || echo BEIZE-IN-VAIN; done; touch {MAY_COME}gpu'"
+    ))?;
+    ensure!(
+        status == 0 && !lines.iter().any(|l| l == "BEIZE-IN-VAIN"),
+        "beize-login should wait for the GPU: {lines:?}"
+    );
+    Ok(())
+}
+
 /// That `screen` shows the mark in its middle, lit or not, and black around
 /// it; the colours along its bars.
 pub(super) fn only_the_mark(screen: &Image) -> Result<Vec<[u8; 3]>> {
@@ -383,7 +413,7 @@ fn waits_for_the_gpu(shell: &Shell) -> Result<()> {
     let (status, lines) = shell.attempt(&format!(
         "run0 sh -c '{GREETER_COMPOSITOR} | grep -c \"only the firmware\" | sed \"s/^/BEIZE-FIRMWARE /\"; \
          journalctl -b -q -o cat -u beize-login.service | grep -E \"waits while a GPU starts|no GPU starts\" \
-         | sed \"s/^/BEIZE-SAID /\"; systemctl mask --quiet beize-devices.socket; rm {SLOW_GPU_RULE} {LATE_LOGIN}; \
+         | sed \"s/^/BEIZE-SAID /\"; systemctl mask --quiet beize-devices.socket; rm {SLOW_GPU_RULE} {LATE_LOGIN} {WAIT}; \
          mkdir -p /etc/modprobe.d && echo blacklist virtio_gpu > {NO_GPU_DRIVER}'"
     ))?;
     let said: Vec<&String> = lines
