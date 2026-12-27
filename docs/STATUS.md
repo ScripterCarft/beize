@@ -191,6 +191,10 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Stufe 4 wird so gebaut, dass Sift seine Liste übernimmt.
    - Mit Stufe 4 (Bus): xdg-activation für Links, Medien-Kachel holt die App, echte Spieler ansehen.
    - Fehler in Chromium (Rand nach Start im maximierten Zustand, §Folgen): nach `docs/upstream.md`, wenn der Besitzer ihn melden will.
+   **„Reset“** (Wunsch 27.12.), nach dem Messbau 0.5.162 und vor den nächsten Apps: Beize schlank, sauber und für den Besitzer
+   offensichtlich machen. Je Teil fragen: Wird das gebraucht? Liegt es dort, wo man es sucht? Erst eine Seite zeigen (was es gibt, wozu,
+   wie groß, was weg oder zusammen kann), er entscheidet, dann umbauen. Kein Umbau nebenbei. Dazu gehören die Fehler, die nur manchmal
+   kommen (unten „Ein Bild zu früh“, „Eine VM blieb vor dem Kernel stehen“): Ursache beheben und mit einem Test absichern, der sie erzwingt.
 5. **Mitteilungen** (C1): `org.freedesktop.Notifications` in der Shell, auf Beize-Glas, mit dem
    allgemeinen Weg „eine Fläche geht mit ihrem Bild“. Damit sagt `boot-health` einen schlechten Start,
    und Dienste, die sich nicht heilen, melden sich.
