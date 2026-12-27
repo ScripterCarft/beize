@@ -83,7 +83,7 @@ fn neutral([r, g, b]: [u8; 3]) -> bool {
 /// The steps from one of the window's buttons to the next, and how wide
 /// each is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Buttons {
+pub(super) struct Buttons {
     steps: [usize; 2],
     widths: [usize; 3],
 }
@@ -116,7 +116,7 @@ fn buttons(screen: &Image, ((x, y), (w, _)): Window) -> Option<Buttons> {
 
 /// The window's buttons once two looks in a row show the same: a window
 /// opens growing.
-fn wait_for_buttons(machine: &Machine, window: Window, name: &str) -> Result<Buttons> {
+pub(super) fn wait_for_buttons(machine: &Machine, window: Window, name: &str) -> Result<Buttons> {
     let before = std::cell::Cell::new(None);
     poll_screen(machine, name, |screen| {
         let now = buttons(screen, window);
@@ -125,6 +125,41 @@ fn wait_for_buttons(machine: &Machine, window: Window, name: &str) -> Result<But
             .with_context(|| format!("no window buttons at the top of {name}, {window:?}"))
     })?
     .map_err(|(_, e)| e)
+}
+
+/// Installs Brave, opens it and answers its first question; its window.
+pub(super) fn opened(
+    shell: &Shell,
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+) -> Result<Window> {
+    shell.capture(&format!(
+        "systemd-run --user --quiet --wait --pipe beize-app install {APP}"
+    ))?;
+    shell.capture(&format!(
+        "systemd-run --user --quiet --collect -p SyslogIdentifier=brave --unit=brave \
+         beize-app run {APP}"
+    ))?;
+    // Brave Origin first asks whether it is bought or free on Linux: its
+    // lower button, white on black, once that is drawn.
+    let ((x, y), (w, h)) = placed(shell, APP, 1)?;
+    let free = (x + w / 2, y + h - h * 17 / 100);
+    poll_screen(machine, "brave-question", |screen| {
+        // White on black: a bright window behind is not the button.
+        let has = |fits: fn(&u8) -> bool| {
+            (free.0 - 60..free.0 + 60)
+                .any(|x| (free.1 - 6..free.1 + 6).any(|y| screen.pixel(x, y).iter().all(fits)))
+        };
+        let written = has(|c| *c > 200) && has(|c| *c < 60);
+        ensure!(written, "Brave's first question has no button at {free:?}");
+        Ok(())
+    })?
+    .map_err(|(_, e)| e)?;
+    let free = (i32::try_from(free.0)?, i32::try_from(free.1)?);
+    drag(qmp, screen, free, free, true)?;
+    placed(shell, APP, 2)
+        .context("Brave's window did not follow its first question; did that change?")
 }
 
 pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Result<()> {
@@ -143,28 +178,7 @@ pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Resul
     let own = wait_for_buttons(&machine, own, "terminal")?;
     keys(&qmp, &["alt+f4"])?;
 
-    shell.capture(&format!(
-        "systemd-run --user --quiet --wait --pipe beize-app install {APP}"
-    ))?;
-    shell.capture(&format!(
-        "systemd-run --user --quiet --collect -p SyslogIdentifier=brave --unit=brave \
-         beize-app run {APP}"
-    ))?;
-    // Brave Origin first asks whether it is bought or free on Linux: its
-    // lower button, white on black, once that is drawn.
-    let ((x, y), (w, h)) = placed(&shell, APP, 1)?;
-    let free = (x + w / 2, y + h - h * 17 / 100);
-    poll_screen(&machine, "brave-question", |screen| {
-        let written = (free.0 - 60..free.0 + 60)
-            .any(|x| (free.1 - 6..free.1 + 6).any(|y| screen.pixel(x, y).iter().all(|c| *c > 200)));
-        ensure!(written, "Brave's first question has no button at {free:?}");
-        Ok(())
-    })?
-    .map_err(|(_, e)| e)?;
-    let free = (i32::try_from(free.0)?, i32::try_from(free.1)?);
-    drag(&qmp, screen, free, free, true)?;
-    let window = placed(&shell, APP, 2)
-        .context("Brave's window did not follow its first question; did that change?")?;
+    let window = opened(&shell, &machine, &qmp, screen)?;
     let its = wait_for_buttons(&machine, window, "brave")?;
     ensure!(
         its == own,
