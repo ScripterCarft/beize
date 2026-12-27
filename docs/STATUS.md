@@ -227,9 +227,9 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.162** ist gebaut und getestet (27.12., Tag `measure/desktop-0.5.162`), der Besitzer signiert ihn (`./bz release` in `~/beize-mess`). Er
-kommt erstmals über GitHub: als ganzes Release, denn „Check Now“ findet keine Vorabversion; nach dem Update macht der Besitzer es zur
-Vorabversion (Messbauten schreiben Absturzbilder der Sperre). Der Stick trägt nur Testskript und Logs. Zu messen: die Korrekturen aus
+**0.5.162** (Tag `measure/desktop-0.5.162`) steht seit 27.12. auf GitHub und auf dem Stick. Erstmals über GitHub: als ganzes Release, denn
+„Check Now“ findet keine Vorabversion. Nach dem Update löscht der Besitzer das Release: Messbauten schreiben Absturzbilder der Sperre, und
+dem Image fehlen Lizenztexte (Offen). Der Stick trägt Testskript, Logs und den Messbau als Ersatzweg. Zu messen: die Korrekturen aus
 Punkt 4; ein Passwort gleich nach dem Aufwachen tippen; kein Bild vor seiner Zeit (`hw-test.sh`).
 
 0.5.161 (26.12., Brave): Funde in Punkt 4. Schlafen mit offenem Brave gut, kein Dienst gescheitert.
@@ -273,6 +273,9 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
 
 ## Offen, mit Ort
 
+- **Lizenztexte im Image fehlen** (27.12. am Image 0.5.162 geprüft: keine einzige Datei mit Lizenztext). Wer es weitergibt, muss sie bei vielen
+  Paketen beilegen (GPL, BSD, Firmware, Intel-Microcode). Vor dem ersten Release, das stehen bleibt: Texte nach `/usr/share/licenses`, wie
+  Fedora und Arch, und eine Prüfung in `bz`. Das Release braucht auch die SBOM (bei 0.5.162 fehlte sie auf GitHub).
 - **Anmeldedialog:** Der Cursor blinkt nicht. Nicht im
   Smoke: `CancelAuthentication` und die Warteschlange.
 - **Ton:** gehaltene Lautstärketasten wiederholen nicht; pipewire-alsa ungeprüft (keine ALSA-App im

@@ -28,8 +28,8 @@ Beize holt sich eine veröffentlichte Version selbst, wenn schon der Updater vom
    gh release create <neu> -R ScripterCarft/beize --title "Beize <neu>" --notes "" (Get-ChildItem $r).FullName
    ```
    Ab dann laden alle Beize-Rechner sie binnen eines Tages. Ein Messbau (Ordner in
-   `beize-mess`) geht genauso, solange nur der Besitzer Beize nutzt: Eine Vorabversion fände „Check Now“ nicht. Nach dem Update macht er ihn auf
-   GitHub zur Vorabversion („Set as a pre-release“), dann lädt ihn niemand sonst.
+   `beize-mess`) geht genauso, solange nur der Besitzer Beize nutzt: Eine Vorabversion fände „Check Now“ nicht. Nach dem Update löscht er
+   das Release auf GitHub, dann lädt ihn niemand sonst.
 3. In Beize: Beize-Menü → „About Beize“ → „Check Now“, oder warten. Dann „Update and Restart…“. Es kommt ohne `F8` zu Beize
    zurück.
 
