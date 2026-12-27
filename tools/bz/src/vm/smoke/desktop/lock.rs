@@ -31,6 +31,74 @@ pub(super) fn unlock(shell: &Shell, qmp: &Path, since: &str, count: usize) -> Re
 /// Where a drop-in for the lock screen's conversation with PAM lies.
 const SLOW_CHECK: &str = "/run/systemd/system/beize-unlock@.service.d";
 
+/// Where a drop-in for the kernel's sleep lies, what it runs, and what that
+/// waits for.
+const LATE_WORD: &str = "/run/systemd/system/systemd-suspend.service.d";
+const LATE_WORD_WAITS: &str = "/run/beize-smoke-wait";
+const LATE_WORD_COMES: &str = "/run/beize-smoke-slept";
+
+/// Whoever wakes the computer types at once, and that counts, not only from
+/// logind's word on that the sleep is over. The word comes after all of
+/// logind's own work, here only once the password was typed. Until 27.12.
+/// what was typed before was lost if the desktop was locked as the computer
+/// went to sleep, and else it unlocked and locked again. `core` plays the
+/// sleep up to where the clocks stand still, by which the compositor knows.
+/// The VM's screen does not survive that: only what is said is looked at, and
+/// a new session follows.
+pub(super) fn typed_on_waking(shell: &Shell, qmp: &Path) -> Result<()> {
+    shell.capture(&format!(
+        "run0 sh -c 'echo 1 > /sys/module/suspend/parameters/pm_test_delay \
+         && echo core > /sys/power/pm_test && mkdir -p {LATE_WORD} \
+         && printf \"until [ -e {LATE_WORD_COMES} ]; do sleep 0.1; done\\n\" > {LATE_WORD_WAITS} \
+         && printf \"[Service]\\nExecStartPost=/usr/bin/bash {LATE_WORD_WAITS}\\n\" > {LATE_WORD}/smoke.conf \
+         && systemctl daemon-reload'"
+    ))?;
+    for locked in [true, false] {
+        let lines = shell.capture(&format!("echo BEIZE-SINCE-$({JOURNAL_HERE})"))?;
+        let since = lines
+            .iter()
+            .find_map(|l| l.strip_prefix("BEIZE-SINCE-"))
+            .with_context(|| format!("no time to look from: {lines:?}"))?;
+        if locked {
+            shell.capture("loginctl lock-session $(loginctl show-user $(id -u) -P Display)")?;
+            lock_screen_shows(shell, since, 1)?;
+        }
+        console::power_button(qmp)?;
+        shell.capture(&format!(
+            "for i in $(seq 300); do journalctl -q -o cat --after-cursor='{since}' \
+             | grep -q \"Successfully thawed unit 'user.slice'\" && break; sleep 0.1; [ $i -lt 300 ]; done"
+        ))?;
+        let typed = unlock(shell, qmp, since, 1);
+        let lines = shell.capture(&format!(
+            "journalctl --user -q -o cat -u beize-compositor.service --after-cursor='{since}' \
+             | grep -E '^(input: awake|the sleep is over|unlocked|the computer sleeps)' \
+             | sed 's/^/BEIZE-SAID /'; \
+             run0 touch {LATE_WORD_COMES}; \
+             for i in $(seq 300); do journalctl -q -o cat -u systemd-logind --after-cursor='{since}' \
+             | grep -q \"Operation 'suspend' finished\" && break; sleep 0.1; [ $i -lt 300 ]; done; \
+             run0 rm {LATE_WORD_COMES}"
+        ))?;
+        let said: Vec<&str> = lines
+            .iter()
+            .filter_map(|l| l.strip_prefix("BEIZE-SAID "))
+            .collect();
+        ensure!(
+            typed.is_ok() && said == ["input: awake, before logind says so", "unlocked"],
+            "a password typed on waking did not unlock ({}locked before): {said:?}, {typed:?}",
+            if locked { "" } else { "not " }
+        );
+    }
+    shell.capture(&format!(
+        "run0 sh -c 'echo none > /sys/power/pm_test && rm -r {LATE_WORD} {LATE_WORD_WAITS} \
+         && systemctl daemon-reload'"
+    ))?;
+    say!(
+        "  ok: a password typed on waking, before logind said that the sleep was over, unlocked: \
+         locked before the sleep and by it"
+    );
+    Ok(())
+}
+
 /// Waits until the computer goes to sleep: black, not the lock screen, which
 /// looked as if the button locked (24.12.).
 fn asleep(machine: &Machine) -> Result<()> {
@@ -289,6 +357,8 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
          | grep -c \"Operation 'suspend' finished\") -ge 2 ] && break; sleep 0.2; \
          [ $i -lt 150 ]; done",
     )?;
+    // Typed once the keyboard is back; `typed_on_waking` types before.
+    said("the sleep is over", 2)?;
     // Its answer is dealt with once the next try's has come.
     keys(qmp, &german_presses(WRONG)?)?;
     let lines = shell.capture(&format!(

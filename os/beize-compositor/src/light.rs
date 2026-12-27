@@ -204,6 +204,8 @@ pub struct Rest {
     open: bool,
     /// logind says when the computer is awake again, or did not sleep.
     asleep: bool,
+    /// How long it had slept before (`login::slept`).
+    before: Duration,
     wakes: bool,
     /// The last frame was black, all of it.
     pub drawn: bool,
@@ -219,6 +221,7 @@ impl Rest {
         Rest {
             black,
             asleep: waits.is_some(),
+            before: beize_systemd::login::slept(),
             waits,
             open,
             wakes: false,
@@ -252,7 +255,15 @@ impl Rest {
         self.wakes
     }
 
-    /// logind's word that the sleep is over.
+    /// The kernel slept meanwhile, and logind has not said yet that it is
+    /// over. It does once all of its own work after a sleep is done, seconds
+    /// on a busy computer: whatever comes now comes from who woke it, and a
+    /// password typed at once was lost (27.12.).
+    pub fn slept(&self) -> bool {
+        self.asleep && beize_systemd::login::slept_since(self.before)
+    }
+
+    /// logind's word that the sleep is over, or the kernel's (`slept`).
     pub fn awake(&mut self) {
         self.asleep = false;
         self.waits = None;

@@ -106,10 +106,8 @@ pub fn follow_logind(handle: &LoopHandle<'static, State>) {
             // Whoever woke the computer wants to see it: the screen comes on,
             // and the time until it goes off starts anew.
             Word::Awake => {
-                if let Some(rest) = &mut state.rest {
-                    rest.awake();
-                }
-                state.animations.cover_at_once(false);
+                info!("the sleep is over");
+                state.awake();
                 state.input_came();
             }
             Word::StaysUp => {
@@ -295,6 +293,15 @@ impl State {
             info!("unlocked");
             self.desktop_back();
         }
+    }
+
+    /// The sleep is over: the next input, or this word itself, wakes the
+    /// screen.
+    pub fn awake(&mut self) {
+        if let Some(rest) = &mut self.rest {
+            rest.awake();
+        }
+        self.animations.cover_at_once(false);
     }
 
     /// The computer goes to sleep, or sleeps still.

@@ -45,6 +45,10 @@ impl State {
             let seat = self.seat.clone();
             self.idle_notifier.notify_activity(&seat);
         }
+        if self.rest.as_ref().is_some_and(crate::light::Rest::slept) {
+            info!("input: awake, before logind says so");
+            self.awake();
+        }
         if let Some(rest) = &mut self.rest {
             if !rest.wake(now) {
                 return;

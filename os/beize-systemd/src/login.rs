@@ -251,14 +251,19 @@ pub fn follow_locks(
                     lock(Lock::BeforeSleep(held.take()))
                 }
                 "PrepareForSleep" => {
-                    asleep = false;
-                    held = delay(&bus);
-                    lock(Lock::Awake)
+                    // First the word, then the next delay: logind and
+                    // polkit take their time for it, as everything wakes.
+                    // Both are there already if the delay asked for again
+                    // (below) came before this signal.
+                    let on = !std::mem::take(&mut asleep) || lock(Lock::Awake);
+                    held = held.take().or_else(|| delay(&bus));
+                    on
                 }
                 "PrepareForShutdown" if begins => lock(Lock::GoesDown(held.take())),
                 "PrepareForShutdown" => {
+                    let on = lock(Lock::StaysUp);
                     held = delay(&bus);
-                    lock(Lock::StaysUp)
+                    on
                 }
                 _ => true,
             };

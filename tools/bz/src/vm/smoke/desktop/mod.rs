@@ -541,6 +541,7 @@ pub(super) fn desktop_lock(paths: &Paths, installed: &Installed) -> Result<()> {
     locks(&shell, &machine, &qmp)?;
     phases.done("lock");
     no_warnings(&shell)?;
+    typed_on_waking(&shell, &qmp)?;
     signed_out(&shell, &qmp, screen_size(&machine)?)?;
     phases.done("sign-out");
     screen_goes_off(&shell, &machine, &qmp)?;
