@@ -74,6 +74,37 @@ pub(in crate::vm::smoke) fn control_center_pictures(
     Ok(())
 }
 
+/// Over a window full of text, where a blur's edge shows first, and menus
+/// beside the text they belong to.
+fn over_text(
+    shell: &Shell,
+    qmp: &Path,
+    screen: (usize, usize),
+    shot: &mut dyn FnMut(&str) -> Result<()>,
+) -> Result<()> {
+    keys(qmp, &["ctrl+alt+t"])?;
+    wait_for_terminals(shell, 1)?;
+    pause::on_purpose(SETTLE, "a window opens, for pictures");
+    keys(qmp, &["meta_l+up"])?;
+    for portion in german_presses("ls /usr/bin /usr/lib")?.chunks(5) {
+        keys(qmp, portion)?;
+    }
+    for look in ["light", "dark"] {
+        set_dark(shell, qmp, screen, look == "dark")?;
+        let (beize, centre) = bar_buttons(shell)?;
+        open(shell, qmp, screen, centre, "ControlCenter open")?;
+        shot(&format!("control-center-over-text-{look}"))?;
+        close(shell, qmp, "ControlCenter closed")?;
+        open(shell, qmp, screen, beize, "BeizeMenu open")?;
+        shot(&format!("beize-menu-over-text-{look}"))?;
+        close(shell, qmp, "BeizeMenu closed")?;
+        right_click(qmp, screen, (900, 500))?;
+        shot(&format!("context-menu-over-text-{look}"))?;
+        keys(qmp, &["esc"])?;
+    }
+    Ok(())
+}
+
 /// The `states` on a screen of `size` pixels at `scale`, into `dir`; how
 /// many pictures.
 fn pictures(
@@ -174,6 +205,7 @@ fn pictures(
         }
         modules(&shell, &qmp, screen, &mut shot)?;
         failing(&shell, &qmp, screen, &mut shot)?;
+        over_text(&shell, &qmp, screen, &mut shot)?;
         // The level shown a moment with the control center closed (the
         // shell's `hud`): caught while it stays, not after `SETTLE`.
         for look in ["light", "dark"] {

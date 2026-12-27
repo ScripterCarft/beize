@@ -106,15 +106,15 @@ pub const TRIANGLE: u32 = 8192;
 /// `color` its halvings by Dual Kawase (`SMOKE_OFFSET`), each a slot of the
 /// texture array, a fifth in `bottom[2]`; the first `bottom[1]` of them
 /// there. Blurred by `sigma` px
-/// in the rounded rectangle `clip` with corners of `radius`, less and less
-/// over `bottom[0]` px around it.
+/// deep in the rectangle `clip`, by half of it at a side, and by nothing
+/// `bottom[0]` px away.
 pub const SMOKE: u32 = 16384;
 /// The distance of the taps of a smoke's halvings, in texels: the shader
 /// counts on it for how wide each blurs. One, so no texel between them is
 /// left out: at the glass's 2 the first halving showed every stroke of a
 /// text thrice.
 pub const SMOKE_OFFSET: f32 = 1.0;
-/// The most halvings a smoke reads: enough for 5 pt at a scale of 3.
+/// The most halvings a smoke reads: enough for 6 pt at a scale of 3.
 pub const SMOKE_HALVINGS: u32 = 5;
 
 /// How wide a smoke's `k`th halving blurs, shown through the shader's cubic

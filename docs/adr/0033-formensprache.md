@@ -130,9 +130,10 @@ Erscheinungsbild: so hält sie über jedem Vollbild den Kontrast des Tests (auf 
 einem weißen Vollbild hielt helle Schrift ~1,3 : 1). macOS zeigt die Leiste dort deckend.
 
 **Rauch um die Kacheln** (Besitzer 26.12.: „ganz weich wie bei Apple, nur zum Unterstützen, keine Kante zu sehen, aber
-auch nicht zu lang“): Was um das Kontrollzentrum liegt, ist an den Kacheln leicht verwischt (Sigma 5 px) und wird nach außen
-schärfer, mit dem Quadrat dessen, was von 120 px übrig ist; nach rund 80 px sieht man nichts mehr davon. Er lag bis zum 28.11.
-schon einmal dort (130 px, 4 px, mit einem Knick, wo Text aufhörte, lesbar zu sein) und entfiel mit dem Umbau auf dieses eine Glas.
+auch nicht zu lang“): Was um das Kontrollzentrum liegt, ist leicht verwischt: tief zwischen den Kacheln mit Sigma 6 px, an einer Seite mit der Hälfte, an einer Ecke mit einem Viertel, nach
+rund 60 px sieht man nichts mehr davon. Der Verlauf ist das Rechteck der Kacheln, wie ein Gauß von 45 px es verwischt (`haze`). Bis zum
+27.12. zählte der Abstand vom Rechteck (5 px, 120 px): Jede Linie gleicher Unschärfe war wieder dieser Kasten, mit einem Knick an seiner
+Kante, und der Besitzer sah „einen Kasten mit weichen Kanten“. Vor dem 28.11. lag dort schon einmal einer (130 px, 4 px, mit Knick).
 
 - **Kein zweiter Blur:** dieselben Halbierungen wie beim Glas, nur mit halbem Schritt, damit keine Geisterstriche entstehen; je Pixel
   werden die zwei nächsten nach ihrer Varianz gemischt und kubisch gelesen (`quad.frag`, `smoke`). Deshalb gehen hier die gemischten

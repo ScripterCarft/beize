@@ -136,13 +136,12 @@ pub(super) struct Insert {
     pub passes: Vec<Pass>,
 }
 
-/// How a smoke blurs (`VkFrame::draw_smoke`), in pixels: by `sigma` within
-/// `around`, a rectangle with corners of `radius`, and less and less over
-/// `reach` around it.
+/// How a smoke blurs (`VkFrame::draw_smoke`), in pixels: by `sigma` deep
+/// within `around`, half of it at a side, a quarter at a corner, and nothing
+/// `reach` away.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SmokeLook {
     pub around: Rectangle<i32, Physical>,
-    pub radius: f32,
     pub reach: f32,
     pub sigma: f32,
 }
@@ -409,7 +408,6 @@ impl<'frame, 'buffer> VkFrame<'frame, 'buffer> {
                 fb.size.w as f32,
                 fb.size.h as f32,
             ];
-            quad.radius = look.radius;
             quad.sigma = look.sigma;
             quad.bottom = [look.reach.max(1.0), there as f32, slot(4), 0.0];
             self.recorded.quads.push(quad);

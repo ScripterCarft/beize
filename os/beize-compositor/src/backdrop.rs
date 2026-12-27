@@ -564,14 +564,13 @@ impl Backdrop {
     fn smoke_of(
         &self,
         surface: &WlSurface,
-        (rect, radius): (Rectangle<i32, Logical>, f32),
+        (rect, _): (Rectangle<i32, Logical>, f32),
         place: Rectangle<i32, Logical>,
         pose: Pose,
     ) -> Option<Glass> {
         let around = self.on_screen(place.loc, rect);
         let look = SmokeLook {
             around,
-            radius: crate::scale::length(radius, self.scale),
             reach: crate::scale::length(tokens::SMOKE.reach, self.scale),
             sigma: crate::scale::length(tokens::SMOKE.sigma, self.scale)
                 * pose.opacity.clamp(0.0, 1.0),

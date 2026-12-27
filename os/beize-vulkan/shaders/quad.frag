@@ -351,11 +351,30 @@ vec3 barely(vec2 at, float variance) {
         + textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at - vec2(d.x, -d.y), 0.0).rgb);
 }
 
+// The part of a Gaussian below `x` of its sigmas (Abramowitz and Stegun
+// 7.1.27, off by 0.0003 at most).
+float below(float x) {
+    float a = abs(x) * 0.70710678;
+    float d = 1.0 + a * (0.278393 + a * (0.230389 + a * (0.000972 + a * 0.078108)));
+    d *= d;
+    float tail = 0.5 / (d * d);
+    return x < 0.0 ? tail : 1.0 - tail;
+}
+
+// How much of the smoke is at `p`: `clip` as a wide Gaussian blurs it, 1 deep
+// inside, half at a side, a quarter at a corner, nothing `bottom.x` away
+// (2.7 sigmas). By the distance from its edge every line of equal blur was
+// that box again, with a bend at the edge itself, and the eye saw a box with
+// soft sides (the owner, 27.12.). This has neither.
+float haze(vec2 p) {
+    float soft = bottom.x * 0.375;
+    vec2 low = (p - clip.xy) / soft;
+    vec2 high = (p - clip.xy - clip.zw) / soft;
+    return (below(low.x) - below(high.x)) * (below(low.y) - below(high.y));
+}
+
 vec3 smoke() {
-    float away = max(edge_distance(gl_FragCoord.xy, clip, rounding.x), 0.0);
-    // Its square: thinner at once from the edge, and it ends without one.
-    float t = clamp(1.0 - away / bottom.x, 0.0, 1.0);
-    float sigma = rounding.y * t * t;
+    float sigma = rounding.y * haze(gl_FragCoord.xy);
     float variance = sigma * sigma;
     vec2 at = uv * texel;
     if (variance < 0.001) {

@@ -102,7 +102,7 @@ pub struct Elevation {
 
 /// What lies around a group of tiles, blurred (ADR 0033 §6, "Rauch"): in
 /// points, `reach` from its edge to where nothing is blurred any more, and
-/// the Gaussian's sigma at its edge and between the tiles.
+/// the Gaussian's sigma deep between the tiles, half of it at a side.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Smoke {
     pub reach: f32,
@@ -295,13 +295,14 @@ pub const RESTING: Elevation = Elevation {
 
 /// Around the control center's tiles: a window behind them does not show
 /// sharp beside them; in macOS 26's press image an edge there looks soft too
-/// (by some 6 pt, though that may be the wallpaper's own). Only a hint of a blur, no edge and
-/// no corner of it to be seen, and not far (the owner, 26.12.): it thins as
-/// the square of what is left of the reach, gone to the eye some 80 px out.
-/// The one of 29.10. (130, 4) had a knee where text stopped being readable.
+/// (by some 6 pt, though that may be the wallpaper's own). Only a hint of a
+/// blur, no edge and no corner of it to be seen, and not far (the owner,
+/// 26.12.): the group's box as a Gaussian of 45 pt blurs it, 3 pt of blur at a
+/// side, gone to the eye some 60 px out. By the distance from the box
+/// (27.12.) it was seen as a box with soft sides, "like PowerPoint's effects".
 pub const SMOKE: Smoke = Smoke {
     reach: 120.0,
-    sigma: 5.0,
+    sigma: 6.0,
 };
 
 // The radii follow "outer = inner + space", on the grid; a capsule is an
