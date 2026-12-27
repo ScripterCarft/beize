@@ -227,10 +227,22 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.162** (Tag `measure/desktop-0.5.162`) steht seit 27.12. auf GitHub und auf dem Stick. Erstmals über GitHub: als ganzes Release, denn
-„Check Now“ findet keine Vorabversion. Nach dem Update löscht der Besitzer das Release: Messbauten schreiben Absturzbilder der Sperre, und
-dem Image fehlen Lizenztexte (Offen). Der Stick trägt Testskript, Logs und den Messbau als Ersatzweg. Zu messen: die Korrekturen aus
-Punkt 4; ein Passwort gleich nach dem Aufwachen tippen; kein Bild vor seiner Zeit (`hw-test.sh`).
+**0.5.162 gemessen (27.12.)**, Logs in `~/hw-logs/results/results-20261227-213352`. Gut: Update über „Check Now“ von GitHub, Rand nach dem
+Maximieren, Brave zeigt sein Fenster im Sandkasten nach 0,8–0,9 s (das erste Mal 1,7), 1Password anmelden, ausfüllen, kopiertes Passwort
+nach zwei Minuten weg. Kein Bild vor seiner Zeit; spät 0,46 % (0.5.161: 0,64 %), fast alle an der GPU. Zu beheben:
+
+- **1Password wird beim Schlafen beendet statt gesperrt**, danach will es sein eigenes Passwort. `beize-app-init` `locked()` wartet 5 s nach
+  der Uhr; systemd friert die App nach 0,4 s ein, das Einschlafen dauert 6,5 s, beim Auftauen ist die Frist schon vorbei. Nur eigene
+  Laufzeit zählen, mit Test, der einfriert. Entsperren mit dem Beize-Passwort ist deshalb noch ungeprüft, Sperren ohne Schlafen auch.
+- **Update lädt Stück für Stück:** 35 s, davon 1,4 s Installieren. Bis zu 256 Stücke nacheinander, je rund 0,1 s Weg zu GitHub. Gemessen am
+  Windows-PC: 40 Stücke nacheinander 4,1 s, 8 zugleich 0,4 s. Also mehrere zugleich holen.
+- **Brave, Menüzeile unter dem Zeiger:** Adwaitas Blau, das Beizes GTK-Thema nicht ersetzt; Chromium nimmt für Symbole immer die eine Farbe von
+  `menu menuitem radio`, sie bleiben dunkel. `menu menuitem:hover` im Thema (`titlebar/gtk.rs`) ruhig grau, hell und dunkel.
+- **Rauch am Kontrollzentrum:** weich, aber „man merkt dass es ein Kasten ist … wie die alten Powerpoint effekte“. Neu angehen, erst im Bild.
+- **F8-Menü zeigt drei Einträge** (UEFI OS, Beize, Fallback Beize), das verwirrt. Prüfen, ob einer genügt, ohne den Rückfall zu verlieren.
+- **Video läuft nach dem Aufwachen hinter der Sperre weiter.** Entscheiden, was beim Sperren und Schlafen pausiert.
+- **Menüs sind ihm zu groß.** Beizes Zeilen: 30 px (24 pt × 1,25). Braves Abstände stehen fest im Programm. Kompaktere Beize-Menüs im Bild zeigen.
+- Quick Access hat eine feste Höhe (550 × 412): Beize gibt keine vor, der Compositor nimmt die Größe der App. Wohl 1Password unter Linux.
 
 0.5.161 (26.12., Brave): Funde in Punkt 4. Schlafen mit offenem Brave gut, kein Dienst gescheitert.
 
