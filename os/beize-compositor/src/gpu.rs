@@ -628,6 +628,11 @@ impl Gpu {
         each!(self.on()?, o => Some(o.aim()))
     }
 
+    /// Up to when content may be let go for it (`Output::releases_until`).
+    pub fn releases_until(&self) -> Option<Duration> {
+        each!(self.on()?, o => Some(o.releases_until()))
+    }
+
     /// The screen's first vblank at or after `time`.
     pub fn vblank_from(&self, time: Duration) -> Option<Duration> {
         each!(self.on()?, o => Some(o.vblank_from(time)))

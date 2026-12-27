@@ -349,6 +349,10 @@ pub struct State {
     pub timed_wake: Option<(u64, Duration)>,
     /// Counts the wakes set, to know the current one by.
     pub timed_wakes: u64,
+    /// The time of content the frame on its way took along, and how often
+    /// that frame's draw looked for the vblank before it (`release_due`).
+    pub timed_due: Option<Duration>,
+    pub looked: u32,
     /// When the screen goes off without input (`idle`), and the timer for
     /// it, set while it may.
     idle: Idle,
@@ -595,6 +599,8 @@ impl State {
             hidden_done: None,
             timed_wake: None,
             timed_wakes: 0,
+            timed_due: None,
+            looked: 0,
             idle,
             idle_timer: None,
             fade_timer: None,

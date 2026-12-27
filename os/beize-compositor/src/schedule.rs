@@ -251,6 +251,18 @@ impl Schedule {
         self.after(t.saturating_sub(Duration::from_nanos(1)))
     }
 
+    /// Up to when a client's content may be let go (wp_commit_timing) for a
+    /// frame aimed at vblank `aim`, KMS having counted the vblank at
+    /// `counted` last: what is committed now shows at the one after that at
+    /// the earliest. By the clock alone that vblank is past while its
+    /// interrupt still waits – a simulated one in a VM whose CPUs are held
+    /// up – and KMS shows the frame at it all the same: on 27.12. a frame
+    /// came half a refresh before its time. On the vblanks as they lie now
+    /// (half a refresh off at most, as in `earliest`).
+    pub fn releases_until(&self, aim: Duration, counted: Duration) -> Duration {
+        aim.min(self.after(counted + self.refresh / 2))
+    }
+
     /// The vblank a change there at `t` is due at: the first whose
     /// deadline is not past. Without a phase, a refresh from `t`.
     pub fn target(&self, t: Duration) -> Duration {
@@ -402,6 +414,47 @@ mod tests {
         s.committed(at(200_000));
         s.vblank(at(201_000));
         assert_eq!(s.next(at(201_500)), at(209_000));
+    }
+
+    #[test]
+    fn content_waits_for_the_vblank_before_its_own_to_be_counted() {
+        // Drawn at once where vblank 116 is due, after 108 showed: aimed at
+        // 124. Content for 120 may go only once KMS counted 116; until then
+        // the frame could show at 116 (27.12., a VM's CPU held up).
+        let mut s = Schedule::new(at(8000), at(500));
+        s.vblank(at(108_000));
+        let now = at(116_050);
+        let aim = s.next(now);
+        assert_eq!(aim, at(124_000));
+        assert_eq!(s.releases_until(aim, at(108_000)), at(116_000));
+        assert_eq!(s.releases_until(aim, at(116_000)), at(124_000));
+        // A frame committed after 116 was due that showed at 116 all the
+        // same: `committed_for` is 124, the next is aimed at 132, but can
+        // show at 124.
+        s.committed(at(118_900));
+        s.vblank(at(116_000));
+        let aim = s.next(at(119_000));
+        assert_eq!(aim, at(132_000));
+        assert_eq!(s.releases_until(aim, at(116_000)), at(124_000));
+        // Never later than the frame shows.
+        assert_eq!(s.releases_until(at(124_000), at(124_000)), at(124_000));
+    }
+
+    #[test]
+    fn a_count_off_by_microseconds_holds_nothing_back() {
+        let mut s = Schedule::new(at(8000), at(500));
+        s.vblank(at(108_000));
+        for counted in [115_997, 116_000, 116_003] {
+            assert_eq!(s.releases_until(at(124_000), at(counted)), at(124_000));
+        }
+        // nouveau's event repeats the vblank before (0.5.114): the next
+        // frame is for 124, which content for it may reach once 116 counts.
+        let mut s = schedule();
+        s.vblank(at(108_000));
+        s.committed(at(112_600));
+        s.vblank(at(108_003));
+        let aim = s.next(at(115_600));
+        assert_eq!(s.releases_until(aim, at(116_003)), at(124_003));
     }
 
     #[test]

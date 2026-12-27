@@ -231,15 +231,7 @@ pub(super) fn fifo(shell: &Shell) -> Result<()> {
 /// compositor would get wrong for all (the time let go a vblank late), not
 /// how fast the VM draws.
 pub(super) fn timed(shell: &Shell) -> Result<()> {
-    let said = client_summary(shell, "beize-testclient-timed", "--timed 30", "timed: ")?;
-    let timed = said
-        .iter()
-        .find(|l| l.starts_with("timed: "))
-        .with_context(|| format!("no summary of the timed client: {said:?}"))?;
-    ensure!(
-        timed.contains(" 0 before it,"),
-        "frames of the timed client showed before their time: {timed}"
-    );
+    let timed = none_before_its_time(shell)?;
     let on_time = timed
         .strip_prefix("timed: ")
         .and_then(|s| s.split_once(" of 29 "))
@@ -251,6 +243,20 @@ pub(super) fn timed(shell: &Shell) -> Result<()> {
     );
     say!("  ok: a client's frames showed at their time: {timed}");
     Ok(())
+}
+
+/// The timed client's summary, no frame of it before its time.
+pub(super) fn none_before_its_time(shell: &Shell) -> Result<String> {
+    let said = client_summary(shell, "beize-testclient-timed", "--timed 30", "timed: ")?;
+    let timed = said
+        .iter()
+        .find(|l| l.starts_with("timed: "))
+        .with_context(|| format!("no summary of the timed client: {said:?}"))?;
+    ensure!(
+        timed.contains(" 0 before it,"),
+        "frames of the timed client showed before their time: {timed}"
+    );
+    Ok(timed.clone())
 }
 
 /// Explicit sync (linux-drm-syncobj): the test client's dmabufs (dumb

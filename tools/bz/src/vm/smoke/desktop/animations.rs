@@ -54,10 +54,46 @@ pub(in crate::vm::smoke) fn animations(paths: &Paths, installed: &Installed) -> 
     key_while_menu_fades(&shell, &qmp, screen)?;
     key_while_control_center_grows(&shell, &qmp, screen)?;
     ring_while_switching(&shell, &qmp)?;
+    timed_while_vblanks_are_late(&shell, &qmp, screen)?;
     journal.passed = true;
     drop(journal);
     drop(shell);
     machine.remove()
+}
+
+/// The compositor takes each vblank for 45 % of a refresh earlier than it is,
+/// as if its interrupt always came late (`BEIZE_VBLANKS_LATE`; less than half:
+/// the client's times lie half a refresh after a vblank): no client's frame shows
+/// before its time all the same, for each waits until KMS counted the vblank
+/// before. By luck alone, a VM's CPU held up at the right moment, this was
+/// found once (27.12.).
+fn timed_while_vblanks_are_late(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    shell.capture(
+        "systemctl --user unset-environment BEIZE_ANIMATIONS_SLOWER; \
+         systemctl --user set-environment BEIZE_VBLANKS_LATE=45",
+    )?;
+    sign_out(shell, qmp, screen)?;
+    wait_for_login_status(shell, "the greeter shows")?;
+    keys(qmp, &german_presses(SMOKE_PASSWORD)?)?;
+    wait_for_login_status(shell, &format!("{SMOKE_USER}'s desktop shows"))?;
+    wait_for_compositor_line(shell, "vblanks 45 % of a refresh late, for a test")?;
+    let timed = none_before_its_time(shell)?;
+    let lines = shell.capture(
+        "echo BEIZE-WAITED $(journalctl --user -b -q -o cat -u beize-compositor.service \
+         --invocation=0 | grep -c '^a vblank was counted late: content waited')",
+    )?;
+    let waited: u32 = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("BEIZE-WAITED ")?.parse().ok())
+        .with_context(|| format!("no count of waits: {lines:?}"))?;
+    ensure!(
+        waited > 0,
+        "no content waited for a vblank to be counted: the check forced nothing"
+    );
+    say!(
+        "  ok: with every vblank 45 % of a refresh late, content waited {waited} times for one and never came early: {timed}"
+    );
+    Ok(())
 }
 
 /// The dock starts the terminal, which does not run: with the shell's

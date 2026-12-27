@@ -147,6 +147,7 @@ impl State {
                         .gpu
                         .as_mut()
                         .and_then(|gpu| gpu.vblank(crtc, metadata.take()));
+                    state.check_timed(time);
                     state.presented(time, sequence);
                     if std::mem::take(&mut state.shown_again) {
                         state.first_shown(time);

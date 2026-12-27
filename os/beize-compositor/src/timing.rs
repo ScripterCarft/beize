@@ -16,11 +16,12 @@
 //!   Mesa paced FIFO on frame callbacks before wp_fifo.
 //! - commit timing: a commit waits for its time; it is let go when the frame
 //!   that shows at the first vblank at or after that time is drawn – in the
-//!   draw itself, against the vblank it aims at, as niri does: let go a
+//!   draw itself, against the vblank it aims at: let go a
 //!   refresh early, a frame drawn at once (the lead is a whole refresh when
-//!   idle) would show it a vblank before its time. A timer wakes the frame
-//!   loop for it a refresh before that vblank; a frame that changes nothing
-//!   costs no commit to KMS.
+//!   idle) would show it a vblank before its time. Nor before KMS counted
+//!   the vblank before that one: until then the frame could still show there
+//!   (`State::release_due`). A timer wakes the frame loop for it a refresh
+//!   before that vblank; a frame that changes nothing costs no commit to KMS.
 
 use std::time::Duration;
 
@@ -36,8 +37,9 @@ use smithay::wayland::compositor::{
     BufferAssignment, SurfaceAttributes, SurfaceData, add_blocker, add_pre_commit_hook, with_states,
 };
 use smithay::wayland::dmabuf::get_dmabuf;
-use tracing::warn;
+use tracing::{info, warn};
 
+use crate::gpu::Gpu;
 use crate::state::State;
 
 /// Watches a new surface's commits for a time they wait for – this hook
@@ -88,7 +90,75 @@ pub fn wait_written(state: &mut State, surface: &WlSurface) {
     }
 }
 
+/// How often a draw looks again whether KMS counted the vblank before its
+/// own: this part of a refresh, for a refresh at most.
+const LOOKS: u32 = 16;
+
 impl State {
+    /// Before a draw: lets go what is due by the vblank it is aimed at. Some
+    /// if the draw should wait that long first: something is due, but the
+    /// vblank before is not counted yet, so the frame could show too early.
+    /// That is late by less than a refresh, or the frame goes without it.
+    pub fn release_due(&mut self) -> Option<Duration> {
+        let aim = self.gpu.as_ref().and_then(Gpu::aim)?;
+        let Some(first) = self.next_timed() else {
+            self.looked = 0;
+            return None;
+        };
+        if first > aim {
+            self.looked = 0;
+            self.wake_for(first);
+            return None;
+        }
+        let until = self.gpu.as_ref().and_then(Gpu::releases_until)?;
+        if first > until && self.looked < LOOKS {
+            self.looked += 1;
+            return Some(self.refresh() / LOOKS);
+        }
+        if self.looked > 0 {
+            info!(
+                "a vblank was counted late: content waited {} looks for it",
+                self.looked
+            );
+            self.looked = 0;
+        }
+        self.release_timed(until);
+        if first <= until {
+            self.timed_due = Some(first);
+        }
+        None
+    }
+
+    /// A frame showed at `vblank`: says if content it took along was for later.
+    pub fn check_timed(&mut self, vblank: Option<Duration>) {
+        if let (Some(due), Some(vblank)) = (self.timed_due.take(), vblank)
+            && vblank + self.refresh() / 8 < due
+        {
+            warn!(
+                "content showed {:.2} ms before its time",
+                (due - vblank).as_secs_f64() * 1e3
+            );
+        }
+    }
+
+    /// The first time a client's held-back commit waits for.
+    fn next_timed(&mut self) -> Option<Duration> {
+        let mut next: Option<Duration> = None;
+        let mut look = |_: &WlSurface, states: &SurfaceData| {
+            let time = states
+                .data_map
+                .get::<CommitTimerBarrierStateUserData>()
+                .and_then(|timers| timers.lock().ok()?.next_deadline());
+            if let Some(time) = time {
+                let time = duration(time);
+                next = Some(next.map_or(time, |n| n.min(time)));
+            }
+        };
+        self.each_surface(&mut look);
+        self.each_pointer_surface(&mut look);
+        next
+    }
+
     /// Lets go the commits whose time lies at or before `vblank`, the one
     /// the frame now drawn shows at; their clients' held-back commits apply
     /// at once, in this frame. Then wakes for the next.

@@ -29,9 +29,10 @@
 //! It costs a few numbers per frame, kept until the summary.
 //!
 //! The vblank times must be real: a display engine's (nouveau, i915,
-//! amdgpu). virtio-gpu has no vblank, its "vblank" is when the host took
-//! the frame, so in a VM the late frames and the change-to-screen times say
-//! little; the frame and drawing times still hold.
+//! amdgpu). virtio-gpu has none: the kernel simulates its vblanks
+//! with a timer, which comes late when the VM's CPUs are held up, so in a VM
+//! the late frames and the change-to-screen times say little; the frame and
+//! drawing times still hold.
 
 use std::time::Duration;
 

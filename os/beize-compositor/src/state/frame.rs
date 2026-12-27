@@ -113,8 +113,8 @@ impl State {
             |_, _, state| {
                 // Commits due by the vblank this frame shows at apply first
                 // (`timing`); while this timer is set, they set no other.
-                if let Some(vblank) = state.gpu.as_ref().and_then(Gpu::aim) {
-                    state.release_timed(vblank);
+                if let Some(wait) = state.release_due() {
+                    return TimeoutAction::ToDuration(wait);
                 }
                 state.draw_timer = None;
                 if state.redraw {

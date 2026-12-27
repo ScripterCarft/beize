@@ -621,8 +621,25 @@ pub struct Output<A: Allocator, F: ExportFramebuffer<A::Buffer>> {
     /// The CRTC's index, for asking KMS its last vblank.
     pipe: u32,
     schedule: Schedule,
+    /// How much too early the schedule believes the vblanks (`late`).
+    late: Duration,
     pacing: Pacing,
     clock: Clock<Monotonic>,
+}
+
+/// `BEIZE_VBLANKS_LATE`, in hundredths of a refresh: the schedule takes every
+/// vblank for that much earlier than it is. To it that is a VM whose vblanks
+/// come late, CPUs held up, but every time: the smoke test forces with it
+/// what was once in months (content before its time, 27.12.).
+fn late(refresh: Duration) -> Duration {
+    std::env::var("BEIZE_VBLANKS_LATE")
+        .ok()
+        .and_then(|part| part.parse().ok())
+        .map_or(Duration::ZERO, |part: u8| {
+            let part = part.min(99);
+            info!("vblanks {part} % of a refresh late, for a test");
+            refresh * u32::from(part) / 100
+        })
 }
 
 impl<A, F> Output<A, F>
@@ -684,6 +701,7 @@ where
             last: None,
             pipe,
             schedule: Schedule::new(refresh, blank(&mode)),
+            late: late(refresh),
             pacing: Pacing::new(refresh, blank(&mode)),
             clock: Clock::new(),
         }
@@ -715,6 +733,15 @@ where
             .unwrap_or_else(|| self.schedule.next(now))
     }
 
+    /// Up to when a client's content may be let go for the frame about to be
+    /// drawn (`Schedule::releases_until`); without a count from KMS, up to
+    /// where the frame is aimed.
+    pub fn releases_until(&self) -> Duration {
+        let aim = self.aim();
+        self.last_vblank()
+            .map_or(aim, |counted| self.schedule.releases_until(aim, counted))
+    }
+
     /// The first vblank at or after `time`.
     pub fn vblank_from(&self, time: Duration) -> Duration {
         self.schedule.from(time)
@@ -735,7 +762,7 @@ where
         if self.schedule.stale(now)
             && let Some(time) = self.last_vblank()
         {
-            self.schedule.vblank(time);
+            self.schedule.vblank(time.saturating_sub(self.late));
         }
         let plan = self.schedule.draw_at(now);
         self.planned = Some(plan);
@@ -782,7 +809,7 @@ where
     }
 
     /// The last vblank, from KMS: the libdrm query (a wait for none).
-    /// Not every driver counts vblanks (virtio-gpu).
+    /// Not every driver counts vblanks.
     fn last_vblank(&self) -> Option<Duration> {
         match self.fd.wait_vblank(
             VblankWaitTarget::Relative(0),
@@ -1208,7 +1235,7 @@ where
             _ => None,
         };
         if let Some(time) = time {
-            self.schedule.vblank(time);
+            self.schedule.vblank(time.saturating_sub(self.late));
         }
         let Some(Pending {
             slot,
