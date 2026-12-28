@@ -227,9 +227,8 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.163** (Tag `measure/desktop-0.5.163`) ist gebaut und voll getestet (27.12.). Es fehlen: der Besitzer signiert (`~/beize-mess`,
-`./bz release`) und stellt ihn auf GitHub, Claude kopiert das Testskript auf den Stick (`ci/measure.sh stick`). Das Skript dauert etwa 15 Minuten:
-ansehen, sperren ohne Schlafen, zweimal schlafen. Danach löscht der Besitzer das Release.
+**0.5.163** (Tag `measure/desktop-0.5.163`) steht seit 28.12. auf GitHub und auf dem Stick. Das Skript dauert etwa 15 Minuten: Netz, ansehen,
+sperren ohne Schlafen, zweimal schlafen. Danach löscht der Besitzer das Release.
 
 **0.5.162 gemessen (27.12.)**, das Release ist wieder gelöscht, Logs in `~/hw-logs/results/results-20261227-213352`. Gut: Update über „Check Now“ von GitHub, Rand nach dem
 Maximieren, Brave zeigt sein Fenster im Sandkasten nach 0,8–0,9 s (das erste Mal 1,7), 1Password anmelden, ausfüllen, kopiertes Passwort
@@ -237,7 +236,8 @@ nach zwei Minuten weg. Kein Bild vor seiner Zeit; spät 0,46 % (0.5.161: 0,64 %)
 Messbau misst es:**
 
 - 1Password bleibt beim Schlafen offen und gesperrt; dann auch: Entsperren mit dem Beize-Passwort (noch ungeprüft), Sperren ohne Schlafen.
-- Update holt sechs Stücke zugleich (0.5.162: 35 s, eins nach dem anderen). Wirkt erst beim Update, das der neue Stand selbst holt.
+- **Langsames Update, Ursache offen:** 0.5.162 lud 50 MB in 29 s (1,7 MB/s), über Kabel. Eins nach dem anderen war nicht der Grund: Der Abholer
+  schafft am selben Anschluss aus WSL 12 MB in 0,4 bis 0,6 s, sechs zugleich in 0,2 bis 0,3 s (28.12.). Der Test misst dasselbe in Beize (`net.txt`).
 - Menüs in Brave und 1Password: kleinere Schrift, Zeile unter dem Zeiger ruhig grau statt blau. Rauch ohne Kasten. Kein Kästchen für einen
   Tabulator im Terminal. Die Bilder fand der Besitzer gut (27.12.).
 
