@@ -235,8 +235,8 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.165 ist gebaut** (Zweig und Tag `measure/desktop-0.5.165` in `~/beize-mess`, mit ganzem Smoke-Test). Es fehlt: der Besitzer signiert
-(`./bz release` dort), dann `ci/measure.sh stick`. Er misst, was nach 0.5.164 behoben wurde; das Skript schickt die Mitteilungen selbst, in zwei Teilen:
+**0.5.165 ist signiert** (28.12., Zweig und Tag `measure/desktop-0.5.165` in `~/beize-mess`), liegt auf GitHub und auf dem Stick, samt Testskript.
+Es fehlt: der Besitzer holt es über „Check Now“ und misst. Er misst, was nach 0.5.164 behoben wurde; das Skript schickt die Mitteilungen selbst, in zwei Teilen:
 
 - **Vom Kontrollzentrum zur Uhr und zurück:** Kommt nichts mehr halb wieder?
 - **Die Liste der Mitteilungen:** kaum noch Schatten, die Karten kommen von der Uhr herunter. Gehört sie so dazu?
@@ -316,7 +316,7 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
 
 - **Lizenztexte im Image fehlen** (27.12. am Image 0.5.162 geprüft: keine einzige Datei mit Lizenztext). Wer es weitergibt, muss sie bei vielen
   Paketen beilegen (GPL, BSD, Firmware, Intel-Microcode). Vor dem ersten Release, das stehen bleibt: Texte nach `/usr/share/licenses`, wie
-  Fedora und Arch, und eine Prüfung in `bz`. Das Release braucht auch die SBOM (bei 0.5.162 und 0.5.163 fehlte sie auf GitHub, obwohl sie im Ordner liegt; Ursache offen).
+  Fedora und Arch, und eine Prüfung in `bz`. Das Release braucht auch die SBOM (bei 0.5.162 bis 0.5.165 fehlte sie auf GitHub, obwohl sie im Ordner liegt; Ursache offen).
 - **Anmeldedialog:** Der Cursor blinkt nicht. Nicht im
   Smoke: `CancelAuthentication` und die Warteschlange.
 - **Ton:** gehaltene Lautstärketasten wiederholen nicht; pipewire-alsa ungeprüft (keine ALSA-App im
