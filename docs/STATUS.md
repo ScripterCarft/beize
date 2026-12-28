@@ -166,7 +166,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    **Keine Funktion scheitert leise** (Besitzer 27.12.): Jede geht, fragt oder sagt sichtbar, dass es sie noch nicht gibt; für jede App. Bei
    1Password zeigt `beize-app info 1password`, was fehlt. Noch leise: eine Adresse, die keine App öffnet („Im Ordner zeigen“, `mailto:`).
    Eine sichtbare Meldung dafür kommt mit den Mitteilungen.
-   **Stufe 3 (1Password).** Seine Apps: Thunderbird, Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password; Docker
+   **Stufe 3 (1Password).** Seine Apps: Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password. Thunderbird ganz hinten, nur zum Testen und als Rückfall: Er möchte
+   irgendwann ein eigenes Mailprogramm von Beize (28.12.). Docker
    (Systemdienst) danach, mit eigenem ADR.
    **Auftrag (Besitzer 25.12.):** Alle Stufen selbst entscheiden, bauen und im Bild prüfen; ihm bleibt der Messbau. Schnelle Apps,
    wenig Logik, nichts Gebasteltes, je App ein eigener Test von etwa einer Minute.
@@ -191,7 +192,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Stufe 4 wird so gebaut, dass Sift seine Liste übernimmt.
    - Mit Stufe 4 (Bus): xdg-activation für Links, Medien-Kachel holt die App, echte Spieler ansehen.
    - Fehler in Chromium (Rand nach Start im maximierten Zustand, §Folgen): nach `docs/upstream.md`, wenn der Besitzer ihn melden will.
-   **„Reset“** (Wunsch 27.12.), nach dem Messbau 0.5.162 und vor den nächsten Apps: Beize schlank, sauber und für den Besitzer
+   **„Reset“** (Wunsch 27.12.), nicht jetzt: Erst kommen die Apps, der Besitzer sagt, wann (28.12.). Beize schlank, sauber und für den Besitzer
    offensichtlich machen. Je Teil fragen: Wird das gebraucht? Liegt es dort, wo man es sucht? Erst eine Seite zeigen (was es gibt, wozu,
    wie groß, was weg oder zusammen kann), er entscheidet, dann umbauen. Kein Umbau nebenbei. Fehler, die nur
    manchmal kommen: Ursache belegen, beheben und mit einem Test absichern, der sie erzwingt (Besitzer 27.12.: „soll nie wieder kommen“).
@@ -240,9 +241,6 @@ Sagt der Besitzer „Hardware-Test fertig“:
 2. Rot und OFFEN bis zur Ursache lesen, beheben, hier ersetzen.
 3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer). Ältere Messbauten auf dem Stick (`D:\beize-0.5.*`)
    löschen, ohne zu fragen (Besitzer 28.12.).
-
-Danach nach Wunsch des Besitzers der „Reset“: eine Übersicht, was Beize hat und braucht, neu geordnet und für ihn verständlich. Dann baut
-Beize sich selbst.
 
 **0.5.163 gemessen (28.12.)**, das Release ist gelöscht, Logs in `~/hw-logs/results/results-20261228-100022`: 12 grün, 0 rot. 1Password blieb beim
 Sperren und Schlafen offen und war danach gesperrt, nichts von ihm im Journal, kein neuer Absturz. Spät 0,29 % der Bilder (0.5.162: 0,46 %).
