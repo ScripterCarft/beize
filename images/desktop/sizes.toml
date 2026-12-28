@@ -12,6 +12,7 @@ usr = 275084
 "usr/lib/beize/beize-app-fetch" = 551
 "usr/lib/beize/beize-app-unpack" = 612
 "usr/lib/beize/beize-app-init" = 433
+"usr/lib/beize/beize-app-documents" = 359
 "usr/lib/beize/beize-wirelessd" = 543
 "usr/lib/beize/beize-brightnessd" = 478
 "usr/lib/beize/beize-terminal" = 5336

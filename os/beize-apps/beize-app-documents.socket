@@ -1,0 +1,16 @@
+[Unit]
+Description=Mounts the files people chose for their apps
+Documentation=file:/usr/lib/beize/beize-app-documents
+
+[Socket]
+ListenStream=/run/beize-apps/documents
+DirectoryMode=0755
+# Anyone may connect: each gets the mount in their own runtime directory, and
+# no other.
+SocketMode=0666
+MaxConnectionsPerSource=4
+# One process per person whose portal runs; it unmounts with its end.
+Accept=yes
+
+[Install]
+WantedBy=graphical.target

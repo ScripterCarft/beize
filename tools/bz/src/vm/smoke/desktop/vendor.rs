@@ -282,6 +282,58 @@ fn links(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
+/// Of the session's bus the app has the portal, by which it can ask for a file
+/// (ADR 0039 §4), and of the files chosen for apps its own. Mounting them
+/// takes nobody's right: who asks for more gets no mount.
+fn portal(shell: &Shell) -> Result<()> {
+    // One question for the password; no answer is no reason to wait for ever.
+    let lines = shell.capture(&format!(
+        "echo OUTSIDE $(ls $XDG_RUNTIME_DIR/doc); p=$(systemctl show -P MainPID {SANDBOX}); \
+         run0 sh -c 'i() {{ timeout 10 chroot --userspec=1000:1000 /proc/'$p'/root \"$@\"; }}; \
+             b() {{ i busctl --address=unix:path=/run/user/1000/bus --timeout=5 \"$@\" 2>&1; }}; \
+             echo DOC $(i stat -f -c %T /run/user/1000/doc) $(i ls -A /run/user/1000/doc | wc -l); \
+             b introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop \
+                 | sed \"s/^/PORTAL /\"; \
+             for name in org.freedesktop.systemd1 org.freedesktop.portal.Documents \
+                     org.freedesktop.impl.portal.PermissionStore; do \
+                 echo OTHER $(b call $name / org.freedesktop.DBus.Peer Ping); done'; \
+         mount | grep -c ' /run/user/1000/doc type fuse.portal (.*nosuid,nodev,noexec.*user_id=1000' \
+             | sed 's/^/MOUNTS /'; \
+         timeout 10 /usr/lib/beize/documents/fusermount3 -o rw -- /mnt 2>&1 | sed 's/^/NO /'; \
+         find /usr -name 'fusermount*' -perm /6000 | sed 's/^/SETUID /'"
+    ))?;
+    let said = |what: &str| -> Vec<&str> {
+        let what = format!("{what} ");
+        lines.iter().filter_map(|l| l.strip_prefix(&what)).collect()
+    };
+    ensure!(
+        said("DOC") == ["fuseblk 0"] || said("DOC") == ["fuse 0"],
+        "the app does not see the files chosen for it, none so far: {lines:?}"
+    );
+    ensure!(
+        said("PORTAL")
+            .iter()
+            .any(|l| l.contains("org.freedesktop.DBus.Peer")),
+        "the app does not reach the portal: {lines:?}"
+    );
+    ensure!(
+        said("OTHER").len() == 3
+            && said("OTHER").iter().all(|l| l.contains("ServiceUnknown")
+                || l.contains("not activatable")
+                || l.contains("AccessDenied")
+                || l.contains("Access denied")),
+        "the app reaches more of the session's bus than the portal: {lines:?}"
+    );
+    ensure!(
+        said("MOUNTS") == ["1"]
+            && said("NO").iter().any(|l| l.contains("mounts only"))
+            && said("SETUID").is_empty(),
+        "the portal's files are not mounted as they should be: {lines:?}"
+    );
+    say!("  ok: the app reaches the portal and nothing else of the session, and its files only");
+    Ok(())
+}
+
 pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed) -> Result<()> {
     let mut phases = Phases(Instant::now());
     let machine = desktop_machine(paths, installed, "smoke-app-from-vendor")?;
@@ -377,7 +429,7 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
     }
     let (runtime, run) = (seen(&shell, "runtime")?, seen(&shell, "run")?);
     ensure!(
-        runtime[0] == "beize-links beize-start pulse wayland-0" && run[0] == "host user",
+        runtime[0] == "beize-links beize-start bus doc pulse wayland-0" && run[0] == "host user",
         "the app reaches the session's own sockets: {runtime:?}, {run:?}"
     );
     let lines = shell.capture(&format!("systemctl show -P Slice -P BindsTo {SANDBOX}"))?;
@@ -397,6 +449,7 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
         "a start that failed ended the app that was open: {still:?}"
     );
     say!("  ok: two starts share one sandbox, which shows the app its own and Downloads only");
+    portal(&shell)?;
     phases.done("sandbox");
 
     // What is not the vendor's.

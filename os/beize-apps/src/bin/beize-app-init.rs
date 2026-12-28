@@ -19,7 +19,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
-use beize_apps::place::{BE_THE_BUS, Launch, QUIET_VARIABLE, START, START_VARIABLE};
+use beize_apps::place::{self, BE_THE_BUS, Launch, QUIET_VARIABLE, START, START_VARIABLE};
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, StatxAttributes, StatxFlags, openat, statx};
 
 /// Who starts the sandbox says at once what to start in it.
@@ -36,10 +36,10 @@ unsafe extern "C" {
 
 fn main() -> ExitCode {
     let command: Vec<String> = std::env::args().skip(1).collect();
-    if let [what, socket, rules @ ..] = command.as_slice()
+    if let [what, rules @ ..] = command.as_slice()
         && what == BE_THE_BUS
     {
-        return match system_bus(socket, rules) {
+        return match buses(rules) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");
@@ -65,23 +65,33 @@ fn main() -> ExitCode {
     }
 }
 
-/// The system's bus with only what `rules` name, as Flatpak gives it to its
-/// apps, in a unit of its own beside the sandbox (`beize-app-bus.conf`): that
-/// is ready once the proxy listens.
-fn system_bus(socket: &str, rules: &[String]) -> Result<(), String> {
+/// The session's bus with only the portal, and with `rules` the system's with
+/// only what they name, as Flatpak gives them to its apps, in a unit of its
+/// own beside the sandbox (`beize-app-bus.conf`): that is ready once the
+/// proxy listens. By that unit's name the portal knows the app.
+fn buses(rules: &[String]) -> Result<(), String> {
     const PROXY: &str = "/usr/bin/xdg-dbus-proxy";
     let e = |e: std::io::Error| format!("{PROXY}: {e}");
+    let own = |name: &str| format!("{}/{name}", place::BUS_INSIDE);
+    is_the_persons(place::SESSION_INSIDE)?;
     let (mut ours, its) = std::io::pipe().map_err(e)?;
+    let mut proxy = Command::new(PROXY);
     // Its standard output is the pipe it says on that it is ready, and
     // whose other end it watches.
-    let mut proxy = Command::new(PROXY)
-        .args(["--fd=1", "unix:path=/run/dbus/system_bus_socket", socket])
+    proxy
+        .arg("--fd=1")
+        .arg(format!("unix:path={}", place::SESSION_INSIDE))
+        .arg(own(place::BUS_OF_SESSION))
         .arg("--filter")
-        .args(rules)
-        .stdin(Stdio::null())
-        .stdout(its)
-        .spawn()
-        .map_err(e)?;
+        .args(place::PORTAL);
+    if !rules.is_empty() {
+        proxy
+            .arg(format!("unix:path={}", place::SYSTEM_BUS))
+            .arg(own(place::BUS_OF_SYSTEM))
+            .arg("--filter")
+            .args(rules);
+    }
+    let mut proxy = proxy.stdin(Stdio::null()).stdout(its).spawn().map_err(e)?;
     ours.read_exact(&mut [0]).map_err(e)?;
     // SAFETY: a NUL-terminated string that sd_notify only reads.
     unsafe { sd_notify(1, c"READY=1".as_ptr()) };
@@ -213,12 +223,17 @@ fn without_links(path: &str) -> rustix::io::Result<OwnedFd> {
 }
 
 /// Something is mounted at `path` itself, not where a link there leads, and
-/// it is the person's own.
+/// it is the person's own. After a `-` nothing need be mounted, as systemd
+/// has it.
 fn is_the_persons(path: &str) -> Result<(), String> {
+    let (path, may_miss) = match path.strip_prefix('-') {
+        Some(path) => (path, true),
+        None => (path, false),
+    };
     let found = without_links(path)
         .and_then(|there| statx(&there, c"", AtFlags::EMPTY_PATH, StatxFlags::UID))
         .map_err(|e| format!("{path}: {e}"))?;
-    if !found.stx_attributes.contains(StatxAttributes::MOUNT_ROOT) {
+    if !may_miss && !found.stx_attributes.contains(StatxAttributes::MOUNT_ROOT) {
         return Err(format!("{path}: nothing was mounted there"));
     }
     if found.stx_uid != rustix::process::getuid().as_raw() {

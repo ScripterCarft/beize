@@ -1,0 +1,222 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Beize <beize@localhost>
+Date: Mon, 28 Dec 2026 11:35:52 +0100
+Subject: [PATCH] app-info: Recognize the apps of Beize
+
+Beize runs each app from a vendor in a unit of the system's service
+manager and gives it the session bus through an xdg-dbus-proxy in another
+one. That one's name says which app it is, and only root can choose it.
+Without this they count as apps of the host: a file the user chooses would
+come as a path the sandbox does not have.
+---
+ src/meson.build                  |   1 +
+ src/xdp-app-info-beize-private.h |  23 ++++++
+ src/xdp-app-info-beize.c         | 119 +++++++++++++++++++++++++++++++
+ src/xdp-app-info.c               |  16 +++++
+ 4 files changed, 159 insertions(+)
+ create mode 100644 src/xdp-app-info-beize-private.h
+ create mode 100644 src/xdp-app-info-beize.c
+
+diff --git a/src/meson.build b/src/meson.build
+index 0e63209..ec4c53f 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -78,6 +78,7 @@ xdp_utils_sources = enums_sources + files(
+ )
+ 
+ if have_libsystemd
++  xdp_utils_sources += files('xdp-app-info-beize.c')
+   xdp_utils_sources += sd_escape_sources
+   xdp_utils_deps += [libsystemd_dep]
+ endif
+diff --git a/src/xdp-app-info-beize-private.h b/src/xdp-app-info-beize-private.h
+new file mode 100644
+index 0000000..e2ba0c8
+--- /dev/null
++++ b/src/xdp-app-info-beize-private.h
+@@ -0,0 +1,23 @@
++/*
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ */
++
++#pragma once
++
++#include "xdp-app-info-private.h"
++
++struct _XdpAppInfoBeizeClass
++{
++  XdpAppInfoClass parent_class;
++};
++
++#define XDP_TYPE_APP_INFO_BEIZE (xdp_app_info_beize_get_type())
++G_DECLARE_FINAL_TYPE (XdpAppInfoBeize,
++                      xdp_app_info_beize,
++                      XDP, APP_INFO_BEIZE,
++                      XdpAppInfo);
++
++XdpAppInfo * xdp_app_info_beize_new (const char *sender,
++                                     int         pid,
++                                     int        *pidfd,
++                                     GError    **error);
+diff --git a/src/xdp-app-info-beize.c b/src/xdp-app-info-beize.c
+new file mode 100644
+index 0000000..4345269
+--- /dev/null
++++ b/src/xdp-app-info-beize.c
+@@ -0,0 +1,119 @@
++/*
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * Beize's sandboxes are units of the system's service manager. An app reaches
++ * the session bus only through an xdg-dbus-proxy, which runs in a unit of its
++ * own, beize-app-bus-<id>@<uid>.service. Only root can make a unit of the
++ * system, so its name says for certain which app is calling.
++ */
++
++#include "config.h"
++
++#include <systemd/sd-login.h>
++
++#include "sd-escape.h"
++#include "xdp-app-info-beize-private.h"
++
++#define BEIZE_ENGINE_ID "io.beize"
++#define BEIZE_UNIT_PREFIX "beize-app-bus-"
++/* An id has no dot of its own, and the document portal wants one. */
++#define BEIZE_ID_PREFIX "io.beize.app."
++
++struct _XdpAppInfoBeize
++{
++  XdpAppInfo parent;
++};
++
++G_DEFINE_FINAL_TYPE (XdpAppInfoBeize, xdp_app_info_beize, XDP_TYPE_APP_INFO);
++
++static GDesktopAppInfo *
++xdp_app_info_beize_create_gappinfo (XdpAppInfo *app_info)
++{
++  const char *id = xdp_app_info_get_id (app_info);
++  g_autofree char *desktop_id = NULL;
++
++  g_assert (g_str_has_prefix (id, BEIZE_ID_PREFIX));
++  desktop_id = g_strconcat (id + strlen (BEIZE_ID_PREFIX), ".desktop", NULL);
++
++  return g_desktop_app_info_new (desktop_id);
++}
++
++static void
++xdp_app_info_beize_class_init (XdpAppInfoBeizeClass *klass)
++{
++  XdpAppInfoClass *app_info_class = XDP_APP_INFO_CLASS (klass);
++
++  app_info_class->create_gappinfo = xdp_app_info_beize_create_gappinfo;
++}
++
++static void
++xdp_app_info_beize_init (XdpAppInfoBeize *app_info_beize)
++{
++}
++
++XdpAppInfo *
++xdp_app_info_beize_new (const char *sender,
++                        int         pid,
++                        int        *pidfd,
++                        GError    **error)
++{
++  g_autoptr(XdpAppInfoBeize) app_info_beize = NULL;
++  /* goblint-ignore-next-line: use_g_autofree */
++  char *unit_owned = NULL;
++  g_autofree char *unit = NULL;
++  g_autofree char *app_id = NULL;
++  g_autofree char *id = NULL;
++  const char *at;
++  int res;
++
++  /* The pid alone could be another process' by now. */
++  if (*pidfd < 0)
++    {
++      g_set_error (error, XDP_APP_INFO_ERROR, XDP_APP_INFO_ERROR_WRONG_APP_KIND,
++                   "Not a Beize app (no pidfd)");
++      return NULL;
++    }
++
++  res = sd_pidfd_get_unit (*pidfd, &unit_owned);
++  unit = unit_owned;
++  if (res == -ENODATA || (res >= 0 && !g_str_has_prefix (unit, BEIZE_UNIT_PREFIX)))
++    {
++      g_set_error (error, XDP_APP_INFO_ERROR, XDP_APP_INFO_ERROR_WRONG_APP_KIND,
++                   "Not a Beize app (another unit)");
++      return NULL;
++    }
++  if (res < 0)
++    {
++      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (-res),
++                   "Unable to tell the unit of the caller: %s", g_strerror (-res));
++      return NULL;
++    }
++
++  /* From here on it is a sandbox: whatever is wrong is an error, and never
++   * makes it an app of the host. */
++  at = strrchr (unit, '@');
++  if (at == NULL ||
++      cunescape_length (unit + strlen (BEIZE_UNIT_PREFIX),
++                        at - unit - strlen (BEIZE_UNIT_PREFIX),
++                        0, &id) <= 0)
++    {
++      g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
++                   "%s names no app", unit);
++      return NULL;
++    }
++
++  app_id = g_strconcat (BEIZE_ID_PREFIX, id, NULL);
++  app_info_beize = g_initable_new (XDP_TYPE_APP_INFO_BEIZE,
++                                   NULL,
++                                   error,
++                                   "engine", BEIZE_ENGINE_ID,
++                                   "flags", XDP_APP_INFO_FLAG_HAS_NETWORK |
++                                            XDP_APP_INFO_FLAG_SUPPORTS_OPATH |
++                                            XDP_APP_INFO_FLAG_REQUIRE_GAPPINFO,
++                                   "id", app_id,
++                                   "pidfd", g_steal_fd (pidfd),
++                                   "sender", sender,
++                                   NULL);
++
++  return XDP_APP_INFO (g_steal_pointer (&app_info_beize));
++}
+diff --git a/src/xdp-app-info.c b/src/xdp-app-info.c
+index 0a4635c..3fb5ef5 100644
+--- a/src/xdp-app-info.c
++++ b/src/xdp-app-info.c
+@@ -37,6 +37,9 @@
+ #include "xdp-app-info-flatpak-private.h"
+ #include "xdp-app-info-host-private.h"
+ #include "xdp-app-info-linyaps-private.h"
++#if HAVE_LIBSYSTEMD
++#include "xdp-app-info-beize-private.h"
++#endif
+ #include "xdp-app-info-snap-private.h"
+ #include "xdp-enum-types.h"
+ #include "xdp-utils.h"
+@@ -358,6 +361,19 @@ xdp_app_info_new (const char  *sender,
+     }
+   g_clear_error (&local_error);
+ 
++#if HAVE_LIBSYSTEMD
++  if (app_info == NULL)
++    app_info = xdp_app_info_beize_new (sender, pid, &pidfd_owned, &local_error);
++
++  if (!app_info && !g_error_matches (local_error, XDP_APP_INFO_ERROR,
++                                     XDP_APP_INFO_ERROR_WRONG_APP_KIND))
++    {
++      g_propagate_error (error, g_steal_pointer (&local_error));
++      return NULL;
++    }
++  g_clear_error (&local_error);
++#endif
++
+   if (app_info == NULL)
+     app_info = xdp_app_info_host_new (sender, pid, &pidfd_owned);
+ 
+-- 
+2.53.0
+

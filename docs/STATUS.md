@@ -183,10 +183,9 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - Gebaut, aber ohne Test im echten Bild: gezogene Symbole (Drag-and-drop), Dialoge über ihrem Fenster (nur die Rechnung ist getestet).
    - **Installiert wird im Terminal** (Besitzer 26.12.: „effizient und schnell“, braucht eine gute CLI). Die App dafür (Stufe 6) hat
      keine Eile. Die CLI vervollständigt mit Tab, nimmt kurze Namen (`brave`) und nennt bei Tippfehlern den nächsten.
-   **Jetzt: Stufe 4, zuerst der Dateidialog, danach die Mitteilungen** (Punkt 5, vorgezogen; Besitzer 28.12.). Erst als Bild, er gibt frei, dann bauen:
-   https://claude.ai/artifact/8QKUTNbY2Z151HZCWsfP6b (Datei, Bilder, Speichern, Ordner, Fragen). Vorschlag: Für Dateien keine Frage, die Wahl
-   ist die Erlaubnis und gilt nur für sie; ein Ordner bis die App zugeht oder immer; Mikrofon, Kamera, Standort: Allow, Allow Once, Don't Allow.
-   Symbol wie beim Passwort (ADR 0031): groß, worum es geht, klein die App.
+   **Jetzt: Stufe 4, zuerst der Dateidialog, danach die Mitteilungen** (Punkt 5, vorgezogen; Besitzer 28.12.). Die Bilder sind abgenommen
+   („mega“, Symbol A), was gilt, steht in ADR 0039 §4. Er will vorhandene Bausteine benutzt sehen, keine neuen Knöpfe. **Gebaut:** das Portal, sein
+   Dateisystem und der gefilterte Bus je App. **Es fehlt:** die Oberfläche (Liste, Seitenleiste, Vorschaubilder, Speichern, Ordner), dann die Fragen.
    - **Suche** (Wunsch 26.12.; Vorbild Spotlight, `docs/VISION.md`, Super-Taste, ADR 0028): nach Stufe 4, vor Stufe 5, damit nicht jede
      App ins Dock muss. Zuerst nur Apps öffnen; Dateien, Rechner und Einstellungen später.
    - **Maximierte Fenster und Titelleiste** (Wunsch 26.12.), nach oder zwischen den Apps, **vor Einstellungen und Sift:** Drückt man Grün, stört

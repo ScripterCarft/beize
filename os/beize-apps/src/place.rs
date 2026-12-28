@@ -23,17 +23,46 @@ pub const START: &str = "beize-start";
 pub const LINKS: &str = "beize-links";
 /// What tells `xdg-open` that it is in a sandbox, and where that is.
 pub const LINKS_VARIABLE: &str = "BEIZE_LINKS";
+/// The session's bus as every app may use it, in its runtime directory: the
+/// portal and nothing else ([`PORTAL`]).
+pub const SESSION_BUS: &str = "bus";
+/// What an app may ask xdg-desktop-portal for, as `xdg-dbus-proxy` takes it:
+/// only what Beize answers. The rest does not exist for it.
+pub const PORTAL: [&str; 7] = [
+    "--call=org.freedesktop.portal.Desktop=org.freedesktop.portal.FileChooser.*\
+     @/org/freedesktop/portal/desktop",
+    "--call=org.freedesktop.portal.Desktop=org.freedesktop.portal.Request.Close\
+     @/org/freedesktop/portal/desktop/request/*",
+    "--call=org.freedesktop.portal.Desktop=org.freedesktop.DBus.Properties.Get\
+     @/org/freedesktop/portal/desktop",
+    "--call=org.freedesktop.portal.Desktop=org.freedesktop.DBus.Properties.GetAll\
+     @/org/freedesktop/portal/desktop",
+    "--call=org.freedesktop.portal.Desktop=org.freedesktop.DBus.Introspectable.Introspect\
+     @/org/freedesktop/portal/desktop",
+    "--call=org.freedesktop.portal.Desktop=org.freedesktop.DBus.Peer.Ping",
+    "--broadcast=org.freedesktop.portal.Desktop=org.freedesktop.portal.Request.Response\
+     @/org/freedesktop/portal/desktop/request/*",
+];
+/// The files the person chose for the app, in its runtime directory; outside
+/// those for all apps, in the person's, where `beize-app-documents` mounts
+/// them.
+pub const DOCUMENTS: &str = "doc";
+/// Where that listens.
+pub const MOUNTS: &str = "/run/beize-apps/documents";
 /// The system's bus as the app may use it (`recipe`, `system_bus`): where the
 /// app finds it. A program can answer there as polkit, so 1Password takes no
 /// bus from a directory that is not root's; it lies where the real one does.
 pub const SYSTEM_BUS: &str = "/run/dbus/system_bus_socket";
-/// Where those sockets lie outside: `/run/beize` lets in only root.
+/// Where the sockets of both lie outside: `/run/beize` lets in only root.
 pub const BUSES: &str = "beize/bus";
-/// What `beize-app-init` is called with to be such a bus instead of an app's
-/// first process, and the socket it makes there.
-pub const BE_THE_BUS: &str = "--system-bus";
+/// What `beize-app-init` is called with to be such buses instead of an app's
+/// first process, where it makes their sockets, and where it finds the
+/// session's.
+pub const BE_THE_BUS: &str = "--bus";
 pub const BUS_INSIDE: &str = "/run/app-bus";
-pub const BUS_SOCKET: &str = "socket";
+pub const BUS_OF_SESSION: &str = "session";
+pub const BUS_OF_SYSTEM: &str = "system";
+pub const SESSION_INSIDE: &str = "/run/session-bus";
 /// What tells `beize-app-init` to throw away what the app prints.
 pub const QUIET_VARIABLE: &str = "BEIZE_QUIET";
 /// What tells `beize-app-init` where [`START`] is.
@@ -41,6 +70,17 @@ pub const START_VARIABLE: &str = "BEIZE_START";
 /// Where [`open`] lies in the app's runtime directory: as `$XDG_RUNTIME_DIR`
 /// for the app itself, under its name for the other.
 pub const OPEN: &str = "open";
+
+/// What the portals call the app: with a dot, which they ask of a name. The
+/// same stands in recipes/patches/xdg-desktop-portal/0002.
+pub fn portal_id(id: &str) -> String {
+    format!("io.beize.app.{id}")
+}
+
+/// The app's part of the documents, below the person's runtime directory.
+pub fn documents(runtime: &Path, id: &str) -> PathBuf {
+    runtime.join(DOCUMENTS).join("by-app").join(portal_id(id))
+}
 
 /// The app's data, below the person's home.
 pub fn data(home: &Path, id: &str) -> PathBuf {

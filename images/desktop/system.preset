@@ -32,4 +32,5 @@ enable beize-brightness.socket
 enable beize-apps.socket
 enable beize-app-fetch.socket
 enable beize-app-unpack.socket
+enable beize-app-documents.socket
 enable beize-app-update.timer

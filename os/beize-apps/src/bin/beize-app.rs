@@ -23,7 +23,8 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use beize_apps::place::{self, Launch};
 use beize_apps::recipe::CATALOG;
-use beize_apps::{INTERFACE, Refused, SOCKET, error, names, pair, valid_id};
+use beize_apps::{INTERFACE, Refused, SOCKET, documents, error, names, pair, valid_id};
+use beize_systemd::bus::Bus;
 use beize_varlink::client::call;
 use beize_varlink::json::{self, Json, Object};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -415,13 +416,24 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
         }
     }
     private(&runtime.join("pulse"))?;
-    let sound = runtime.join("pulse/native");
-    File::create(&sound).map_err(|e| failed(&sound.display().to_string(), e))?;
+    private(&runtime.join(place::DOCUMENTS))?;
+    for socket in ["pulse/native", place::SESSION_BUS] {
+        let socket = runtime.join(socket);
+        File::create(&socket).map_err(|e| failed(&socket.display().to_string(), e))?;
+    }
     let listener =
         UnixListener::bind(runtime.join(place::WAYLAND)).map_err(|e| failed(place::WAYLAND, e))?;
 
     let links =
         UnixListener::bind(runtime.join(place::LINKS)).map_err(|e| failed(place::LINKS, e))?;
+
+    // What the person chose for the app holds until it ends: here none is left
+    // from before. Without the portal there is nothing to see either.
+    match Bus::session().and_then(|bus| documents::show(&bus).map(|()| bus)) {
+        Ok(bus) => documents::take_back(&bus, id)
+            .map_err(|e| failed("taking back the files chosen before", e))?,
+        Err(e) => eprintln!("beize-app: {id} starts without the portal: {e}"),
+    }
 
     ask("Start", id)?;
     let stream = UnixStream::connect(&start).map_err(|e| failed("the app's sandbox", e))?;

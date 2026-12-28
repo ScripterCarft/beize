@@ -37,6 +37,7 @@ Prüfen aller Quellen: `./bz verify`
 | `fontconfig` | Das Archiv ist unsigniert, der Release-Tag von Akira TAGOH signiert: Jede Datei des Tags ist im Archiv gleich, dazu kommen nur erzeugte (geprüft 2026-12-25) | Archiv per SHA-256 gepinnt |
 | `freetype` | Werner Lemberg | `E306 7470 7856 409F F194 8010 BE6C 3AAC 63AD 8E3F` | keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys` |
 | `fribidi` | Dov Grobgeld | `0AD0 41B2 7CA1 66DD A1FE 3BAE A7B3 409C 0CA4 ED14` | keyserver.ubuntu.com; deckungsgleich mit Arch Linux' `validpgpkeys`; signierter Git-Tag |
+| `fuse` | Bernd Schubert (libfuse-Maintainer) | `8A18 BC3D 94FE 0E1D 26F5 AFD7 32F3 69EE 978D 42FC` | keyserver.ubuntu.com; nicht bei seinem GitHub-Konto, darum gegengeprüft (2026-12-28): Das Archiv von 3.18.3 trägt eine gültige signify-Signatur mit dem Schlüssel, der schon in 3.17.1 lag, und ist gleich dem signierten Tag |
 | `gawk` | Arnold Robbins | `D196 7C63 7887 1317 7D86 1ED7 DF59 7815 937E C0D2` | keyserver.ubuntu.com; deckungsgleich mit dem GNU-Keyring |
 | `gcc` | Richard Biener | `7F74 F97C 1034 68EE 5D75 0B58 3AB0 0996 FC26 A641` | GNU-Keyring |
 | `glib` | Philip Withnall (GNOME) | `923B 7025 EE03 C1C5 9F42 684C F094 2E89 4B2E AFA0` | keyserver.ubuntu.com; signierter Git-Tag (mit Git-EVTag), Unterschlüssel `6DFB 50D0 F26A E9F5 09B0 12CD C5C4 2CFB 2686 37CA`, seit 2.90.2 `0E48 FD29 BACF 7A81 45D2 C51A 5864 7FAF 55AC 01EF` (vom 2026-10-21, vom Hauptschlüssel gebunden); das Submodul gvdb ist über den signierten Baum gepinnt |

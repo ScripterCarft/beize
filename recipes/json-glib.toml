@@ -1,0 +1,35 @@
+# JSON-GLib: xdg-desktop-portal reads Flatpak's descriptions with it. Beize
+# has none, but the portal does not build without.
+name = "json-glib"
+version = "1.10.8"
+stage = "target"
+deps = ["gcc", "glibc", "glib"]
+
+# By cairo's maintainer, with the same key.
+[source]
+latest = { release-monitoring = 13144 }
+git = "https://gitlab.gnome.org/GNOME/json-glib.git"
+tag = "{version}"
+commit = "8273a7d2539c115c0eb1bcc9e8cd9d26fcde204a"
+keyring = "cairo"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dintrospection=disabled -Ddocumentation=disabled -Dman=false -Dtests=false \
+  -Dconformance=false -Dnls=disabled -Dinstalled_tests=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As its COPYING and sources state it.
+license = "LGPL-2.1-or-later"
+cpe = ["cpe:2.3:a:gnome:json-glib"]
+
+[files]
+image = ["usr/lib/libjson-glib-1.0.so.*"]
+build = [
+  { path = "usr/bin/json-glib-*", why = "tools for the terminal" },
+]

@@ -20,7 +20,7 @@ release="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release"
 apps="$REPO/os/beize-apps"
 install -D -m 755 "$release/beize-app" "$PKG/usr/bin/beize-app"
 ln -s beize-app "$PKG/usr/bin/xdg-open"
-for bin in beize-appsd beize-app-fetch beize-app-unpack beize-app-init; do
+for bin in beize-appsd beize-app-fetch beize-app-unpack beize-app-init beize-app-documents; do
   install -D -m 755 "$release/$bin" "$PKG/usr/lib/beize/$bin"
 done
 for unit in "$apps"/*.socket "$apps"/*.service "$apps"/*.timer "$apps"/*.mount; do
@@ -30,6 +30,11 @@ install -D -m 644 "$apps/beize-sandbox.conf" \
   "$PKG/usr/lib/systemd/system/app-.service.d/beize-sandbox.conf"
 install -D -m 644 "$apps/beize-app-bus.conf" \
   "$PKG/usr/lib/systemd/system/beize-app-bus-.service.d/beize-app-bus.conf"
+# What libfuse starts to mount, for the portal alone.
+mkdir -p "$PKG/usr/lib/beize/documents"
+ln -s ../beize-app-documents "$PKG/usr/lib/beize/documents/fusermount3"
+install -D -m 644 "$apps/xdg-document-portal.conf" \
+  "$PKG/usr/lib/systemd/user/xdg-document-portal.service.d/beize.conf"
 install -D -m 644 "$apps/beize-apps.sysusers" "$PKG/usr/lib/sysusers.d/beize-apps.conf"
 install -D -m 644 "$apps/beize-apps.tmpfiles" "$PKG/usr/lib/tmpfiles.d/beize-apps.conf"
 install -D -m 644 "$apps/beize-app.bash" "$PKG/usr/share/bash-completion/completions/beize-app"
@@ -68,6 +73,8 @@ image = [
   "usr/bin/beize-app",
   "usr/bin/xdg-open",
   "usr/lib/beize/beize-app*",
+  "usr/lib/beize/documents/fusermount3",
+  "usr/lib/systemd/user/**",
   "usr/lib/beize/app-root/**",
   "usr/lib/systemd/system/**",
   "usr/lib/sysusers.d/beize-apps.conf",

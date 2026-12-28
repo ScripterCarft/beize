@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Beize <beize@localhost>
+Date: Mon, 28 Dec 2026 11:35:52 +0100
+Subject: [PATCH] build: Make the sound validator optional
+
+It is the only part that needs GStreamer. A system whose notifications do
+not play an application's own sounds can go without: xdp_validate_sound()
+refuses a sound if the validator is not there.
+---
+ meson.build       |  2 +-
+ meson_options.txt |  4 ++++
+ src/meson.build   | 26 ++++++++++++++------------
+ 3 files changed, 19 insertions(+), 13 deletions(-)
+
+diff --git a/meson.build b/meson.build
+index 9ddc8d0..1d23e49 100644
+--- a/meson.build
++++ b/meson.build
+@@ -132,7 +132,7 @@ gio_unix_dep = dependency('gio-unix-2.0')
+ json_glib_dep = dependency('json-glib-1.0')
+ fuse3_dep = dependency('fuse3', version: '>= 3.10.0')
+ gdk_pixbuf_dep = dependency('gdk-pixbuf-2.0')
+-gst_pbutils_dep = dependency('gstreamer-pbutils-1.0')
++gst_pbutils_dep = dependency('gstreamer-pbutils-1.0', required: get_option('sound-validation'))
+ geoclue_dep = dependency(
+   'libgeoclue-2.0',
+   version: '>= 2.5.2',
+diff --git a/meson_options.txt b/meson_options.txt
+index ed8c311..2266ae8 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -50,6 +50,10 @@ option('sandboxed-image-validation',
+        type: 'feature',
+        value: 'enabled',
+        description: 'Use Bubblewrap to sandbox image validation. Disabling this option may lead to security vulnerabilities.')
++option('sound-validation',
++       type: 'feature',
++       value: 'enabled',
++       description: 'Build the validator for the sounds of notifications (needs GStreamer). Without it, sounds an application sends along are refused.')
+ option('sandboxed-sound-validation',
+        type: 'feature',
+        value: 'enabled',
+diff --git a/src/meson.build b/src/meson.build
+index 7e06400..0e63209 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -210,20 +210,22 @@ xdp_validate_icon = executable(
+   install_dir: libexecdir,
+ )
+ 
+-validate_sound_c_args = ['-D_GNU_SOURCE=1']
+-if bwrap.found()
+-  validate_sound_c_args += '-DHELPER="@0@"'.format(bwrap.full_path())
++if gst_pbutils_dep.found()
++  validate_sound_c_args = ['-D_GNU_SOURCE=1']
++  if bwrap.found()
++    validate_sound_c_args += '-DHELPER="@0@"'.format(bwrap.full_path())
++  endif
++
++  xdp_validate_sound = executable(
++    'xdg-desktop-portal-validate-sound',
++    'validate-sound.c',
++    dependencies: [gst_pbutils_dep],
++    c_args: validate_sound_c_args,
++    install: true,
++    install_dir: libexecdir,
++  )
+ endif
+ 
+-xdp_validate_sound = executable(
+-  'xdg-desktop-portal-validate-sound',
+-  'validate-sound.c',
+-  dependencies: [gst_pbutils_dep],
+-  c_args: validate_sound_c_args,
+-  install: true,
+-  install_dir: libexecdir,
+-)
+-
+ configure_file(
+   input: 'xdg-desktop-portal-rewrite-launchers.service.in',
+   output: '@BASENAME@',
+-- 
+2.53.0
+

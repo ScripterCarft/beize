@@ -67,14 +67,15 @@ pub fn start(app: &Recipe, uid: u32) -> Result<(), Refused> {
     let home = home(uid).ok_or_else(|| Refused::failed("this user has no home"))?;
     let unit = unit(app, uid);
     let properties = properties(app, uid, &session, &home, &files)?;
-    let filtered = (!app.system_bus.is_empty()).then(|| filtered_bus(app, uid, &session));
+    let filtered = filtered_bus(app, uid, &session);
     let mut bus = Bus::system().map_err(Refused::failed)?;
     full_memory(&bus, uid)?;
     run(&mut bus, &unit, &properties, filtered)
 }
 
-/// The unit that is the system's bus for this sandbox, and its directory
-/// below `/run`.
+/// The unit that is the buses for this sandbox, and its directory below
+/// `/run`. The portal reads the app from its name
+/// (recipes/patches/xdg-desktop-portal/0002).
 fn bus_unit(app: &Recipe, uid: u32) -> (String, String) {
     let name = format!("{}@{uid}", escape(&app.id));
     (
@@ -89,17 +90,13 @@ fn bus_unit(app: &Recipe, uid: u32) -> (String, String) {
 /// tell 1Password that the password was right.
 fn filtered_bus(app: &Recipe, uid: u32, session: &str) -> (String, Vec<Value>) {
     let (unit, dir) = bus_unit(app, uid);
-    let mut command = vec![
-        INIT.to_owned(),
-        place::BE_THE_BUS.to_owned(),
-        format!("{}/{}", place::BUS_INSIDE, place::BUS_SOCKET),
-    ];
+    let mut command = vec![INIT.to_owned(), place::BE_THE_BUS.to_owned()];
     command.extend(app.system_bus.iter().cloned());
     let scope = vec![format!("session-{session}.scope")];
     let properties = named([
         (
             "Description",
-            Value::str(&format!("The system's bus as {} may use it", app.name)),
+            Value::str(&format!("The buses as {} may use them", app.name)),
         ),
         ("User", Value::str(&uid.to_string())),
         ("Slice", Value::str(&format!("user-{uid}.slice"))),
@@ -111,6 +108,14 @@ fn filtered_bus(app: &Recipe, uid: u32, session: &str) -> (String, Vec<Value>) {
         (
             "BindPaths",
             mount(vec![bind(&format!("/run/{dir}"), place::BUS_INSIDE)]),
+        ),
+        // The proxy looks whether it is the person's.
+        (
+            "BindReadOnlyPaths",
+            mount(vec![bind(
+                &format!("/run/user/{uid}/{}", place::SESSION_BUS),
+                place::SESSION_INSIDE,
+            )]),
         ),
     ]);
     (unit, properties)
@@ -178,20 +183,17 @@ fn named(properties: impl IntoIterator<Item = (&'static str, Value)>) -> Vec<Val
         .collect()
 }
 
-/// Starts `unit`, and with it the one it needs, if any.
+/// Starts `unit`, and with it the one it needs.
 fn run(
     bus: &mut Bus,
     unit: &str,
     properties: &[Value],
-    needs: Option<(String, Vec<Value>)>,
+    (needed, needed_properties): (String, Vec<Value>),
 ) -> Result<(), Refused> {
-    let needed = needs.as_ref().map(|(unit, _)| unit.clone());
-    let needs = needs.into_iter().map(|(unit, properties)| {
-        Value::Struct(vec![
-            Value::str(&unit),
-            Value::Array("(sv)".into(), properties),
-        ])
-    });
+    let needs = Value::Struct(vec![
+        Value::str(&needed),
+        Value::Array("(sv)".into(), needed_properties),
+    ]);
     let manager =
         |bus: &Bus, member: &str, args: &[Value]| bus.call(SYSTEMD, PATH, MANAGER, member, args);
     for signal in ["JobRemoved", "UnitRemoved"] {
@@ -204,7 +206,7 @@ fn run(
         Value::str(unit),
         Value::str("fail"),
         Value::Array("(sv)".into(), properties.to_vec()),
-        Value::Array("(sa(sv))".into(), needs.collect()),
+        Value::Array("(sa(sv))".into(), vec![needs]),
     ];
     let until = Instant::now() + ENDS_WITHIN;
     let job = loop {
@@ -221,7 +223,7 @@ fn run(
             Err(e) if e.name == "org.freedesktop.systemd1.UnitExists" => {
                 let ended = signal(bus, Some(until), |member, args| {
                     let ended = args.first().and_then(Value::as_str);
-                    let this = ended == Some(unit) || ended.is_some() && ended == needed.as_deref();
+                    let this = ended == Some(unit) || ended == Some(&needed);
                     (member == "UnitRemoved" && this).then_some(())
                 })?;
                 if ended.is_none() {
@@ -330,12 +332,25 @@ fn properties(
             binds.push((device.clone(), device));
         }
     }
+    // The files the person chose for it, as the portal shows them to this app
+    // alone. Without the portal it starts all the same.
+    let documents = format!("{runtime}/{}", place::DOCUMENTS);
+    let own_documents = text(&place::documents(&host, &app.id))?;
+    let (bus, bus_dir) = bus_unit(app, uid);
+    let session_bus = format!("{runtime}/{}", place::SESSION_BUS);
     let inside = format!("/{}", app.files);
     let mut command = vec![INIT.to_owned(), inside.clone()];
     command.extend(given.into_iter().map(|(_, to)| to));
+    command.extend([session_bus.clone(), format!("-{documents}")]);
     command.extend(["--".to_owned(), app.program()]);
     command.extend(app.args.iter().cloned());
-    let mut read_only = vec![bind(&text(files)?, &inside)];
+    let mut read_only = vec![
+        bind(&text(files)?, &inside),
+        bind(
+            &format!("/run/{bus_dir}/{}", place::BUS_OF_SESSION),
+            &session_bus,
+        ),
+    ];
     if fills_in {
         // It looks at the browser's program, at the path that one has.
         for (inside, files) in &partners {
@@ -359,9 +374,7 @@ fn properties(
             if fills_in { &own_open } else { &runtime }
         ),
         format!("WAYLAND_DISPLAY={runtime}/{}", place::WAYLAND),
-        // There is none, and nobody is to find one that somebody put where
-        // programs look without being told.
-        "DBUS_SESSION_BUS_ADDRESS=disabled:".to_owned(),
+        format!("DBUS_SESSION_BUS_ADDRESS=unix:path={session_bus}"),
         format!("{}={runtime}/{}", place::START_VARIABLE, place::START),
         format!("{}={runtime}/{}", place::LINKS_VARIABLE, place::LINKS),
         "XDG_SESSION_TYPE=wayland".to_owned(),
@@ -371,14 +384,13 @@ fn properties(
     if app.quiet.is_some() {
         environment.push(format!("{}=1", place::QUIET_VARIABLE));
     }
-    let mut needs = Vec::new();
+    after.push(bus.clone());
+    let mut needs = vec![bus];
     if asks {
-        let bus = place::SYSTEM_BUS;
-        environment.push(format!("DBUS_SYSTEM_BUS_ADDRESS=unix:path={bus}"));
-        let (unit, dir) = bus_unit(app, uid);
-        read_only.push(bind(&format!("/run/{dir}/{}", place::BUS_SOCKET), bus));
-        after.push(unit.clone());
-        needs.push(unit);
+        let system = place::SYSTEM_BUS;
+        environment.push(format!("DBUS_SYSTEM_BUS_ADDRESS=unix:path={system}"));
+        let socket = format!("/run/{bus_dir}/{}", place::BUS_OF_SYSTEM);
+        read_only.push(bind(&socket, system));
     }
     let namespaces = if app.rights.own_sandbox.is_some() {
         USER_NAMESPACE | PID_NAMESPACE | NETWORK_NAMESPACE
@@ -406,9 +418,7 @@ fn properties(
         needs.push(pair::USERS_UNIT.to_owned());
         properties.push(("UserNamespacePath", Value::str(pair::USERS)));
     }
-    if !needs.is_empty() {
-        properties.push(("Requires", Value::strs(&needs)));
-    }
+    properties.push(("Requires", Value::strs(&needs)));
     if filled_in {
         properties.push(("Wants", Value::strs(&[pair::HELPER_UNIT.to_owned()])));
     }
@@ -435,7 +445,13 @@ fn properties(
         ("Environment", Value::strs(&environment)),
         (
             "BindPaths",
-            mount(binds.iter().map(|(from, to)| bind(from, to)).collect()),
+            mount(
+                binds
+                    .iter()
+                    .map(|(from, to)| bind(from, to))
+                    .chain([bound(&own_documents, &documents, true)])
+                    .collect(),
+            ),
         ),
         ("BindReadOnlyPaths", mount(read_only)),
         ("RestrictNamespaces", Value::U64(namespaces)),

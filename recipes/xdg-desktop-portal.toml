@@ -1,0 +1,53 @@
+# xdg-desktop-portal: what an app in a sandbox may ask the desktop for, and
+# the files a person chose for it (ADR 0039 §4); Flatpak's, and every
+# desktop's. What the person sees comes from Beize. The patches make it know
+# Beize's apps, and build without GStreamer.
+name = "xdg-desktop-portal"
+version = "1.22.2"
+stage = "target"
+deps = ["gcc", "glibc", "glib", "json-glib", "fuse", "gdk-pixbuf", "pipewire", "systemd"]
+
+# The archive is the release tag's files and its two subprojects at the
+# commits it names; the tag has them only as references. The tag is signed
+# (Sebastian Wick, 6B026617…C588CF), the archive is not.
+[source]
+latest = { release-monitoring = 11089 }
+url = "https://github.com/flatpak/xdg-desktop-portal/releases/download/{version}/xdg-desktop-portal-{version}.tar.xz"
+sha256 = "f2e13b816eccca84d3986fc4cd7fd64234fdd2a2d13b45f76e6ccde30a257473"
+unsigned = "the archive has no signature; every file is the signed release tag's, or its subprojects' at the commits that tag names (compared 2026-12-28)"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --libexecdir=lib/xdg-desktop-portal --buildtype=release \
+  --wrap-mode=nodownload \
+  -Dflatpak-interfaces=disabled -Dgeoclue=disabled -Dgudev=disabled -Dsystemd=enabled \
+  -Dsound-validation=disabled -Dsandboxed-image-validation=disabled \
+  -Dsandboxed-sound-validation=disabled \
+  -Ddocumentation=disabled -Dman-pages=disabled -Dtests=disabled
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As its COPYING and sources state it.
+license = "LGPL-2.1-or-later"
+cpe = ["cpe:2.3:a:flatpak:xdg-desktop-portal"]
+
+[files]
+image = [
+  "usr/lib/xdg-desktop-portal/xdg-desktop-portal",
+  "usr/lib/xdg-desktop-portal/xdg-document-portal",
+  "usr/lib/xdg-desktop-portal/xdg-permission-store",
+  "usr/lib/systemd/user/xdg-desktop-portal.service",
+  "usr/lib/systemd/user/xdg-document-portal.service",
+  "usr/lib/systemd/user/xdg-permission-store.service",
+  "usr/share/dbus-1/services/**",
+]
+build = [
+  { path = "usr/lib/xdg-desktop-portal/xdg-desktop-portal-validate-icon", why = "for icons in notifications, which no app may send yet" },
+  { path = "usr/lib/xdg-desktop-portal/xdg-desktop-portal-rewrite-launchers", why = "for launchers apps install; none may" },
+  { path = "usr/lib/systemd/user/xdg-desktop-portal-rewrite-launchers.service", why = "starts that" },
+  { path = "usr/share/dbus-1/interfaces/**", why = "for building against the portals" },
+  { path = "usr/share/locale/**", why = "translations: Beize speaks English for now" },
+]

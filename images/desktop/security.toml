@@ -33,6 +33,9 @@
 "beize-app-update.service" = 0.9
 "beize-app-helper.service" = 1.7
 "beize-app-pair.service" = 0.2
+# Mounts the files a person chose for their apps, for all to see: root with
+# CAP_SYS_ADMIN and without a mount namespace of its own (see the unit).
+"beize-app-documents@.service" = 3.7
 # The light of the start (ADR 0036 §1.1): root without capabilities or a
 # network, of /dev only the screens. It lives through the change from the
 # initrd to the system, so nothing may give it mounts of its own – as most

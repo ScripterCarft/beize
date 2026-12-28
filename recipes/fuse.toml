@@ -1,0 +1,32 @@
+# libfuse: a file system in a program of the person's. xdg-document-portal
+# shows an app with it the files the person chose for it, and no others
+# (ADR 0039 §4). Only the library: its fusermount3 is setuid root, and Beize
+# has no such program; `beize-app-documents` mounts in its place.
+name = "fuse"
+version = "3.18.3"
+stage = "target"
+deps = ["gcc", "glibc"]
+
+[source]
+latest = { github = "libfuse/libfuse" }
+git = "https://github.com/libfuse/libfuse.git"
+tag = "fuse-{version}"
+commit = "3dbcfce64ba0dd529cec7b94305662e7901a991b"
+keyring = "fuse"
+
+[build]
+script = '''
+meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
+  --prefix=/usr --libdir=/usr/lib --buildtype=release --wrap-mode=nodownload \
+  -Dutils=false -Dexamples=false -Dtests=false -Duseroot=false
+MAKEFLAGS="$JOBSERVER" meson compile
+DESTDIR="$PKG" meson install --no-rebuild --quiet
+'''
+
+[sbom]
+# As its LICENSE states it, the library's.
+license = "LGPL-2.1-only"
+cpe = ["cpe:2.3:a:libfuse_project:libfuse"]
+
+[files]
+image = ["usr/lib/libfuse3.so.*"]
