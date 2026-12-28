@@ -45,6 +45,8 @@ pub struct ShellWindows {
     next: u64,
     /// How light the background is behind the menu bar, once measured.
     tone: Option<Tone>,
+    /// What the lock screen says below its clock.
+    lock_line: String,
     /// Set while the next change must wait (`listing_changed`), and whether
     /// one does.
     timer: Option<RegistrationToken>,
@@ -142,6 +144,9 @@ fn shown(state: &State, window: &Window) -> Shown {
         || state.dialog_active_over(window)
     {
         bits |= beize_window_v1::State::Active;
+    }
+    if toplevel.with_pending_state(|s| s.states.contains(XdgState::Fullscreen)) {
+        bits |= beize_window_v1::State::Fullscreen;
     }
     if state.off_screen.contains(window) {
         bits |= if crate::windows::hidden(window) {
@@ -399,6 +404,25 @@ impl State {
         }
     }
 
+    /// The screen is locked, or the desktop back.
+    pub fn tell_locked(&mut self) {
+        // Of the time it was locked, also if the shell died in it.
+        if !self.locked() {
+            self.shell_windows.lock_line.clear();
+        }
+        for instance in &self.shell_windows.instances {
+            instance.locked(u32::from(self.locked()));
+        }
+    }
+
+    /// The shell has `line` said on the lock screen.
+    fn set_lock_line(&mut self, line: String) {
+        for instance in &self.shell_windows.instances {
+            instance.lock_line(line.clone());
+        }
+        self.shell_windows.lock_line = line;
+    }
+
     pub fn tell_switcher_end(&mut self) {
         for instance in &self.shell_windows.instances {
             instance.switcher_end();
@@ -428,6 +452,12 @@ impl GlobalDispatch<BeizeShellV1, ()> for State {
         send_appearance(&instance, state.appearance);
         if let Some(tone) = state.shell_windows.tone {
             send_tone(&instance, tone);
+        }
+        if state.locked() {
+            instance.locked(1);
+        }
+        if !state.shell_windows.lock_line.is_empty() {
+            instance.lock_line(state.shell_windows.lock_line.clone());
         }
         for window in state.listed_windows() {
             let Some(number) = with_listed(&window, |l| l.number) else {
@@ -543,6 +573,11 @@ impl Dispatch<BeizeShellV1, ()> for State {
                 if client.get_data::<ClientState>().is_some_and(|c| c.lock) {
                     state.unlock(&client.id());
                 }
+            }
+            beize_shell_v1::Request::SetLockLine { line }
+                if client.get_data::<ClientState>().is_some_and(|c| !c.lock) =>
+            {
+                state.set_lock_line(line);
             }
             // The shell's panels, not the lock screen.
             beize_shell_v1::Request::Ready

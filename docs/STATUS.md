@@ -164,8 +164,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - Brave hat seinen Absturzmelder noch, der offene Grafikabsturz braucht ihn. Bis dahin kann ein Absturz von Brave ein gerade ausgefülltes
      Passwort auf die verschlüsselte Platte schreiben. Danach `closed-memory` auch für Brave.
    **Keine Funktion scheitert leise** (Besitzer 27.12.): Jede geht, fragt oder sagt sichtbar, dass es sie noch nicht gibt; für jede App. Bei
-   1Password zeigt `beize-app info 1password`, was fehlt. Noch leise: eine Adresse, die keine App öffnet („Im Ordner zeigen“, `mailto:`).
-   Eine sichtbare Meldung dafür kommt mit den Mitteilungen.
+   1Password zeigt `beize-app info 1password`, was fehlt. Eine Adresse, die keine App öffnet
+   („Im Ordner zeigen“, `mailto:`), meldet Beize seit dem 28.12. (ADR 0040 §4).
    **Stufe 3 (1Password).** Seine Apps: Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password. Thunderbird ganz hinten, nur zum Testen und als Rückfall: Er möchte
    irgendwann ein eigenes Mailprogramm von Beize (28.12.). Docker
    (Systemdienst) danach, mit eigenem ADR.
@@ -183,12 +183,12 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - Gebaut, aber ohne Test im echten Bild: gezogene Symbole (Drag-and-drop), Dialoge über ihrem Fenster (nur die Rechnung ist getestet).
    - **Installiert wird im Terminal** (Besitzer 26.12.: „effizient und schnell“, braucht eine gute CLI). Die App dafür (Stufe 6) hat
      keine Eile. Die CLI vervollständigt mit Tab, nimmt kurze Namen (`brave`) und nennt bei Tippfehlern den nächsten.
-   **Jetzt: Stufe 4, zuerst der Dateidialog, danach die Mitteilungen** (Punkt 5, vorgezogen; Besitzer 28.12.). Die Bilder sind abgenommen
+   **Jetzt: Stufe 4: der Dateidialog und die Mitteilungen (Punkt 5) sind gebaut** (Besitzer 28.12.). Die Bilder sind abgenommen
    („mega“, Symbol A), was gilt, steht in ADR 0039 §4. Er will vorhandene Bausteine benutzt sehen, keine neuen Knöpfe. **Gebaut:** der Dateidialog
    (`os/beize-files`, `bz smoke --only files`; Bilder in `build/gallery/files`). Offen daran: „Devices“ in der Seitenleiste, sobald Beize Sticks
    einhängt; nach einer Spalte sortieren; seine feste Größe (920 × 608, auf sehr kleinen oder stark vergrößerten Bildschirmen zu groß; mit dem
    Layout, das Sift oder die Einstellungen brauchen); ein Ort, der zeigt und zurücknimmt, welche Ordner eine App mit „Always“ hat (mit der App, Stufe 6).
-   **Als Nächstes:** die Mitteilungen, danach die Fragen nach Mikrofon, Kamera und Standort.
+   **Als Nächstes:** die Fragen nach Mikrofon, Kamera und Standort.
    - **Suche** (Wunsch 26.12.; Vorbild Spotlight, `docs/VISION.md`, Super-Taste, ADR 0028): nach Stufe 4, vor Stufe 5, damit nicht jede
      App ins Dock muss. Zuerst nur Apps öffnen; Dateien, Rechner und Einstellungen später.
    - **Maximierte Fenster und Titelleiste** (Wunsch 26.12.), nach oder zwischen den Apps, **vor Einstellungen und Sift:** Drückt man Grün, stört
@@ -205,10 +205,10 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    **Beize baut Beize** (Wunsch 27.12., mit dem Reset): bauen, testen und Claude Code direkt auf Beize, auf der vorhandenen Samsung, statt in WSL.
    Es fehlt: KVM im Kernel (`# CONFIG_KVM is not set`), eine Umgebung zum Bauen getrennt vom System, Claude Code dort geprüft, der Git-Schlüssel
    aus 1Password. **Messbauten per Klick:** ein Schalter „Testversionen“; heute findet „Check Now“ nur ganze Releases, keine Vorabversion.
-5. **Mitteilungen** (C1): `org.freedesktop.Notifications` in der Shell, auf Beize-Glas, mit dem
-   allgemeinen Weg „eine Fläche geht mit ihrem Bild“. Bilder abgenommen (Besitzer 28.12.).
-   Aussehen, Weg und Grenzen stehen in **ADR 0040**. Danach als eigenes Bild: Antworten direkt in der Mitteilung (Brave kann es, wenn die Seite
-   es anbietet).
+5. **Mitteilungen** (C1, **ADR 0040**): **gebaut** (28.12., `os/beize-systemd/src/notify.rs`, `os/beize-shell/src/shell/notes.rs`; `bz smoke --only
+   notifications`, Bilder in `build/gallery/notifications`). Offen: Antworten direkt in der Mitteilung (Brave kann es, wenn die Seite es anbietet; erst
+   als Bild), ein Dienst, der sich nicht heilt, und „Gerät antwortet nicht“ als Meldung. Ohne Test im echten Bild: Update wartet, Update
+   startete nicht, Firewall aus, von oomd beendet.
    **Für später, zusammen damit** (Besitzer 26.12., „für späte Zukunft“): aus dem Demo-Glas echtes Glas machen. Die Effekte von heute
    wirken unrealistisch; besser aussehen, dabei etwa gleich schnell oder schneller, dann alles überarbeiten (`docs/facelift.md`).
 6. **AirDrop und AirPlay nativ** (Besitzer 2.12.): nach 4 und 2, vor dem Facelift, eigenes ADR mit
@@ -242,6 +242,8 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 - **Update mit sechs Stücken zugleich:** Das kann erst der Abholer von 0.5.163, also misst es das nächste Update.
 - **Zweimal schlafen:** Beim letzten Mal war es nur einmal.
 - **Die Schrift:** überall gleich kräftig? Auf Glas ist sie dünner als bisher, in Listen kräftiger, im Terminal dünner (ADR 0027 §9).
+- **Mitteilungen:** in Brave von einer Seite eine schicken lassen, darauf klicken; die Uhr öffnet die Liste; „Nicht stören“ im Kontrollzentrum; sperren
+  und eine kommen lassen. Von 1Password und Brave selbst: Kommt eine an, mit dem richtigen Symbol?
 - **Der Dateidialog:** in Brave etwas hochladen, ein Bild speichern, einer Seite einen Ordner geben.
 
 Sagt der Besitzer „Hardware-Test fertig“:

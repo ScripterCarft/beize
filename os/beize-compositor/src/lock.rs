@@ -267,6 +267,7 @@ impl State {
         self.pointer_rests = true;
         // Locked, the screen goes off sooner (`idle`).
         self.idle_locked(true);
+        self.tell_locked();
         crate::input::refresh_pointer(self);
         self.changed();
     }
@@ -326,6 +327,7 @@ impl State {
         // (`State::pointer_stays`).
         self.pointer_rests = true;
         self.idle_locked(false);
+        self.tell_locked();
         let about = crate::animation::centre(self.screen_area(), self.scale());
         self.animations.arrive(about);
         crate::input::refresh_pointer(self);

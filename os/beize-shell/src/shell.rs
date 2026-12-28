@@ -16,6 +16,7 @@ use control_center::{Level, Module, Opened};
 
 mod control;
 mod hud;
+mod notes;
 
 /// What one dispatch brought: each window's events and the watches ready.
 struct Turn {
@@ -29,6 +30,8 @@ struct Turn {
     bluetooth_at: Vec<usize>,
     /// The session bus' watches, as BlueZ'.
     media_at: Vec<usize>,
+    /// The notifications' buses.
+    notes_at: Vec<usize>,
     /// The Wi-Fi service's connections.
     wifi_at: Vec<usize>,
     /// The brightness service's.
@@ -45,6 +48,7 @@ struct Turn {
     asking: Option<beize_ui::Events>,
     switching: Option<beize_ui::Events>,
     hud: Option<beize_ui::Events>,
+    notes: Option<beize_ui::Events>,
     auth: Option<beize_ui::Events>,
     /// The authentication dialog's menu of who may answer.
     auth_menu: Option<beize_ui::Events>,
@@ -222,6 +226,8 @@ pub(crate) struct Shell {
     redraw_switching: bool,
     // polkit's agent and its dialog (ADR 0031).
     auth: auth::Auth,
+    /// The notifications (ADR 0040).
+    notes: notes::Notes,
     /// Tells systemd that this loop runs.
     watchdog: beize_ui::watchdog::Watchdog,
 }
@@ -353,6 +359,7 @@ impl Shell {
             switching: None,
             redraw_switching: false,
             auth: auth::Auth::new(),
+            notes: notes::Notes::new(),
             watchdog: beize_ui::watchdog::Watchdog::new(),
         })
     }
@@ -402,6 +409,15 @@ impl Shell {
                 media_at.push(watches.len() - 1);
             }
         }
+        let mut notes_at = Vec::new();
+        for (fd, write) in self.notes.fds() {
+            watches.push(Watch::Read(fd));
+            notes_at.push(watches.len() - 1);
+            if write {
+                watches.push(Watch::Write(fd));
+                notes_at.push(watches.len() - 1);
+            }
+        }
         let mut wifi_at = Vec::new();
         for fd in self.wifi.fds() {
             watches.push(Watch::Read(fd));
@@ -433,6 +449,7 @@ impl Shell {
             self.media.timeout(),
             self.auth.timeout(),
             self.hud_timeout(),
+            self.notes.timeout(self.since.elapsed()),
             self.devices.timeout(),
             self.wifi.timeout(),
             self.brightness.timeout(),
@@ -448,7 +465,9 @@ impl Shell {
         drop(watches);
         // Apps the dock starts, once their activation tokens are made.
         for (app_id, token) in self.app.take_activation_tokens() {
-            beize_systemd::apps::start(&app_id, Some(token));
+            if !self.token_for_note(&app_id, &token) {
+                beize_systemd::apps::start(&app_id, Some(token));
+            }
         }
         let mut turn = Turn {
             bar: dispatched.take(self.bar),
@@ -458,6 +477,7 @@ impl Shell {
             asking: self.asking.as_ref().map(|(id, ..)| dispatched.take(*id)),
             switching: self.switching.as_ref().map(|(id, _)| dispatched.take(*id)),
             hud: self.hud.map(|id| dispatched.take(id)),
+            notes: self.notes.window().map(|id| dispatched.take(id)),
             auth: self.auth.window().map(|id| dispatched.take(id)),
             auth_menu: self.auth.menu().map(|id| dispatched.take(id)),
             bluetooth: self.bluetooth.window().map(|id| dispatched.take(id)),
@@ -467,6 +487,7 @@ impl Shell {
             sound_at,
             bluetooth_at,
             media_at,
+            notes_at,
             wifi_at,
             brightness_at,
             updates_at,
@@ -490,6 +511,7 @@ impl Shell {
         self.hud_turn(&turn);
         self.look_changes();
         let active_changed = self.desktop_changed(&turn);
+        self.notes_turn(&turn);
         self.switcher(&turn);
         let mut opening = self.open_menu(&turn, active_changed)?;
         self.dialog(&turn)?;
@@ -622,6 +644,8 @@ impl Shell {
         }
         self.redraw_bar |= turn.bar.configured || (tick && clock::now() != self.shown_time);
         self.redraw_dock |= turn.dock.configured;
+        // How long ago.
+        self.redraw_open |= tick && self.open.is_some_and(|(o, _)| o == Open::Notifications);
         Ok(())
     }
 
@@ -701,6 +725,7 @@ impl Shell {
             self.redraw_dock = true;
             self.redraw_open = self.open.is_some();
             self.auth.appearance_changed();
+            self.notes.appearance_changed();
             self.bluetooth.appearance_changed();
             self.wifi.appearance_changed();
         }
@@ -896,6 +921,12 @@ impl Shell {
                                 tile_command = commands.get(i).cloned().flatten();
                             }
                         }
+                    }
+                }
+                Open::Notifications => {
+                    if self.sheet_input(input, id) {
+                        close = true;
+                        break;
                     }
                 }
                 Open::ControlCenter => {
@@ -1194,6 +1225,7 @@ impl Shell {
         };
         let size = match (to, &commands) {
             (Open::ControlCenter, _) => Some(self.control_center.size()),
+            (Open::Notifications, _) => Some(self.sheet_opens()),
             (Open::BeizeMenu, _) => Some(self.beize_menu.size(self.app.text())),
             (_, Some((entries, _))) => Some(Menu::new(entries.clone()).size(self.app.text())),
             // The bar still drawn for a window no longer active: nothing to
@@ -1235,6 +1267,11 @@ impl Shell {
                     // Out of its button (ADR 0032 §5).
                     self.app.mark_grows(id);
                 }
+                if to == Open::Notifications {
+                    let input = self.notes.sheet.as_ref().map(notifications::Sheet::input);
+                    self.app.set_input(id, input.as_deref());
+                    self.app.mark_grows(id);
+                }
                 self.dock_menu = commands.map(|(entries, list)| (Menu::new(entries), list));
                 self.open = Some((to, id));
                 self.say_menu_rows(size.0);
@@ -1249,7 +1286,7 @@ impl Shell {
     fn say_menu_rows(&self, width: u32) {
         let menu = match self.open {
             Some((Open::BeizeMenu, _)) => Some(&self.beize_menu),
-            Some((Open::ControlCenter, _)) | None => None,
+            Some((Open::ControlCenter | Open::Notifications, _)) | None => None,
             Some(_) => self.dock_menu.as_ref().map(|(menu, _)| menu),
         };
         if let Some(menu) = menu {
@@ -1374,6 +1411,7 @@ impl Shell {
                         )
                     })
                 }
+                Open::Notifications => self.draw_sheet(),
                 Open::ControlCenter => {
                     // Where to click, for the tests.
                     let rows = self.control_center.rows();
@@ -1432,6 +1470,7 @@ impl Shell {
                                 wifi: &self.wifi_now,
                                 media: self.media_now.as_ref(),
                                 brightness,
+                                quiet: self.notes.quiet,
                             },
                             live,
                             appearance,
@@ -1481,6 +1520,7 @@ impl Shell {
         self.wifi.draw(&mut self.app, self.appearance)?;
         self.draw_switcher()?;
         self.draw_hud()?;
+        self.draw_notes()?;
         if self.redraw_dock && self.app.ready(self.dock_panel) {
             self.redraw_dock = false;
             let size = self.app.size(self.dock_panel);
@@ -1558,6 +1598,12 @@ impl Shell {
             // center's).
             let [beize, centre] = drawn.centres();
             info!("menu bar buttons: Beize menu at {beize:?}, control center at {centre:?}");
+        }
+        if drawn.clock != self.buttons.clock
+            && let Some(r) = drawn.clock
+        {
+            let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+            info!("menu bar clock: {},{}", x as i32, y as i32);
         }
         if drawn.along != self.buttons.along {
             // Where to click, for tests.

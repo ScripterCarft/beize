@@ -202,8 +202,8 @@ pub struct GlassState {
     pub shapes: Vec<Shape>,
     pub material: Material,
     pub shadow: Height,
-    /// What lies behind this rectangle with round corners, and around it,
-    /// blurred (`Backdrop::smoke`); never an app's.
+    /// What lies behind this rectangle, and around it, blurred and by so
+    /// much shaded (`Backdrop::smoke`); never an app's.
     pub smoke: Option<(Rectangle<i32, Logical>, f32)>,
     /// An app's: its shapes are cut to its surface when drawn.
     pub confined: bool,
@@ -317,11 +317,11 @@ impl Dispatch<BeizeGlassV1, WlSurface> for State {
                 y,
                 width,
                 height,
-                radius,
+                shade,
             } => {
                 let smoke = (width > 0 && height > 0).then(|| {
                     let rect = Rectangle::new((x, y).into(), (width, height).into());
-                    (rect, (radius as f32).max(0.0))
+                    (rect, (shade as f32).clamp(0.0, 1.0))
                 });
                 set_pending(surface, |state| {
                     state.smoke = smoke.filter(|_| !state.confined);

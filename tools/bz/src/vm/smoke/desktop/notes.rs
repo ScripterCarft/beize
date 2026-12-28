@@ -1,0 +1,364 @@
+//! Notifications (ADR 0040): a program in the sandbox of the test's app sends
+//! them, under the name of another app. The shell shows them under its own,
+//! for a moment and longer under the pointer; a button and a click reach that
+//! app and no other; the clock lists what was not looked at. Do Not Disturb
+//! shows nothing. The pictures go to `build/gallery/notifications`, light and
+//! dark, for the design.
+
+use super::gallery::set_dark;
+use super::vendor::{OLD, SANDBOX, catalog, works};
+use super::*;
+use crate::vm::serve::Server;
+
+const LOG: &str = "/run/beize-notifier.log";
+/// A moment for the picture: it has come, or its buttons are open.
+const SETTLE: Duration = Duration::from_millis(700);
+/// One goes after 5 s (`notes::STAYS`); longer than that.
+const LONGER: Duration = Duration::from_secs(7);
+const GONE: &str = "no notification on the screen";
+
+/// Has the app send one, and stay to hear of it, as the unit `name`.
+fn sends(shell: &Shell, name: &str, what: &str) -> Result<()> {
+    shell.capture(&format!(
+        "p=$(systemctl show -P MainPID {SANDBOX}); \
+         run0 sh -c 'systemd-run --quiet --collect --unit=beize-notifier-{name} -p SyslogIdentifier=beize-notifier \
+             -p StandardOutput=append:{LOG} -p StandardError=append:{LOG} \
+             chroot --userspec=1000:1000 /proc/'$p'/root \
+             env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+             /home/smoke/notifier send {what}'"
+    ))?;
+    Ok(())
+}
+
+/// Sends one and waits until the shell has it, `how`: shown, or listed.
+fn comes(shell: &Shell, id: u32, what: &str, how: &str) -> Result<()> {
+    let line = format!("notification {id} from test-app: {how}");
+    until_shell_says(shell, &line, || sends(shell, &format!("n{id}"), what)).map_err(|e| {
+        anyhow!(
+            "{e}; the app heard {:?}",
+            shell.capture(&format!("cat {LOG}"))
+        )
+    })
+}
+
+/// The app heard `line`.
+fn hears(shell: &Shell, line: &str) -> Result<()> {
+    let (status, lines) = shell.attempt(&format!(
+        "timeout {} sh -c 'until grep -qx \"{line}\" {LOG}; do sleep 0.1; done'; cat {LOG}",
+        SCREEN_TIMEOUT.as_secs()
+    ))?;
+    ensure!(
+        status == 0,
+        "the app did not hear {line:?} but only {lines:?}"
+    );
+    Ok(())
+}
+
+/// Where on the screen the shell last said something lies in a window of its
+/// own at the top right, `lines` having begun with `what`: every place after
+/// that, in the order it was said.
+fn places(shell: &Shell, screen: (usize, usize), what: &str) -> Result<Vec<(i32, i32)>> {
+    let line = shell
+        .capture(&format!(
+            "journalctl --user -b -u beize-shell -o cat | grep -F '{what}' | tail -n 1"
+        ))?
+        .pop()
+        .with_context(|| format!("the shell never said {what:?}"))?;
+    let said = line
+        .split_once(what)
+        .and_then(|(_, rest)| rest.split_once(':'))
+        .with_context(|| format!("no places: {line}"))?;
+    let width: i32 = said.0.trim().parse()?;
+    /// The space at the bar's end (`bar::MARGIN`), and the bar.
+    const MARGIN: i32 = 20;
+    const BAR: i32 = 32;
+    let left = i32::try_from(screen.0)? - MARGIN - width;
+    let places = said
+        .1
+        .split(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '|'))
+        .filter_map(|word| {
+            let (x, y) = word.split_once(',')?;
+            Some((left + x.parse::<i32>().ok()?, BAR + y.parse::<i32>().ok()?))
+        });
+    Ok(places.collect())
+}
+
+fn clock(shell: &Shell) -> Result<(i32, i32)> {
+    let line = shell
+        .capture(
+            "journalctl --user -b -u beize-shell -o cat | grep -F 'menu bar clock: ' | tail -n 1",
+        )?
+        .pop()
+        .context("the shell never said where its clock is")?;
+    let (x, y) = line
+        .rsplit_once(' ')
+        .and_then(|(_, at)| at.split_once(','))
+        .with_context(|| format!("no place: {line}"))?;
+    Ok((x.parse()?, y.parse()?))
+}
+
+pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) -> Result<()> {
+    let mut phases = Phases(Instant::now());
+    let machine = desktop_machine(paths, installed, "smoke-notifications")?;
+    let place = paths.variant_work.join("smoke-notifications-vendor");
+    crate::tree::remove(&place)?;
+    OLD.publish(&place)?;
+    let server = Server::start(&place)?;
+    let pictures = paths.root.join("build/gallery/notifications");
+    crate::tree::remove(&pictures)?;
+    fs::create_dir_all(&pictures)?;
+    let shell = desktop_boot(&machine)?;
+    let mut journal = JournalOnFailure {
+        shell: &shell,
+        passed: false,
+    };
+    let qmp = machine.qmp();
+    let screen = screen_size(&machine)?;
+    sign_in(&shell, &machine, &qmp)?;
+    shell.capture(&catalog(server.url().trim_end_matches('/')))?;
+    works(&shell, "install test-app", "test-app 1.0 is installed")?;
+    // As the dock starts it: what its starter says is the app's too.
+    shell.capture(
+        "systemd-run --user --quiet --collect -p SyslogIdentifier=first \
+         --unit='app-test\\x2dapp@1.service' beize-app run test-app",
+    )?;
+    placed(&shell, "test-app", 1)?;
+    shell.capture(
+        "cp /run/t/beize-notifier ~/.local/share/beize-apps/test-app/notifier; \
+         chmod 755 ~/.local/share/beize-apps/test-app/notifier; \
+         systemd-run --user --quiet --unit=listener -p SyslogIdentifier=listener /run/t/beize-notifier listen",
+    )?;
+    park(&qmp, screen)?;
+    phases.done("boot, sign-in and the app");
+    let shot = |name: &str| -> Result<()> {
+        pause::on_purpose(SETTLE, "a picture of it");
+        self::screen(&machine, "notifications")?.write_png(&pictures.join(format!("{name}.png")))
+    };
+
+    // It comes under the app's own name, whatever it claims, and goes though
+    // it asked to stay.
+    let mia = "Mia \"Are we still on for tonight? I booked a table for eight.\" web.example Reply \"Mark as Read\"";
+    until_shell_says(&shell, GONE, || {
+        comes(&shell, 1, mia, "shown")?;
+        shot("comes-light")
+    })?;
+    say!("  ok: a notification comes under the app's own name and goes by itself");
+
+    // Under the pointer it stays, and its button reaches the app.
+    comes(&shell, 2, mia, "shown")?;
+    pause::on_purpose(SETTLE, "it has come");
+    let [card, _, reply, _] = places(&shell, screen, "notifications in ")?[..] else {
+        bail!("not one card with a cross and two buttons");
+    };
+    let gone = shell_count(&shell, GONE)?;
+    click(&qmp, screen, card, 0)?;
+    shot("buttons-light")?;
+    pause::on_purpose(LONGER, "longer than one stays by itself");
+    ensure!(
+        shell_count(&shell, GONE)? == gone,
+        "it went from under the pointer"
+    );
+    click(&qmp, screen, reply, 1)?;
+    hears(&shell, "ActionInvoked 2 0")?;
+    hears(&shell, "NotificationClosed 2 2")?;
+    hears(&shell, "ActivationToken 2 (long)")?;
+    say!("  ok: it stays under the pointer, and the button pressed reaches the app");
+    park(&qmp, screen)?;
+
+    // Another program can neither close it nor hear of it.
+    comes(&shell, 3, "First \"\" \"\"", "shown")?;
+    let closed = shell.capture("/run/t/beize-notifier close 3")?;
+    ensure!(closed == ["CLOSED"], "closing another's: {closed:?}");
+    pause::on_purpose(SETTLE, "it would go");
+    let [card, cross] = places(&shell, screen, "notifications in ")?[..] else {
+        bail!("another program closed it, or it is not one card with a cross");
+    };
+    click(&qmp, screen, card, 0)?;
+    pause::on_purpose(SETTLE, "its cross shows");
+    click(&qmp, screen, cross, 1)?;
+    hears(&shell, "NotificationClosed 3 2")?;
+    let lines = shell.capture("journalctl --user -b -t listener -o cat")?;
+    ensure!(
+        lines.iter().any(|l| l == "LISTENS")
+            && !lines
+                .iter()
+                .any(|l| l.contains("Notification") || l.contains("Action")),
+        "another program hears what became of the app's: {lines:?}"
+    );
+    say!("  ok: another program neither closes it nor hears of it");
+    park(&qmp, screen)?;
+    phases.done("on the screen");
+
+    // The list: the first, which nobody looked at, with those that follow.
+    let page =
+        |n: u32| format!("\"Review {n}\" \"Update the fonts to their new versions\" code.example");
+    for id in 4..7 {
+        comes(&shell, id, &page(id), "shown")?;
+    }
+    let clock = clock(&shell)?;
+    until_shell_says(&shell, "Notifications open", || {
+        click(&qmp, screen, clock, 1)
+    })?;
+    park(&qmp, screen)?;
+    shot("list-light")?;
+    let [stack, single] = places(&shell, screen, "notification list in ")?[..] else {
+        bail!("not a stack and a single one");
+    };
+    click(&qmp, screen, single, 0)?;
+    shot("list-pointer-light")?;
+    click(&qmp, screen, stack, 1)?;
+    shot("list-opened-light")?;
+    let opened = places(&shell, screen, "notification list in ")?;
+    ensure!(
+        opened.len() == 4,
+        "the stack did not open to its three: {opened:?}"
+    );
+    // A click on one is the app's, and closes the list.
+    until_shell_says(&shell, "Notifications closed", || {
+        click(&qmp, screen, opened[0], 1)
+    })?;
+    hears(&shell, "ActionInvoked 6 default")?;
+    say!("  ok: the clock lists what came, an app's or page's in a stack that opens");
+    // A white window behind it: its heading still reads.
+    shell.capture(
+        "systemd-run --user --quiet --unit=white -p SyslogIdentifier=white \
+         /run/t/beize-testclient --maximized; \
+         timeout 30 sh -c 'until journalctl --user -t white -o cat | grep -q \"^configure \"; \
+         do sleep 0.1; done'",
+    )?;
+    pause::on_purpose(SETTLE, "it fills the desktop");
+    // All of them away.
+    until_shell_says(&shell, "Notifications open", || {
+        click(&qmp, screen, clock, 1)
+    })?;
+    shot("list-over-window-light")?;
+    /// The cross in the list's head, from the screen's right edge.
+    const CLEAR: (i32, i32) = (20 + 14, 32 + 12 + 14);
+    until_shell_says(&shell, "notifications cleared", || {
+        click(
+            &qmp,
+            screen,
+            (i32::try_from(screen.0)? - CLEAR.0, CLEAR.1),
+            1,
+        )
+    })?;
+    park(&qmp, screen)?;
+    shot("list-empty-light")?;
+    hears(&shell, "NotificationClosed 1 2")?;
+    until_shell_says(&shell, "Notifications closed", || keys(&qmp, &["esc"]))?;
+    phases.done("the list");
+
+    // Do Not Disturb: listed, not shown.
+    open_control_center(&shell, &qmp, screen)?;
+    let quiet = control(&shell, screen, "quiet")?;
+    until_shell_says(&shell, "control center: do not disturb true", || {
+        click(&qmp, screen, quiet, 1)
+    })?;
+    shot("quiet-light")?;
+    close_control_center(&shell, &qmp)?;
+    comes(&shell, 7, mia, "listed, do not disturb")?;
+    open_control_center(&shell, &qmp, screen)?;
+    click(&qmp, screen, quiet, 1)?;
+    close_control_center(&shell, &qmp)?;
+    say!("  ok: with Do Not Disturb it is listed and not shown");
+
+    // A program without a sandbox has the name of its app's unit.
+    let from = "notification 8 from beize-terminal: shown";
+    until_shell_says(&shell, from, || {
+        shell.capture(
+            "systemd-run --user --quiet --unit='app-beize\\x2dterminal@9.service' -p SyslogIdentifier=ends-at-once \
+             busctl --user -- call org.freedesktop.Notifications /org/freedesktop/Notifications \
+             org.freedesktop.Notifications Notify susssasa{sv}i \
+             Beize 0 '' 'Build finished' 'It took 6 minutes.' 0 0 -1",
+        )
+    })?;
+    say!("  ok: one of a program that ends at once has its app's name too");
+
+    set_dark(&shell, &qmp, screen, true)?;
+    comes(&shell, 9, mia, "shown")?;
+    pause::on_purpose(SETTLE, "it has come");
+    let card = places(&shell, screen, "notifications in ")?[0];
+    click(&qmp, screen, card, 0)?;
+    shot("buttons-dark")?;
+    park(&qmp, screen)?;
+    until_shell_says(&shell, "Notifications open", || {
+        click(&qmp, screen, clock, 1)
+    })?;
+    park(&qmp, screen)?;
+    shot("list-dark")?;
+    until_shell_says(&shell, "Notifications closed", || keys(&qmp, &["esc"]))?;
+    phases.done("quiet and dark");
+
+    // Locked, none shows, and its time does not run: it is seen after.
+    let since = shell.capture(JOURNAL_HERE)?.pop().context("no time")?;
+    keys(&qmp, &["meta_l+l"])?;
+    lock_screen_shows(&shell, &since, 1)?;
+    let gone = shell_count(&shell, GONE)?;
+    comes(&shell, 10, mia, "shown")?;
+    shell.capture(&format!(
+        "timeout {} sh -c 'until journalctl --user -b -t beize-login-ui -o cat \
+         | grep -qx \"lock: says from which apps something came\"; do sleep 0.1; done'",
+        SCREEN_TIMEOUT.as_secs()
+    ))?;
+    shot("locked-dark")?;
+    pause::on_purpose(LONGER, "longer than one stays by itself");
+    ensure!(
+        shell_count(&shell, GONE)? == gone,
+        "a notification went while the screen was locked, seen by nobody"
+    );
+    until_shell_says(&shell, GONE, || {
+        unlock(&shell, &qmp, &since, 1)?;
+        shot("unlocked-dark")
+    })?;
+    say!("  ok: one that comes while the screen is locked shows only after");
+
+    // A link nothing opens: Beize says so, not which.
+    until_shell_says(&shell, "notification 11 from test-app: shown", || {
+        shell.capture(&format!(
+            "p=$(systemctl show -P MainPID {SANDBOX}); \
+             run0 chroot --userspec=1000:1000 /proc/$p/root env \
+                 BEIZE_LINKS=/run/user/1000/beize-links xdg-open mailto:tonight@web.example || true"
+        ))
+    })?;
+    shot("link-dark")?;
+    say!("  ok: a link that no app opens is said on the screen");
+
+    // The memory is full: the kernel takes the one process, the app goes on.
+    // Ended by that, it does not vanish without a word.
+    const CLOSED: &str = "notification 12 from test-app: shown";
+    let runs = shell.capture(&format!(
+        "p=$(systemctl show -P MainPID {SANDBOX}); \
+         run0 sh -c 'echo $$ | tee /sys/fs/cgroup/user.slice/user-1000.slice/*/app-test*@1000.service/cgroup.procs; \
+             echo 200 > /proc/self/oom_score_adj; exec tail /dev/zero' > /dev/null 2>&1 || true; \
+         journalctl -b -k -o cat | found -cE 'task_memcg=.*/app-test.*,task=tail'; \
+         systemctl show -P MainPID {SANDBOX} | found -cx $p"
+    ))?;
+    ensure!(
+        runs.ends_with(&["1".to_owned(), "1".to_owned()]) && shell_count(&shell, CLOSED)? == 0,
+        "of an app that takes all memory the kernel should end one process: {runs:?}"
+    );
+    until_shell_says(&shell, CLOSED, || {
+        shell.capture(&format!("run0 systemctl kill -s KILL {SANDBOX}"))
+    })?;
+    shot("memory-dark")?;
+    say!("  ok: out of memory an app loses one process; ended by it, it is said");
+    phases.done("locked, a link, full memory");
+
+    // What they say is nowhere in the journal. (The commands that sent them
+    // are, by run0 and systemd: of the shell and the buses alone.)
+    let lines = shell.capture(
+        "journalctl -b -o cat _COMM=beize-shell _COMM=xdg-dbus-proxy _COMM=dbus-broker \
+         | { grep -cE 'Mia|tonight|web.example|Review' || true; }",
+    );
+    ensure!(
+        lines.as_deref().is_ok_and(|l| l == ["0"]),
+        "the journal says what a notification said: {lines:?}"
+    );
+    say!("  ok: the journal has no title, text or address of one");
+    no_warnings(&shell)?;
+    journal.passed = true;
+    drop(journal);
+    shell.stop()?;
+    remove_screens(&machine.screens)?;
+    machine.remove()
+}

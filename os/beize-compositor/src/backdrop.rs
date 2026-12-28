@@ -564,7 +564,7 @@ impl Backdrop {
     fn smoke_of(
         &self,
         surface: &WlSurface,
-        (rect, _): (Rectangle<i32, Logical>, f32),
+        (rect, shade): (Rectangle<i32, Logical>, f32),
         place: Rectangle<i32, Logical>,
         pose: Pose,
     ) -> Option<Glass> {
@@ -574,6 +574,7 @@ impl Backdrop {
             reach: crate::scale::length(tokens::SMOKE.reach, self.scale),
             sigma: crate::scale::length(tokens::SMOKE.sigma, self.scale)
                 * pose.opacity.clamp(0.0, 1.0),
+            shade: shade * pose.opacity.clamp(0.0, 1.0),
         };
         let reach = look.reach.ceil() as i32;
         let reached = |rect: Rectangle<i32, Physical>| {

@@ -157,6 +157,23 @@ impl App {
         }
     }
 
+    /// The lock screen covers all (`watch_desktop`).
+    pub fn locked(&self) -> bool {
+        self.state.desktop.as_ref().is_some_and(|d| d.locked)
+    }
+
+    /// Has the lock screen say `line` below its clock; empty, nothing.
+    pub fn set_lock_line(&self, line: &str) {
+        if let Some(desktop) = &self.state.desktop {
+            desktop.set_lock_line(line);
+        }
+    }
+
+    /// What the shell has the lock screen say.
+    pub fn lock_line(&self) -> &str {
+        self.state.desktop.as_ref().map_or("", |d| &d.lock_line)
+    }
+
     /// Whether a press outside the held popup came since the last asked.
     pub fn take_pressed_outside(&mut self) -> bool {
         self.state

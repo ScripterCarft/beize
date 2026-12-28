@@ -144,6 +144,8 @@ pub struct SmokeLook {
     pub around: Rectangle<i32, Physical>,
     pub reach: f32,
     pub sigma: f32,
+    /// How much darker white is there; what is darker, less.
+    pub shade: f32,
 }
 
 /// What darkens the background (`VkFrame::draw_background`).
@@ -409,7 +411,7 @@ impl<'frame, 'buffer> VkFrame<'frame, 'buffer> {
                 fb.size.h as f32,
             ];
             quad.sigma = look.sigma;
-            quad.bottom = [look.reach.max(1.0), there as f32, slot(4), 0.0];
+            quad.bottom = [look.reach.max(1.0), there as f32, slot(4), look.shade];
             self.recorded.quads.push(quad);
             self.recorded.blend.push(false);
         }

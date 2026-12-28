@@ -21,9 +21,11 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
   zwei Zeilen Text, die Zeit; bei Webseiten klein die Adresse. Nach 5 s geht sie. Unter dem Zeiger bleibt sie, und ein Kreuz an der Ecke
   oben links und die Knöpfe der App erscheinen. Ein Klick öffnet, was sie meint.
 - **Klick auf die Uhr:** das Verpasste, dieselben Karten frei auf dem Schreibtisch, mehrere derselben App oder Seite als Stapel. Darüber
-  „Notifications“, 17 und halbfett, bündig mit dem Rand der Karten, rechts ein kleines rundes Kreuz, das alle entfernt. Verworfen (Besitzer): eine
-  Glasfläche um alles, eine große Überschrift, eine Überschrift als Karte (sah aus wie eine Mitteilung), keine Überschrift.
-- **Gesperrt** steht dort nur, von welcher App etwas kam. **Nicht stören** ist ein Schalter im Kontrollzentrum: Alles geht still in die Liste,
+  „Notifications“, weiß, 18 und halbfett, bündig mit dem Rand der Karten, rechts ein kleines rundes Kreuz, das alle entfernt (Besitzer, nach macOS 26).
+  Damit Weiß auch vor einem weißen Fenster hält, ist es hinter der Liste weich abgedunkelt, je heller, desto mehr (ADR 0033 §6). Verworfen (Besitzer): eine
+  Glasfläche um alles, eine große Überschrift, ein heller Schein, eine Kapsel aus Glas um das Wort, eine Überschrift als Karte (sah aus wie eine Mitteilung), keine Überschrift.
+- **Gesperrt** steht unter der Uhr nur, von welchen Apps etwas kam („New from Brave and 1Password“); keine läuft dabei ab, sie erscheinen nach dem Entsperren. Shell,
+  Compositor und Sperre sagen es sich über `beize_shell_v1`, das keine App sieht. **Nicht stören** ist ein Schalter im Kontrollzentrum: Alles geht still in die Liste,
   auch bei Vollbild. Kein Ton.
 
 ### 2. Der Weg
@@ -42,6 +44,7 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
 - **Sich als andere ausgeben:** Name und Symbol nimmt die Shell nicht aus dem Aufruf, sondern aus der Unit des Absenders
   (`beize-app-bus-<id>@<uid>`, wie das Portal, ADR 0039 §4). Ein Programm ohne Sandbox heißt nach seiner Desktop-Datei; „Beize“ heißt keines.
 - **Fremdes schließen oder ersetzen:** Eine Nummer gilt nur für den, der sie bekam.
+- **Knöpfe häufen:** höchstens zwei je Mitteilung; Chromiums eigener („Settings“) fällt weg, er führt zu einer Seite in Brave.
 - **Fluten:** Titel und Text sind begrenzt, Steuer- und unsichtbare Zeichen fallen weg. Je App gibt es höchstens 20 in der Liste, die älteste
   geht; am Schirm stehen höchstens drei zugleich, je App eine.
 - **Stehen bleiben:** `urgency` 2 und „nie ablaufen“ gelten nur für Beizes eigene Meldungen; für Apps wären sie Werbung, die nicht geht.
@@ -50,7 +53,8 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
 ### 4. Was Beize selbst meldet
 
 Nur, wenn etwas zu tun oder zu wissen ist: eine App, die der volle Speicher beendete; ein Link, den keine App öffnet; ein Update, das seit
-Tagen wartet oder nicht startete (ADR 0020); die Firewall lädt nicht; ein Dienst, der sich nicht heilt. Sicherheit bleibt stehen, bis man sie schließt.
+Tagen wartet oder nicht startete (ADR 0020); die Firewall lädt nicht; später ein Dienst, der sich nicht heilt.
+Sicherheit bleibt stehen, bis man sie schließt. Dass ein Link ins Leere führt, sagt `beize-app` für die App, die ihn öffnen wollte, ohne die Adresse zu nennen.
 
 ## Folgen
 

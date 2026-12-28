@@ -30,7 +30,8 @@ unsigned = "Phosphor signs neither its npm releases nor its tags (checked 2026-1
 # window in a list. A password field's Caps Lock (ADR 0031). The greeter's Restart and
 # Shut Down (power, arrow-clockwise). The file dialog's (ADR 0039 §4): the
 # places, what a file is, the search, list or pictures, back and forward, all
-# folders.
+# folders. The notifications' (ADR 0040): the cross, Do Not Disturb, a program
+# without an icon, and what Beize says itself.
 script = '''
 for name in x square copy-simple globe-simple globe-simple-x bluetooth bluetooth-x speaker-high \
     speaker-x speaker-slash speaker-none caret-right square-half arrow-fat-line-up \
@@ -42,10 +43,11 @@ for name in x square copy-simple globe-simple globe-simple-x bluetooth bluetooth
   install -Dm644 "$SRC/assets/regular/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
 for name in terminal-bold caret-right-bold caret-down-bold check-bold caret-left-bold \
-    dots-three-bold; do
+    dots-three-bold x-bold; do
   install -Dm644 "$SRC/assets/bold/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
-for name in toggle-left-fill circle-half-fill folder-fill; do
+for name in toggle-left-fill circle-half-fill folder-fill moon-fill app-window-fill \
+    arrow-circle-down-fill shield-warning-fill link-break-fill warning-fill; do
   install -Dm644 "$SRC/assets/fill/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
 for name in play-fill pause-fill skip-back-fill skip-forward-fill; do

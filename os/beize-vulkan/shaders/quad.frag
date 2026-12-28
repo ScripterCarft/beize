@@ -412,7 +412,15 @@ vec3 smoke() {
 
 void main() {
     if ((flags & SMOKE) != 0u) {
-        result = vec4(smoke(), 1.0);
+        vec3 behind = smoke();
+        // The shade (`bottom.w`): white gets darker by all of it, a colour
+        // by less, what is dark not at all. Along the box's top, where the
+        // text is; from there it runs out, without an edge.
+        float light = dot(behind, vec3(0.2126, 0.7152, 0.0722));
+        float down = (gl_FragCoord.y - clip.y) / bottom.x;
+        float there = smoothstep(0.0, 0.8, haze(gl_FragCoord.xy))
+            * (1.0 - smoothstep(0.6, 1.9, down));
+        result = vec4(behind * (1.0 - bottom.w * there * light * light), 1.0);
         return;
     }
     if ((flags & SHADOW) != 0u) {

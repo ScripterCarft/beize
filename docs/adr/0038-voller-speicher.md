@@ -25,12 +25,15 @@ die ganze Sitzung. Mit Browser, Spielen und Compilern wird das alltäglich (#34)
    wartet, oder wenn der Swap zu 90 % voll ist und Apps zu warten beginnen. Ohne Nachfrage: Der Rechner ist in dem Moment
    zu langsam für einen Dialog. Gewählt wird die App, die am meisten auslagert.
 3. **Nie der Desktop.** Compositor, Shell, Sperre und Greeter liegen in `session.slice`, das oomd nicht
-   ansieht. Greift der Kernel doch selbst ein, nimmt er zuerst Apps (`OOMScoreAdjust` 200 gegen 100).
+   ansieht. Greift der Kernel doch selbst ein, nimmt er zuerst Apps (`OOMScoreAdjust` 200 gegen 100),
+   und davon nur den einen Prozess (`OOMPolicy=continue`, wie GNOME bei seinen Terminals): eine Seite statt des Browsers, den Compiler statt
+   des Terminals. Bei schnell wachsendem Speicher ist er vor oomd da (VM, 28.12.: jedes Mal).
+4. **Keine App verschwindet wortlos** (ADR 0040 §4): Was oomd beendet, sagt dessen Signal `Killed` der Shell; endet eine App vom Hersteller, weil
+   der Kernel ihr gerade einen Prozess nahm, sagt es ihr Starter `beize-app` (`memory.events` ihrer Gruppe).
 
 ## Folgen
 
-- Läuft im Terminal ein Compiler Amok, endet das Terminalfenster mit allem darin. Die Shell sagt es noch nicht; das
-  gehört zu den Mitteilungen.
+- Läuft im Terminal ein Compiler Amok, endet er allein, wenn der Kernel eingreift, und das Terminalfenster mit allem darin, wenn oomd es tut.
 - oomd wacht einmal in der Sekunde auf. Seine Prüfung des Swaps mit `ManagedOOMSwap=` täte es siebenmal; dafür steht
   die Regel `beize-full.oomrule`.
 

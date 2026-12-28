@@ -132,7 +132,21 @@ unsafe extern "C" {
         contents: *const c_char,
     ) -> c_int;
     fn sd_bus_message_exit_container(m: *mut c_void) -> c_int;
+    fn sd_bus_message_read_array(
+        m: *mut c_void,
+        kind: c_char,
+        items: *mut *const c_void,
+        size: *mut usize,
+    ) -> c_int;
+    fn sd_bus_message_set_destination(m: *mut c_void, destination: *const c_char) -> c_int;
 }
+
+/// The values read of one message at most, and the bytes of one array of
+/// them: any app may call the shell (ADR 0040), and a value takes many times
+/// the room it had in the message. A longer array of bytes – a picture no one
+/// here looks at – reads as empty.
+const VALUES: usize = 1 << 18;
+const BYTES: usize = 1 << 16;
 
 /// sd-bus' default for a call's reply: 25 s (`BUS_DEFAULT_TIMEOUT`).
 const DEFAULT_TIMEOUT: u64 = 0;
@@ -493,6 +507,15 @@ unsafe fn append_one(m: *mut c_void, value: &Value) -> Result<(), String> {
 /// # Safety
 /// `m` is a sealed message being read.
 pub(crate) unsafe fn read_all(m: *mut c_void) -> Result<Vec<Value>, String> {
+    // SAFETY: as the caller promises.
+    unsafe { read_within(m, &mut { VALUES }) }
+}
+
+/// As `read_all`, no more than `left` values.
+///
+/// # Safety
+/// As `read_all`.
+unsafe fn read_within(m: *mut c_void, left: &mut usize) -> Result<Vec<Value>, String> {
     let mut values = Vec::new();
     loop {
         let mut kind: c_char = 0;
@@ -512,15 +535,21 @@ pub(crate) unsafe fn read_all(m: *mut c_void) -> Result<Vec<Value>, String> {
             // next read moves on.
             Some(unsafe { CStr::from_ptr(contents) }.to_owned())
         };
+        *left = left.checked_sub(1).ok_or("too many values")?;
         // SAFETY: as the caller promises; `kind` is the next field's type.
-        values.push(unsafe { read_one(m, kind as u8, contents.as_deref()) }?);
+        values.push(unsafe { read_one(m, kind as u8, contents.as_deref(), left) }?);
     }
 }
 
 /// # Safety
 /// `m` is a sealed message being read, its next field of type `kind`, a
 /// container with `contents`.
-unsafe fn read_one(m: *mut c_void, kind: u8, contents: Option<&CStr>) -> Result<Value, String> {
+unsafe fn read_one(
+    m: *mut c_void,
+    kind: u8,
+    contents: Option<&CStr>,
+    left: &mut usize,
+) -> Result<Value, String> {
     macro_rules! basic {
         ($t:ty, $wrap:expr) => {{
             let mut value: $t = Default::default();
@@ -585,9 +614,26 @@ unsafe fn read_one(m: *mut c_void, kind: u8, contents: Option<&CStr>) -> Result<
         b'g' => Value::Signature(text()?),
         b'a' | b'r' | b'e' | b'v' => {
             let contents = contents.ok_or("a container without its signature")?;
+            if kind == b'a' && contents == c"y" {
+                let (mut items, mut size) = (ptr::null(), 0);
+                // SAFETY: as the caller promises; valid out pointers.
+                let r =
+                    unsafe { sd_bus_message_read_array(m, b'y' as c_char, &mut items, &mut size) };
+                if r < 0 {
+                    return Err(errno(r));
+                }
+                let bytes = if items.is_null() || size > BYTES {
+                    &[]
+                } else {
+                    // SAFETY: the array in the message, copied at once.
+                    unsafe { std::slice::from_raw_parts(items.cast::<u8>(), size) }
+                };
+                let bytes = bytes.iter().map(|&b| Value::Byte(b)).collect();
+                return Ok(Value::Array("y".into(), bytes));
+            }
             enter(contents)?;
             // SAFETY: inside the container just entered.
-            let mut inner = unsafe { read_all(m) }?;
+            let mut inner = unsafe { read_within(m, left) }?;
             exit()?;
             let signature = contents.to_string_lossy().into_owned();
             match kind {
@@ -1184,6 +1230,25 @@ impl Bus {
         member: &str,
         args: &[Value],
     ) -> Result<(), String> {
+        self.send_signal(None, (path, interface, member), args)
+    }
+
+    /// As `emit`, to the connection `destination` alone.
+    pub fn emit_to(
+        &mut self,
+        destination: &str,
+        signal: (&str, &str, &str),
+        args: &[Value],
+    ) -> Result<(), String> {
+        self.send_signal(Some(destination), signal, args)
+    }
+
+    fn send_signal(
+        &mut self,
+        destination: Option<&str>,
+        (path, interface, member): (&str, &str, &str),
+        args: &[Value],
+    ) -> Result<(), String> {
         let (path, interface, member) = (c(path)?, c(interface)?, c(member)?);
         let mut m = ptr::null_mut();
         // SAFETY: an open bus, NUL-terminated names, valid out pointer; the
@@ -1201,6 +1266,14 @@ impl Bus {
             return Err(errno(r));
         }
         let message = Message(m);
+        if let Some(destination) = destination {
+            let destination = c(destination)?;
+            // SAFETY: a new message; a NUL-terminated name it copies.
+            let r = unsafe { sd_bus_message_set_destination(m, destination.as_ptr()) };
+            if r < 0 {
+                return Err(errno(r));
+            }
+        }
         // SAFETY: a new message.
         unsafe { append(m, args) }?;
         // SAFETY: a complete message.
@@ -1389,6 +1462,19 @@ mod tests {
         fn sd_bus_start(bus: *mut c_void) -> c_int;
         fn sd_bus_message_seal(m: *mut c_void, cookie: u64, timeout: u64) -> c_int;
         fn sd_bus_close_unref(bus: *mut c_void) -> *mut c_void;
+    }
+
+    #[test]
+    fn a_message_takes_no_more_room_than_it_may() {
+        let bytes = |n: usize| Value::Array("y".into(), vec![Value::Byte(7); n]);
+        assert_eq!(round_trip(&[bytes(BYTES)]), Ok(vec![bytes(BYTES)]));
+        let after = Value::U32(3);
+        assert_eq!(
+            round_trip(&[bytes(BYTES + 1), after.clone()]),
+            Ok(vec![bytes(0), after])
+        );
+        let many = Value::Array("u".into(), vec![Value::U32(1); VALUES]);
+        assert_eq!(round_trip(&[many]), Err("too many values".into()));
     }
 
     /// Writes `values` into a message and reads them back – through sd-bus'

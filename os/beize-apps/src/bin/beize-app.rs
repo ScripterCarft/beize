@@ -13,13 +13,14 @@
 //! `beize-app run` outside, which stands by while the app runs.
 
 use std::fs::{self, File};
-use std::io::{ErrorKind, IsTerminal, Read, Write};
+use std::io::{ErrorKind, IsTerminal, Read, Seek, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 use beize_apps::place::{self, Launch};
 use beize_apps::recipe::CATALOG;
@@ -284,12 +285,36 @@ fn xdg_open(args: &[String]) -> Result<(), (u8, String)> {
     }
 }
 
+fn opener(scheme: &str) -> Option<String> {
+    beize_systemd::desktop::opens(&format!("x-scheme-handler/{scheme}"))
+}
+
+/// Says on the screen that nothing here opens such links (ADR 0040 §4): the
+/// app asked for it, and without a word a click in it seems to do nothing.
+/// Which link is not said.
+fn tell_no_app(id: &str, scheme: &str) {
+    let text = format!("{} tried to open a “{scheme}” link.", name(id));
+    tell("No app opens this link", &text);
+}
+
+fn name(id: &str) -> String {
+    let entry = beize_systemd::desktop::find(id).and_then(|(_, entry)| entry.name);
+    entry.unwrap_or_else(|| id.to_owned())
+}
+
+/// Has the shell show it, as the app's: it runs in the app's own unit.
+fn tell(title: &str, text: &str) {
+    let told = Bus::session().and_then(|bus| beize_systemd::notify::send(&bus, title, text));
+    if let Err(e) = told {
+        eprintln!("beize-app: a notification: {e}");
+    }
+}
+
 /// Has the app that says it opens such addresses open `address`: the browser a
 /// web page, 1Password what a page hands back to it (`onepassword://`).
 fn open(address: &str, token: Option<String>) -> Result<(), String> {
     let scheme = place::scheme(address).ok_or("that is no address")?;
-    let app = beize_systemd::desktop::opens(&format!("x-scheme-handler/{scheme}"))
-        .ok_or_else(|| format!("no app here opens {scheme}: addresses"))?;
+    let app = opener(scheme).ok_or_else(|| format!("no app here opens {scheme}: addresses"))?;
     beize_systemd::apps::open(&app, address, token)
 }
 
@@ -318,12 +343,18 @@ static LINKS: AtomicUsize = AtomicUsize::new(0);
 const MOST_LINKS: usize = 4;
 
 /// What the app asks at [`place::LINKS`]: one address to open.
-fn link(mut stream: UnixStream) {
+fn link(mut stream: UnixStream, id: &str) {
     const MOMENT: std::time::Duration = std::time::Duration::from_secs(2);
     let _ = stream.set_read_timeout(Some(MOMENT));
     let opened = match Launch::read(&mut stream) {
         Ok(Launch { token, args, .. }) => match args.as_slice() {
-            [address] => open(address, Some(token).filter(|t| !t.is_empty())),
+            [address] => {
+                let opened = open(address, Some(token).filter(|t| !t.is_empty()));
+                if let Some(scheme) = place::scheme(address).filter(|s| opener(s).is_none()) {
+                    tell_no_app(id, scheme);
+                }
+                opened
+            }
             _ => Err("the app asked for no one address".into()),
         },
         Err(e) => Err(e.to_string()),
@@ -444,7 +475,7 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
         return Err(Refused::failed("the app's sandbox ended at once"));
     }
     drop(lock);
-    stay(&stream, &links)
+    stay(&stream, &links, id)
 }
 
 /// Whether the desktop is dark, as the person chose it.
@@ -474,9 +505,65 @@ fn say(mut stream: &UnixStream, launch: &Launch) -> Option<bool> {
     matches!(stream.read(&mut started), Ok(1)).then_some(started == [1])
 }
 
+/// Whether the kernel took from the app's sandbox for want of memory (ADR
+/// 0038): what its control group says, for the unit is gone with the app.
+struct Memory {
+    events: File,
+    killed: u64,
+    last: Option<Instant>,
+}
+
+impl Memory {
+    /// Of the sandbox at the other end of `stream`.
+    fn of(stream: &UnixStream) -> std::io::Result<Memory> {
+        let pid = rustix::net::sockopt::socket_peercred(stream)?.pid;
+        let groups = fs::read_to_string(format!("/proc/{}/cgroup", pid.as_raw_nonzero()))?;
+        let group = groups
+            .lines()
+            .find_map(|l| l.strip_prefix("0::/"))
+            .ok_or(ErrorKind::NotFound)?;
+        let path = Path::new("/sys/fs/cgroup").join(group);
+        let mut memory = Memory {
+            events: File::open(path.join("memory.events"))?,
+            killed: 0,
+            last: None,
+        };
+        memory.killed = memory.count()?;
+        Ok(memory)
+    }
+
+    fn count(&mut self) -> std::io::Result<u64> {
+        let mut events = String::new();
+        self.events.rewind()?;
+        self.events.read_to_string(&mut events)?;
+        let killed = events.lines().find_map(|l| l.strip_prefix("oom_kill "));
+        Ok(killed.and_then(|n| n.parse().ok()).unwrap_or(0))
+    }
+
+    /// Looks again; false if the control group is gone.
+    fn look(&mut self) -> bool {
+        let Ok(killed) = self.count() else {
+            return false;
+        };
+        if killed > self.killed {
+            self.killed = killed;
+            self.last = Some(Instant::now());
+        }
+        true
+    }
+
+    /// The app has ended: was it that? Of a browser the kernel may take one
+    /// page only, long before.
+    fn ended_it(&mut self) -> bool {
+        const JUST: Duration = Duration::from_secs(5);
+        self.look();
+        self.last.is_some_and(|last| last.elapsed() < JUST)
+    }
+}
+
 /// Until the app has ended, opening the links it asks for. The sandbox ends
 /// the app when this end closes; asked to end, this one closes it and waits.
-fn stay(stream: &UnixStream, links: &UnixListener) -> Result<(), Refused> {
+fn stay(stream: &UnixStream, links: &UnixListener, id: &str) -> Result<(), Refused> {
     // SAFETY: a signal set filled in before it is used, both calls read it
     // only; this process has one thread so far, later ones take it over.
     let signals = unsafe {
@@ -491,14 +578,21 @@ fn stay(stream: &UnixStream, links: &UnixListener) -> Result<(), Refused> {
     if signals < 0 {
         return Err(failed("signalfd", std::io::Error::last_os_error()));
     }
-    let mut fds = [stream.as_raw_fd(), signals, links.as_raw_fd()].map(|fd| libc::pollfd {
+    let mut memory = Memory::of(stream)
+        .inspect_err(|e| eprintln!("beize-app: the memory of {id}: {e}"))
+        .ok();
+    let events = memory.as_ref().map_or(-1, |m| m.events.as_raw_fd());
+    let mut fds = [stream.as_raw_fd(), signals, links.as_raw_fd(), events].map(|fd| libc::pollfd {
         fd,
         events: libc::POLLIN,
         revents: 0,
     });
+    // It is always readable; this says that it changed.
+    fds[3].events = libc::POLLPRI;
+    let mut asked = false;
     loop {
-        // SAFETY: three entries, alive during the call.
-        if unsafe { libc::poll(fds.as_mut_ptr(), 3, -1) } < 0 {
+        // SAFETY: four entries, alive during the call.
+        if unsafe { libc::poll(fds.as_mut_ptr(), 4, -1) } < 0 {
             let e = std::io::Error::last_os_error();
             if e.kind() == ErrorKind::Interrupted {
                 continue;
@@ -506,15 +600,25 @@ fn stay(stream: &UnixStream, links: &UnixListener) -> Result<(), Refused> {
             return Err(failed("poll", e));
         }
         if fds[0].revents != 0 {
+            if !asked && memory.as_mut().is_some_and(Memory::ended_it) {
+                tell(
+                    &format!("{} was closed", name(id)),
+                    "It needed more memory than this computer has.",
+                );
+            }
             return Ok(());
+        }
+        if fds[3].revents != 0 && !memory.as_mut().is_some_and(Memory::look) {
+            fds[3].fd = -1;
         }
         // Beside this: an app that is slow to say which keeps nobody waiting.
         if fds[2].revents != 0
             && let Ok((stream, _)) = links.accept()
         {
             if LINKS.fetch_add(1, Relaxed) < MOST_LINKS {
+                let id = id.to_owned();
                 std::thread::spawn(move || {
-                    link(stream);
+                    link(stream, &id);
                     LINKS.fetch_sub(1, Relaxed);
                 });
             } else {
@@ -526,6 +630,7 @@ fn stay(stream: &UnixStream, links: &UnixListener) -> Result<(), Refused> {
         }
         // Asked once is enough; from then on only the app's end counts.
         let _ = stream.shutdown(std::net::Shutdown::Write);
+        asked = true;
         fds[1].fd = -1;
     }
 }

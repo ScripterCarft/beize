@@ -115,6 +115,8 @@ struct Greeter {
     /// Unlocked: the lock screen goes.
     done: bool,
     talk: Talk,
+    /// From which apps something came while it is locked.
+    came: String,
     redraw: bool,
     /// Where the pointer is, and the size drawn last: what a click hits.
     pointer: Option<(f32, f32)>,
@@ -189,6 +191,7 @@ fn run(lock: bool) -> Result<(), String> {
         } else {
             Talk::default()
         },
+        came: String::new(),
         redraw: false,
         pointer: None,
         size: (0.0, 0.0),
@@ -262,6 +265,12 @@ fn run(lock: bool) -> Result<(), String> {
         if app.modifiers().caps_lock != greeter.caps_lock {
             greeter.caps_lock = !greeter.caps_lock;
             greeter.redraw = true;
+        }
+        // From which apps something came while it is locked.
+        if app.lock_line() != greeter.came {
+            greeter.came = app.lock_line().to_owned();
+            greeter.redraw = true;
+            info!("{who}: says from which apps something came");
         }
         let events = dispatched.take(window);
         if events.closed {
@@ -825,6 +834,7 @@ impl Greeter {
             forgotten: self.forgotten(),
             waiting: self.waiting,
             busy: self.busy.at(self.waiting, now),
+            came: &self.came,
             caps_lock: app.modifiers().caps_lock,
             keyboard: &self.keyboard,
             online: self.online,

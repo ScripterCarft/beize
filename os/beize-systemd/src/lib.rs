@@ -17,6 +17,7 @@ pub mod follow;
 pub mod login;
 pub mod mpris;
 pub mod network;
+pub mod notify;
 pub mod polkit;
 pub mod portal;
 pub mod unit;

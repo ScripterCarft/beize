@@ -17,10 +17,16 @@ unsafe extern "C" {
     fn tzset();
 }
 
+/// Now, in seconds after 1970.
+pub fn seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |t| t.as_secs())
+}
+
 /// The local date and time now; None if the C library cannot say.
 pub fn now() -> Option<String> {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-    at(seconds, FORMAT)
+    at(seconds(), FORMAT)
 }
 
 /// The local time `seconds` after 1970, as strftime's `format`.

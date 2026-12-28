@@ -440,6 +440,9 @@ fn properties(
         ("BindsTo", Value::strs(&scope)),
         ("After", Value::strs(&after)),
         ("CollectMode", Value::str("inactive-or-failed")),
+        // Out of memory the kernel takes one process, a browser's page and
+        // not the browser (ADR 0038).
+        ("OOMPolicy", Value::str("continue")),
         ("Type", Value::str("notify")),
         ("ExecStart", exec(&command)),
         ("Environment", Value::strs(&environment)),

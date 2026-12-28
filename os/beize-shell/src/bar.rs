@@ -92,6 +92,8 @@ pub(super) struct BarContent<'a> {
 pub(super) struct Buttons {
     pub(super) beize_menu: Option<Rect>,
     pub(super) control_center: Option<Rect>,
+    /// The clock, which opens the notifications.
+    pub(super) clock: Option<Rect>,
     pub(super) width: f32,
     /// The menus along the bar's left side, in order, and how each opens.
     pub(super) along: Vec<(Open, Rect, Align)>,
@@ -128,11 +130,23 @@ impl Buttons {
         if self.control_center.is_some_and(|r| inside(&r)) {
             return Some(self.control_center_opens());
         }
+        if self.clock.is_some_and(|r| inside(&r)) {
+            return Some(self.clock_opens());
+        }
         None
     }
 
     /// Where the control center opens: a gap from the screen's right edge.
     pub(super) fn control_center_opens(&self) -> (Open, Rect, Align) {
+        self.at_the_right(Open::ControlCenter)
+    }
+
+    /// Where the notifications open: in the same place.
+    pub(super) fn clock_opens(&self) -> (Open, Rect, Align) {
+        self.at_the_right(Open::Notifications)
+    }
+
+    fn at_the_right(&self, what: Open) -> (Open, Rect, Align) {
         let right = self.width - MARGIN;
         let anchor = Rect {
             x: right - 1.0,
@@ -140,7 +154,7 @@ impl Buttons {
             w: 1.0,
             h: HEIGHT as f32,
         };
-        (Open::ControlCenter, anchor, Align::Right)
+        (what, anchor, Align::Right)
     }
 }
 
@@ -231,9 +245,20 @@ pub(super) fn menu_bar(
     }
 
     let mut right = w - MARGIN;
+    let mut clock = None;
     if let Some(time) = &content.time {
         let layout = text.layout(time, &style(tokens::MEDIUM), None);
         right -= layout.width();
+        let button = Rect {
+            x: (right - BUTTON_SPACE).round(),
+            y: ((h - PILL_HEIGHT) / 2.0).round(),
+            w: (layout.width() + 2.0 * BUTTON_SPACE).round(),
+            h: PILL_HEIGHT,
+        };
+        if content.open == Some(Open::Notifications) {
+            scene.rounded(button, button.h / 2.0, pill_color);
+        }
+        clock = Some(button);
         scene.text(&layout, right.round(), centred(layout.height()));
         right -= BUTTON_SPACE;
     }
@@ -286,6 +311,7 @@ pub(super) fn menu_bar(
     let buttons = Buttons {
         beize_menu: Some(beize_button),
         control_center: Some(cc_button),
+        clock,
         width: w,
         along,
     };

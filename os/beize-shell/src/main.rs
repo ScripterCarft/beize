@@ -39,6 +39,7 @@ mod dock;
 mod installed;
 mod media;
 mod menus;
+mod notifications;
 mod shell;
 mod sound;
 mod switcher;
@@ -51,13 +52,14 @@ use std::process::ExitCode;
 
 use beize_systemd::login::{self, Power};
 use beize_systemd::network;
+use beize_ui::button;
 use beize_ui::dialog::{self, Dialog};
 use beize_ui::draw::Cap;
 use beize_ui::input::{Button, KeyState, Pointer};
 use beize_ui::menu::{Entry, Menu, Outcome};
 use beize_ui::{
-    Align, App, Appearance, Color, Density, DesktopPlace, Edge, Family, Glass, Input, Overlay,
-    Panel, Popup, Rect, Scene, Style, Text, Watch, WindowId, measures, tokens,
+    Align, App, Appearance, Color, Density, DesktopPlace, Edge, Family, Glass, GlassShape, Input,
+    Overlay, Panel, Popup, Rect, Scene, Style, Text, Watch, WindowId, measures, tokens,
 };
 use beize_update_client::Status;
 use tracing::{info, warn};
@@ -73,6 +75,8 @@ use switcher::Switcher;
 enum Open {
     BeizeMenu,
     ControlCenter,
+    /// The notifications, from the clock (ADR 0040).
+    Notifications,
     DockMenu,
     /// The active app's menu by its name, the system's for every app.
     AppName,

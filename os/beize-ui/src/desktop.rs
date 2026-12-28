@@ -30,8 +30,9 @@ pub struct Glass {
     pub shapes: Vec<GlassShape>,
     pub density: Density,
     pub shadow: Shadow,
-    /// Behind this rectangle with round corners of the radius, and around
-    /// it, what lies behind is blurred too (`tokens::SMOKE`).
+    /// Behind this rectangle and around it, what lies behind is blurred too
+    /// (`tokens::SMOKE`), and darkened by so much, 0 to 1, where it is light:
+    /// for white text on no glass.
     pub smoke: Option<(Rect, f32)>,
 }
 
@@ -110,6 +111,8 @@ pub struct DesktopWindow {
     pub minimized: bool,
     /// Its app is hidden (`App::hide_desktop_app`); not minimized.
     pub hidden: bool,
+    /// It fills the screen, over the panels.
+    pub fullscreen: bool,
     /// The menus its app describes (`App::set_menus`).
     pub menus: Vec<AppMenu>,
 }
@@ -178,6 +181,8 @@ pub(crate) struct Desktop {
     /// A press outside the held popup since the app last heard
     /// (`hold_outside`).
     pub(crate) pressed_outside: bool,
+    pub(crate) locked: bool,
+    pub(crate) lock_line: String,
 }
 
 /// The glass asked for below the app's windows.
@@ -203,12 +208,18 @@ impl Desktop {
             volume_keys: Vec::new(),
             media_keys: Vec::new(),
             pressed_outside: false,
+            locked: false,
+            lock_line: String::new(),
         }
     }
 
     /// The windows, in the order they opened.
     pub(crate) fn windows(&self) -> impl Iterator<Item = &DesktopWindow> {
         self.entries.iter().filter_map(|e| e.shown.as_ref())
+    }
+
+    pub(crate) fn set_lock_line(&self, line: &str) {
+        self.shell.set_lock_line(line.to_owned());
     }
 
     pub(crate) fn activate(&self, id: DesktopWindowId) {
@@ -444,13 +455,13 @@ impl Glasses {
             w: 0.0,
             h: 0.0,
         };
-        let (r, radius) = glass.smoke.unwrap_or((none, 0.0));
+        let (r, shade) = glass.smoke.unwrap_or((none, 0.0));
         proxy.set_smoke(
             r.x.round() as i32,
             r.y.round() as i32,
             r.w.round() as i32,
             r.h.round() as i32,
-            f64::from(radius),
+            f64::from(shade),
         );
     }
 }
@@ -528,6 +539,16 @@ impl Dispatch<BeizeShellV1, ()> for State {
                 desktop.beize_menu_key = true;
                 return;
             }
+            beize_shell_v1::Event::Locked { locked } => {
+                desktop.locked = locked != 0;
+                desktop.changed = true;
+                return;
+            }
+            beize_shell_v1::Event::LockLine { line } => {
+                desktop.lock_line = line;
+                desktop.changed = true;
+                return;
+            }
             beize_shell_v1::Event::PressedOutside => {
                 desktop.pressed_outside = true;
                 return;
@@ -580,6 +601,7 @@ impl Dispatch<BeizeShellV1, ()> for State {
                 title: String::new(),
                 active: false,
                 minimized: false,
+                fullscreen: false,
                 hidden: false,
                 menus: Vec::new(),
             },
@@ -648,6 +670,7 @@ impl Dispatch<BeizeWindowV1, ()> for State {
             } => {
                 entry.pending.active = bits.contains(beize_window_v1::State::Active);
                 entry.pending.minimized = bits.contains(beize_window_v1::State::Minimized);
+                entry.pending.fullscreen = bits.contains(beize_window_v1::State::Fullscreen);
                 entry.pending.hidden = bits.contains(beize_window_v1::State::Hidden);
             }
             beize_window_v1::Event::MenuClear => entry.pending.menus.clear(),

@@ -146,6 +146,7 @@ Kante, und der Besitzer sah „einen Kasten mit weichen Kanten“. Vor dem 28.11
 - Er liegt hinter jeder Leiste, damit deren Schrift scharf bleibt, und verbirgt nichts. Beim Schließen wird er schärfer statt
   durchsichtig: Überblendet sähe man beides.
 - **Kosten:** eine Kopie und drei kleine Durchgänge, und nur, wenn sich dahinter etwas ändert; ein stilles Bild kostet nichts.
+- Unter der Liste der Mitteilungen ist er dazu dunkler, wo es hell ist (`shade`): Ihre weiße Überschrift liegt auf keinem Glas.
 - Nur die Shell bekommt ihn, einer App wird er nicht gezeichnet (ADR 0028 §1).
 
 **Entfallen:** das flüssige Glas (`clear`, `liquid`: Wölbung, Lichtbrechung, Lichtlinien, Schein,

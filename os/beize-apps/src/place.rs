@@ -26,11 +26,13 @@ pub const LINKS: &str = "beize-links";
 /// What tells `xdg-open` that it is in a sandbox, and where that is.
 pub const LINKS_VARIABLE: &str = "BEIZE_LINKS";
 /// The session's bus as every app may use it, in its runtime directory: the
-/// portal and nothing else ([`PORTAL`]).
+/// portal and the notifications, nothing else ([`PORTAL`]).
 pub const SESSION_BUS: &str = "bus";
 /// What an app may ask xdg-desktop-portal for, as `xdg-dbus-proxy` takes it:
-/// only what Beize answers. The rest does not exist for it.
-pub const PORTAL: [&str; 7] = [
+/// only what Beize answers. The rest does not exist for it. The shell shows its
+/// notifications (ADR 0040) and tells it alone what became of them: that needs
+/// no rule.
+pub const PORTAL: [&str; 11] = [
     "--call=org.freedesktop.portal.Desktop=org.freedesktop.portal.FileChooser.*\
      @/org/freedesktop/portal/desktop",
     "--call=org.freedesktop.portal.Desktop=org.freedesktop.portal.Request.Close\
@@ -44,6 +46,14 @@ pub const PORTAL: [&str; 7] = [
     "--call=org.freedesktop.portal.Desktop=org.freedesktop.DBus.Peer.Ping",
     "--broadcast=org.freedesktop.portal.Desktop=org.freedesktop.portal.Request.Response\
      @/org/freedesktop/portal/desktop/request/*",
+    "--call=org.freedesktop.Notifications=org.freedesktop.Notifications.Notify\
+     @/org/freedesktop/Notifications",
+    "--call=org.freedesktop.Notifications=org.freedesktop.Notifications.CloseNotification\
+     @/org/freedesktop/Notifications",
+    "--call=org.freedesktop.Notifications=org.freedesktop.Notifications.GetCapabilities\
+     @/org/freedesktop/Notifications",
+    "--call=org.freedesktop.Notifications=org.freedesktop.Notifications.GetServerInformation\
+     @/org/freedesktop/Notifications",
 ];
 /// The files the person chose for the app, in its runtime directory; outside
 /// those for all apps, in the person's, where `beize-app-documents` mounts

@@ -107,6 +107,9 @@ fn run(
         Property::List("PartOf", &session),
         Property::List("After", &session),
         Property::Text("CollectMode", "inactive-or-failed"),
+        // Out of memory the kernel takes what runs in the terminal, not the
+        // terminal with it (ADR 0038), as GNOME's.
+        Property::Text("OOMPolicy", "continue"),
     ];
     if !environment.is_empty() {
         properties.push(Property::List("Environment", &environment));

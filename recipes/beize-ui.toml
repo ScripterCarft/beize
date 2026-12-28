@@ -74,6 +74,8 @@ install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-medi
   "$PKG/usr/lib/beize/test/beize-media-player"
 install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-file-asker" \
   "$PKG/usr/lib/beize/test/beize-file-asker"
+install -D -m 755 "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/beize-notifier" \
+  "$PKG/usr/lib/beize/test/beize-notifier"
 '''
 
 [sbom]
@@ -101,4 +103,5 @@ build = [
   { path = "usr/lib/beize/test/beize-bluetooth-peer", why = "the other side of the smoke test's Bluetooth pairing, as BlueZ' functional test has it, on bz's test medium; not for computers" },
   { path = "usr/lib/beize/test/beize-media-player", why = "a media player for the smoke test (ADR 0035 §5), on bz's test medium; not for computers" },
   { path = "usr/lib/beize/test/beize-file-asker", why = "an app that asks for files, for the smoke test (ADR 0039 §4), on bz's test medium; not for computers" },
+  { path = "usr/lib/beize/test/beize-notifier", why = "an app that sends notifications, for the smoke test (ADR 0040), on bz's test medium; not for computers" },
 ]

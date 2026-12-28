@@ -5,9 +5,9 @@ usr = 275084
 
 [programs]
 "usr/lib/beize/beize-compositor" = 8328
-"usr/lib/beize/beize-shell" = 6024
+"usr/lib/beize/beize-shell" = 6248
 "usr/lib/beize/beize-devicesd" = 400
-"usr/bin/beize-app" = 733
+"usr/bin/beize-app" = 758
 "usr/lib/beize/beize-appsd" = 788
 "usr/lib/beize/beize-app-fetch" = 551
 "usr/lib/beize/beize-app-unpack" = 612

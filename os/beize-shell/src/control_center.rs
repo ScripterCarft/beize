@@ -239,6 +239,8 @@ pub enum Tile {
     Media,
     Bluetooth,
     Appearance,
+    /// Do Not Disturb (ADR 0040).
+    Quiet,
     /// The brightness' row.
     Brightness,
     /// The volume's row.
@@ -375,11 +377,12 @@ const ROWS: u32 = 5;
 /// Where each tile lies in the owner's layout: column, row, width, height
 /// in cells. The control center is as wide as the columns used, right under
 /// its button.
-const LAYOUT: [(Tile, u32, u32, u32, u32); 6] = [
+const LAYOUT: [(Tile, u32, u32, u32, u32); 7] = [
     (Tile::Network, 0, 0, 2, 1),
     (Tile::Media, 2, 0, 2, 2),
     (Tile::Bluetooth, 0, 1, 2, 1),
     (Tile::Appearance, 0, 2, 1, 1),
+    (Tile::Quiet, 1, 2, 1, 1),
     (Tile::Brightness, 0, 3, 4, 1),
     (Tile::Sound, 0, 4, 4, 1),
 ];
@@ -518,6 +521,8 @@ impl Level {
 pub enum Action {
     /// Switch to the other appearance.
     Appearance(Appearance),
+    /// Do Not Disturb on, or off.
+    Quiet(bool),
     /// Mute the output, or no more.
     Mute(bool),
     /// Set the level of this slider, 0 to 1; a drag follows (`level_at`).
@@ -652,6 +657,8 @@ pub struct Shown<'a> {
     pub media: Option<&'a media::Now>,
     /// The screen's brightness, 0 to 1.
     pub brightness: Option<f32>,
+    /// Do Not Disturb is on.
+    pub quiet: bool,
 }
 
 /// The services that do not answer (`beize_varlink::retry`'s failing).
@@ -929,6 +936,7 @@ impl ControlCenter {
                     add("next", next);
                 }
                 Tile::Appearance => add("appearance", middle),
+                Tile::Quiet => add("quiet", middle),
                 Tile::Brightness => {
                     let (none, all) = ends(Slider::of(Level::Brightness, r).track);
                     add("brightness 0", none);
@@ -1022,7 +1030,7 @@ impl ControlCenter {
             shapes,
             density: Density::Dense,
             shadow: Shadow::Resting,
-            smoke: Some((self.whole(grown), tokens::RADIUS_SURFACE)),
+            smoke: Some((self.whole(grown), 0.0)),
         }
     }
 
@@ -1069,11 +1077,13 @@ impl ControlCenter {
             wifi,
             media,
             brightness,
+            quiet,
         }: Shown<'_>,
     ) -> Option<Action> {
         let at = (x as f32, y as f32);
         let (tile, r, _) = *self.tiles.iter().find(|(_, r, _)| inside(*r, at))?;
         match tile {
+            Tile::Quiet => Some(Action::Quiet(!quiet)),
             Tile::Appearance => Some(Action::Appearance(match appearance {
                 Appearance::Light => Appearance::Dark,
                 Appearance::Dark => Appearance::Light,
@@ -1189,6 +1199,7 @@ impl ControlCenter {
             wifi,
             media,
             brightness,
+            quiet,
         }: Shown<'_>,
         live: Live,
         appearance: Appearance,
@@ -1314,29 +1325,33 @@ impl ControlCenter {
                         }
                     }
                 }
+                // On – the accent – when dark is on, as macOS' switch.
                 Tile::Appearance => {
-                    let centre = [r.x + r.w / 2.0, r.y + r.h / 2.0];
-                    // On – the accent – when dark is on, as macOS' switch.
-                    let color = if appearance == Appearance::Dark {
-                        scene.circle(centre, r.w / 2.0, p.accent);
-                        ON_ACCENT
-                    } else {
-                        p.ink
-                    };
-                    let half = TOGGLE_SYMBOL as f32 / 2.0;
-                    scene.symbol(
-                        "circle-half-fill",
-                        (centre[0] - half).round(),
-                        (centre[1] - half).round(),
-                        TOGGLE_SYMBOL,
-                        color,
-                    );
+                    let dark = appearance == Appearance::Dark;
+                    toggle(&mut scene, r, "circle-half-fill", dark, &p);
                 }
+                Tile::Quiet => toggle(&mut scene, r, "moon-fill", quiet, &p),
             }
             scene.fade_since(start, shown);
         }
         scene
     }
+}
+
+/// A round tile that is a switch: filled with the accent while it is `on`.
+fn toggle(scene: &mut Scene, r: Rect, symbol: &str, on: bool, p: &tokens::Palette) {
+    let centre = [r.x + r.w / 2.0, r.y + r.h / 2.0];
+    if on {
+        scene.circle(centre, r.w / 2.0, p.accent);
+    }
+    let half = TOGGLE_SYMBOL as f32 / 2.0;
+    scene.symbol(
+        symbol,
+        (centre[0] - half).round(),
+        (centre[1] - half).round(),
+        TOGGLE_SYMBOL,
+        if on { ON_ACCENT } else { p.ink },
+    );
 }
 
 /// `c` at `alpha` of its own alpha.
@@ -1981,6 +1996,7 @@ mod tests {
                     },
                     media: None,
                     brightness: None,
+                    quiet: false,
                 },
             )
         };
@@ -2031,11 +2047,12 @@ mod tests {
             },
             media: Some(&media::Now::with_every_button()),
             brightness: Some(0.5),
+            quiet: false,
         };
         for brightness in [true, false] {
             let grid = ControlCenter::new(None, brightness);
             let controls = grid.controls();
-            assert_eq!(controls.len(), if brightness { 14 } else { 12 });
+            assert_eq!(controls.len(), if brightness { 15 } else { 13 });
             for (name, (x, y)) in controls {
                 let at = (f64::from(x), f64::from(y));
                 let does = grid.press(at, Appearance::Light, shown);
@@ -2049,6 +2066,7 @@ mod tests {
                     "play" => does == Some(Action::Media(Press::PlayPause)),
                     "next" => does == Some(Action::Media(Press::Next)),
                     "appearance" => does == Some(Action::Appearance(Appearance::Dark)),
+                    "quiet" => does == Some(Action::Quiet(true)),
                     "brightness 0" => slid(Level::Brightness, 0.0),
                     "brightness 100" => slid(Level::Brightness, 1.0),
                     "speaker" => does == Some(Action::Mute(true)),
@@ -2161,6 +2179,7 @@ mod tests {
             wifi: &wifi,
             media: None,
             brightness: None,
+            quiet: false,
         };
         let button = capsule_button(r);
         for at in [button, [r.x + r.w - 20.0, r.y + r.h / 2.0]] {

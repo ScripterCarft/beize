@@ -39,6 +39,9 @@ const FIELD_INSET: f32 = 16.0;
 /// The line why it did not work, its top above the screen's lower edge.
 const NOTE_TOP: f32 = 88.0;
 const NOTE_WIDTH: f32 = 360.0;
+/// The line about what came, below the time.
+const CAME_GAP: f32 = 16.0;
+const CAME_WIDTH: f32 = 640.0;
 /// The offer of the recovery key below it, clear of a note of two lines.
 const FORGOTTEN_TOP: f32 = 44.0;
 const FORGOTTEN_WIDTH: f32 = 480.0;
@@ -83,6 +86,8 @@ pub struct Shown<'a> {
     pub waiting: bool,
     /// How much of the sign that it goes on shows, and how far it has turned.
     pub busy: Option<(f32, f32)>,
+    /// Locked: from which apps something came (ADR 0040).
+    pub came: &'a str,
     pub caps_lock: bool,
     pub keyboard: &'a str,
     pub online: bool,
@@ -158,7 +163,17 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
         w,
         h,
     });
-    clock(&mut scene, text, (w, h));
+    let below = clock(&mut scene, text, (w, h));
+    let look = style(tokens::TEXT, tokens::MEDIUM, INK);
+    let within = (w / 2.0, CAME_WIDTH.min(w));
+    line(
+        &mut scene,
+        text,
+        shown.came,
+        &look,
+        within,
+        below + CAME_GAP,
+    );
     bar(&mut scene, text, w, shown);
     let mut glass = Glass {
         shapes: Vec::new(),
@@ -341,14 +356,14 @@ fn line(
     );
 }
 
-/// The date and below it the time, centred.
-fn clock(scene: &mut Scene, text: &mut Text, (w, h): (f32, f32)) {
+/// The date and below it the time, centred; where they end.
+fn clock(scene: &mut Scene, text: &mut Text, (w, h): (f32, f32)) -> f32 {
+    let mut y = (h * TIME_TOP).round();
     let Some((date, clock)) = time::now() else {
-        return;
+        return y;
     };
     let size = on_grid(h * CLOCK);
     let date_size = on_grid(size * DATE).max(DATE_SMALLEST);
-    let mut y = (h * TIME_TOP).round();
     for (words, size, spacing, height) in [
         (date, date_size, DATE_SPACING, 1.25),
         (clock, size, CLOCK_SPACING, 0.98),
@@ -365,6 +380,7 @@ fn clock(scene: &mut Scene, text: &mut Text, (w, h): (f32, f32)) {
         );
         y += (size * height).round();
     }
+    y
 }
 
 /// The keyboard's layout and the network, where the desktop's bar has its
@@ -409,6 +425,7 @@ mod tests {
     fn the_clock_stays_clear_of_the_account_on_a_small_screen() {
         let h = 600.0;
         let clock_ends = h * (TIME_TOP + CLOCK * (DATE * 1.25 + 0.98));
+        let clock_ends = clock_ends + CAME_GAP + LINE;
         assert!(clock_ends < account((800.0, h), 0, 1, 0).y);
     }
 }

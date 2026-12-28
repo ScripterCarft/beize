@@ -381,12 +381,18 @@ impl Shell {
                         wifi: &self.wifi_now,
                         media: self.media_now.as_ref(),
                         brightness: self.brightness.level(),
+                        quiet: self.notes.quiet,
                     },
                 );
                 match action {
                     Some(control_center::Action::Appearance(chosen)) => {
                         info!("control center: appearance {chosen:?}");
                         self.app.choose_appearance(chosen);
+                    }
+                    Some(control_center::Action::Quiet(quiet)) => {
+                        info!("control center: do not disturb {quiet}");
+                        self.notes.quiet = quiet;
+                        self.redraw_open = true;
                     }
                     Some(control_center::Action::Mute(muted)) => {
                         info!("control center: muted {muted}");
