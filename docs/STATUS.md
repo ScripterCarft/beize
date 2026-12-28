@@ -4,11 +4,11 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs`, seit 27.12. alle gepackt: `archiv/results-….tar.zst`. Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (25.12.2026)
+## Stand (28.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.160** (25.12.: 24 von 24 Prüfungen grün,
-  Logs `~/hw-logs/results-20261225-205248`).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.162** (27.12.), **0.5.163** liegt
+  beim Besitzer („Nächster Messbau“).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
@@ -230,6 +230,14 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 **0.5.163** (Tag `measure/desktop-0.5.163`) steht seit 28.12. auf GitHub und auf dem Stick. Das Skript dauert etwa 15 Minuten: Netz, ansehen,
 sperren ohne Schlafen, zweimal schlafen. Danach löscht der Besitzer das Release.
 
+Sagt der Besitzer „Hardware-Test fertig“:
+
+1. `D:\beize-test\results-*` (das neueste) nach `~/hw-logs/results/`, `ci/hw-verdict.sh` darauf, dazu `answers.txt`, `net.txt`, `net-state.txt`, `update.txt`.
+2. Rot und OFFEN bis zur Ursache lesen, beheben, hier ersetzen.
+3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer), und fragen, ob `D:\beize-0.5.162` weg kann.
+4. Danach nach Wunsch des Besitzers der „Reset“: eine Übersicht, was Beize hat und braucht, neu geordnet und für ihn verständlich. Dann baut
+   Beize sich selbst.
+
 **0.5.162 gemessen (27.12.)**, das Release ist wieder gelöscht, Logs in `~/hw-logs/results/results-20261227-213352`. Gut: Update über „Check Now“ von GitHub, Rand nach dem
 Maximieren, Brave zeigt sein Fenster im Sandkasten nach 0,8–0,9 s (das erste Mal 1,7), 1Password anmelden, ausfüllen, kopiertes Passwort
 nach zwei Minuten weg. Kein Bild vor seiner Zeit; spät 0,46 % (0.5.161: 0,64 %), fast alle an der GPU. Danach behoben, **der nächste
@@ -238,12 +246,16 @@ Messbau misst es:**
 - 1Password bleibt beim Schlafen offen und gesperrt; dann auch: Entsperren mit dem Beize-Passwort (noch ungeprüft), Sperren ohne Schlafen.
 - **Langsames Update, Ursache offen:** 0.5.162 lud 50 MB in 29 s (1,7 MB/s), über Kabel. Eins nach dem anderen war nicht der Grund: Der Abholer
   schafft am selben Anschluss aus WSL 12 MB in 0,4 bis 0,6 s, sechs zugleich in 0,2 bis 0,3 s (28.12.). Der Test misst dasselbe in Beize (`net.txt`).
+  Aus `previous-boot.log`: Prüfen 2,5 s, dann drei Abholungen mit 20, 8 und 1,3 s, wohl `.erofs`, `.verity` (nur 2 MB!) und `.efi`; Installieren
+  1,4 s. Kandidaten: erstes Abholen eines frischen Releases bei GitHub, Netz in Beize, der Sandkasten des Abholers.
 - Menüs in Brave und 1Password: kleinere Schrift, Zeile unter dem Zeiger ruhig grau statt blau. Rauch ohne Kasten. Kein Kästchen für einen
   Tabulator im Terminal. Die Bilder fand der Besitzer gut (27.12.).
 
 Offen davon:
 
-- **F8-Menü zeigt drei Einträge** (UEFI OS, Beize, Fallback Beize), das verwirrt. Prüfen, ob einer genügt, ohne den Rückfall zu verlieren.
+- **F8-Menü zeigt drei Einträge** (UEFI OS, Beize, Fallback Beize), das verwirrt. Alle starten dasselbe Beize:
+  „UEFI OS“ legt die Firmware für `\EFI\BOOT\BOOTX64.EFI` selbst an, „Beize“ `beize-boot-update.service`, „Fallback Beize“ ist der vorige
+  Bootloader (bootctl). Beim Reset prüfen, ob einer genügt, ohne den Rückfall zu verlieren.
 - Video läuft nach dem Aufwachen hinter der Sperre weiter: so gelassen (Besitzer 27.12.).
 - Quick Access ist immer 412 px hoch: 1Passwords Linux-Fassung setzt Mindest- und Höchsthöhe darauf, Beize kann daran nichts ändern.
 
@@ -290,7 +302,7 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
 
 - **Lizenztexte im Image fehlen** (27.12. am Image 0.5.162 geprüft: keine einzige Datei mit Lizenztext). Wer es weitergibt, muss sie bei vielen
   Paketen beilegen (GPL, BSD, Firmware, Intel-Microcode). Vor dem ersten Release, das stehen bleibt: Texte nach `/usr/share/licenses`, wie
-  Fedora und Arch, und eine Prüfung in `bz`. Das Release braucht auch die SBOM (bei 0.5.162 fehlte sie auf GitHub).
+  Fedora und Arch, und eine Prüfung in `bz`. Das Release braucht auch die SBOM (bei 0.5.162 und 0.5.163 fehlte sie auf GitHub, obwohl sie im Ordner liegt; Ursache offen).
 - **Anmeldedialog:** Der Cursor blinkt nicht. Nicht im
   Smoke: `CancelAuthentication` und die Warteschlange.
 - **Ton:** gehaltene Lautstärketasten wiederholen nicht; pipewire-alsa ungeprüft (keine ALSA-App im
