@@ -236,6 +236,44 @@ fn file_dialog(shell: &Shell, machine: &Machine, qmp: &Path, over: Window) -> Re
     Ok(())
 }
 
+/// A page may tell the person something: Beize shows it, as Brave's and with
+/// the page's address, and a click on it reaches the page – which then sends
+/// a second (ADR 0040). That the page may is written into Brave's
+/// settings, as its own question would.
+fn notifies(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    const PAGE: &str = "http://localhost:8123";
+    const FROM: &str = "notification [0-9]* from brave-origin: shown";
+    keys(qmp, &["alt+f4"])?;
+    shell.capture(
+        r#"timeout 30 sh -c 'while systemctl is-active -q "app-brave\\x2dorigin@1000.service"; do sleep 0.2; done'"#,
+    )?;
+    shell.capture(&format!(
+        r#"sed -i 's|"exceptions":{{|&"notifications":{{"{PAGE},*":{{"last_modified":"13400000000000000","setting":1}}}},|' {PREFERENCES}; grep -q '{PAGE},' {PREFERENCES}"#
+    ))?;
+    shell.capture(
+        r#"echo '<!doctype html><title>Page</title><script>const n = new Notification("Mia", { body: "Are we still on for tonight?" }); n.onclick = () => new Notification("Opened", { body: "The page heard it." });</script>' > ~/page.html"#,
+    )?;
+    shell.capture(
+        r#"printf '#!/bin/sh\nwhile read -r line && [ ${#line} -gt 1 ]; do :; done\nprintf "HTTP/1.1 200 OK\\r\\nContent-Type: text/html\\r\\nConnection: close\\r\\n\\r\\n"\ncat ~/page.html\n' > ~/serve; chmod 755 ~/serve"#,
+    )?;
+    shell.capture(
+        "systemd-run --user -q --unit=page -p SyslogIdentifier=page \
+         systemd-socket-activate --accept --inetd -l 127.0.0.1:8123 ~/serve",
+    )?;
+    until_session_says(shell, FROM, || {
+        shell.capture(&format!(
+            "systemd-run --user -q --collect -p SyslogIdentifier=beize-app --unit='app-brave\\x2dorigin@7.service' beize-app run {APP} {PAGE}/"
+        ))
+    })?;
+    pause::on_purpose(Duration::from_millis(900), "a picture of it");
+    self::screen(machine, "brave-notification")?
+        .write_png(&machine.screens.join("brave-notification.png"))?;
+    let card = super::notes::places(shell, screen, "notifications in ")?[0];
+    until_session_says(shell, FROM, || click(qmp, screen, card, 1))?;
+    say!("  ok: a page's notification is shown as Brave's, and the page hears the click");
+    Ok(())
+}
+
 pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Result<()> {
     let machine = desktop_machine(paths, installed, "smoke-brave")?;
     let shell = desktop_boot(&machine)?;
@@ -277,6 +315,8 @@ pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Resul
     quiet_menu(&machine, &qmp, screen, window)?;
     file_dialog(&shell, &machine, &qmp, window)?;
     off_maximized(&shell, &machine, &qmp, screen, w)?;
+
+    notifies(&shell, &machine, &qmp, screen)?;
 
     signed_out(&shell, &qmp, screen)?;
     let ended = shell.capture(&format!(

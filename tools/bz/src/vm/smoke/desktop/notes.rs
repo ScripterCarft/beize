@@ -57,7 +57,7 @@ fn hears(shell: &Shell, line: &str) -> Result<()> {
 /// Where on the screen the shell last said something lies in a window of its
 /// own at the top right, `lines` having begun with `what`: every place after
 /// that, in the order it was said.
-fn places(shell: &Shell, screen: (usize, usize), what: &str) -> Result<Vec<(i32, i32)>> {
+pub(super) fn places(shell: &Shell, screen: (usize, usize), what: &str) -> Result<Vec<(i32, i32)>> {
     let line = shell
         .capture(&format!(
             "journalctl --user -b -u beize-shell -o cat | grep -F '{what}' | tail -n 1"
