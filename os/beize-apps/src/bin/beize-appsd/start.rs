@@ -67,9 +67,68 @@ pub fn start(app: &Recipe, uid: u32) -> Result<(), Refused> {
     let home = home(uid).ok_or_else(|| Refused::failed("this user has no home"))?;
     let unit = unit(app, uid);
     let properties = properties(app, uid, &session, &home, &files)?;
+    let filtered = (!app.system_bus.is_empty()).then(|| filtered_bus(app, uid, &session));
     let mut bus = Bus::system().map_err(Refused::failed)?;
     full_memory(&bus, uid)?;
-    run(&mut bus, &unit, &properties)
+    run(&mut bus, &unit, &properties, filtered)
+}
+
+/// The unit that is the system's bus for this sandbox, and its directory
+/// below `/run`.
+fn bus_unit(app: &Recipe, uid: u32) -> (String, String) {
+    let name = format!("{}@{uid}", escape(&app.id));
+    (
+        format!("beize-app-bus-{name}.service"),
+        format!("{}/{name}", place::BUSES),
+    )
+}
+
+/// That unit: what holds for each stands in `beize-app-bus.conf`. It runs as
+/// the person, for polkit answers them about their own programs only, but
+/// none of their programs reaches it or its socket: one in its place could
+/// tell 1Password that the password was right.
+fn filtered_bus(app: &Recipe, uid: u32, session: &str) -> (String, Vec<Value>) {
+    let (unit, dir) = bus_unit(app, uid);
+    let mut command = vec![
+        INIT.to_owned(),
+        place::BE_THE_BUS.to_owned(),
+        format!("{}/{}", place::BUS_INSIDE, place::BUS_SOCKET),
+    ];
+    command.extend(app.system_bus.iter().cloned());
+    let scope = vec![format!("session-{session}.scope")];
+    let properties = named([
+        (
+            "Description",
+            Value::str(&format!("The system's bus as {} may use it", app.name)),
+        ),
+        ("User", Value::str(&uid.to_string())),
+        ("Slice", Value::str(&format!("user-{uid}.slice"))),
+        ("BindsTo", Value::strs(&scope)),
+        ("After", Value::strs(&scope)),
+        ("CollectMode", Value::str("inactive-or-failed")),
+        ("ExecStart", exec(&command)),
+        ("RuntimeDirectory", Value::strs(std::slice::from_ref(&dir))),
+        (
+            "BindPaths",
+            mount(vec![bind(&format!("/run/{dir}"), place::BUS_INSIDE)]),
+        ),
+    ]);
+    (unit, properties)
+}
+
+fn exec(command: &[String]) -> Value {
+    Value::Array(
+        "(sasb)".into(),
+        vec![Value::Struct(vec![
+            Value::str(INIT),
+            Value::strs(command),
+            Value::Bool(false),
+        ])],
+    )
+}
+
+fn mount(list: Vec<Value>) -> Value {
+    Value::Array("(ssbt)".into(), list)
 }
 
 fn slice(uid: u32) -> String {
@@ -119,7 +178,20 @@ fn named(properties: impl IntoIterator<Item = (&'static str, Value)>) -> Vec<Val
         .collect()
 }
 
-fn run(bus: &mut Bus, unit: &str, properties: &[Value]) -> Result<(), Refused> {
+/// Starts `unit`, and with it the one it needs, if any.
+fn run(
+    bus: &mut Bus,
+    unit: &str,
+    properties: &[Value],
+    needs: Option<(String, Vec<Value>)>,
+) -> Result<(), Refused> {
+    let needed = needs.as_ref().map(|(unit, _)| unit.clone());
+    let needs = needs.into_iter().map(|(unit, properties)| {
+        Value::Struct(vec![
+            Value::str(&unit),
+            Value::Array("(sv)".into(), properties),
+        ])
+    });
     let manager =
         |bus: &Bus, member: &str, args: &[Value]| bus.call(SYSTEMD, PATH, MANAGER, member, args);
     for signal in ["JobRemoved", "UnitRemoved"] {
@@ -132,7 +204,7 @@ fn run(bus: &mut Bus, unit: &str, properties: &[Value]) -> Result<(), Refused> {
         Value::str(unit),
         Value::str("fail"),
         Value::Array("(sv)".into(), properties.to_vec()),
-        Value::Array("(sa(sv))".into(), Vec::new()),
+        Value::Array("(sa(sv))".into(), needs.collect()),
     ];
     let until = Instant::now() + ENDS_WITHIN;
     let job = loop {
@@ -144,10 +216,12 @@ fn run(bus: &mut Bus, unit: &str, properties: &[Value]) -> Result<(), Refused> {
                     .map(str::to_owned)
                     .ok_or_else(|| Refused::failed("no job"))?;
             }
-            // The one before still ends: this one follows it.
+            // The one before still ends, or the one it needed, which ends
+            // after it: this one follows both.
             Err(e) if e.name == "org.freedesktop.systemd1.UnitExists" => {
                 let ended = signal(bus, Some(until), |member, args| {
-                    let this = args.first().and_then(Value::as_str) == Some(unit);
+                    let ended = args.first().and_then(Value::as_str);
+                    let this = ended == Some(unit) || ended.is_some() && ended == needed.as_deref();
                     (member == "UnitRemoved" && this).then_some(())
                 })?;
                 if ended.is_none() {
@@ -215,6 +289,10 @@ fn properties(
     }
     let fills_in = app.id == pair::PASSWORDS && !partners.is_empty();
     let filled_in = app.id != pair::PASSWORDS && !partners.is_empty();
+    // It tells polkit its own number, which has to be the one all others
+    // know it by; and no program of the person's looks into it.
+    let asks = !app.system_bus.is_empty();
+    let shares_users = asks || fills_in || filled_in;
 
     let mut binds = vec![
         (text(&place::data(home, &app.id))?, text(home)?),
@@ -293,21 +371,25 @@ fn properties(
     if app.quiet.is_some() {
         environment.push(format!("{}=1", place::QUIET_VARIABLE));
     }
-    if !app.system_bus.is_empty() {
+    let mut needs = Vec::new();
+    if asks {
         let bus = place::SYSTEM_BUS;
-        environment.push(format!("DBUS_SYSTEM_BUS_ADDRESS=unix:path={runtime}/{bus}"));
+        environment.push(format!("DBUS_SYSTEM_BUS_ADDRESS=unix:path={bus}"));
+        let (unit, dir) = bus_unit(app, uid);
+        read_only.push(bind(&format!("/run/{dir}/{}", place::BUS_SOCKET), bus));
+        after.push(unit.clone());
+        needs.push(unit);
     }
     let namespaces = if app.rights.own_sandbox.is_some() {
         USER_NAMESPACE | PID_NAMESPACE | NETWORK_NAMESPACE
     } else {
         0
     };
-    let mount = |list: Vec<Value>| Value::Array("(ssbt)".into(), list);
     let yes_no = |yes: bool| Value::str(if yes { "yes" } else { "no" });
     let mut properties = vec![
         // Its own list of processes: its first is beize-app-init, and with
         // that all end. 1Password has to see the browser's.
-        ("PrivatePIDs", yes_no(!fills_in)),
+        ("PrivatePIDs", yes_no(!(asks || fills_in))),
         // The helper is setgid: the one file in this sandbox that is.
         ("NoNewPrivileges", Value::Bool(!filled_in)),
     ];
@@ -319,10 +401,13 @@ fn properties(
         let filter = Value::Struct(vec![Value::Bool(false), refused]);
         properties.push(("SystemCallFilter", filter));
     }
-    if fills_in || filled_in {
+    if shares_users {
         after.push(pair::USERS_UNIT.to_owned());
-        properties.push(("Requires", Value::strs(&[pair::USERS_UNIT.to_owned()])));
+        needs.push(pair::USERS_UNIT.to_owned());
         properties.push(("UserNamespacePath", Value::str(pair::USERS)));
+    }
+    if !needs.is_empty() {
+        properties.push(("Requires", Value::strs(&needs)));
     }
     if filled_in {
         properties.push(("Wants", Value::strs(&[pair::HELPER_UNIT.to_owned()])));
@@ -346,17 +431,7 @@ fn properties(
         ("After", Value::strs(&after)),
         ("CollectMode", Value::str("inactive-or-failed")),
         ("Type", Value::str("notify")),
-        (
-            "ExecStart",
-            Value::Array(
-                "(sasb)".into(),
-                vec![Value::Struct(vec![
-                    Value::str(INIT),
-                    Value::strs(&command),
-                    Value::Bool(false),
-                ])],
-            ),
-        ),
+        ("ExecStart", exec(&command)),
         ("Environment", Value::strs(&environment)),
         (
             "BindPaths",

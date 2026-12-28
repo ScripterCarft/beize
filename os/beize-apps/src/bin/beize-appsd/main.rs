@@ -11,7 +11,7 @@
 //! - `Rollback` id → version: the version before; the one left does not come
 //!   back by itself.
 //! - `Remove` id: the app goes, a person's data stays.
-//! - `Start` id → system_bus: the app's sandbox for whoever asks, who must be at the
+//! - `Start` id: the app's sandbox for whoever asks, who must be at the
 //!   desktop here.
 
 mod start;
@@ -46,8 +46,7 @@ fn main() -> ExitCode {
         let app = recipe::read(params.str("id").unwrap_or(""))?;
         if method == "Start" {
             start::start(&app, caller.uid)?;
-            let rules: Vec<String> = app.system_bus.iter().map(|r| json::string(r)).collect();
-            return Ok(format!("\"system_bus\":[{}]", rules.join(",")));
+            return Ok(String::new());
         }
         if !matches!(method, "Install" | "Update" | "Rollback" | "Remove") {
             return Err(Refused::failed(format!("no method {method:?}")));

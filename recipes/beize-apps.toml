@@ -28,6 +28,8 @@ for unit in "$apps"/*.socket "$apps"/*.service "$apps"/*.timer "$apps"/*.mount; 
 done
 install -D -m 644 "$apps/beize-sandbox.conf" \
   "$PKG/usr/lib/systemd/system/app-.service.d/beize-sandbox.conf"
+install -D -m 644 "$apps/beize-app-bus.conf" \
+  "$PKG/usr/lib/systemd/system/beize-app-bus-.service.d/beize-app-bus.conf"
 install -D -m 644 "$apps/beize-apps.sysusers" "$PKG/usr/lib/sysusers.d/beize-apps.conf"
 install -D -m 644 "$apps/beize-apps.tmpfiles" "$PKG/usr/lib/tmpfiles.d/beize-apps.conf"
 install -D -m 644 "$apps/beize-app.bash" "$PKG/usr/share/bash-completion/completions/beize-app"

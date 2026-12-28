@@ -18,7 +18,7 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use beize_apps::place::{self, Launch};
@@ -423,10 +423,7 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
     let links =
         UnixListener::bind(runtime.join(place::LINKS)).map_err(|e| failed(place::LINKS, e))?;
 
-    let answer = ask("Start", id)?;
-    let rules = answer.object().object("parameters");
-    let rules = rules.map(|p| p.strs("system_bus")).unwrap_or_default();
-    let _bus = system_bus(&rules, &runtime)?;
+    ask("Start", id)?;
     let stream = UnixStream::connect(&start).map_err(|e| failed("the app's sandbox", e))?;
     let process = beize_varlink::peer_pidfd(&stream).map_err(|e| failed("the sandbox", e))?;
     context(id, &listener, &process)?;
@@ -436,31 +433,6 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
     }
     drop(lock);
     stay(&stream, &links)
-}
-
-/// The system's bus with only what `rules` name, as Flatpak gives it to its
-/// apps: a program of its own beside the sandbox, on a socket in the app's
-/// `runtime` directory. It ends when what this returns is closed.
-fn system_bus(rules: &[String], runtime: &Path) -> Result<Option<std::io::PipeReader>, Refused> {
-    const PROXY: &str = "/usr/bin/xdg-dbus-proxy";
-    if rules.is_empty() {
-        return Ok(None);
-    }
-    let e = |e| failed(PROXY, e);
-    let (mut ours, its) = std::io::pipe().map_err(e)?;
-    // Its standard output is the pipe it says on that it is ready, and
-    // whose other end it watches.
-    Command::new(PROXY)
-        .args(["--fd=1", "unix:path=/run/dbus/system_bus_socket"])
-        .arg(runtime.join(place::SYSTEM_BUS))
-        .arg("--filter")
-        .args(rules)
-        .stdin(Stdio::null())
-        .stdout(its)
-        .spawn()
-        .map_err(e)?;
-    ours.read_exact(&mut [0]).map_err(e)?;
-    Ok(Some(ours))
 }
 
 /// Whether the desktop is dark, as the person chose it.

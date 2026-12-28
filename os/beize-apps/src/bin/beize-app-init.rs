@@ -12,14 +12,14 @@
 
 use std::ffi::c_int;
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
-use beize_apps::place::{Launch, QUIET_VARIABLE, START, START_VARIABLE};
+use beize_apps::place::{BE_THE_BUS, Launch, QUIET_VARIABLE, START, START_VARIABLE};
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, StatxAttributes, StatxFlags, openat, statx};
 
 /// Who starts the sandbox says at once what to start in it.
@@ -36,6 +36,17 @@ unsafe extern "C" {
 
 fn main() -> ExitCode {
     let command: Vec<String> = std::env::args().skip(1).collect();
+    if let [what, socket, rules @ ..] = command.as_slice()
+        && what == BE_THE_BUS
+    {
+        return match system_bus(socket, rules) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let mut parts = command.splitn(2, |word| word == "--");
     let (Some([files, given @ ..]), Some([program, args @ ..])) = (parts.next(), parts.next())
     else {
@@ -51,6 +62,32 @@ fn main() -> ExitCode {
             eprintln!("{e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The system's bus with only what `rules` name, as Flatpak gives it to its
+/// apps, in a unit of its own beside the sandbox (`beize-app-bus.conf`): that
+/// is ready once the proxy listens.
+fn system_bus(socket: &str, rules: &[String]) -> Result<(), String> {
+    const PROXY: &str = "/usr/bin/xdg-dbus-proxy";
+    let e = |e: std::io::Error| format!("{PROXY}: {e}");
+    let (mut ours, its) = std::io::pipe().map_err(e)?;
+    // Its standard output is the pipe it says on that it is ready, and
+    // whose other end it watches.
+    let mut proxy = Command::new(PROXY)
+        .args(["--fd=1", "unix:path=/run/dbus/system_bus_socket", socket])
+        .arg("--filter")
+        .args(rules)
+        .stdin(Stdio::null())
+        .stdout(its)
+        .spawn()
+        .map_err(e)?;
+    ours.read_exact(&mut [0]).map_err(e)?;
+    // SAFETY: a NUL-terminated string that sd_notify only reads.
+    unsafe { sd_notify(1, c"READY=1".as_ptr()) };
+    match proxy.wait().map_err(e)? {
+        ended if ended.success() => Ok(()),
+        ended => Err(format!("{PROXY}: {ended}")),
     }
 }
 

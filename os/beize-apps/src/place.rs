@@ -23,8 +23,17 @@ pub const START: &str = "beize-start";
 pub const LINKS: &str = "beize-links";
 /// What tells `xdg-open` that it is in a sandbox, and where that is.
 pub const LINKS_VARIABLE: &str = "BEIZE_LINKS";
-/// The system's bus as the app may use it (`recipe`, `system_bus`).
-pub const SYSTEM_BUS: &str = "system-bus";
+/// The system's bus as the app may use it (`recipe`, `system_bus`): where the
+/// app finds it. A program can answer there as polkit, so 1Password takes no
+/// bus from a directory that is not root's; it lies where the real one does.
+pub const SYSTEM_BUS: &str = "/run/dbus/system_bus_socket";
+/// Where those sockets lie outside: `/run/beize` lets in only root.
+pub const BUSES: &str = "beize/bus";
+/// What `beize-app-init` is called with to be such a bus instead of an app's
+/// first process, and the socket it makes there.
+pub const BE_THE_BUS: &str = "--system-bus";
+pub const BUS_INSIDE: &str = "/run/app-bus";
+pub const BUS_SOCKET: &str = "socket";
 /// What tells `beize-app-init` to throw away what the app prints.
 pub const QUIET_VARIABLE: &str = "BEIZE_QUIET";
 /// What tells `beize-app-init` where [`START`] is.

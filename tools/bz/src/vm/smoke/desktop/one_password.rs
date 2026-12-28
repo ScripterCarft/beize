@@ -245,32 +245,56 @@ fn type_in(
 }
 
 /// It asks for the person's password through the system's bus, with its name
-/// in the dialog, and finds nothing else there.
+/// in the dialog, and finds nothing else there. The real one asks only on a
+/// bus whose directory is root's (`op_sys_info`, `is_owned_by_root`), for a
+/// program in the bus' place could tell it that the password was right: it
+/// said nothing and asked nobody (0.5.163).
 fn unlock(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> {
-    const BUS: &str = "--address=unix:path=$XDG_RUNTIME_DIR/beize-apps/1password/system-bus";
+    let lines = shell.capture(
+        "x=$(pgrep -xo xdg-dbus-proxy); \
+         for what in /run/beize /proc/$x/root/run /proc/$(pgrep -xo 1password)/root/run; do \
+             ! ls $what > /dev/null 2>&1 || echo REACHES $what; done; \
+         run0 sh -c 'echo BUS $(stat -c \"%u %g %a\" /proc/$(pgrep -xo 1password)/root/run/dbus)'",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l.ends_with("BUS 0 0 755"))
+            && !lines.iter().any(|l| l.starts_with("REACHES")),
+        "a program of the person's could answer 1Password as polkit: {lines:?}"
+    );
+    // In 1Password's own sandbox, as the person.
+    const INSIDE: &str = "p=$(pgrep -xo 1password); run0 chroot --userspec=$(id -u):$(id -g) \
+                          /proc/$p/root busctl --address=unix:path=/run/dbus/system_bus_socket";
     let (_, lines) = shell.attempt(&format!(
-        "busctl {BUS} call org.freedesktop.login1 /org/freedesktop/login1 \
+        "{INSIDE} call org.freedesktop.login1 /org/freedesktop/login1 \
              org.freedesktop.login1.Manager ListSessions 2>&1; \
-         busctl {BUS} call org.freedesktop.systemd1 /org/freedesktop/systemd1 \
+         {INSIDE} call org.freedesktop.systemd1 /org/freedesktop/systemd1 \
              org.freedesktop.systemd1.Manager GetUnit s dbus.service 2>&1"
     ))?;
+    // Beside them, run0 says that it asks for a password.
+    let answers: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.starts_with("Call") || l.contains('"'))
+        .collect();
     ensure!(
-        lines
+        answers
             == [
                 "Call failed: Access denied",
                 "Call failed: org.freedesktop.DBus.Error.ServiceUnknown"
             ],
         "1Password reaches more of the system than its recipe says: {lines:?}"
     );
-    // As 1Password asks: about itself.
-    shell.capture(&format!(
-        "p=$(pgrep -xo 1password); t=$(cut -d' ' -f22 /proc/$p/stat); \
-         systemd-run --user --quiet --collect --unit=ask -p SyslogIdentifier=ask \
-             busctl --timeout=60 {BUS} call org.freedesktop.PolicyKit1 \
+    // As 1Password asks: about itself, by the number it knows itself by.
+    shell.capture(
+        "p=$(pgrep -xo 1password); t=$(cut -d' ' -f22 /proc/$p/stat); u=$(id -u); \
+         n=$(sed -n 's/^NSpid:.*[[:space:]]//p' /proc/$p/status); \
+         run0 systemd-run --quiet --collect --unit=ask -p SyslogIdentifier=ask \
+             chroot --userspec=$u:$(id -g) /proc/$p/root \
+             busctl --timeout=60 --address=unix:path=/run/dbus/system_bus_socket \
+             call org.freedesktop.PolicyKit1 \
              /org/freedesktop/PolicyKit1/Authority org.freedesktop.PolicyKit1.Authority \
-             CheckAuthorization '(sa{{sv}})sa{{ss}}us' unix-process 3 pid u $p start-time t $t \
-             uid i $(id -u) com.1password.1Password.unlock 0 1 ''"
-    ))?;
+             CheckAuthorization '(sa{sv})sa{ss}us' unix-process 3 pid u $n start-time t $t \
+             uid i $u com.1password.1Password.unlock 0 1 ''",
+    )?;
     wait_for_shell_line(shell, |l| {
         l.starts_with("authentication: 1Password | 1Password wants to show your passwords |")
     })?;
@@ -280,7 +304,7 @@ fn unlock(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> {
         keys(qmp, &german_presses(SMOKE_PASSWORD)?)
     })?;
     let lines = shell.capture(
-        "for i in $(seq 50); do journalctl --user -b -t ask -o cat | grep . && break; \
+        "for i in $(seq 50); do journalctl -b -t ask -o cat | grep . && break; \
              sleep 0.2; [ $i -lt 50 ]; done",
     )?;
     ensure!(
@@ -377,8 +401,8 @@ fn uses_the_desktop(shell: &Shell, qmp: &Path) -> Result<()> {
     keys(qmp, &["meta_l+l"])?;
     lock::lock_screen_shows(shell, &since, 2)?;
     shell.capture(
-        "for i in $(seq 100); do systemctl is-active -q app-1password@1000.service || break; \
-             sleep 0.2; [ $i -lt 100 ]; done; ! pgrep -x 1password",
+        "for i in $(seq 100); do pgrep -x 1password > /dev/null || break; \
+             sleep 0.2; [ $i -lt 100 ]; done",
     )?;
     lock::unlock(shell, qmp, &since, 2)?;
     say!("  ok: a 1Password that cannot be told is ended when the desktop locks");
