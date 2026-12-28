@@ -7,8 +7,8 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (28.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.162** (27.12.), **0.5.163** liegt
-  beim Besitzer („Nächster Messbau“).
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.163** (28.12.,
+  „Nächster Messbau“).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
   (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
@@ -227,29 +227,32 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.163** (Tag `measure/desktop-0.5.163`) steht seit 28.12. auf GitHub und auf dem Stick. Das Skript dauert etwa 15 Minuten: Netz, ansehen,
-sperren ohne Schlafen, zweimal schlafen. Danach löscht der Besitzer das Release.
+**Noch keiner gebaut.** Gemessen ist 0.5.163; der nächste misst, was danach behoben wurde:
+
+- **1Password mit dem Beize-Passwort entsperren.** Ging am PC nicht: 1Password fragte polkit nie, weil der Ordner seines Busses der Person gehörte
+  statt root (ADR 0039 §7). Behoben, in der VM geprüft bis zu Beizes Dialog; mit einem Konto kann es nur der Besitzer prüfen.
+- **Update mit sechs Stücken zugleich:** Das kann erst der Abholer von 0.5.163, also misst es das nächste Update.
+- **Zweimal schlafen:** Beim letzten Mal war es nur einmal.
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
 1. `D:\beize-test\results-*` (das neueste) nach `~/hw-logs/results/`, `ci/hw-verdict.sh` darauf, dazu `answers.txt`, `net.txt`, `net-state.txt`, `update.txt`.
 2. Rot und OFFEN bis zur Ursache lesen, beheben, hier ersetzen.
-3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer), und fragen, ob `D:\beize-0.5.162` weg kann.
-4. Danach nach Wunsch des Besitzers der „Reset“: eine Übersicht, was Beize hat und braucht, neu geordnet und für ihn verständlich. Dann baut
-   Beize sich selbst.
+3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer).
 
-**0.5.162 gemessen (27.12.)**, das Release ist wieder gelöscht, Logs in `~/hw-logs/results/results-20261227-213352`. Gut: Update über „Check Now“ von GitHub, Rand nach dem
-Maximieren, Brave zeigt sein Fenster im Sandkasten nach 0,8–0,9 s (das erste Mal 1,7), 1Password anmelden, ausfüllen, kopiertes Passwort
-nach zwei Minuten weg. Kein Bild vor seiner Zeit; spät 0,46 % (0.5.161: 0,64 %), fast alle an der GPU. Danach behoben, **der nächste
-Messbau misst es:**
+Danach nach Wunsch des Besitzers der „Reset“: eine Übersicht, was Beize hat und braucht, neu geordnet und für ihn verständlich. Dann baut
+Beize sich selbst.
 
-- 1Password bleibt beim Schlafen offen und gesperrt; dann auch: Entsperren mit dem Beize-Passwort (noch ungeprüft), Sperren ohne Schlafen.
-- **Langsames Update, Ursache offen:** 0.5.162 lud 50 MB in 29 s (1,7 MB/s), über Kabel. Eins nach dem anderen war nicht der Grund: Der Abholer
-  schafft am selben Anschluss aus WSL 12 MB in 0,4 bis 0,6 s, sechs zugleich in 0,2 bis 0,3 s (28.12.). Der Test misst dasselbe in Beize (`net.txt`).
-  Aus `previous-boot.log`: Prüfen 2,5 s, dann drei Abholungen mit 20, 8 und 1,3 s, wohl `.erofs`, `.verity` (nur 2 MB!) und `.efi`; Installieren
-  1,4 s. Kandidaten: erstes Abholen eines frischen Releases bei GitHub, Netz in Beize, der Sandkasten des Abholers.
-- Menüs in Brave und 1Password: kleinere Schrift, Zeile unter dem Zeiger ruhig grau statt blau. Rauch ohne Kasten. Kein Kästchen für einen
-  Tabulator im Terminal. Die Bilder fand der Besitzer gut (27.12.).
+**0.5.163 gemessen (28.12.)**, das Release ist gelöscht, Logs in `~/hw-logs/results/results-20261228-100022`: 12 grün, 0 rot. 1Password blieb beim
+Sperren und Schlafen offen und war danach gesperrt, nichts von ihm im Journal, kein neuer Absturz. Spät 0,29 % der Bilder (0.5.162: 0,46 %).
+
+- **Update:** 29 MB in etwa 5 s; 0.5.162 brauchte 29 s für 50 MB, mit demselben Abholer. Beizes Netz ist schnell (12 MB in 0,2 bis 0,75 s), und
+  frische Dateien gibt GitHub sonst in 0,2 s her. Der eine langsame Abend lag also wohl außerhalb; bewiesen ist es nicht. Für den Besitzer erledigt.
+- **Schrift in Menüs von Brave und 1Password bleibt, wie sie ist** (Besitzer: „100% same mit windows“, kleiner soll sie nicht werden). Heute 13 px:
+  Beizes 12 und einer von Chromium. Ab Chromium 161 fällt der eine weg; dann wird `bz smoke --only brave` rot, und Beize muss einen Schritt
+  hochgehen (10 pt sind 13,3 px; messen), sobald Brave **und** 1Password so weit sind.
+- **Unbekannte Schriftnamen** werden in GTK zu Noto Sans CJK statt Inter (ADR 0039 §7 will Inter): `99-beize.conf` kommt nach Fontconfigs Liste
+  für andere Schriften. Ein `59-beize.conf` mit sans-serif → Inter behebt es (probiert; „Segoe UI“ braucht es über system-ui). Mit dem nächsten Umbau an den Schriften.
 
 Offen davon:
 
