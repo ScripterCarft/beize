@@ -238,7 +238,8 @@ Sagt der Besitzer „Hardware-Test fertig“:
 
 1. `D:\beize-test\results-*` (das neueste) nach `~/hw-logs/results/`, `ci/hw-verdict.sh` darauf, dazu `answers.txt`, `net.txt`, `net-state.txt`, `update.txt`.
 2. Rot und OFFEN bis zur Ursache lesen, beheben, hier ersetzen.
-3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer).
+3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer). Ältere Messbauten auf dem Stick (`D:\beize-0.5.*`)
+   löschen, ohne zu fragen (Besitzer 28.12.).
 
 Danach nach Wunsch des Besitzers der „Reset“: eine Übersicht, was Beize hat und braucht, neu geordnet und für ihn verständlich. Dann baut
 Beize sich selbst.
