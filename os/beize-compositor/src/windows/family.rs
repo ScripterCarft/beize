@@ -14,6 +14,47 @@ impl State {
         self.window_for(&parent)
     }
 
+    /// Whether the active window is a dialog on glass of `window`: that one
+    /// is the active one to the person, its app in the menu bar.
+    pub fn dialog_active_over(&self, window: &Window) -> bool {
+        self.active_window()
+            .is_some_and(|active| self.asked_by(&active) == *window && active != *window)
+    }
+
+    /// The window the dialog on glass `window` is about, through dialogs of
+    /// dialogs; `window` itself if it is none.
+    pub fn asked_by(&self, window: &Window) -> Window {
+        let mut at = window.clone();
+        let mut been = Vec::new();
+        while on_glass(&at)
+            && let Some(parent) = self.parent(&at)
+            && !been.contains(&parent)
+        {
+            been.push(at);
+            at = parent;
+        }
+        at
+    }
+
+    /// The dialog on glass open over `window`, through dialogs of dialogs:
+    /// it is in front, so the keyboard is its (ADR 0030). `window` itself if
+    /// there is none.
+    pub fn asking_over(&self, window: &Window) -> Window {
+        let mut at = window.clone();
+        let mut been = Vec::new();
+        while let Some(dialog) = self
+            .space
+            .elements()
+            .rev()
+            .find(|w| on_glass(w) && self.parent(w).as_ref() == Some(&at))
+            && !been.contains(dialog)
+        {
+            been.push(at);
+            at = dialog.clone();
+        }
+        at
+    }
+
     /// Brings `window` to the front with its family: the windows it is a
     /// dialog of right below, its own dialogs above it.
     pub fn raise(&mut self, window: &Window, activate: bool) {
@@ -61,6 +102,13 @@ impl State {
         let over = frame(&parent, self.space.element_geometry(&parent)?);
         Some(centred_over(over, size, self.window_area()))
     }
+}
+
+/// Whether `window` is a dialog of one of Beize's programs.
+pub fn on_glass(window: &Window) -> bool {
+    window
+        .toplevel()
+        .is_some_and(|t| crate::glass::window_has(t.wl_surface()))
 }
 
 fn centred_over(

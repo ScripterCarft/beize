@@ -37,14 +37,15 @@
 
     <request name="get_glass">
       <description summary="glass below a surface">
-        Beize glass below part of a panel's surface or of a popup: what lies
+        Beize glass below part of a panel's surface, of a popup or of a
+        window that is a dialog, whose frame it is then: what lies
         behind it, windows too, blurred and tinted, thin until set otherwise
         (ADR 0033 §6). Its shapes
         are double-buffered state of the surface: they apply with the
         surface's next commit. One per surface; it may lie in several places
-        (add_shape), as the control center's tiles. A toplevel gets none.
-        A second for a surface raises already_constructed, one for a toplevel
-        bad_surface.
+        (add_shape), as the control center's tiles. A second for a surface
+        raises already_constructed, one for a toplevel of an app in a sandbox
+        bad_surface: it may not look like a dialog of Beize's.
       </description>
       <arg name="id" type="new_id" interface="beize_glass_v1"/>
       <arg name="surface" type="object" interface="wl_surface"/>

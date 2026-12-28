@@ -176,6 +176,7 @@ impl State {
     /// it (`shell::committed`): the protocol sends none before the
     /// client's initial commit.
     pub fn focus(&mut self, window: Option<Window>) {
+        let window = window.map(|window| self.asking_over(&window));
         self.focus_ends_popup_grab(window.as_ref());
         self.overlay_keyboard = None;
         for other in self.space.elements().chain(&self.off_screen) {

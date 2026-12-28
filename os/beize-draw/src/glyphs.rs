@@ -28,7 +28,7 @@ use zeno::{Command, Mask, Origin, Point, Vector};
 #[cfg(feature = "icons")]
 mod icons;
 #[cfg(feature = "icons")]
-pub use icons::COLOUR_ATLAS_SIZE;
+pub use icons::{COLOUR_ATLAS_SIZE, Photo};
 
 /// The atlas' side in texels: 1 MiB, room for thousands of glyphs at text
 /// sizes. When it is full it starts over (`Atlas::clear`).
@@ -102,7 +102,7 @@ impl Glyphs {
             atlas: Atlas::new(ATLAS_SIZE),
             uploads: Vec::new(),
             #[cfg(feature = "icons")]
-            icons: icons::Icons::new(),
+            icons: icons::Icons::new(COLOUR_ATLAS_SIZE),
             generation: 0,
         }
     }
@@ -152,9 +152,18 @@ impl Glyphs {
         self.atlas = Atlas::new(ATLAS_SIZE);
         #[cfg(feature = "icons")]
         {
-            self.icons = icons::Icons::new();
+            self.icons = icons::Icons::new(self.icons.colour.size);
         }
         self.generation += 1;
+    }
+
+    /// Room for a scene that alone is more than the atlases hold, which
+    /// start over; false if there is none.
+    pub fn grow(&mut self) -> bool {
+        #[cfg(feature = "icons")]
+        return self.grow_colour();
+        #[cfg(not(feature = "icons"))]
+        false
     }
 
     /// Changes each time the atlas starts over: what was placed before is

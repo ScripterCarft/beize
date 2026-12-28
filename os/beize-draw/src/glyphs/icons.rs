@@ -17,8 +17,10 @@ use crate::draw::decode;
 const SYMBOLS: &str = "/usr/share/beize/symbols";
 
 /// The colour atlas' side in texels: 1 MiB at 4 bytes a texel, room for a
-/// hundred icons of the dock's size.
+/// hundred icons of the dock's size. A scene that needs more – photos –
+/// doubles it (`Glyphs::grow`), to 16 MiB at most.
 pub const COLOUR_ATLAS_SIZE: u32 = 512;
+const LARGEST: u32 = 2048;
 /// The largest image file read: an icon's PNG at hicolor's largest size,
 /// 512 px, has well under 1 MiB.
 const IMAGE_BYTES: u64 = 4 << 20;
@@ -29,22 +31,167 @@ pub(super) struct Icons {
     symbols: HashMap<(String, u32), Placed>,
     /// Images in colour by file and size, their atlas and what it lacks.
     images: HashMap<(PathBuf, u32), Placed>,
-    colour: Atlas,
+    /// Photos by their number and size in pixels.
+    photos: HashMap<(u64, u32, u32), Placed>,
+    pub(super) colour: Atlas,
     colour_uploads: Vec<(Placed, Vec<u8>)>,
 }
 
 impl Icons {
-    pub(super) fn new() -> Icons {
+    pub(super) fn new(size: u32) -> Icons {
         Icons {
             symbols: HashMap::new(),
             images: HashMap::new(),
-            colour: Atlas::new(COLOUR_ATLAS_SIZE),
+            photos: HashMap::new(),
+            colour: Atlas::new(size),
             colour_uploads: Vec::new(),
         }
     }
 }
 
+/// A picture in memory, to be drawn at any size (`Scene::photo`): a
+/// thumbnail, made by whoever read the file.
+pub struct Photo {
+    /// Its own among all photos of the program: what the atlas knows it by.
+    number: u64,
+    pixels: tiny_skia::Pixmap,
+}
+
+impl Photo {
+    /// Of `w` × `h` pixels as files hold them: red, green, blue, alpha, not
+    /// premultiplied. None if there are not that many.
+    pub fn new(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Photo> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NUMBER: AtomicU64 = AtomicU64::new(0);
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            let [r, g, b, a] = *pixel;
+            let p = tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
+            *pixel = [p.red(), p.green(), p.blue(), p.alpha()];
+        }
+        let size = tiny_skia::IntSize::from_wh(w, h)?;
+        Some(Photo {
+            number: NUMBER.fetch_add(1, Ordering::Relaxed),
+            pixels: tiny_skia::Pixmap::from_vec(rgba, size)?,
+        })
+    }
+
+    /// Of a PNG or an SVG (`svg`) as the file holds it, an SVG drawn to
+    /// `side` pixels at its longer one.
+    pub fn read(data: &[u8], svg: bool, side: u32) -> Result<Photo, String> {
+        let pixels = if svg {
+            let tree = usvg::Tree::from_data(data, &usvg::Options::default())
+                .map_err(|e| e.to_string())?;
+            let (w, h) = (tree.size().width(), tree.size().height());
+            let scale = side as f32 / w.max(h);
+            let whole = |v: f32| ((v * scale).round() as u32).max(1);
+            let mut pixels = tiny_skia::Pixmap::new(whole(w), whole(h)).ok_or("an empty size")?;
+            let at = tiny_skia::Transform::from_scale(scale, scale);
+            resvg::render(&tree, at, &mut pixels.as_mut());
+            pixels
+        } else {
+            tiny_skia::Pixmap::decode_png(data).map_err(|e| e.to_string())?
+        };
+        let (w, h) = (pixels.width(), pixels.height());
+        let rgba = pixels
+            .pixels()
+            .iter()
+            .flat_map(|p| {
+                let c = p.demultiply();
+                [c.red(), c.green(), c.blue(), c.alpha()]
+            })
+            .collect();
+        Photo::new(w, h, rgba).ok_or_else(|| "an empty size".to_owned())
+    }
+
+    /// No larger than a thumbnail needs, `side` pixels at its shorter side:
+    /// what is kept while its folder shows. Of a strip its middle, twice as
+    /// long as wide: a tile shows no more, and whole one of 65535 pixels
+    /// would take 150 MB.
+    pub fn smaller(mut self, side: u32) -> Photo {
+        let (w, h) = self.size();
+        let (to_w, to_h) = (w.min(h.saturating_mul(2)), h.min(w.saturating_mul(2)));
+        if (to_w, to_h) != (w, h)
+            && let (Ok(x), Ok(y)) = (((w - to_w) / 2).try_into(), ((h - to_h) / 2).try_into())
+            && let Some(middle) = tiny_skia::IntRect::from_xywh(x, y, to_w, to_h)
+            && let Some(cut) = self.pixels.as_ref().clone_rect(middle)
+        {
+            self.pixels = cut;
+        }
+        self.pixels = halved_to(self.pixels, side);
+        self
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        (self.pixels.width(), self.pixels.height())
+    }
+
+    /// Its texels covering `w` × `h` pixels.
+    fn covering(&self, w: u32, h: u32) -> Option<Vec<u8>> {
+        let scale = |image: &tiny_skia::Pixmap| {
+            (w as f32 / image.width() as f32).max(h as f32 / image.height() as f32)
+        };
+        let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
+        let image = halved_to(self.pixels.clone(), w.max(h));
+        let by = scale(&image);
+        let at = tiny_skia::Transform::from_scale(by, by).post_translate(
+            (w as f32 - image.width() as f32 * by) / 2.0,
+            (h as f32 - image.height() as f32 * by) / 2.0,
+        );
+        let paint = tiny_skia::PixmapPaint {
+            quality: tiny_skia::FilterQuality::Bicubic,
+            ..tiny_skia::PixmapPaint::default()
+        };
+        pixmap.draw_pixmap(0, 0, image.as_ref(), &paint, at, None);
+        let texels = pixmap.pixels().iter();
+        Some(
+            texels
+                .flat_map(|&p| premultiplied_in_linear_light(p))
+                .collect(),
+        )
+    }
+}
+
 impl Glyphs {
+    /// The colour atlas' side now.
+    pub fn colour_size(&self) -> u32 {
+        self.icons.colour.size
+    }
+
+    /// Twice the room for colour, everything drawn into it anew; false if it
+    /// has the most already.
+    pub(super) fn grow_colour(&mut self) -> bool {
+        let size = self.colour_size() * 2;
+        if size > LARGEST {
+            return false;
+        }
+        self.icons.colour = Atlas::new(size);
+        self.clear();
+        true
+    }
+
+    /// `photo` covering `w` × `h` pixels, in the colour atlas: rasterized if
+    /// new.
+    pub fn photo(&mut self, photo: &Photo, w: u32, h: u32) -> Result<Placed, Full> {
+        let key = (photo.number, w, h);
+        if let Some(placed) = self.icons.photos.get(&key) {
+            return Ok(*placed);
+        }
+        let mut placed = Placed::default();
+        if let Some(texels) = photo.covering(w, h) {
+            let (x, y) = self.icons.colour.place(w, h).ok_or(Full)?;
+            placed = Placed {
+                x,
+                y,
+                w,
+                h,
+                ..placed
+            };
+            self.icons.colour_uploads.push((placed, texels));
+        }
+        self.icons.photos.insert(key, placed);
+        Ok(placed)
+    }
+
     /// The symbol `name` in a square of `size` pixels: rasterized if new.
     /// One that cannot be read draws nothing, and says so once.
     pub fn symbol(&mut self, name: &str, size: u32) -> Result<Placed, Full> {

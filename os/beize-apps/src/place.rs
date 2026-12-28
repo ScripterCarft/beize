@@ -11,6 +11,8 @@
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use beize_systemd::portal::portal_id;
+
 /// The app's connection to the compositor (`wp_security_context_v1`), in its
 /// runtime directory: what it knows as `$WAYLAND_DISPLAY`.
 pub const WAYLAND: &str = "wayland-0";
@@ -70,12 +72,6 @@ pub const START_VARIABLE: &str = "BEIZE_START";
 /// Where [`open`] lies in the app's runtime directory: as `$XDG_RUNTIME_DIR`
 /// for the app itself, under its name for the other.
 pub const OPEN: &str = "open";
-
-/// What the portals call the app: with a dot, which they ask of a name. The
-/// same stands in recipes/patches/xdg-desktop-portal/0002.
-pub fn portal_id(id: &str) -> String {
-    format!("io.beize.app.{id}")
-}
 
 /// The app's part of the documents, below the person's runtime directory.
 pub fn documents(runtime: &Path, id: &str) -> PathBuf {

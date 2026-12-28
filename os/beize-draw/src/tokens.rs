@@ -190,6 +190,12 @@ pub const FOCUS: Color = Color {
     a: 230,
     ..LIGHT.accent
 };
+/// Behind the marked part of a field's text: the accent, thin enough that
+/// the ink reads on it.
+pub const SELECTION: Color = Color {
+    a: 77,
+    ..LIGHT.accent
+};
 pub const FOCUS_SPACE: f32 = 2.0;
 pub const FOCUS_WIDTH: f32 = 2.0;
 

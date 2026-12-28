@@ -4,22 +4,13 @@
 //! ends, but for the folders the person gave it for longer.
 
 use beize_systemd::bus::{Bus, Value};
-
-use crate::place::portal_id;
+use beize_systemd::portal::{KEPT_FOLDERS, PERMISSIONS, portal_id};
 
 const DOCUMENTS: (&str, &str, &str) = (
     "org.freedesktop.portal.Documents",
     "/org/freedesktop/portal/documents",
     "org.freedesktop.portal.Documents",
 );
-const PERMISSIONS: (&str, &str, &str) = (
-    "org.freedesktop.impl.portal.PermissionStore",
-    "/org/freedesktop/impl/portal/PermissionStore",
-    "org.freedesktop.impl.portal.PermissionStore",
-);
-/// Where the permission store keeps which folder an app has until the person
-/// takes it back: by the folder's path, for the app.
-pub const KEPT: &str = "beize-folders";
 /// All an app can have been given.
 const GIVEN: [&str; 4] = ["read", "write", "grant-permissions", "delete"];
 
@@ -43,7 +34,8 @@ pub fn take_back(bus: &Bus, id: &str) -> Result<(), String> {
         let Some(document) = document.as_str() else {
             continue;
         };
-        if text(path).is_some_and(|path| kept(bus, &path, &app)) {
+        let path = path.as_bytestring().and_then(|b| String::from_utf8(b).ok());
+        if path.is_some_and(|path| kept(bus, &path, &app)) {
             continue;
         }
         let args = [
@@ -65,40 +57,10 @@ fn kept(bus: &Bus, path: &str, app: &str) -> bool {
         bus,
         PERMISSIONS,
         "Lookup",
-        &[Value::str(KEPT), Value::str(path)],
+        &[Value::str(KEPT_FOLDERS), Value::str(path)],
     )
     .is_ok_and(|apps| {
         apps.entries()
             .any(|(name, has)| name.as_str() == Some(app) && !has.items().is_empty())
     })
-}
-
-/// A path as the portal sends it: bytes with a NUL at the end.
-fn text(path: &Value) -> Option<String> {
-    let mut bytes = path
-        .items()
-        .iter()
-        .map(|b| b.as_u64().and_then(|b| u8::try_from(b).ok()))
-        .collect::<Option<Vec<u8>>>()?;
-    if bytes.last() == Some(&0) {
-        bytes.pop();
-    }
-    String::from_utf8(bytes).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_path_comes_with_a_nul() {
-        let bytes =
-            |b: &[u8]| Value::Array("y".into(), b.iter().map(|b| Value::Byte(*b)).collect());
-        assert_eq!(
-            text(&bytes(b"/home/a/x y\0")).as_deref(),
-            Some("/home/a/x y")
-        );
-        assert_eq!(text(&bytes(b"/home/a")).as_deref(), Some("/home/a"));
-        assert_eq!(text(&bytes(b"/home/\xff\0")), None);
-    }
 }

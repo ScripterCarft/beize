@@ -18,6 +18,7 @@ pub mod login;
 pub mod mpris;
 pub mod network;
 pub mod polkit;
+pub mod portal;
 pub mod unit;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};

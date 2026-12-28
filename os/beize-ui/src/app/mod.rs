@@ -42,6 +42,9 @@ use wayland_protocols::xdg::activation::v1::client::{
     xdg_activation_token_v1::{self, XdgActivationTokenV1},
     xdg_activation_v1::XdgActivationV1,
 };
+use wayland_protocols::xdg::foreign::zv2::client::{
+    zxdg_imported_v2::ZxdgImportedV2, zxdg_importer_v2::ZxdgImporterV2,
+};
 use wayland_protocols::xdg::shell::client::{
     xdg_popup::{self, XdgPopup},
     xdg_positioner::{self, XdgPositioner},
@@ -206,6 +209,16 @@ pub struct Popup {
 /// menu's padding, so its first row is level with that row.
 const BESIDE_OVERLAP: i32 = 8;
 const BESIDE_RISE: i32 = 6;
+
+/// The window a dialog lies over (`App::dialog`).
+#[derive(Clone, Copy, Debug)]
+pub enum Over<'a> {
+    Nothing,
+    /// Another program's, by xdg-foreign's handle.
+    Foreign(&'a str),
+    /// One of the program's own.
+    Own(WindowId),
+}
 
 /// Which edges of a popup and its anchor line up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -216,6 +216,26 @@ pub(super) fn opened(
         .context("Brave's window did not follow its first question; did that change?")
 }
 
+/// Asked to open a file, it shows Beize's dialog (ADR 0039 §4) over its
+/// window, not GTK's of its own.
+fn file_dialog(shell: &Shell, machine: &Machine, qmp: &Path, over: Window) -> Result<()> {
+    let ((x, y), (w, h)) = over;
+    until_session_says(shell, "the dialog: Choose a file for Brave.*", || {
+        keys(qmp, &["ctrl+o"])
+    })?;
+    let ((dx, dy), (dw, dh)) = placed(shell, "beize-files", 1)?;
+    pause::on_purpose(Duration::from_millis(900), "a picture of the dialog");
+    screen(machine, "brave-files")?.write_png(&machine.screens.join("brave-files.png"))?;
+    let off = |a: usize, aw: usize, b: usize, bw: usize| (2 * a + aw).abs_diff(2 * b + bw) / 2;
+    ensure!(
+        off(x, w, dx, dw) <= 1 && off(y, h, dy, dh) <= h / 4,
+        "Beize's file dialog {dw}x{dh} at {dx},{dy} is not over Brave's window {w}x{h} at {x},{y}"
+    );
+    until_session_says(shell, "the dialog: nothing chosen", || keys(qmp, &["esc"]))?;
+    say!("  ok: to open a file it shows Beize's dialog, over its window");
+    Ok(())
+}
+
 pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Result<()> {
     let machine = desktop_machine(paths, installed, "smoke-brave")?;
     let shell = desktop_boot(&machine)?;
@@ -255,6 +275,7 @@ pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Resul
     say!("  ok: its strip, its toolbar and the line below are Beize's neutral grey");
 
     quiet_menu(&machine, &qmp, screen, window)?;
+    file_dialog(&shell, &machine, &qmp, window)?;
     off_maximized(&shell, &machine, &qmp, screen, w)?;
 
     signed_out(&shell, &qmp, screen)?;

@@ -20,7 +20,7 @@ use crate::recipe::Recipe;
 use crate::{debuginfo, say, tree, util};
 
 /// Files that cannot carry the CET properties, with the reason.
-const NO_CET: [(&str, &str); 30] = [
+const NO_CET: [(&str, &str); 31] = [
     // Stable Rust cannot generate CET code yet (ADR 0014).
     ("usr/lib/beize/beize-setup", "Rust"),
     ("usr/lib/beize/beize-tpm", "Rust"),
@@ -43,6 +43,7 @@ const NO_CET: [(&str, &str); 30] = [
     ("usr/lib/beize/beize-wirelessd", "Rust"),
     ("usr/lib/beize/beize-brightnessd", "Rust"),
     ("usr/lib/beize/beize-terminal", "Rust"),
+    ("usr/lib/beize/beize-files", "Rust"),
     ("usr/bin/beize-session", "Rust"),
     ("usr/lib/beize/beize-login", "Rust"),
     ("usr/lib/beize/beize-login-auth", "Rust"),

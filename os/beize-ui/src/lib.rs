@@ -2,9 +2,12 @@
 //! Wayland, drawn with Vulkan through beize-vulkan as the compositor draws;
 //! text, symbols and the title bar of every window (ADR 0028 §2) from
 //! beize-draw, which the compositor shares; input from the keyboard and
-//! the pointer. Widgets come with the shell (step 4).
+//! the pointer. Its building blocks: `button`, `field`, `menu`, `dialog`,
+//! and what shows files, `browse`.
 
 mod app;
+pub mod browse;
+pub mod button;
 mod clipboard;
 mod damage;
 mod desktop;
@@ -20,10 +23,10 @@ mod renderer;
 pub mod watchdog;
 mod window;
 
-pub use app::{Align, App, Dispatched, Edge, Events, Overlay, Panel, Popup, Watch, WindowId};
+pub use app::{Align, App, Dispatched, Edge, Events, Over, Overlay, Panel, Popup, Watch, WindowId};
 pub use beize_draw::{
-    AppIcon, Appearance, Cap, Cells, Color, Family, IconFiles, Motion, Rect, Scene, Spring, Strip,
-    Style, Text, draw, icon, measures, text, tokens,
+    AppIcon, Appearance, Cap, Cells, Color, Family, IconFiles, Motion, Photo, Rect, Scene, Spring,
+    Strip, Style, Text, draw, icon, measures, text, tokens,
 };
 pub use desktop::{
     Density, DesktopPlace, DesktopWindow, DesktopWindowId, Glass, GlassShape, MediaKey, Shadow,

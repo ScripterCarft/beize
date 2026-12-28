@@ -201,16 +201,32 @@ pub fn fitted(text: &mut Text, title: &str, style: &Style, room: f32) -> String 
     if text.layout(title, style, None).width() <= room {
         return title.to_owned();
     }
-    let mut chars: Vec<char> = title.chars().collect();
-    while !chars.is_empty() {
-        chars.pop();
-        let cut: String = chars.iter().collect::<String>() + "…";
-        if text.layout(&cut, style, None).width() <= room {
-            return cut;
+    if title.is_empty() {
+        return String::new();
+    }
+    // Halved, not letter by letter: a program may send a name of any length.
+    let ends: Vec<usize> = title
+        .char_indices()
+        .map(|(at, _)| at)
+        .take(LETTERS)
+        .collect();
+    let cut = |letters: usize| title[..ends[letters]].to_owned() + "…";
+    let (mut fits, mut over) = (0, ends.len());
+    while over - fits > 1 {
+        let middle = usize::midpoint(fits, over);
+        if text.layout(&cut(middle), style, None).width() <= room {
+            fits = middle;
+        } else {
+            over = middle;
         }
     }
-    "…".to_owned()
+    cut(fits)
 }
+
+/// More letters than any line on a screen has.
+const LETTERS: usize = 1000;
+/// Between a button and its menu, so that the ring of the keys shows whole.
+const BUTTON_GAP: f32 = 6.0;
 
 pub struct Menu {
     entries: Vec<Entry>,
@@ -281,6 +297,17 @@ impl Menu {
             MARKED_TITLE
         } else {
             INSET * MACOS_TO_BEIZE
+        }
+    }
+
+    /// Where the menu of `button` (`button::chooser`) opens from: its rows
+    /// begin where what stands in the button does.
+    pub fn anchor(&self, button: Rect) -> Rect {
+        Rect {
+            x: button.x + crate::button::LABEL_INSET - self.title_inset(),
+            y: button.y - BUTTON_GAP,
+            w: button.w,
+            h: button.h + 2.0 * BUTTON_GAP,
         }
     }
 

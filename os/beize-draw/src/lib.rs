@@ -21,6 +21,8 @@ pub mod tokens;
 pub use draw::{Atlases, Cap, Color, Rect, Scene, Strip};
 pub use glyphs::Glyphs;
 #[cfg(feature = "icons")]
+pub use glyphs::Photo;
+#[cfg(feature = "icons")]
 pub use icon::AppIcon;
 pub use icon_files::IconFiles;
 pub use spring::{Motion, Spring};

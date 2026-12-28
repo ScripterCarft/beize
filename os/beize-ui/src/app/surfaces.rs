@@ -23,6 +23,7 @@ impl App {
                     _wm_base: wm_base,
                     _xdg_surface: xdg_surface,
                     toplevel,
+                    over: None,
                 })
             },
         )?;
@@ -35,6 +36,69 @@ impl App {
             activation.activate(token, &surface.wl);
         }
         Ok(id)
+    }
+
+    /// Opens a dialog's window of `size`: no title bar, its glass its frame
+    /// (`set_glass` before its first frame), always that size. It lies over
+    /// the window `over`, if that is there still.
+    pub fn dialog(
+        &mut self,
+        title: &str,
+        app_id: &str,
+        size: (u32, u32),
+        over: Over<'_>,
+    ) -> Result<WindowId> {
+        let own = match over {
+            Over::Own(id) => self
+                .windows
+                .iter()
+                .find(|w| w.id == id)
+                .and_then(crate::window::Window::toplevel),
+            _ => None,
+        };
+        let over = match over {
+            Over::Foreign(handle) => Some(handle),
+            _ => None,
+        };
+        let id = self.add(None, true, |globals, qh, surface, id| {
+            let wm_base: XdgWmBase = globals
+                .bind(qh, 1..=6, ())
+                .context("the compositor has no xdg_wm_base")?;
+            let xdg_surface = wm_base.get_xdg_surface(surface, qh, id);
+            let toplevel = xdg_surface.get_toplevel(qh, id);
+            toplevel.set_title(crate::window::title_sent(title).into());
+            toplevel.set_app_id(app_id.into());
+            toplevel.set_parent(own.as_ref());
+            let (w, h) = (size.0 as i32, size.1 as i32);
+            toplevel.set_min_size(w, h);
+            toplevel.set_max_size(w, h);
+            let importer: Option<ZxdgImporterV2> =
+                over.and_then(|_| globals.bind(qh, 1..=1, ()).ok());
+            let over = over.zip(importer).map(|(handle, importer)| {
+                let window = importer.import_toplevel(handle.into(), qh, ());
+                window.set_parent_of(surface);
+                importer.destroy();
+                window
+            });
+            Ok(Role::Toplevel {
+                _wm_base: wm_base,
+                _xdg_surface: xdg_surface,
+                toplevel,
+                over,
+            })
+        })?;
+        self.prefer_size(id, size);
+        Ok(id)
+    }
+
+    /// The pointer, which just pressed on the window `id`, takes it along.
+    pub fn start_move(&mut self, id: WindowId) {
+        let serial = self.state.serial;
+        if let (Some(window), Some(seat)) =
+            (self.windows.iter().find(|w| w.id == id), self.seat.as_ref())
+        {
+            window.start_move(seat, serial);
+        }
     }
 
     /// Opens a panel of Beize's shell. Only the shell may: the compositor

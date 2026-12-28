@@ -18,6 +18,7 @@
 //! The compositor runs in the user's service manager, not under this
 //! process: its own unit, sandbox and journal, as GNOME runs its shell.
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use beize_systemd::login::{SLEPT, slept_at_sign_in};
@@ -61,6 +62,11 @@ fn run() -> Result<(), String> {
         Ok(class) if class == "greeter" => GREETER_TARGET,
         _ => TARGET,
     };
+    if wanted == TARGET
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        make_folders(Path::new(&home));
+    }
     let manager = Manager::connect().map_err(at("connecting to the user's service manager"))?;
     let target = manager
         .unit_path(wanted)
@@ -149,6 +155,28 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
+/// The folders everyone finds in their home, by the names the file dialog and
+/// apps know them by (ADR 0039 §4). One that was removed comes back with the
+/// next login, as macOS does not let them go. A failure is no reason not to
+/// sign in.
+fn make_folders(home: &Path) {
+    for name in [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Pictures",
+        "Music",
+        "Videos",
+    ] {
+        match std::fs::create_dir(home.join(name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+                eprintln!("beize-session: the folder {name}: {e}");
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Names the step that failed.
 fn at(what: &str) -> impl Fn(String) -> String + '_ {
     move |e| format!("{what}: {e}")
@@ -230,6 +258,17 @@ impl Watcher for Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn everyone_has_the_folders_and_keeps_what_is_there() {
+        let home = std::env::temp_dir().join(format!("beize-session-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("Music/mine")).unwrap();
+        make_folders(&home);
+        make_folders(&home);
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 6);
+        assert!(home.join("Music/mine").is_dir() && home.join("Downloads").is_dir());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn tells_the_manager_the_session_and_the_socket() {

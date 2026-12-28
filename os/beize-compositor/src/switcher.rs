@@ -92,9 +92,11 @@ impl State {
             .elements()
             .rev()
             .chain(self.off_screen.iter().rev())
+            // A dialog comes with its window, as the shell knows it.
+            .filter(|w| !crate::windows::on_glass(w))
             .cloned()
             .collect();
-        let active = self.active_window();
+        let active = self.active_window().map(|w| self.asked_by(&w));
         let first = entries
             .iter()
             .position(|w| Some(w) != active.as_ref())

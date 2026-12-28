@@ -3,7 +3,8 @@
 //! `protocol <case>: error <code>` or `protocol <case>: none`:
 //! - `second menu`: a second beize_app_menu_v1 for one window;
 //! - `menu without window`: one for a surface with no toplevel role;
-//! - `glass for a toplevel`: a beize_glass_v1 for a toplevel;
+//! - `glass for a toplevel`: a beize_glass_v1 for a toplevel, and
+//!   `glass before its toplevel`: ordered first; both for an app in a sandbox;
 //! - `second glass`: a second one for a surface.
 
 use beize_protocols::app::client::beize_app_menu_v1::{self, BeizeAppMenuV1};
@@ -29,6 +30,7 @@ enum Case {
     SecondMenu,
     MenuWithoutWindow,
     GlassForToplevel,
+    GlassBeforeToplevel,
     SecondGlass,
 }
 
@@ -37,6 +39,7 @@ pub fn run() -> Result<(), String> {
         ("second menu", Case::SecondMenu),
         ("menu without window", Case::MenuWithoutWindow),
         ("glass for a toplevel", Case::GlassForToplevel),
+        ("glass before its toplevel", Case::GlassBeforeToplevel),
         ("second glass", Case::SecondGlass),
     ] {
         println!("protocol {name}: {}", one(case)?);
@@ -78,6 +81,10 @@ fn one(case: Case) -> Result<String, String> {
         Case::GlassForToplevel => {
             let _toplevel = toplevel(&surface);
             glass.get_glass(&surface, &qh, ());
+        }
+        Case::GlassBeforeToplevel => {
+            glass.get_glass(&surface, &qh, ());
+            let _toplevel = toplevel(&surface);
         }
         Case::SecondGlass => {
             glass.get_glass(&surface, &qh, ());

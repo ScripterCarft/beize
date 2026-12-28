@@ -120,6 +120,11 @@ hebt helles Glas von hellem Grund ab), feines Korn. Es gibt **drei Dichten**, so
 | mittel | hell 55 %, dunkel 70 % | Dock (ohne Text; dichter wirkte es milchig, dünner nahm es die Farbe des Hintergrunds zu stark an, Gutachten 28.11.) |
 | dünn | 30 % | Menüleiste mit Hintergrund |
 
+**Der Dateidialog** (ADR 0039 §4) ist ein Fenster auf dichtem Glas, ohne Titelleiste und in seiner Größe fest. Der Compositor kennt ihn als Dialog
+(`beize_app_v1`): Er liegt über dem Fenster, das fragt, hat dessen Tastatur und steht weder im Dock noch in Alt+Tab. Eine App in der Sandbox
+bekommt unter ihren Fenstern kein Glas, sonst könnte sie so einen Dialog nachahmen. Auf Glas beginnt jedes Bild mit
+durchsichtigem Grund (`Scene::clear`), sonst scheint das vorige durch; Beize UI warnt, wenn er fehlt, und der Smoke-Test wird rot.
+
 Das **Kontrollzentrum** behält sein Layout (ADR 0028 §5): einzeln schwebende Kacheln, eine Kapsel
 und ein Kreis, ohne Fläche darum, jetzt aus dichtem Glas. Eine Fläche mit Kacheln darauf war am
 28.11. gebaut und gefiel dem Besitzer nicht (aufdringlich, zu groß). Seine Pille in der Leiste

@@ -138,7 +138,9 @@ fn shown(state: &State, window: &Window) -> Shown {
             .and_then(|d| d.lock().ok()?.title.clone())
     });
     let mut bits = beize_window_v1::State::empty();
-    if toplevel.with_pending_state(|s| s.states.contains(XdgState::Activated)) {
+    if toplevel.with_pending_state(|s| s.states.contains(XdgState::Activated))
+        || state.dialog_active_over(window)
+    {
         bits |= beize_window_v1::State::Active;
     }
     if state.off_screen.contains(window) {

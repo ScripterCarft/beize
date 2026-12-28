@@ -1,5 +1,6 @@
 //! Where clients want Beize glass (beize-app-v1, `beize_glass_v1`; ADR 0033
-//! §6): rounded rectangles below parts of a panel or of a popup, at one of
+//! §6): rounded rectangles below parts of a panel, of a popup or of a
+//! dialog's window (`window_has`), at one of
 //! three densities, with a shadow or not, as macOS' WindowServer draws a
 //! material below a view for any app. Shapes, density and shadow are the
 //! surface's double-buffered state, applied with its commit (Smithay's
@@ -90,6 +91,47 @@ fn is_app(client: &Client) -> bool {
         .is_some_and(ClientState::beizes)
 }
 
+/// Whether `client` is an app in a sandbox: its windows cannot look like
+/// Beize's own dialogs, which ask the person for something.
+fn is_sandboxed(client: &Client) -> bool {
+    client
+        .get_data::<ClientState>()
+        .is_some_and(|data| data.sandboxed.is_some())
+}
+
+/// Refuses the window with `surface` if an app in a sandbox ordered glass for
+/// it before it was one: after, `get_glass` refuses it.
+pub fn refuse_window(surface: &WlSurface) {
+    if !surface.client().is_some_and(|client| is_sandboxed(&client)) {
+        return;
+    }
+    let glass = with_states(surface, |states| {
+        let has = states.data_map.get::<HasGlass>()?;
+        has.0.borrow().clone().filter(Resource::is_alive)
+    });
+    if let Some(glass) = glass {
+        glass.post_error(
+            beize_glass_manager_v1::Error::BadSurface,
+            "an app in a sandbox gets no glass below its windows",
+        );
+    }
+}
+
+/// Whether the window with `surface` lies on glass of its own: a dialog of
+/// one of Beize's programs. The glass is its frame, with its corners and its
+/// shadow, and it comes and goes as the shell's dialogs do.
+pub fn window_has(surface: &WlSurface) -> bool {
+    surface.is_alive()
+        && with_states(surface, |states| {
+            !states
+                .cached_state
+                .get::<GlassState>()
+                .current()
+                .shapes
+                .is_empty()
+        })
+}
+
 impl GlobalDispatch<BeizeGlassManagerV1, ()> for State {
     fn bind(
         state: &mut State,
@@ -119,10 +161,10 @@ impl Dispatch<BeizeGlassManagerV1, ()> for State {
         data_init: &mut DataInit<'_, State>,
     ) {
         if let beize_glass_manager_v1::Request::GetGlass { id, surface } = request {
-            if get_role(&surface) == Some(XDG_TOPLEVEL_ROLE) {
+            if is_sandboxed(client) && get_role(&surface) == Some(XDG_TOPLEVEL_ROLE) {
                 manager.post_error(
                     beize_glass_manager_v1::Error::BadSurface,
-                    "a toplevel gets no glass",
+                    "an app in a sandbox gets no glass below its windows",
                 );
                 return;
             }

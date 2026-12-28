@@ -40,6 +40,7 @@ impl XdgShellHandler for State {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        crate::glass::refuse_window(surface.wl_surface());
         self.new_window(surface);
     }
 

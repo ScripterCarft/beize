@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Beize <beize@localhost>
+Date: Mon, 28 Dec 2026 12:51:17 +0100
+Subject: [PATCH] documents: Follow no link to what the user chose
+
+Between the answer of Beize's file dialog and the opening here, an app that
+may write to the folder could swap the file for a link, and have the
+document portal register what that leads to.
+---
+ src/xdp-documents.c | 24 ++++++++++++++++++++++--
+ 1 file changed, 22 insertions(+), 2 deletions(-)
+
+diff --git a/src/xdp-documents.c b/src/xdp-documents.c
+index 6d9200a..84e6ccd 100644
+--- a/src/xdp-documents.c
++++ b/src/xdp-documents.c
+@@ -27,7 +27,9 @@
+ 
+ #include <errno.h>
+ #include <fcntl.h>
++#include <linux/openat2.h>
+ #include <sys/stat.h>
++#include <sys/syscall.h>
+ #include <sys/types.h>
+ 
+ #include <gio/gio.h>
+@@ -70,6 +72,24 @@ xdp_init_document_proxy (GDBusConnection  *connection,
+   return TRUE;
+ }
+ 
++/* What the user chose, for an app of Beize: its dialog answers with a path that
++ * has no link in it. One that has by now was swapped, by an app that may write
++ * to the folder, and leads to a file nobody chose. */
++static int
++open_chosen (const char *path,
++             const char *app_id)
++{
++  struct open_how how = {
++    .flags = O_CLOEXEC,
++    .resolve = RESOLVE_NO_SYMLINKS,
++  };
++
++  if (!g_str_has_prefix (app_id, "io.beize.app."))
++    return open (path, O_CLOEXEC);
++
++  return syscall (SYS_openat2, AT_FDCWD, path, &how, sizeof (how));
++}
++
+ char *
+ xdp_register_document (const char        *uri,
+                        const char        *app_id,
+@@ -108,9 +128,9 @@ xdp_register_document (const char        *uri,
+   dirname = g_path_get_dirname (path);
+ 
+   if (flags & XDP_DOCUMENT_FLAG_FOR_SAVE)
+-    fd = open (dirname, O_CLOEXEC);
++    fd = open_chosen (dirname, app_id);
+   else
+-    fd = open (path, O_CLOEXEC);
++    fd = open_chosen (path, app_id);
+ 
+   if (fd == -1)
+     {
+-- 
+2.53.0
+

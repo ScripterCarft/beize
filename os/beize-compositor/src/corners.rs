@@ -192,7 +192,7 @@ impl Effects for VkRenderer {
 }
 
 /// Whether the compositor rounds `window` and gives it a shadow: not
-/// maximized or fullscreen. `frame` is its title bar and content, by the
+/// maximized or fullscreen, nor on glass of its own, which has both. `frame` is its title bar and content, by the
 /// geometry the app names: an app that draws its own frame gets Beize's
 /// corners and shadow too, and what it draws around itself is cut off
 /// (ADR 0039 §6).
@@ -201,7 +201,10 @@ pub fn rounded(window: &Window, frame: Rectangle<i32, Logical>) -> bool {
         let states = t.current_state().states;
         states.contains(XdgState::Maximized) || states.contains(XdgState::Fullscreen)
     });
-    !maximized && frame.size.w > 2 * corner() && frame.size.h > 2 * corner()
+    let glass = window
+        .toplevel()
+        .is_some_and(|t| crate::glass::window_has(t.wl_surface()));
+    !maximized && !glass && frame.size.w > 2 * corner() && frame.size.h > 2 * corner()
 }
 
 /// An element of a window, drawn inside its rounded frame (`frame`,

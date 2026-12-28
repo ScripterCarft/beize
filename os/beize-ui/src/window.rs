@@ -30,9 +30,10 @@ use beize_protocols::shell::client::beize_shell_v1::BeizeShellV1;
 use beize_vulkan::error::{Context, Result, error};
 use beize_vulkan::image::{self, Sampled, own_image};
 use beize_vulkan::pipeline::Quad;
-use tracing::debug;
+use tracing::{debug, warn};
 use wayland_client::protocol::{wl_compositor::WlCompositor, wl_region::WlRegion, wl_seat::WlSeat};
 use wayland_client::{Proxy, QueueHandle};
+use wayland_protocols::xdg::foreign::zv2::client::zxdg_imported_v2::ZxdgImportedV2;
 use wayland_protocols::xdg::shell::client::{
     xdg_popup::XdgPopup, xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel, xdg_wm_base::XdgWmBase,
 };
@@ -83,6 +84,9 @@ pub(crate) enum Role {
         _wm_base: XdgWmBase,
         _xdg_surface: XdgSurface,
         toplevel: XdgToplevel,
+        /// A dialog's: the window of another program it belongs to, as long
+        /// as this lives.
+        over: Option<ZxdgImportedV2>,
     },
     /// A panel of the shell: the compositor keeps windows out of its strip.
     Panel {
@@ -266,6 +270,21 @@ impl Window {
             Role::Toplevel { _xdg_surface, .. } => PopupParent::Xdg(_xdg_surface.clone()),
             Role::Popup { xdg_surface, .. } => PopupParent::Xdg(xdg_surface.clone()),
             Role::Panel { layer, .. } => PopupParent::Panel(layer.clone()),
+        }
+    }
+
+    pub(crate) fn toplevel(&self) -> Option<XdgToplevel> {
+        match &self.role {
+            Role::Toplevel { toplevel, .. } => Some(toplevel.clone()),
+            _ => None,
+        }
+    }
+
+    /// The pointer, which just pressed on it, takes the window along: a
+    /// dialog's head, which has no title bar.
+    pub(crate) fn start_move(&self, seat: &WlSeat, serial: u32) {
+        if let Role::Toplevel { toplevel, .. } = &self.role {
+            toplevel._move(seat, serial);
         }
     }
 
@@ -513,6 +532,10 @@ impl Window {
         qh: &QueueHandle<State>,
     ) -> Result<()> {
         let size = self.surface_size(surface);
+        // What was in the image would show through the glass.
+        if self.translucent && !scene.covers((size.0 as f32, size.1 as f32)) {
+            warn!("a translucent window of {size:?} is drawn without its ground (`Scene::clear`)");
+        }
         let pixels = pixels(size, surface.scale);
         for _ in 0..2 {
             if self.stale
@@ -843,7 +866,11 @@ impl Window {
                 _wm_base,
                 _xdg_surface,
                 toplevel,
+                over,
             } => {
+                if let Some(over) = over {
+                    over.destroy();
+                }
                 toplevel.destroy();
                 _xdg_surface.destroy();
                 _wm_base.destroy();

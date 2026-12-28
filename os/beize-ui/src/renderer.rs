@@ -285,9 +285,23 @@ impl Renderer {
                 None
             },
         };
-        let quads = scene
+        const FULL: &str = "the scene's glyphs and images do not fit into the atlases";
+        let mut quads = scene
             .quads(&mut self.glyphs, atlases, scale)
-            .context("the scene's glyphs and images do not fit into the atlases")?;
+            .context(FULL)?;
+        // The colour atlas grew for this scene: a larger one on the GPU,
+        // elsewhere in the texture array. The old one goes to the garbage,
+        // which waits for the frames that read it.
+        if self.colour.size != self.glyphs.colour_size() {
+            self.colour = GpuAtlas::new(COLOUR_FORMAT, self.glyphs.colour_size());
+            let atlases = Atlases {
+                colour: Some(self.colour.slot(&self.gpu)?),
+                ..atlases
+            };
+            quads = scene
+                .quads(&mut self.glyphs, atlases, scale)
+                .context(FULL)?;
+        }
         Ok(Placed {
             quads,
             blend: scene.blend(),

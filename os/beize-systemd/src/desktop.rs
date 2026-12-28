@@ -242,6 +242,76 @@ pub fn program(name: &str) -> Option<PathBuf> {
         })
 }
 
+/// An icon's files by its desktop file's `Icon=`, each with the pixels it is
+/// made for (none: any): a file as it is; a name looked up as the Icon Theme
+/// Specification does, in the hicolor theme – Beize has no other – of each
+/// data directory, every size there, the earlier directory first, so it wins
+/// a tie; else in `/usr/share/pixmaps`.
+pub fn icon(icon: &str) -> Vec<(Option<u32>, PathBuf)> {
+    icon_in(icon, &data_dirs())
+}
+
+fn icon_in(icon: &str, dirs: &[PathBuf]) -> Vec<(Option<u32>, PathBuf)> {
+    let path = Path::new(icon);
+    if path.is_absolute() {
+        return if path.is_file() {
+            vec![(None, path.to_owned())]
+        } else {
+            Vec::new()
+        };
+    }
+    if icon.is_empty() || icon.contains('/') {
+        return Vec::new();
+    }
+    let mut files = Vec::new();
+    for dir in dirs {
+        let theme = dir.join("icons/hicolor");
+        let Ok(sizes) = std::fs::read_dir(&theme) else {
+            continue;
+        };
+        for sized in sizes.flatten() {
+            let Some(pixels) = sized.file_name().to_str().and_then(pixels) else {
+                continue;
+            };
+            for extension in ["png", "svg"] {
+                let file = sized
+                    .path()
+                    .join("apps")
+                    .join(format!("{icon}.{extension}"));
+                if file.is_file() {
+                    files.push((pixels, file));
+                }
+            }
+        }
+    }
+    if files.is_empty() {
+        let pixmap = ["png", "svg"]
+            .iter()
+            .map(|extension| Path::new("/usr/share/pixmaps").join(format!("{icon}.{extension}")))
+            .find(|file| file.is_file());
+        files.extend(pixmap.map(|file| (None, file)));
+    }
+    files
+}
+
+/// The pixels of a hicolor directory: `48x48` 48, `24x24@2` 48,
+/// `scalable` any (None); others are not sizes.
+fn pixels(name: &str) -> Option<Option<u32>> {
+    if name == "scalable" {
+        return Some(None);
+    }
+    let (square, scale) = match name.split_once('@') {
+        Some((square, scale)) => (square, scale.parse::<u32>().ok()?),
+        None => (name, 1),
+    };
+    let (w, h) = square.split_once('x')?;
+    let (w, h): (u32, u32) = (w.parse().ok()?, h.parse().ok()?);
+    if w != h {
+        return None;
+    }
+    Some(Some(w.checked_mul(scale)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,5 +442,45 @@ mod tests {
         assert_eq!(find("beize-no-such-app"), None);
         assert_eq!(find("../etc/passwd"), None);
         assert_eq!(find(""), None);
+    }
+
+    #[test]
+    fn hicolor_directories_name_their_pixels() {
+        assert_eq!(pixels("48x48"), Some(Some(48)));
+        assert_eq!(pixels("24x24@2"), Some(Some(48)));
+        assert_eq!(pixels("scalable"), Some(None));
+        assert_eq!(pixels("48x32"), None);
+        assert_eq!(pixels("symbolic"), None);
+        assert_eq!(pixels("4294967295x4294967295@2"), None);
+    }
+
+    #[test]
+    fn an_icon_has_every_size_the_users_first() {
+        let root = std::env::temp_dir().join(format!("beize-systemd-icons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (user, system) = (root.join("user"), root.join("system"));
+        let put = |dir: &Path, sized: &str, file: &str| {
+            let apps = dir.join("icons/hicolor").join(sized).join("apps");
+            std::fs::create_dir_all(&apps).unwrap();
+            std::fs::write(apps.join(file), b"").unwrap();
+            apps.join(file)
+        };
+        let dirs = [user.clone(), system.clone()];
+        // Which one is drawn at a size is the toolkit's (`IconFiles::file`).
+        let small = put(&system, "32x32", "app.png");
+        let svg = put(&system, "scalable", "app.svg");
+        let users = put(&user, "24x24@2", "app.png");
+        let mut found = icon_in("app", &dirs);
+        assert_eq!(found.remove(0), (Some(48), users));
+        found.sort();
+        assert_eq!(found, [(None, svg), (Some(32), small.clone())]);
+        // A file as it is; nothing outside the theme by a name.
+        assert_eq!(
+            icon_in(small.to_str().unwrap(), &dirs),
+            [(None, small.clone())]
+        );
+        assert_eq!(icon_in("../app", &dirs), []);
+        assert_eq!(icon_in("none", &dirs), []);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

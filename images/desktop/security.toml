@@ -69,6 +69,9 @@
 # greeter's service manager only.
 "beize-login-ui.service" = 0.7
 "beize-lock.service" = 0.7
+# The file dialog (ADR 0039 §4): reads the person's files, writes none, and
+# decodes pictures from anywhere; sandboxed like the shell.
+"beize-files.service" = 0.7
 # Sound (ADR 0035), as their units come: what every app talks to (PipeWire's
 # and the PulseAudio protocol's sockets) and the session manager.
 "pipewire.service" = 5.8

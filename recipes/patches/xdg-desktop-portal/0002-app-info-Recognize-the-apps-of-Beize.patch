@@ -12,8 +12,8 @@ come as a path the sandbox does not have.
  src/meson.build                  |   1 +
  src/xdp-app-info-beize-private.h |  23 ++++++
  src/xdp-app-info-beize.c         | 119 +++++++++++++++++++++++++++++++
- src/xdp-app-info.c               |  16 +++++
- 4 files changed, 159 insertions(+)
+ src/xdp-app-info.c               |  20 +++++-
+ 4 files changed, 162 insertions(+), 1 deletion(-)
  create mode 100644 src/xdp-app-info-beize-private.h
  create mode 100644 src/xdp-app-info-beize.c
 
@@ -184,7 +184,7 @@ index 0000000..4345269
 +  return XDP_APP_INFO (g_steal_pointer (&app_info_beize));
 +}
 diff --git a/src/xdp-app-info.c b/src/xdp-app-info.c
-index 0a4635c..3fb5ef5 100644
+index 0a4635c..ea2df7e 100644
 --- a/src/xdp-app-info.c
 +++ b/src/xdp-app-info.c
 @@ -37,6 +37,9 @@
@@ -197,13 +197,15 @@ index 0a4635c..3fb5ef5 100644
  #include "xdp-app-info-snap-private.h"
  #include "xdp-enum-types.h"
  #include "xdp-utils.h"
-@@ -358,6 +361,19 @@ xdp_app_info_new (const char  *sender,
-     }
-   g_clear_error (&local_error);
+@@ -326,7 +329,22 @@ xdp_app_info_new (const char  *sender,
+   g_autofd int pidfd_owned = pidfd;
+   g_autoptr(GError) local_error = NULL;
  
+-  app_info = xdp_app_info_flatpak_new (sender, pid, &pidfd_owned, &local_error);
 +#if HAVE_LIBSYSTEMD
-+  if (app_info == NULL)
-+    app_info = xdp_app_info_beize_new (sender, pid, &pidfd_owned, &local_error);
++  /* First: nobody may look into the user namespace of its proxy, so the look
++   * for a flatpak there would fail instead of finding none. */
++  app_info = xdp_app_info_beize_new (sender, pid, &pidfd_owned, &local_error);
 +
 +  if (!app_info && !g_error_matches (local_error, XDP_APP_INFO_ERROR,
 +                                     XDP_APP_INFO_ERROR_WRONG_APP_KIND))
@@ -214,9 +216,11 @@ index 0a4635c..3fb5ef5 100644
 +  g_clear_error (&local_error);
 +#endif
 +
-   if (app_info == NULL)
-     app_info = xdp_app_info_host_new (sender, pid, &pidfd_owned);
++  if (app_info == NULL)
++    app_info = xdp_app_info_flatpak_new (sender, pid, &pidfd_owned, &local_error);
  
+   if (!app_info && !g_error_matches (local_error, XDP_APP_INFO_ERROR,
+                                      XDP_APP_INFO_ERROR_WRONG_APP_KIND))
 -- 
 2.53.0
 

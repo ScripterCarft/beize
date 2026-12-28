@@ -71,11 +71,25 @@ impl State {
             // but for fullscreen (ADR 0032 §5).
             let grows_out =
                 crate::activation::take_from_dock(&window) && self.come_out(&window, true);
-            if !grows_out && !fullscreen(&window) && self.shows() {
+            let glass = window
+                .toplevel()
+                .map(|t| t.wl_surface().clone())
+                .filter(crate::glass::window_has);
+            let listed = glass.is_none();
+            if let Some(surface) = glass {
+                // A dialog of one of Beize's programs, as the shell's: no
+                // window of its own in the dock and Alt+Tab.
+                crate::animation::mark_dialog(&surface);
+                if self.shows() {
+                    self.animations.appear(&surface);
+                }
+            } else if !grows_out && !fullscreen(&window) && self.shows() {
                 self.animations.open(&window, app_id(&window));
             }
-            self.list_window(&window);
-            self.switcher_window_new(&window);
+            if listed {
+                self.list_window(&window);
+                self.switcher_window_new(&window);
+            }
             let active = self.active_window();
             if self.takes_forward(&window) {
                 self.focus(Some(window));

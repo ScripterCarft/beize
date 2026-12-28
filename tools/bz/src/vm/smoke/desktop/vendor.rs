@@ -11,13 +11,13 @@ use crate::vm::serve::Server;
 const KEY: &[u8] = include_bytes!("vendor/test-app.gpg");
 const ICON: &[u8] = include_bytes!("../../../../../../os/beize-draw/gtk/gtk-3.0/idle@2.png");
 
-struct Files {
+pub(super) struct Files {
     release: &'static [u8],
     packages: &'static [u8],
     deb: (&'static str, &'static [u8]),
 }
 
-const OLD: Files = Files {
+pub(super) const OLD: Files = Files {
     release: include_bytes!("vendor/1.0/InRelease"),
     packages: include_bytes!("vendor/1.0/Packages"),
     deb: (
@@ -38,7 +38,7 @@ const STRANGERS: &[u8] = include_bytes!("vendor/1.1/InRelease-stranger");
 
 impl Files {
     /// The vendor has these from now on.
-    fn publish(&self, place: &Path) -> Result<()> {
+    pub(super) fn publish(&self, place: &Path) -> Result<()> {
         let list = place.join("dists/stable/main/binary-amd64");
         fs::create_dir_all(&list)?;
         fs::write(place.join("dists/stable/InRelease"), self.release)?;
@@ -50,7 +50,7 @@ impl Files {
 
 /// The catalog of the test, in place of the image's, for the three services
 /// that read it. (`$` stays for the guest.)
-fn catalog(url: &str) -> String {
+pub(super) fn catalog(url: &str) -> String {
     let recipe = format!(
         "name = \"Test App\"\nvendor = \"Test Vendor\"\nsummary = \"Checks its sandbox\"\n\
          files = \"opt/test/app\"\nrun = \"run\"\nargs = [\"--always\"]\nicon = \"icon_{{}}.png\"\n\
@@ -85,7 +85,7 @@ fn beize_app(shell: &Shell, what: &str) -> Result<(i32, Vec<String>)> {
     ))
 }
 
-fn works(shell: &Shell, what: &str, says: &str) -> Result<()> {
+pub(super) fn works(shell: &Shell, what: &str, says: &str) -> Result<()> {
     let (status, lines) = beize_app(shell, what)?;
     ensure!(
         status == 0 && lines.iter().any(|l| l.contains(says)),
@@ -130,7 +130,7 @@ fn names(shell: &Shell) -> Result<()> {
 
 /// Starts the app as the dock does: in a unit of the person's manager, which
 /// lives as long as the app.
-fn open(shell: &Shell, unit: &str, what: &str) -> Result<()> {
+pub(super) fn open(shell: &Shell, unit: &str, what: &str) -> Result<()> {
     let (status, lines) = shell.attempt(&format!(
         "systemd-run --user --quiet --collect -p SyslogIdentifier={unit} --unit={unit} beize-app run test-app {what}"
     ))?;
@@ -150,10 +150,10 @@ fn seen(shell: &Shell, what: &str) -> Result<Vec<String>> {
         .collect())
 }
 
-const SANDBOX: &str = "'app-test\\x2dapp@1000.service'";
+pub(super) const SANDBOX: &str = "'app-test\\x2dapp@1000.service'";
 
 /// Until the app's sandbox is gone.
-fn ended(shell: &Shell) -> Result<()> {
+pub(super) fn ended(shell: &Shell) -> Result<()> {
     let deadline = Instant::now() + SCREEN_TIMEOUT;
     loop {
         let (status, lines) = shell.attempt(&format!("systemctl is-active {SANDBOX}"))?;

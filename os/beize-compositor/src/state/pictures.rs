@@ -9,6 +9,17 @@ impl State {
     /// buffer –: drawn into a picture that fades where it was, while its
     /// buffers are still there (`animation`). Without a screen, nothing.
     pub fn close_picture(&mut self, window: &Window) {
+        // A dialog on glass goes as the shell's do.
+        let glass = window
+            .toplevel()
+            .map(|t| t.wl_surface().clone())
+            .filter(crate::glass::window_has);
+        if let Some(surface) = glass {
+            if let Some(place) = self.space.element_geometry(window) {
+                self.close_dialog_picture(&surface, place);
+            }
+            return;
+        }
         let from = self.animations.stop(window);
         let Some(shot) = self.window_picture(window, false) else {
             return;

@@ -184,8 +184,11 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - **Installiert wird im Terminal** (Besitzer 26.12.: „effizient und schnell“, braucht eine gute CLI). Die App dafür (Stufe 6) hat
      keine Eile. Die CLI vervollständigt mit Tab, nimmt kurze Namen (`brave`) und nennt bei Tippfehlern den nächsten.
    **Jetzt: Stufe 4, zuerst der Dateidialog, danach die Mitteilungen** (Punkt 5, vorgezogen; Besitzer 28.12.). Die Bilder sind abgenommen
-   („mega“, Symbol A), was gilt, steht in ADR 0039 §4. Er will vorhandene Bausteine benutzt sehen, keine neuen Knöpfe. **Gebaut:** das Portal, sein
-   Dateisystem und der gefilterte Bus je App. **Es fehlt:** die Oberfläche (Liste, Seitenleiste, Vorschaubilder, Speichern, Ordner), dann die Fragen.
+   („mega“, Symbol A), was gilt, steht in ADR 0039 §4. Er will vorhandene Bausteine benutzt sehen, keine neuen Knöpfe. **Gebaut:** der Dateidialog
+   (`os/beize-files`, `bz smoke --only files`; Bilder in `build/gallery/files`). Offen daran: „Devices“ in der Seitenleiste, sobald Beize Sticks
+   einhängt; nach einer Spalte sortieren; seine feste Größe (920 × 608, auf sehr kleinen oder stark vergrößerten Bildschirmen zu groß; mit dem
+   Layout, das Sift oder die Einstellungen brauchen); ein Ort, der zeigt und zurücknimmt, welche Ordner eine App mit „Always“ hat (mit der App, Stufe 6).
+   **Als Nächstes:** die Mitteilungen, danach die Fragen nach Mikrofon, Kamera und Standort.
    - **Suche** (Wunsch 26.12.; Vorbild Spotlight, `docs/VISION.md`, Super-Taste, ADR 0028): nach Stufe 4, vor Stufe 5, damit nicht jede
      App ins Dock muss. Zuerst nur Apps öffnen; Dateien, Rechner und Einstellungen später.
    - **Maximierte Fenster und Titelleiste** (Wunsch 26.12.), nach oder zwischen den Apps, **vor Einstellungen und Sift:** Drückt man Grün, stört
@@ -237,6 +240,7 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
   statt root (ADR 0039 §7). Behoben, in der VM geprüft bis zu Beizes Dialog; mit einem Konto kann es nur der Besitzer prüfen.
 - **Update mit sechs Stücken zugleich:** Das kann erst der Abholer von 0.5.163, also misst es das nächste Update.
 - **Zweimal schlafen:** Beim letzten Mal war es nur einmal.
+- **Der Dateidialog:** in Brave etwas hochladen, ein Bild speichern, einer Seite einen Ordner geben.
 
 Sagt der Besitzer „Hardware-Test fertig“:
 

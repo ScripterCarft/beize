@@ -135,6 +135,21 @@ pub fn windows(
                 elements,
             );
         }
+        if crate::glass::window_has(toplevel.wl_surface()) {
+            // A dialog on glass: drawn as the shell's, live, moving with it.
+            let pose = animations.pose(toplevel.wl_surface(), *geometry, at);
+            surface_with_glass(
+                renderer,
+                toplevel.wl_surface(),
+                origin,
+                backdrop.as_deref_mut(),
+                pose,
+                scale,
+                elements,
+            );
+            elements.extend(preview.take());
+            continue;
+        }
         let bar = bars
             .iter()
             .position(|(w, _)| w == window)

@@ -466,7 +466,8 @@ pub(super) fn load(
 }
 
 /// The errors Beize's own protocols promise (`--protocol-errors`): a second
-/// menu or glass, a menu without a window, glass for a toplevel.
+/// menu or glass, a menu without a window. Glass for a toplevel is one only for
+/// an app in a sandbox (`files`): Beize's own dialogs lie on it.
 pub(super) fn protocol_errors(shell: &Shell) -> Result<()> {
     let lines = shell.capture(
         "systemd-run --user --wait --unit=protocol-errors -p SyslogIdentifier=protocol-errors /run/t/beize-testclient \
@@ -475,7 +476,8 @@ pub(super) fn protocol_errors(shell: &Shell) -> Result<()> {
     for case in [
         "second menu: error 0",
         "menu without window: error 1",
-        "glass for a toplevel: error 1",
+        "glass for a toplevel: none",
+        "glass before its toplevel: none",
         "second glass: error 0",
     ] {
         ensure!(
@@ -483,10 +485,7 @@ pub(super) fn protocol_errors(shell: &Shell) -> Result<()> {
             "not \"protocol {case}\": {lines:?}"
         );
     }
-    say!(
-        "  ok: a second menu or glass, a menu without a window and glass for a toplevel were \
-         protocol errors"
-    );
+    say!("  ok: a second menu or glass and a menu without a window were protocol errors");
     Ok(())
 }
 

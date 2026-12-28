@@ -529,6 +529,15 @@ pub(super) fn no_warnings(shell: &Shell) -> Result<()> {
         "text that does not show as itself: {unseen:?}"
     );
     say!("  ok: every text drawn has its glyphs and no invisible characters");
+    // On glass a window starts from nothing: else what its image held shows
+    // through (Beize UI's `Window::show`).
+    let lines = shell.capture(
+        "journalctl --user -b -p warning -o cat | grep -F 'is drawn without its ground' | sort -u || true",
+    )?;
+    ensure!(
+        lines.is_empty(),
+        "a window on glass shows what was there before: {lines:?}"
+    );
     Ok(())
 }
 

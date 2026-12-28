@@ -309,6 +309,23 @@ impl Value {
         }
     }
 
+    /// A path as D-Bus carries one that need not be UTF-8: bytes with a NUL at
+    /// the end (GVariant's bytestring).
+    pub fn as_bytestring(&self) -> Option<Vec<u8>> {
+        let mut bytes = self
+            .items()
+            .iter()
+            .map(|b| match b {
+                Value::Byte(b) => Some(*b),
+                _ => None,
+            })
+            .collect::<Option<Vec<u8>>>()?;
+        if bytes.last() == Some(&0) {
+            bytes.pop();
+        }
+        (!bytes.is_empty() && !bytes.contains(&0)).then_some(bytes)
+    }
+
     /// An array's elements, or a struct's fields.
     pub fn items(&self) -> &[Value] {
         match self.plain() {
@@ -1407,6 +1424,18 @@ mod tests {
             sd_bus_close_unref(bus);
             result
         }
+    }
+
+    #[test]
+    fn a_path_comes_with_a_nul() {
+        let bytes =
+            |b: &[u8]| Value::Array("y".into(), b.iter().map(|b| Value::Byte(*b)).collect());
+        let path = |b| bytes(b).as_bytestring();
+        assert_eq!(path(b"/home/a/x y\0").as_deref(), Some(&b"/home/a/x y"[..]));
+        assert_eq!(path(b"/home/\xff").as_deref(), Some(&b"/home/\xff"[..]));
+        assert_eq!(path(b"/a\0/b\0"), None);
+        assert_eq!(path(b"\0"), None);
+        assert_eq!(Value::str("/home").as_bytestring(), None);
     }
 
     #[test]

@@ -25,7 +25,7 @@ use parley::{FontData, Layout, PositionedLayoutItem, Run};
 use tracing::debug;
 
 #[cfg(feature = "icons")]
-use crate::glyphs::COLOUR_ATLAS_SIZE;
+use crate::glyphs::Photo;
 use crate::glyphs::{ATLAS_SIZE, Face, Full, Glyphs};
 #[cfg(feature = "icons")]
 use crate::icon_files::IconFiles;
@@ -140,6 +140,11 @@ pub struct Scene {
     /// Images in colour, likewise.
     #[cfg(feature = "icons")]
     images: Vec<Image>,
+    /// Photos, likewise.
+    #[cfg(feature = "icons")]
+    photos: Vec<PlacedPhoto>,
+    /// Quads that show only inside a rectangle (`cut_since`).
+    cuts: Vec<(std::ops::Range<usize>, Rect)>,
 }
 
 /// Where the atlases lie in the texture array.
@@ -161,6 +166,15 @@ struct Image {
     pub size: u32,
     pub x: f32,
     pub y: f32,
+}
+
+/// A photo (`Scene::photo`) that fills `rect`.
+#[cfg(feature = "icons")]
+struct PlacedPhoto {
+    quad: usize,
+    photo: std::sync::Arc<Photo>,
+    rect: Rect,
+    radius: f32,
 }
 
 /// A symbol (ADR 0028 §8) in a square of `size` pixels, its top left at
@@ -212,6 +226,26 @@ impl Strip {
     }
 }
 
+/// `quad` cut to what lies inside `to`, both in pixels: its texels with it,
+/// a rounded rectangle's shape as it is.
+fn cut_to(quad: &mut Quad, to: [f32; 4]) {
+    for (i, uv) in [0, 1].into_iter().zip([&mut quad.uv_x, &mut quad.uv_y]) {
+        let (from, length) = (quad.pos[i], quad.size[i]);
+        let start = from.max(to[i]);
+        let left = ((from + length).min(to[i] + to[i + 2]) - start).max(0.0);
+        if length <= 0.0 || left == length {
+            continue;
+        }
+        let (skipped, kept) = ((start - from) / length, left / length);
+        for (at, along) in quad.uv.iter_mut().zip(uv.iter_mut()) {
+            *at += *along * skipped;
+            *along *= kept;
+        }
+        quad.pos[i] = start;
+        quad.size[i] = left;
+    }
+}
+
 /// Of a glyph's `width` pixels from `x`, what lies between the edges
 /// `left` and `right`: how many are cut at its start, and how many
 /// remain – none if it lies outside.
@@ -251,6 +285,16 @@ impl Scene {
         });
         self.blend.push(false);
         self.kinds.push(Kind::Rect);
+    }
+
+    /// Whether something covers all of `(w, h)` as it is, not blended
+    /// (`clear`, `rect`): without, what an image held shows through what is
+    /// drawn on it.
+    pub fn covers(&self, (w, h): (f32, f32)) -> bool {
+        self.quads.iter().zip(&self.blend).any(|(quad, blend)| {
+            let ([x, y], [qw, qh]) = (quad.pos, quad.size);
+            !blend && x <= 0.0 && y <= 0.0 && x + qw >= w && y + qh >= h
+        })
     }
 
     /// `rect` with corners of `radius` in `color`, its edge antialiased –
@@ -497,6 +541,33 @@ impl Scene {
         self.kinds.push(Kind::Placed);
     }
 
+    /// `photo` filling `rect` with corners of `radius`: scaled to cover it,
+    /// what is too much cut off at both sides alike.
+    #[cfg(feature = "icons")]
+    pub fn photo(&mut self, photo: &std::sync::Arc<Photo>, rect: Rect, radius: f32) {
+        self.photos.push(PlacedPhoto {
+            quad: self.quads.len(),
+            photo: photo.clone(),
+            rect,
+            radius,
+        });
+        self.quads.push(Quad {
+            color: [1.0; 4],
+            flags: EXACT,
+            ..Quad::default()
+        });
+        self.blend.push(true);
+        self.kinds.push(Kind::Placed);
+    }
+
+    /// What was drawn since the scene had `start` quads (`len`) shows only
+    /// inside `rect`: rows that scroll under the edge of their list.
+    pub fn cut_since(&mut self, start: usize, rect: Rect) {
+        if start < self.quads.len() {
+            self.cuts.push((start..self.quads.len(), rect));
+        }
+    }
+
     /// The glyph `id` of a grid's font (a terminal's cell) with its pen at
     /// `x` and its baseline at `y`.
     pub fn cell_glyph(&mut self, cells: &Cells, id: u32, x: f32, y: f32, color: Color) {
@@ -571,6 +642,25 @@ impl Scene {
             x: i.x,
             y: i.y + dy,
         }));
+        #[cfg(feature = "icons")]
+        self.photos.extend(other.photos.iter().map(|p| PlacedPhoto {
+            quad: p.quad + quads,
+            photo: p.photo.clone(),
+            rect: Rect {
+                y: p.rect.y + dy,
+                ..p.rect
+            },
+            radius: p.radius,
+        }));
+        self.cuts.extend(other.cuts.iter().map(|(range, rect)| {
+            (
+                range.start + quads..range.end + quads,
+                Rect {
+                    y: rect.y + dy,
+                    ..*rect
+                },
+            )
+        }));
     }
 
     pub fn len(&self) -> usize {
@@ -618,7 +708,7 @@ impl Scene {
     /// Images to place: the scene needs the colour atlas.
     #[cfg(feature = "icons")]
     pub fn has_images(&self) -> bool {
-        !self.images.is_empty()
+        !self.images.is_empty() || !self.photos.is_empty()
     }
 
     /// The scene's quads in pixels at `scale` (pixels per point), with
@@ -639,19 +729,38 @@ impl Scene {
         #[cfg(not(feature = "icons"))]
         let pictures = false;
         if !self.has_glyphs() && !pictures {
+            self.cut(&mut quads, scale);
             return Some(quads);
         }
-        for attempt in 0..2 {
+        let mut emptied = false;
+        loop {
             match self.place(glyphs, &mut quads, atlases, scale) {
-                Ok(()) => return Some(quads),
-                Err(Full) if attempt == 0 => {
+                Ok(()) => {
+                    self.cut(&mut quads, scale);
+                    return Some(quads);
+                }
+                Err(Full) if !emptied => {
                     debug!("the glyph atlas is full: starting over");
                     glyphs.clear();
+                    emptied = true;
                 }
-                Err(Full) => break,
+                // The scene alone is more than it holds.
+                Err(Full) if glyphs.grow() => {}
+                Err(Full) => return None,
             }
         }
-        None
+    }
+
+    /// The cuts (`cut_since`), on whole pixels.
+    fn cut(&self, quads: &mut [Quad], scale: f32) {
+        for (range, rect) in &self.cuts {
+            let at = |v: f32| (v * scale).round();
+            let (x, y) = (at(rect.x), at(rect.y));
+            let to = [x, y, at(rect.x + rect.w) - x, at(rect.y + rect.h) - y];
+            for quad in &mut quads[range.clone()] {
+                cut_to(quad, to);
+            }
+        }
     }
 
     fn place(
@@ -745,7 +854,7 @@ impl Scene {
             quad.texel = [texel, texel];
             quad.texture = slot;
         }
-        let texel = 1.0 / COLOUR_ATLAS_SIZE as f32;
+        let texel = 1.0 / glyphs.colour_size() as f32;
         for image in &self.images {
             // Without a colour atlas: empty, nothing drawn.
             let Some(slot) = atlases.colour else {
@@ -765,6 +874,26 @@ impl Scene {
             quad.uv_y = [0.0, h];
             quad.texel = [texel, texel];
             quad.texture = slot;
+        }
+        for placed in &self.photos {
+            let Some(slot) = atlases.colour else {
+                continue;
+            };
+            let at = |v: f32| (v * scale).round();
+            let r = placed.rect;
+            let (x, y) = (at(r.x), at(r.y));
+            let (w, h) = (at(r.x + r.w) - x, at(r.y + r.h) - y);
+            let texels = glyphs.photo(&placed.photo, w as u32, h as u32)?;
+            let quad = &mut quads[placed.quad];
+            quad.pos = [x, y];
+            quad.size = [texels.w as f32, texels.h as f32];
+            quad.uv = [texels.x as f32, texels.y as f32];
+            quad.uv_x = [quad.size[0], 0.0];
+            quad.uv_y = [0.0, quad.size[1]];
+            quad.texel = [texel, texel];
+            quad.texture = slot;
+            quad.clip = [x, y, w, h];
+            quad.radius = placed.radius * scale;
         }
         Ok(())
     }
@@ -900,6 +1029,53 @@ mod tests {
         // Without a fade, whole up to the edge.
         assert_eq!(strip.shows(0.0), 1.0);
         assert_eq!(strip.shows(-1.0), 0.0);
+    }
+
+    #[test]
+    fn a_cut_quad_keeps_its_texels_and_its_corners() {
+        let whole = Quad {
+            pos: [10.0, 20.0],
+            size: [40.0, 30.0],
+            uv: [100.0, 200.0],
+            uv_x: [40.0, 0.0],
+            uv_y: [0.0, 30.0],
+            clip: [10.0, 20.0, 40.0, 30.0],
+            ..Quad::default()
+        };
+        let mut cut = whole;
+        cut_to(&mut cut, [0.0, 25.0, 35.0, 100.0]);
+        assert_eq!((cut.pos, cut.size), ([10.0, 25.0], [25.0, 25.0]));
+        assert_eq!((cut.uv, cut.uv_x[0]), ([100.0, 205.0], 25.0));
+        assert_eq!((cut.uv_y[1], cut.clip), (25.0, whole.clip));
+        // Inside it stays as it is; beside, nothing is left.
+        let mut inside = whole;
+        cut_to(&mut inside, [0.0, 0.0, 100.0, 100.0]);
+        assert_eq!(inside, whole);
+        let mut beside = whole;
+        cut_to(&mut beside, [0.0, 60.0, 100.0, 10.0]);
+        assert_eq!(beside.size[1], 0.0);
+    }
+
+    #[test]
+    fn a_cut_goes_with_the_scene_it_is_in() {
+        let mut rows = Scene::new();
+        let start = rows.len();
+        let at = |y, h| Rect {
+            x: 0.0,
+            y,
+            w: 10.0,
+            h,
+        };
+        rows.fill(at(0.0, 20.0), Color::rgb(0));
+        rows.cut_since(start, at(5.0, 10.0));
+        let mut window = Scene::new();
+        window.fill(at(0.0, 50.0), Color::rgb(0xffffff));
+        window.append(&rows, 30.0);
+        let quads = window
+            .quads(&mut Glyphs::new(), Atlases::default(), 2.0)
+            .expect("fits");
+        assert_eq!((quads[0].pos[1], quads[0].size[1]), (0.0, 100.0));
+        assert_eq!((quads[1].pos[1], quads[1].size[1]), (70.0, 20.0));
     }
 
     #[test]
@@ -1069,6 +1245,18 @@ mod tests {
         let mut panel = Scene::new();
         panel.clear(rect);
         panel.rounded(rect, 8.0, Color::rgb(0xf5f5f5));
+        assert!(!panel.covers((42.0, 23.0)));
+        let all = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 42.0,
+            h: 23.0,
+        };
+        let mut ground = Scene::new();
+        ground.rounded(all, 8.0, Color::rgb(0xf5f5f5));
+        assert!(!ground.covers((42.0, 23.0)));
+        ground.clear(all);
+        assert!(ground.covers((42.0, 23.0)) && !ground.covers((42.0, 24.0)));
         // Transparent, written as it is; the rounded one blends its edge.
         assert_eq!(panel.blend, [false, true]);
         assert_eq!(panel.quads[0].color, [0.0; 4]);

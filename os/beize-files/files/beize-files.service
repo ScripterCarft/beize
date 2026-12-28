@@ -1,0 +1,58 @@
+[Unit]
+Description=Beize's file dialog
+Documentation=file:/usr/lib/beize/beize-files
+# Started by the first question of xdg-desktop-portal (ADR 0039 §4), gone a
+# minute after the last. If it falls over, the app that asked hears that
+# nothing was chosen, and the next question starts it again.
+PartOf=beize-session.target
+After=beize-compositor.service
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.beize
+ExecStart=/usr/lib/beize/beize-files
+# As the shell: it is there in a second, and holds up signing out no longer
+# than this.
+TimeoutStartSec=30
+TimeoutStopSec=10
+# Its loop says it runs every 10 s (beize_ui::watchdog): one that hangs would
+# leave every app without its files.
+WatchdogSec=20
+# A folder's pictures and one large one being read are below 1 GB; a file made
+# to take more ends the dialog, not the desktop.
+MemoryMax=2G
+Slice=session.slice
+OOMScoreAdjust=100
+# It reads the person's files and writes none, and it decodes pictures that
+# come from anywhere: without the network, and without a look at the keys and
+# the apps' own data, which it never shows. The rest as the shell's (Vulkan
+# opens the GPU itself; Lavapipe compiles shaders to machine code).
+ProtectSystem=strict
+ProtectHome=read-only
+InaccessiblePaths=-%h/.ssh -%h/.gnupg -%h/.local/share/beize-apps
+CacheDirectory=beize-files
+Environment=MESA_SHADER_CACHE_DIR=%C/beize-files
+PrivateTmp=yes
+PrivateUsers=self
+PrivateNetwork=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+KeyringMode=private
+UMask=0077

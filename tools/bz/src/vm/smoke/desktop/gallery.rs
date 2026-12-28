@@ -589,7 +589,12 @@ fn wait_until(mut done: impl FnMut() -> Result<bool>) -> Result<()> {
 }
 
 /// The appearance: dark or light, by the control center's tile.
-fn set_dark(shell: &Shell, qmp: &Path, screen: (usize, usize), dark: bool) -> Result<()> {
+pub(super) fn set_dark(
+    shell: &Shell,
+    qmp: &Path,
+    screen: (usize, usize),
+    dark: bool,
+) -> Result<()> {
     let wanted = if dark {
         "appearance Dark"
     } else {

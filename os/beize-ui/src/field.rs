@@ -1,8 +1,10 @@
-//! A text field (ADR 0031), for now the one a password goes into: dots in
-//! place of the characters, macOS' secure field. Typing adds at the end,
-//! Backspace takes the last character; pasting works, copying does not, and
-//! nothing shows the text (macOS). A field that asks openly (PAM's
-//! `ECHO_ON`) shows what is typed.
+//! A text field (ADR 0031). A password's shows dots in place of the
+//! characters, macOS' secure field: typing adds at the end, Backspace takes
+//! the last character; pasting works, copying does not, and nothing shows
+//! the text (macOS). One that asks openly (PAM's `ECHO_ON`), a file's name
+//! or a search shows what is typed, and has a caret that moves and marks:
+//! the arrows, with Ctrl by words and with Shift marking, Home, End, Ctrl+A,
+//! a click and a drag.
 //!
 //! What is typed lies in one buffer of fixed size, PAM's longest answer
 //! (`PAM_MAX_RESP_SIZE`, 512 bytes): it never grows, so no copy of it stays
@@ -11,7 +13,7 @@
 //! would cut it.
 
 use beize_draw::tokens;
-use beize_draw::{Color, Family, Rect, Scene, Style, Text};
+use beize_draw::{Color, Family, Rect, Scene, Strip, Style, Text};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::Appearance;
@@ -48,6 +50,10 @@ pub struct Field {
     text: Zeroizing<String>,
     /// It shows dots, not the text.
     secret: bool,
+    /// Where the caret is and where what is marked began, in bytes; the same
+    /// for nothing marked. At the end in a secret one.
+    caret: usize,
+    anchor: usize,
     placeholder: String,
     /// How many characters the last `take` handed over, still shown as
     /// dots while they are checked (macOS, GNOME): a count, not the text.
@@ -70,6 +76,8 @@ impl Field {
         Field {
             text: Zeroizing::new(String::with_capacity(MAX_BYTES)),
             secret,
+            caret: 0,
+            anchor: 0,
             placeholder: placeholder.into(),
             handed: 0,
         }
@@ -87,6 +95,105 @@ impl Field {
         self.text.is_empty()
     }
 
+    /// What one that is not secret holds.
+    pub fn text(&self) -> &str {
+        if self.secret { "" } else { &self.text }
+    }
+
+    /// `text` in place of what it held, its first `marked` bytes marked: a
+    /// file's name without its ending, which typing then replaces.
+    pub fn set_text(&mut self, text: &str, marked: usize) {
+        self.clear();
+        self.add(text);
+        self.anchor = 0;
+        self.caret = self.text.floor_char_boundary(marked);
+        if self.caret == 0 {
+            self.anchor = self.text.len();
+            self.caret = self.anchor;
+        }
+    }
+
+    fn marked(&self) -> std::ops::Range<usize> {
+        self.anchor.min(self.caret)..self.anchor.max(self.caret)
+    }
+
+    /// The caret to `at`, `marking` what it passes.
+    fn go(&mut self, at: usize, marking: bool) -> Edit {
+        if at == self.caret && (marking || self.anchor == at) {
+            return Edit::None;
+        }
+        self.caret = at;
+        if !marking {
+            self.anchor = at;
+        }
+        Edit::Changed
+    }
+
+    /// The character before or after `from`, with `word` the next word's edge.
+    fn beside(&self, from: usize, back: bool, word: bool) -> usize {
+        let step = |at: usize| {
+            if back {
+                self.text[..at].char_indices().next_back()
+            } else {
+                self.text[at..]
+                    .chars()
+                    .next()
+                    .map(|c| (at + c.len_utf8(), c))
+            }
+        };
+        let mut at = from;
+        let mut inside = false;
+        while let Some((next, c)) = step(at) {
+            if word && inside && !c.is_alphanumeric() {
+                break;
+            }
+            inside |= c.is_alphanumeric();
+            at = next;
+            if !word {
+                break;
+            }
+        }
+        at
+    }
+
+    /// What is marked goes; true if something was.
+    fn cut(&mut self) -> bool {
+        let marked = self.marked();
+        self.caret = marked.start;
+        self.anchor = marked.start;
+        if marked.is_empty() {
+            return false;
+        }
+        self.text.replace_range(marked, "");
+        true
+    }
+
+    /// A press at `x` in the field drawn at `rect`, or with `marking` the
+    /// drag after it: the caret goes to the nearest character's edge.
+    pub fn point(
+        &mut self,
+        text: &mut Text,
+        rect: Rect,
+        inset: f32,
+        x: f32,
+        marking: bool,
+    ) -> Edit {
+        if self.secret {
+            return Edit::None;
+        }
+        let style = field_style(Color::rgb(0));
+        let mut width = |to: usize| text.layout(&self.text[..to], &style, None).width();
+        let caret = width(self.caret);
+        let x = x - rect.x - inset + scrolled(width(self.text.len()), caret, rect.w - 2.0 * inset);
+        let edges = self.text.char_indices().map(|(i, _)| i);
+        let nearest = edges
+            .chain([self.text.len()])
+            .map(|i| (i, (width(i) - x).abs()))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(0, |(i, _)| i);
+        self.go(nearest, marking)
+    }
+
     /// What a key does: a character it types goes to the end, Backspace
     /// takes the last one. A press or its repeat; no control characters.
     pub fn key(&mut self, key: &Key) -> Edit {
@@ -100,8 +207,33 @@ impl Field {
                 Edit::None
             };
         }
-        if key.sym == Keysym::BackSpace {
-            return if self.text.pop().is_some() {
+        if !self.secret {
+            let (marking, word) = (key.mods.shift, key.mods.ctrl);
+            let marked = self.marked();
+            let to = match key.sym {
+                Keysym::Left if !marking && !marked.is_empty() => Some(marked.start),
+                Keysym::Right if !marking && !marked.is_empty() => Some(marked.end),
+                Keysym::Left => Some(self.beside(self.caret, true, word)),
+                Keysym::Right => Some(self.beside(self.caret, false, word)),
+                Keysym::Home => Some(0),
+                Keysym::End => Some(self.text.len()),
+                _ => None,
+            };
+            if let Some(to) = to {
+                return self.go(to, marking);
+            }
+            if key.mods.ctrl && !key.mods.alt && matches!(key.sym, Keysym::a | Keysym::A) {
+                self.anchor = 0;
+                self.caret = self.text.len();
+                return Edit::Changed;
+            }
+        }
+        if matches!(key.sym, Keysym::BackSpace | Keysym::Delete) {
+            let back = key.sym == Keysym::BackSpace;
+            if self.marked().is_empty() && (back || !self.secret) {
+                self.anchor = self.beside(self.caret, back, key.mods.ctrl && !self.secret);
+            }
+            return if self.cut() {
                 Edit::Changed
             } else {
                 Edit::None
@@ -123,10 +255,13 @@ impl Field {
         if typed.is_empty() || typed.chars().any(char::is_control) {
             return Edit::None;
         }
-        if self.text.len() + typed.len() > MAX_BYTES {
+        if self.text.len() - self.marked().len() + typed.len() > MAX_BYTES {
             return Edit::None;
         }
-        self.text.push_str(typed);
+        self.cut();
+        self.text.insert_str(self.caret, typed);
+        self.caret += typed.len();
+        self.anchor = self.caret;
         Edit::Changed
     }
 
@@ -151,6 +286,8 @@ impl Field {
     /// Empty, the bytes it held overwritten.
     pub fn clear(&mut self) {
         self.text.zeroize();
+        self.caret = 0;
+        self.anchor = 0;
         // `zeroize` truncates the string and overwrites its spare capacity
         // too, and keeps the allocation.
         debug_assert!(self.text.capacity() >= MAX_BYTES);
@@ -174,14 +311,7 @@ impl Field {
     ) {
         let palette = tokens::palette(appearance);
         if focused && waiting.is_none() {
-            let out = tokens::FOCUS_SPACE + tokens::FOCUS_WIDTH;
-            let around = Rect {
-                x: rect.x - out,
-                y: rect.y - out,
-                w: rect.w + 2.0 * out,
-                h: rect.h + 2.0 * out,
-            };
-            scene.ring(around, RADIUS + out, tokens::FOCUS_WIDTH, tokens::FOCUS);
+            crate::button::focus(scene, rect, RADIUS);
         }
         scene.rounded(rect, RADIUS, palette.field);
         scene.ring(rect, RADIUS, 1.0, palette.field_rim);
@@ -217,12 +347,7 @@ impl Field {
         };
         // The placeholder and the Caps Lock symbol.
         let hint = palette.ink_secondary;
-        let style = |color| Style {
-            family: Family::Sans,
-            size: tokens::TEXT,
-            weight: tokens::REGULAR,
-            color,
-        };
+        let style = field_style;
         let x = rect.x + inset;
         let mut end = x;
         if self.text.is_empty() && self.handed == 0 {
@@ -239,8 +364,38 @@ impl Field {
             });
             let layout = text.layout(&shown, &style(ink), None);
             let y = (rect.y + (rect.h - layout.height()) / 2.0).round();
-            scene.text(&layout, x, y);
-            end = (x + layout.width() + 1.0).round();
+            if self.secret || self.text.is_empty() {
+                scene.text(&layout, x, y);
+                end = (x + layout.width() + 1.0).round();
+            } else {
+                // A text longer than the field shows where its caret is.
+                let mut width = |to: usize| text.layout(&shown[..to], &style(ink), None).width();
+                let room = rect.w - 2.0 * inset;
+                let by = scrolled(layout.width(), width(self.caret), room);
+                let marked = self.marked();
+                if caret.is_some() && !marked.is_empty() {
+                    let from = (x - by + width(marked.start)).max(x);
+                    let to = (x - by + width(marked.end)).min(x + room);
+                    scene.fill(
+                        Rect {
+                            x: from.round(),
+                            y: rect.y + CARET_INSET - 1.0,
+                            w: (to - from).round(),
+                            h: rect.h - 2.0 * CARET_INSET + 2.0,
+                        },
+                        tokens::SELECTION,
+                    );
+                }
+                let strip = Strip {
+                    left: x - 1.0,
+                    right: x + room + 1.0,
+                    fade_left: 0.0,
+                    fade_right: 0.0,
+                };
+                scene.text_within(&layout, x - by, y, strip);
+                let last = self.caret == self.text.len();
+                end = (x - by + width(self.caret) + f32::from(u8::from(last))).round();
+            }
         }
         if let Some(color) = caret.filter(|_| waiting.is_none()) {
             scene.fill(
@@ -263,6 +418,25 @@ impl Field {
                 hint,
             );
         }
+    }
+}
+
+fn field_style(color: Color) -> Style {
+    Style {
+        family: Family::Sans,
+        size: tokens::TEXT,
+        weight: tokens::REGULAR,
+        color,
+    }
+}
+
+/// How far a text `whole` wide is moved to the left in a field with `room`
+/// for less, its caret at `caret` of it: as little as shows the caret.
+fn scrolled(whole: f32, caret: f32, room: f32) -> f32 {
+    if whole <= room {
+        0.0
+    } else {
+        (caret - room).max(0.0)
     }
 }
 
@@ -298,6 +472,56 @@ mod tests {
         assert_eq!(field.take().as_str(), "a");
         assert!(field.is_empty());
         assert_eq!(field.key(&key(Keysym::BackSpace, None, false)), Edit::None);
+    }
+
+    #[test]
+    fn an_open_field_edits_where_its_caret_is() {
+        let press = |field: &mut Field, sym, shift, ctrl| {
+            field.key(&Key {
+                mods: Modifiers {
+                    shift,
+                    ctrl,
+                    ..Modifiers::default()
+                },
+                ..key(sym, None, false)
+            })
+        };
+        let mut field = Field::plain("Name");
+        // The name without its ending is marked: typing replaces it.
+        field.set_text("Boarding pass.pdf", "Boarding pass".len());
+        field.paste("Tür");
+        assert_eq!(field.text(), "Tür.pdf");
+        press(&mut field, Keysym::Left, false, false);
+        press(&mut field, Keysym::BackSpace, false, false);
+        assert_eq!(field.text(), "Tr.pdf");
+        press(&mut field, Keysym::Delete, false, false);
+        assert_eq!(field.text(), "T.pdf");
+        // By words, marking.
+        press(&mut field, Keysym::End, false, false);
+        press(&mut field, Keysym::Left, true, true);
+        field.paste("txt");
+        assert_eq!(field.text(), "T.txt");
+        field.key(&key(Keysym::a, Some("\u{1}"), true));
+        press(&mut field, Keysym::BackSpace, false, false);
+        assert_eq!(field.text(), "");
+    }
+
+    #[test]
+    fn a_password_knows_no_place_but_its_end() {
+        let mut field = Field::password();
+        field.paste("abc");
+        assert_eq!(field.key(&key(Keysym::Left, None, false)), Edit::None);
+        assert_eq!(field.key(&key(Keysym::Home, None, false)), Edit::None);
+        assert_eq!(field.text(), "");
+        field.paste("d");
+        assert_eq!(field.take().as_str(), "abcd");
+    }
+
+    #[test]
+    fn a_long_text_shows_its_caret() {
+        assert_eq!(scrolled(50.0, 50.0, 100.0), 0.0);
+        assert_eq!(scrolled(150.0, 150.0, 100.0), 50.0);
+        assert_eq!(scrolled(150.0, 20.0, 100.0), 0.0);
     }
 
     #[test]

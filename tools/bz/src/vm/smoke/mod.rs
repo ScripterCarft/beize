@@ -81,6 +81,7 @@ enum Scenario {
     BrokenUpdate,
     UpdateByItself,
     AppFromVendor,
+    Files,
     Brave,
     OnePassword,
     OnePasswordPair,
@@ -109,7 +110,7 @@ use Scenario::*;
 /// the CI and a first run; later runs go by the last one's times
 /// ([`longest_first`]). Those that start from a copy of the installation only
 /// if it passed, and only those that [`Scenario::applies`] to the variant.
-const AFTER_INSTALL: [Scenario; 32] = [
+const AFTER_INSTALL: [Scenario; 33] = [
     DesktopSession,
     Desktop,
     DesktopMenus,
@@ -117,6 +118,7 @@ const AFTER_INSTALL: [Scenario; 32] = [
     Animations,
     UpdateByItself,
     AppFromVendor,
+    Files,
     Update,
     BrokenUpdate,
     GreeterBroken,
@@ -207,6 +209,7 @@ impl Scenario {
             AppFromVendor => {
                 "An app from its vendor is installed, runs in its sandbox, is updated and removed"
             }
+            Files => "An app asks for files and has what the person chose, until it closes",
             Desktop => {
                 "The desktop's windows move, snap, switch and draw as they should, and it rests when nothing happens"
             }
@@ -267,6 +270,7 @@ impl Scenario {
             Desktop
                 | UpdateByItself
                 | AppFromVendor
+                | Files
                 | Brave
                 | OnePassword
                 | OnePasswordPair
@@ -349,6 +353,7 @@ impl Scenario {
             OnePassword => desktop::one_password(paths, smoke.installed()?),
             OnePasswordPair => desktop::one_password_pair(paths, smoke.installed()?),
             AppFromVendor => desktop::app_from_vendor(paths, smoke.installed()?),
+            Files => desktop::files(paths, smoke.installed()?),
             Desktop => desktop::desktop(paths, smoke.installed()?, smoke.part),
             DesktopSession => desktop::desktop_session(paths, smoke.installed()?),
             DesktopLock => desktop::desktop_lock(paths, smoke.installed()?),

@@ -20,7 +20,8 @@ ash = { version = "0.38", default-features = false, features = ["debug", "loaded
 # for Mesa anyway, and the buildroot, where CI lints and tests, has none.
 wayland-client = { version = "0.31", features = ["system", "dlopen"] }
 # The pointer's image by name: cursor-shape-v1 (staging), which names
-# tablet tools of tablet-v2 (unstable) too.
+# tablet tools of tablet-v2 (unstable) too; xdg-foreign (unstable), by which
+# a dialog lies over another program's window.
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 # Panels of Beize's shell (wlr-layer-shell, ADR 0028 §1); the version
 # Smithay serves.

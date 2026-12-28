@@ -105,6 +105,11 @@ impl Dispatch<XdgSurface, WindowId> for State {
     }
 }
 
+// Whose window a dialog belongs to (xdg-foreign); that it is gone changes
+// nothing: whoever asked for the dialog says when it is done with it.
+delegate_noop!(State: ignore ZxdgImporterV2);
+delegate_noop!(State: ignore ZxdgImportedV2);
+
 impl Dispatch<XdgToplevel, WindowId> for State {
     fn event(
         state: &mut State,

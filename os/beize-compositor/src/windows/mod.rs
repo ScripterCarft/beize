@@ -73,6 +73,7 @@ mod lifecycle;
 mod placement;
 mod states;
 
+pub use family::on_glass;
 pub use placement::*;
 
 /// How far a new window moves from one in its place: the height of the

@@ -32,11 +32,12 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use beize_draw::titlebar::DOUBLE_CLICK;
-use beize_draw::tokens::{self, ON_ACCENT};
+use beize_draw::tokens;
 use beize_draw::{AppIcon, Color, Family, IconFiles, Rect, Scene, Style, Text};
 use zeroize::Zeroizing;
 
 use crate::Appearance;
+use crate::button::{self, Kind, Look};
 use crate::desktop::{Density, Glass, GlassShape, Shadow};
 use crate::field::{self, Edit, Field};
 use crate::input::{Button, Input, Key, KeyState, Keysym, Pointer};
@@ -45,8 +46,8 @@ use crate::input::{Button, Input, Key, KeyState, Keysym, Pointer};
 const WIDTH: f32 = 325.0;
 const TEXT_INSET: f32 = 28.0;
 const BUTTON_INSET: f32 = 20.0;
-const BUTTON_HEIGHT: f32 = 35.0;
-const BUTTON_SPACE: f32 = 8.0;
+const BUTTON_HEIGHT: f32 = button::HEIGHT;
+const BUTTON_SPACE: f32 = button::SPACE;
 /// Its top to the title, the title to its line and one line to the next, the
 /// text to the buttons.
 const TITLE_TOP: f32 = 26.0;
@@ -68,8 +69,7 @@ const FIELD_TO_NOTE: f32 = 8.0;
 const ARROW: u32 = 12;
 const WHO_INSET: f32 = 12.0;
 const NOTE_INSET: f32 = 4.0;
-/// How much of a held button shows; of one that waits (`set_busy`).
-const HELD: u8 = 200;
+/// How much of what waits shows (`set_busy`).
 const WAITING: u8 = 128;
 
 /// What an input did to the dialog.
@@ -107,6 +107,17 @@ pub struct Symbol {
 pub enum Badge {
     Own(&'static AppIcon),
     File(IconFiles),
+}
+
+impl Badge {
+    /// Drawn with its top left corner at x, y, `size` points wide.
+    pub fn draw(&self, scene: &mut Scene, x: f32, y: f32, size: u32) {
+        let (w, h) = (size as f32, size as f32);
+        match self {
+            Badge::Own(icon) => icon.draw(scene, Rect { x, y, w, h }),
+            Badge::File(files) => scene.image(files, x, y, size),
+        }
+    }
 }
 
 /// A line below the field.
@@ -467,10 +478,7 @@ impl Dialog {
     }
 
     fn pointer_in(&self, r: Rect) -> bool {
-        self.pointer.is_some_and(|(x, y)| {
-            let (x, y) = (x as f32, y as f32);
-            x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
-        })
+        self.pointer.is_some_and(|at| button::holds(r, at))
     }
 
     fn choice_at(&self, size: (f32, f32)) -> Option<Choice> {
@@ -636,18 +644,8 @@ impl Dialog {
         if let (Some(symbol), Some(y)) = (&self.symbol, layout.symbol) {
             scene.image(&symbol.image, TEXT_INSET, y, IMAGE);
             let at = IMAGE as f32 + BADGE_BEYOND - BADGE as f32;
-            match &symbol.badge {
-                Some(Badge::Own(icon)) => icon.draw(
-                    &mut scene,
-                    Rect {
-                        x: TEXT_INSET + at,
-                        y: y + at,
-                        w: BADGE as f32,
-                        h: BADGE as f32,
-                    },
-                ),
-                Some(Badge::File(file)) => scene.image(file, TEXT_INSET + at, y + at, BADGE),
-                None => {}
+            if let Some(badge) = &symbol.badge {
+                badge.draw(&mut scene, TEXT_INSET + at, y + at, BADGE);
             }
         }
         let (title, title_y) = &layout.title;
@@ -701,68 +699,33 @@ impl Dialog {
         }
 
         let (cancel, confirm) = self.buttons((w, h));
-        let shown = |color: Color, choice: Choice| {
-            let fade = |by: u8| Color {
-                a: (u32::from(color.a) * u32::from(by) / 255) as u8,
-                ..color
-            };
+        let look = |choice: Choice| {
             if self.busy && choice == Choice::Confirm {
-                fade(WAITING)
+                Look::Waiting
             } else if self.held == Some(choice) {
-                fade(HELD)
+                Look::Held
             } else {
-                color
+                Look::Rest
             }
         };
-        let mut button = |rect: Rect, fill: Color, label: &str, color: Color, text: &mut Text| {
-            scene.rounded(rect, rect.h / 2.0, fill);
-            let layout = text.layout(
+        let mut button = |rect: Rect, label: &str, kind: Kind, choice: Choice| {
+            button::push(
+                &mut scene,
+                text,
+                rect,
                 label,
-                &Self::style(tokens::TEXT, tokens::MEDIUM, color),
-                None,
+                kind,
+                look(choice),
+                appearance,
             );
-            scene.text(
-                &layout,
-                (rect.x + (rect.w - layout.width()) / 2.0).round(),
-                (rect.y + (rect.h - layout.height()) / 2.0).round(),
-            );
+            if self.picked == Some(choice) {
+                button::focus(&mut scene, rect, rect.h / 2.0);
+            }
         };
         if let Some(cancel) = cancel {
-            button(
-                cancel,
-                shown(palette.fill, Choice::Cancel),
-                &self.cancel_label,
-                ink,
-                text,
-            );
+            button(cancel, &self.cancel_label, Kind::Neutral, Choice::Cancel);
         }
-        button(
-            confirm,
-            shown(palette.accent, Choice::Confirm),
-            &self.action,
-            ON_ACCENT,
-            text,
-        );
-        let picked = match self.picked {
-            Some(Choice::Confirm) => Some(confirm),
-            Some(Choice::Cancel) => cancel,
-            None => None,
-        };
-        if let Some(rect) = picked {
-            let out = tokens::FOCUS_SPACE + tokens::FOCUS_WIDTH;
-            let around = Rect {
-                x: rect.x - out,
-                y: rect.y - out,
-                w: rect.w + 2.0 * out,
-                h: rect.h + 2.0 * out,
-            };
-            scene.ring(
-                around,
-                rect.h / 2.0 + out,
-                tokens::FOCUS_WIDTH,
-                tokens::FOCUS,
-            );
-        }
+        button(confirm, &self.action, Kind::Action, Choice::Confirm);
         scene
     }
 }
