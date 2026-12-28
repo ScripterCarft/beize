@@ -206,16 +206,9 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    Es fehlt: KVM im Kernel (`# CONFIG_KVM is not set`), eine Umgebung zum Bauen getrennt vom System, Claude Code dort geprüft, der Git-Schlüssel
    aus 1Password. **Messbauten per Klick:** ein Schalter „Testversionen“; heute findet „Check Now“ nur ganze Releases, keine Vorabversion.
 5. **Mitteilungen** (C1): `org.freedesktop.Notifications` in der Shell, auf Beize-Glas, mit dem
-   allgemeinen Weg „eine Fläche geht mit ihrem Bild“. **Bilder abgenommen** (Besitzer 28.12., „passt so“):
-   - **Kommt eine**, erscheint sie oben rechts unter der Uhr, 360 breit, Ecken 28, Symbol der App 38, Titel, zwei Zeilen Text, „now“, bei
-     Webseiten klein die Adresse. Nach etwa 5 s geht sie. Mit dem Zeiger darüber bleibt sie, das Kreuz sitzt an der Ecke oben links, die Knöpfe
-     der App stehen darunter. Knöpfe liefert die App, ohne sie öffnet ein Klick die App.
-   - **Klick auf die Uhr:** die Liste des Verpassten, mehrere derselben App oder Seite als Stapel („3 more“), „Clear All“.
-   - **Beize selbst** meldet nur: App wegen Speicher beendet, kein Programm für einen Link, Update wartet seit Tagen oder startete nicht,
-     Firewall aus, schlechter Start, ein Dienst, der sich nicht heilt. Wichtiges bleibt stehen, bis man es schließt.
-   - **Gesperrt** steht dort nur die App, nie der Text. **Nicht stören** ist ein Schalter im Kontrollzentrum: Mitteilungen gehen still in die
-     Liste, auch bei Vollbild. Kein Ton. Nichts kommt auf die Platte, nach einem Neustart ist die Liste leer.
-   - Offen: ob Brave unter Linux Antworten direkt in der Mitteilung kann (nur eine Frage des Besitzers, kein Muss).
+   allgemeinen Weg „eine Fläche geht mit ihrem Bild“. Bilder abgenommen (Besitzer 28.12.).
+   Aussehen, Weg und Grenzen stehen in **ADR 0040**. Danach als eigenes Bild: Antworten direkt in der Mitteilung (Brave kann es, wenn die Seite
+   es anbietet).
    **Für später, zusammen damit** (Besitzer 26.12., „für späte Zukunft“): aus dem Demo-Glas echtes Glas machen. Die Effekte von heute
    wirken unrealistisch; besser aussehen, dabei etwa gleich schnell oder schneller, dann alles überarbeiten (`docs/facelift.md`).
 6. **AirDrop und AirPlay nativ** (Besitzer 2.12.): nach 4 und 2, vor dem Facelift, eigenes ADR mit
@@ -248,6 +241,7 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
   statt root (ADR 0039 §7). Behoben, in der VM geprüft bis zu Beizes Dialog; mit einem Konto kann es nur der Besitzer prüfen.
 - **Update mit sechs Stücken zugleich:** Das kann erst der Abholer von 0.5.163, also misst es das nächste Update.
 - **Zweimal schlafen:** Beim letzten Mal war es nur einmal.
+- **Die Schrift:** überall gleich kräftig? Auf Glas ist sie dünner als bisher, in Listen kräftiger, im Terminal dünner (ADR 0027 §9).
 - **Der Dateidialog:** in Brave etwas hochladen, ein Bild speichern, einer Seite einen Ordner geben.
 
 Sagt der Besitzer „Hardware-Test fertig“:
