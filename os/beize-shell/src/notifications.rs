@@ -33,7 +33,7 @@ const HEAD_TEXT: f32 = 18.0;
 /// (`Glass::smoke`). That alone was a grey box at 0.5 (hardware test 28.12.).
 const SHADE: f32 = 0.1;
 /// How far out the heading's shadow falls, and how dark each step of it is.
-const HEAD_SHADOW: [(f32, u8); 3] = [(1.0, 26), (2.5, 18), (5.0, 10)];
+const HEAD_SHADOW: [(f32, u8); 3] = [(1.0, 16), (2.5, 15), (5.0, 10)];
 /// As the list opens, each card comes down to its place, out of the clock, a
 /// little after the one above it.
 const DROP: f32 = 20.0;

@@ -40,11 +40,19 @@ const FIELD_INSET: f32 = 16.0;
 /// The line why it did not work, its top above the screen's lower edge.
 const NOTE_TOP: f32 = 88.0;
 const NOTE_WIDTH: f32 = 360.0;
-/// The cards of what came, below the time: at most so many, and clear of the
-/// account.
+/// The cards of what came, below the time: at most so many of them whole, and
+/// clear of the account. From one to the next, by which the wheel scrolls.
 const CAME_GAP: f32 = 24.0;
-const CAME: usize = 3;
+const CAME: usize = 4;
 const CAME_HIGH: f32 = 2.0 * card::PADDING + card::ICON as f32;
+pub const CAME_PITCH: f32 = CAME_HIGH + card::GAP;
+/// Those that wait below: how many are seen, how far each shows and how much
+/// narrower it is, as a stack in the desktop's list.
+const PEEKS: usize = 2;
+const PEEK: f32 = 7.0;
+const NARROWER: f32 = 12.0;
+/// Scrolled this far above the first's place, one is gone.
+const CAME_FADE: f32 = 36.0;
 /// The offer of the recovery key below it, clear of a note of two lines.
 const FORGOTTEN_TOP: f32 = 44.0;
 const FORGOTTEN_WIDTH: f32 = 480.0;
@@ -99,6 +107,8 @@ pub struct Shown<'a> {
     pub busy: Option<(f32, f32)>,
     /// Locked: from which apps something came (ADR 0040).
     pub came: &'a [Came],
+    /// How far their list is scrolled.
+    pub came_scrolled: f32,
     pub caps_lock: bool,
     pub keyboard: &'a str,
     pub online: bool,
@@ -174,7 +184,7 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
         w,
         h,
     });
-    let below = clock(&mut scene, text, (w, h));
+    clock(&mut scene, text, (w, h));
     bar(&mut scene, text, w, shown);
     let mut glass = Glass {
         shapes: Vec::new(),
@@ -184,8 +194,7 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
     };
     let palette = tokens::palette(shown.appearance);
     let n = shown.accounts.len();
-    let room = (below + CAME_GAP, account((w, h), 0, n, 0).y - CAME_GAP);
-    came(&mut scene, &mut glass, text, w, room, shown);
+    came(&mut scene, &mut glass, text, (w, h), shown);
     // Whole points: a glyph's picture is kept per quarter of one.
     let aside = shown.aside.round();
     for (i, person) in shown.accounts.iter().enumerate() {
@@ -310,14 +319,39 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
     (scene, glass)
 }
 
-/// How many cards of `all` fit from `top` to `bottom`; of the last's place is
-/// a line then, that there are more.
-fn fit((top, bottom): (f32, f32), all: usize) -> usize {
-    let room = ((bottom - top + card::GAP) / (CAME_HIGH + card::GAP)).max(0.0) as usize;
-    match all <= room.min(CAME) {
-        true => all,
-        false => CAME.min(room.saturating_sub(1)),
+/// Where the cards of what came begin on a screen of `(w, h)` with `n`
+/// accounts, and how many lie there whole, the stack below them clear of the
+/// account.
+fn came_room((w, h): (f32, f32), n: usize) -> (f32, usize) {
+    let top = clock_ends(h) + CAME_GAP;
+    let bottom = account((w, h), 0, n, 0).y - CAME_GAP;
+    let room = bottom - top - PEEKS as f32 * PEEK + card::GAP;
+    (top, ((room / CAME_PITCH).max(0.0) as usize).min(CAME))
+}
+
+/// How far `came` cards scroll, on a screen of `size` with `n` accounts.
+pub fn came_scrolls(size: (f32, f32), n: usize, came: usize) -> f32 {
+    match came_room(size, n).1 {
+        0 => 0.0,
+        whole => came.saturating_sub(whole) as f32 * CAME_PITCH,
     }
+}
+
+/// Where the `i`th card lies of those that begin at `top`, `whole` of them in
+/// full, `scrolled` so far: its upper edge, how much narrower it is at each
+/// side, and how much of it shows. The next ones wait below the last whole
+/// one, each a little of it seen, and come out from under it (macOS, iOS);
+/// above, they fade before the clock.
+fn lies(i: usize, top: f32, whole: usize, scrolled: f32) -> (f32, f32, f32) {
+    let y = top + i as f32 * CAME_PITCH - scrolled;
+    let last = top + (whole - 1) as f32 * CAME_PITCH;
+    let deep = ((y - last) / CAME_PITCH).max(0.0);
+    if deep > 0.0 {
+        let peeks = deep.min(PEEKS as f32 + 1.0);
+        let shows = (PEEKS as f32 + 1.0 - deep).clamp(0.0, 1.0);
+        return (last + peeks * PEEK, peeks * NARROWER, shows);
+    }
+    (y, 0.0, (1.0 - (top - y) / CAME_FADE).clamp(0.0, 1.0))
 }
 
 /// What came while it is locked, a card for each app, centred below the time.
@@ -325,53 +359,76 @@ fn came(
     scene: &mut Scene,
     glass: &mut Glass,
     text: &mut Text,
-    w: f32,
-    room: (f32, f32),
+    (w, h): (f32, f32),
     shown: &Shown<'_>,
 ) {
+    let all = shown.came.len();
+    let (top, whole) = came_room((w, h), shown.accounts.len());
+    if all == 0 {
+        return;
+    }
+    if whole == 0 {
+        let look = style(tokens::TEXT, tokens::MEDIUM, INK);
+        let many = shown.came.iter().map(|c| c.many).sum();
+        line(scene, text, &notifications(many), &look, (w / 2.0, w), top);
+        return;
+    }
     let palette = tokens::palette(shown.appearance);
-    let fits = fit(room, shown.came.len());
-    let x = ((w - card::WIDTH) / 2.0).round();
-    let mut y = room.0;
-    for one in &shown.came[..fits] {
+    let left = ((w - card::WIDTH) / 2.0).round();
+    // Those below first: each lies under the one before it.
+    for (i, one) in shown.came.iter().enumerate().rev() {
+        let (y, narrower, shows) = lies(i, top, whole, shown.came_scrolled);
+        if shows <= 0.0 {
+            continue;
+        }
         let rect = Rect {
-            x,
-            y,
-            w: card::WIDTH,
+            x: left + narrower,
+            y: y.round(),
+            w: card::WIDTH - 2.0 * narrower,
             h: CAME_HIGH,
         };
-        let shape = GlassShape::new(rect, tokens::RADIUS_SURFACE, true);
-        glass.shapes.push(shape);
-        one.icon.draw(scene, x + card::PADDING, y + card::PADDING);
-        let to = x + card::PADDING + card::ICON as f32 + card::ICON_GAP;
-        let what = match one.many {
-            1 => "Notification".to_owned(),
-            many => format!("{many} Notifications"),
-        };
-        let name = style(tokens::TEXT, tokens::SEMIBOLD, palette.ink);
-        let wide = x + card::WIDTH - card::PADDING_RIGHT - to;
-        let name = beize_ui::menu::fitted(text, &one.name, &name, wide);
-        let name = text.layout(
-            &name,
-            &style(tokens::TEXT, tokens::SEMIBOLD, palette.ink),
-            None,
-        );
-        let what = text.layout(
-            &what,
-            &style(tokens::TEXT, tokens::REGULAR, palette.ink),
-            None,
-        );
+        glass.shapes.push(GlassShape {
+            opacity: shows,
+            ..GlassShape::new(rect, tokens::RADIUS_SURFACE, true)
+        });
+        let start = scene.len();
+        let (x, y) = (rect.x + card::PADDING, rect.y + card::PADDING);
+        one.icon.draw(scene, x.round(), y);
+        let to = (x + card::ICON as f32 + card::ICON_GAP).round();
+        let look = style(tokens::TEXT, tokens::SEMIBOLD, palette.ink);
+        let wide = rect.x + rect.w - card::PADDING_RIGHT - to;
+        let name = beize_ui::menu::fitted(text, &one.name, &look, wide);
+        let name = text.layout(&name, &look, None);
+        let look = style(tokens::TEXT, tokens::REGULAR, palette.ink);
+        let what = text.layout(&notifications(one.many), &look, None);
         let high = name.height() + card::LINE_GAP + what.height();
-        let top = y + ((CAME_HIGH - high) / 2.0).round();
-        scene.text(&name, to, top);
-        scene.text(&what, to, (top + name.height() + card::LINE_GAP).round());
-        y += CAME_HIGH + card::GAP;
+        let first = rect.y + ((CAME_HIGH - high) / 2.0).round();
+        scene.text(&name, to, first);
+        scene.text(&what, to, (first + name.height() + card::LINE_GAP).round());
+        // What the card before it covers.
+        if i > 0 {
+            let (above, ..) = lies(i - 1, top, whole, shown.came_scrolled);
+            let covered = above.round() + CAME_HIGH;
+            if covered > rect.y {
+                let seen = Rect {
+                    y: covered,
+                    h: (rect.y + rect.h - covered).max(0.0),
+                    ..rect
+                };
+                scene.cut_since(start, seen);
+            }
+        }
+        if shows < 1.0 {
+            scene.fade_since(start, shows);
+        }
     }
-    let more = shown.came.len() - fits;
-    if more > 0 {
-        let look = style(tokens::TEXT, tokens::MEDIUM, INK);
-        let (middle, words) = ((w / 2.0, card::WIDTH), format!("{more} more"));
-        line(scene, text, &words, &look, middle, y);
+}
+
+/// "Notification", or how many.
+fn notifications(many: usize) -> String {
+    match many {
+        1 => "Notification".to_owned(),
+        many => format!("{many} Notifications"),
     }
 }
 
@@ -424,20 +481,29 @@ fn line(
     );
 }
 
-/// The date and below it the time, centred; where they end.
-fn clock(scene: &mut Scene, text: &mut Text, (w, h): (f32, f32)) -> f32 {
+/// The date's line and the time's: each one's size, its letters' spacing, and
+/// how high it is, a share of its size.
+fn clock_lines(h: f32) -> [(f32, f32, f32); 2] {
+    let size = on_grid(h * CLOCK);
+    let date = on_grid(size * DATE).max(DATE_SMALLEST);
+    [(date, DATE_SPACING, 1.25), (size, CLOCK_SPACING, 0.98)]
+}
+
+/// Where the time ends.
+fn clock_ends(h: f32) -> f32 {
+    let lines = clock_lines(h).map(|(size, _, height)| (size * height).round());
+    (h * TIME_TOP).round() + lines.iter().sum::<f32>()
+}
+
+/// The date and below it the time, centred.
+fn clock(scene: &mut Scene, text: &mut Text, (w, h): (f32, f32)) {
     let mut y = (h * TIME_TOP).round();
     let Some((date, clock)) = time::now() else {
-        return y;
+        return;
     };
-    let size = on_grid(h * CLOCK);
-    let date_size = on_grid(size * DATE).max(DATE_SMALLEST);
-    for (words, size, spacing, height) in [
-        (date, date_size, DATE_SPACING, 1.25),
-        (clock, size, CLOCK_SPACING, 0.98),
-    ] {
+    for (words, (size, spacing, height)) in [date, clock].iter().zip(clock_lines(h)) {
         let look = style(size, tokens::SEMIBOLD, INK);
-        let layout = text.display(&words, &look, spacing);
+        let layout = text.display(words, &look, spacing);
         // The last letter's spacing stands after it: not part of what is
         // centred.
         let wide = layout.width() - spacing * size;
@@ -448,7 +514,6 @@ fn clock(scene: &mut Scene, text: &mut Text, (w, h): (f32, f32)) -> f32 {
         );
         y += (size * height).round();
     }
-    y
 }
 
 /// The keyboard's layout and the network, where the desktop's bar has its
@@ -491,13 +556,42 @@ mod tests {
 
     #[test]
     fn cards_stay_clear_of_the_account() {
-        let high = |n: usize| n as f32 * (CAME_HIGH + card::GAP) - card::GAP;
-        assert_eq!(fit((0.0, high(5)), 2), 2);
-        assert_eq!(fit((0.0, high(5)), 4), CAME);
-        // One less than there is room for, and the line that says so.
-        assert_eq!(fit((0.0, high(2)), 3), 1);
-        assert_eq!(fit((0.0, high(3) - 1.0), 3), 1);
-        assert_eq!(fit((100.0, 0.0), 3), 0);
+        for size in [
+            (1280.0, 720.0),
+            (1280.0, 800.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+        ] {
+            let (top, whole) = came_room(size, 1);
+            let deepest = (0..9).map(|i| match whole {
+                0 => top,
+                _ => lies(i, top, whole, 0.0).0 + CAME_HIGH,
+            });
+            let lowest = deepest.fold(0.0, f32::max);
+            assert!(lowest <= account(size, 0, 1, 0).y, "{size:?}: {lowest}");
+            assert!((1..=CAME).contains(&whole), "{size:?}: {whole}");
+        }
+    }
+
+    #[test]
+    fn cards_come_out_from_under_the_last_whole_one() {
+        let at = |i, scrolled| lies(i, 100.0, 3, scrolled);
+        let last = 100.0 + 2.0 * CAME_PITCH;
+        assert_eq!(at(2, 0.0), (last, 0.0, 1.0));
+        assert_eq!(at(3, 0.0), (last + PEEK, NARROWER, 1.0));
+        assert_eq!(at(4, 0.0), (last + 2.0 * PEEK, 2.0 * NARROWER, 1.0));
+        assert_eq!(at(5, 0.0).2, 0.0, "only two wait to be seen");
+        // Half a card on, it is half out, in one line with the one above.
+        let half = CAME_PITCH / 2.0;
+        assert_eq!(at(3, half), (last + PEEK / 2.0, NARROWER / 2.0, 1.0));
+        assert_eq!(at(3, CAME_PITCH), (last, 0.0, 1.0));
+        // The first goes before the clock.
+        assert_eq!(at(0, CAME_FADE).2, 0.0);
+        // Five, three of them whole: two cards to go.
+        let size = (1280.0, 800.0);
+        let whole = came_room(size, 1).1;
+        assert_eq!(came_scrolls(size, 1, whole), 0.0);
+        assert_eq!(came_scrolls(size, 1, whole + 2), 2.0 * CAME_PITCH);
     }
 
     #[test]

@@ -72,6 +72,9 @@ const POWER: [(Power, &str, &str); 2] = [
 /// offered.
 const FORGOTTEN: u32 = 3;
 
+/// The list of what came, to another card.
+const SCROLL: Spring = Spring::new(0.3, 0.0);
+
 /// How the field comes and goes (ADR 0032).
 const OPEN: Spring = Spring::new(0.25, 0.0);
 /// The shake of a wrong password, the authorization dialog's: how fast and
@@ -146,6 +149,9 @@ struct Greeter {
     /// and as it is shown.
     came_said: String,
     came: Vec<look::Came>,
+    /// How far their list is scrolled, in points, and whether it moved.
+    scrolled: Motion,
+    scrolling: bool,
     redraw: bool,
     /// Where the pointer is, and the size drawn last: what a click hits.
     pointer: Option<(f32, f32)>,
@@ -222,6 +228,8 @@ fn run(lock: bool) -> Result<(), String> {
         },
         came_said: String::new(),
         came: Vec::new(),
+        scrolled: Motion::new(0.0, 0.25),
+        scrolling: false,
         redraw: false,
         pointer: None,
         size: (0.0, 0.0),
@@ -300,6 +308,8 @@ fn run(lock: bool) -> Result<(), String> {
         if app.lock_notes() != greeter.came_said {
             greeter.came_said = app.lock_notes().to_owned();
             greeter.came = came(&greeter.came_said);
+            // The newest is above.
+            greeter.scroll_to(0.0);
             greeter.redraw = true;
             info!("{who}: shows from which apps something came");
         }
@@ -440,6 +450,21 @@ impl Greeter {
         self.reset();
     }
 
+    /// How far the list of what came scrolls.
+    fn scrolls(&self) -> f64 {
+        let (accounts, came) = (self.accounts.len(), self.came.len());
+        look::came_scrolls(self.size, accounts, came).into()
+    }
+
+    fn scroll_to(&mut self, to: f64) {
+        let to = to.clamp(0.0, self.scrolls());
+        if to != self.scrolled.target() {
+            self.scrolled.to(to, SCROLL, self.since.elapsed());
+            self.scrolling = true;
+            self.redraw = true;
+        }
+    }
+
     /// The pointer: a press on the power button opens its menu, on another
     /// account chooses it; anywhere it brings the field.
     fn pointer(&mut self, app: &mut App, window: WindowId, pointer: &Pointer) {
@@ -453,6 +478,18 @@ impl Greeter {
                 }
             }
             Pointer::Leave => self.pointer = None,
+            // A notch of the wheel is a card; on a touchpad the list follows
+            // the fingers.
+            Pointer::Scroll { steps_y, .. } if steps_y != 0.0 => {
+                let card = f64::from(look::CAME_PITCH);
+                let to = (self.scrolled.target() / card).round() + steps_y;
+                self.scroll_to(to * card);
+            }
+            Pointer::Scroll { y, .. } => {
+                let to = (self.scrolled.target() + y).clamp(0.0, self.scrolls());
+                self.scrolled.jump(to);
+                self.redraw = true;
+            }
             Pointer::Button {
                 button: Button::Left,
                 pressed: true,
@@ -866,6 +903,7 @@ impl Greeter {
             waiting: self.waiting,
             busy: self.busy.at(self.waiting, now),
             came: &self.came,
+            came_scrolled: self.scrolled.at(now) as f32,
             caps_lock: app.modifiers().caps_lock,
             keyboard: &self.keyboard,
             online: self.online,
@@ -875,9 +913,20 @@ impl Greeter {
         };
         let (scene, glass) = look::draw(app.text(), self.size, &shown);
         self.redraw = self.busy.shows()
-            || [&self.open, &self.wrong, &self.aside, &self.noted]
-                .iter()
-                .any(|m| m.moving());
+            || [
+                &self.open,
+                &self.wrong,
+                &self.aside,
+                &self.noted,
+                &self.scrolled,
+            ]
+            .iter()
+            .any(|m| m.moving());
+        if self.scrolling && !self.scrolled.moving() {
+            self.scrolling = false;
+            let first = self.scrolled.target() / f64::from(look::CAME_PITCH);
+            info!("{}: what came is scrolled to {}", self.who(), first.round());
+        }
         if self.glass.as_ref() != Some(&glass) {
             app.set_glass(window, Some(glass.clone()));
             self.glass = Some(glass);

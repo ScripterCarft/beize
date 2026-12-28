@@ -207,6 +207,8 @@ struct Glyph {
     pub y: f32,
     /// Cut at these left and right edges, in points (`text_within`).
     pub within: Option<(f32, f32)>,
+    /// Of a grid (`cell_glyph`).
+    grid: bool,
 }
 
 /// A strip text is drawn within (`Scene::text_within`), as a line that
@@ -578,10 +580,14 @@ impl Scene {
     }
 
     /// The glyph `id` of a grid's font (a terminal's cell) with its pen at
-    /// `x` and its baseline at `y`.
+    /// `x` and its baseline at `y`. Light on dark it stays as strong as the
+    /// GPU blends it, a quarter more than elsewhere (ADR 0027 §9).
     pub fn cell_glyph(&mut self, cells: &Cells, id: u32, x: f32, y: f32, color: Color) {
         let index = self.run(&cells.font, cells.face.clone());
         self.glyph(index, id, x, y, color);
+        if let Some(glyph) = self.glyphs.last_mut() {
+            glyph.grid = true;
+        }
     }
 
     /// The index of the run of `font` in `face`, new if it is.
@@ -604,6 +610,7 @@ impl Scene {
             // Baselines on whole pixels, where hinting put the stems.
             y: y.round(),
             within: None,
+            grid: false,
         });
         self.quads.push(Quad {
             color: color.linear(),
@@ -634,6 +641,7 @@ impl Scene {
             x: g.x,
             y: g.y + dy,
             within: g.within,
+            grid: g.grid,
         }));
         #[cfg(feature = "icons")]
         self.symbols.extend(other.symbols.iter().map(|s| Symbol {
@@ -764,22 +772,22 @@ impl Scene {
     /// Tells each glyph and symbol what it lies on (`MASK`): the fills below
     /// its pen or its middle. Shadows, rings and images count for nothing.
     fn ground(&self, quads: &mut [Quad]) {
-        let mut placed: Vec<(usize, [f32; 2])> = Vec::new();
+        let mut placed: Vec<(usize, [f32; 2], bool)> = Vec::new();
         placed.extend(self.glyphs.iter().map(|g| {
             // A little up and right from its pen, where its ink is.
             let size = f32::from_bits(self.runs[g.run].1.size);
-            (g.quad, [g.x + size * 0.25, g.y - size * 0.25])
+            (g.quad, [g.x + size * 0.25, g.y - size * 0.25], g.grid)
         }));
         #[cfg(feature = "icons")]
         placed.extend(self.symbols.iter().map(|s| {
             let half = s.size as f32 / 2.0;
-            (s.quad, [s.x + half, s.y + half])
+            (s.quad, [s.x + half, s.y + half], false)
         }));
-        placed.sort_unstable_by_key(|(quad, _)| *quad);
+        placed.sort_unstable_by_key(|(quad, ..)| *quad);
         // The fills so far, back to front.
         let mut fills: Vec<usize> = Vec::new();
         let mut next = 0;
-        for (i, at) in placed {
+        for (i, at, grid) in placed {
             fills.extend((next..i).filter(|&q| quads[q].flags & (SOLID | RING) == SOLID));
             next = i;
             let mut light = [0.0; 4];
@@ -810,6 +818,10 @@ impl Scene {
             }
             let [r, g, b, a] = light;
             let luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / a.max(1e-6);
+            let [r, g, b, _] = quads[i].color;
+            if grid && 0.2126 * r + 0.7152 * g + 0.0722 * b > luminance {
+                continue;
+            }
             quads[i].bottom = [encoded(luminance), a, 0.0, 0.0];
         }
     }

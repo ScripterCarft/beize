@@ -26,7 +26,8 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
   kommen beim Öffnen nacheinander von der Uhr herunter. Verworfen (Besitzer): eine
   Glasfläche um alles, eine große Überschrift, ein heller Schein, eine Kapsel aus Glas um das Wort, eine Überschrift als Karte (sah aus wie eine Mitteilung), keine Überschrift.
 - **Gesperrt** steht unter der Uhr je App eine Karte wie in der Liste, mit Symbol und Name, statt des Textes nur „Notification“ oder „3
-  Notifications“, wie macOS mit ausgeblendeter Vorschau (Besitzer 28.12.; vorher nur eine Zeile). Höchstens drei, dann „2 more“; keine läuft dabei ab, sie erscheinen nach dem Entsperren. Shell,
+  Notifications“, wie macOS mit ausgeblendeter Vorschau (Besitzer 28.12.; vorher nur eine Zeile). Höchstens vier
+  ganz, die nächsten warten schmaler darunter; das Rad oder zwei Finger holen sie hoch, die ersten verblassen vor der Uhr (Besitzer, nach iOS); keine läuft dabei ab, sie erscheinen nach dem Entsperren. Shell,
   Compositor und Sperre sagen es sich über `beize_shell_v1`, das keine App sieht. **Nicht stören** ist ein Schalter im Kontrollzentrum: Alles geht still in die Liste,
   auch bei Vollbild. Kein Ton.
 

@@ -586,6 +586,31 @@ pub(super) fn right_click(socket: &Path, screen: (usize, usize), at: (i32, i32))
     Ok(())
 }
 
+/// Turns the tablet's wheel `notches` on at `at`, back if negative.
+pub(super) fn wheel(
+    socket: &Path,
+    screen: (usize, usize),
+    at: (i32, i32),
+    notches: i32,
+) -> Result<()> {
+    let mut tablet = Tablet::connect(socket, screen)?;
+    tablet.to(at)?;
+    let which = if notches > 0 {
+        "wheel-down"
+    } else {
+        "wheel-up"
+    };
+    for _ in 0..notches.unsigned_abs() {
+        for down in [true, false] {
+            tablet.send(&format!(
+                r#"{{"type": "btn", "data": {{"down": {down}, "button": "{which}"}}}}"#
+            ))?;
+        }
+        thread::sleep(Duration::from_millis(60));
+    }
+    Ok(())
+}
+
 /// The machine's tablet, through QEMU's control socket. It reports
 /// 0..=0x7fff across the screen, which libinput scales by `screen /
 /// 0x8000`: rounded up, a pixel lands in it, at most 1/40 px past its

@@ -309,6 +309,28 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     )?;
     pause::on_purpose(SETTLE, "its card shows too");
     shot("locked-two-dark")?;
+    // More than there is room for: they wait below, and the wheel brings them.
+    for (n, app) in ["mail", "chat", "music"].iter().enumerate() {
+        shell.capture(&format!(
+            "systemd-run --user --quiet --unit='app-{app}@{}.service' -p SyslogIdentifier=ends-at-once \
+             busctl --user -- call org.freedesktop.Notifications /org/freedesktop/Notifications \
+             org.freedesktop.Notifications Notify susssasa{{sv}}i {app} 0 '' 'New' 'More' 0 0 -1",
+            20 + n
+        ))?;
+    }
+    pause::on_purpose(SETTLE, "their cards show too");
+    shot("locked-many-dark")?;
+    for (notches, to) in [(1, 1), (5, 2), (-5, 0)] {
+        let middle = (i32::try_from(screen.0 / 2)?, i32::try_from(screen.1 / 2)?);
+        crate::vm::console::wheel(&qmp, screen, middle, notches)?;
+        shell.capture(&format!(
+            "timeout {} sh -c 'until journalctl --user -b -t beize-login-ui -o cat \
+             | tail -n 1 | grep -qx \"lock: what came is scrolled to {to}\"; do sleep 0.1; done'",
+            SCREEN_TIMEOUT.as_secs()
+        ))?;
+        shot(&format!("locked-scrolled-{to}-dark"))?;
+    }
+    say!("  ok: locked, the wheel scrolls through the cards of what came, no further");
     pause::on_purpose(LONGER, "longer than one stays by itself");
     ensure!(
         shell_count(&shell, GONE)? == gone,
@@ -321,7 +343,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     say!("  ok: one that comes while the screen is locked shows only after");
 
     // A link nothing opens: Beize says so, not which.
-    until_shell_says(&shell, "notification 12 from test-app: shown", || {
+    until_shell_says(&shell, "notification 15 from test-app: shown", || {
         shell.capture(&format!(
             "p=$(systemctl show -P MainPID {SANDBOX}); \
              run0 chroot --userspec=1000:1000 /proc/$p/root env \
@@ -333,7 +355,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
 
     // The memory is full: the kernel takes the one process, the app goes on.
     // Ended by that, it does not vanish without a word.
-    const CLOSED: &str = "notification 13 from test-app: shown";
+    const CLOSED: &str = "notification 16 from test-app: shown";
     let runs = shell.capture(&format!(
         "p=$(systemctl show -P MainPID {SANDBOX}); \
          run0 sh -c 'echo $$ | tee /sys/fs/cgroup/user.slice/user-1000.slice/*/app-test*@1000.service/cgroup.procs; \

@@ -239,7 +239,8 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 - **Vom Kontrollzentrum zur Uhr und zurück:** Kommt nichts mehr halb wieder?
 - **Die Liste der Mitteilungen:** kaum noch Schatten, die Karten kommen von der Uhr herunter. Gehört sie so dazu?
-- **Gesperrt:** eine Karte je App statt einer Zeile.
+- **Gesperrt:** eine Karte je App statt einer Zeile; ab fünf Apps mit dem Rad scrollen: kommen die unteren weich hoch?
+- **Terminal:** Schrift wieder kräftig genug?
 - **1Password selbst:** Meldet es etwas, mit dem richtigen Symbol? (Der Besitzer sah noch keine.)
 
 Sagt der Besitzer „Hardware-Test fertig“:
@@ -251,7 +252,7 @@ Sagt der Besitzer „Hardware-Test fertig“:
 
 **0.5.164 gemessen (28.12.)**, Logs in `~/hw-logs/results/results-20261228-201722`: 37 grün, 0 rot. 1Password geht mit dem Beize-Passwort auf,
 auch nach zweimal Schlafen; Mitteilungen aus Brave, Dateidialog und Update gut. Der Besitzer fand: das Kontrollzentrum kam halb wieder, der
-Schatten der Liste zu stark, gesperrt will er Karten sehen (alle drei behoben), die Schrift im Terminal zu dünn (Änderung liegt bereit, er sieht das Bild an).
+Schatten der Liste zu stark, gesperrt will er Karten sehen (alle drei behoben), die Schrift im Terminal zu dünn (wieder so kräftig wie bis 0.5.163, ADR 0027 §9; am Bild abgenommen).
 
 **0.5.163 gemessen (28.12.)**, das Release ist gelöscht, Logs in `~/hw-logs/results/results-20261228-100022`: 12 grün, 0 rot. 1Password blieb beim
 Sperren und Schlafen offen und war danach gesperrt, nichts von ihm im Journal, kein neuer Absturz. Spät 0,29 % der Bilder (0.5.162: 0,46 %).

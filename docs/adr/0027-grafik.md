@@ -390,6 +390,8 @@ Titelleiste und Anordnung: ADR 0028.
   Wayland die Puffer liefert, auf einer Fläche im selben Bild die GPU in linearem Licht, und dort wird
   dunkle Schrift auf Hell dünn und helle auf Dunkel dick. `Scene::ground` sagt deshalb jeder Glyphe,
   welche Farbe und Deckkraft unter ihr liegt, und `quad.frag` rechnet ihre Deckung darauf um.
+  **Ausnahme: helle Schrift auf Dunkel im Terminal** (`cell_glyph`) bleibt, wie die GPU sie mischt, 27 % kräftiger. Umgerechnet war sie dem
+  Besitzer am Rechner zu dünn (28.12., 0.5.164); eine kräftigere Schrift (500 statt 400) brachte nur 8 % davon zurück.
   Verworfen: Skias Kontrast (bis 28.12.; hob nur dunkle Schrift, auf Glas zu viel, sonst zu wenig),
   FreeTypes „stem darkening“ (verdickt jede Farbe), alles in sRGB-Werten zu mischen (ändert jede
   durchscheinende Farbe, die auf Glas abgenommen ist).
