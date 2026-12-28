@@ -235,16 +235,17 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**Noch keiner gebaut.** Gemessen ist 0.5.163; der nächste misst, was danach behoben wurde:
+**0.5.164 ist gebaut** (Zweig und Tag `measure/desktop-0.5.164` in `~/beize-mess`, mit ganzem Smoke-Test). Es fehlt: der Besitzer signiert
+(`./bz release` dort), dann `ci/measure.sh stick`. Er misst, was nach 0.5.163 kam; das Skript führt in vier Teilen durch:
 
+- **Mitteilungen** (ADR 0040) von einer Testseite, die das Skript selbst unter `localhost:8123` ausliefert (`measure/serve.sh`, in der VM in Brave
+  durchgeklickt): kommen, bleiben, Knopf, Liste unter der Uhr, „Nicht stören“, gesperrt. Von 1Password selbst: Kommt eine an, mit dem richtigen Symbol?
+- **Der Dateidialog:** etwas hochladen, einen Ordner geben, ein Bild speichern.
+- **Die Schrift:** überall gleich kräftig? Auf Glas ist sie dünner als bisher, in Listen kräftiger, im Terminal dünner (ADR 0027 §9).
 - **1Password mit dem Beize-Passwort entsperren.** Ging am PC nicht: 1Password fragte polkit nie, weil der Ordner seines Busses der Person gehörte
   statt root (ADR 0039 §7). Behoben, in der VM geprüft bis zu Beizes Dialog; mit einem Konto kann es nur der Besitzer prüfen.
-- **Update mit sechs Stücken zugleich:** Das kann erst der Abholer von 0.5.163, also misst es das nächste Update.
 - **Zweimal schlafen:** Beim letzten Mal war es nur einmal.
-- **Die Schrift:** überall gleich kräftig? Auf Glas ist sie dünner als bisher, in Listen kräftiger, im Terminal dünner (ADR 0027 §9).
-- **Mitteilungen:** in Brave von einer Seite eine schicken lassen, darauf klicken; die Uhr öffnet die Liste; „Nicht stören“ im Kontrollzentrum; sperren
-  und eine kommen lassen. Von 1Password und Brave selbst: Kommt eine an, mit dem richtigen Symbol?
-- **Der Dateidialog:** in Brave etwas hochladen, ein Bild speichern, einer Seite einen Ordner geben.
+- **Update mit sechs Stücken zugleich:** Das kann erst der Abholer von 0.5.163, also misst es dieses Update, wenn es über GitHub kommt.
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
