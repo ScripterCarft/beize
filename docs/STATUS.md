@@ -206,8 +206,16 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    Es fehlt: KVM im Kernel (`# CONFIG_KVM is not set`), eine Umgebung zum Bauen getrennt vom System, Claude Code dort geprüft, der Git-Schlüssel
    aus 1Password. **Messbauten per Klick:** ein Schalter „Testversionen“; heute findet „Check Now“ nur ganze Releases, keine Vorabversion.
 5. **Mitteilungen** (C1): `org.freedesktop.Notifications` in der Shell, auf Beize-Glas, mit dem
-   allgemeinen Weg „eine Fläche geht mit ihrem Bild“. Damit sagt `boot-health` einen schlechten Start,
-   und Dienste, die sich nicht heilen, melden sich.
+   allgemeinen Weg „eine Fläche geht mit ihrem Bild“. **Bilder abgenommen** (Besitzer 28.12., „passt so“):
+   - **Kommt eine**, erscheint sie oben rechts unter der Uhr, 360 breit, Ecken 28, Symbol der App 38, Titel, zwei Zeilen Text, „now“, bei
+     Webseiten klein die Adresse. Nach etwa 5 s geht sie. Mit dem Zeiger darüber bleibt sie, das Kreuz sitzt an der Ecke oben links, die Knöpfe
+     der App stehen darunter. Knöpfe liefert die App, ohne sie öffnet ein Klick die App.
+   - **Klick auf die Uhr:** die Liste des Verpassten, mehrere derselben App oder Seite als Stapel („3 more“), „Clear All“.
+   - **Beize selbst** meldet nur: App wegen Speicher beendet, kein Programm für einen Link, Update wartet seit Tagen oder startete nicht,
+     Firewall aus, schlechter Start, ein Dienst, der sich nicht heilt. Wichtiges bleibt stehen, bis man es schließt.
+   - **Gesperrt** steht dort nur die App, nie der Text. **Nicht stören** ist ein Schalter im Kontrollzentrum: Mitteilungen gehen still in die
+     Liste, auch bei Vollbild. Kein Ton. Nichts kommt auf die Platte, nach einem Neustart ist die Liste leer.
+   - Offen: ob Brave unter Linux Antworten direkt in der Mitteilung kann (nur eine Frage des Besitzers, kein Muss).
    **Für später, zusammen damit** (Besitzer 26.12., „für späte Zukunft“): aus dem Demo-Glas echtes Glas machen. Die Effekte von heute
    wirken unrealistisch; besser aussehen, dabei etwa gleich schnell oder schneller, dann alles überarbeiten (`docs/facelift.md`).
 6. **AirDrop und AirPlay nativ** (Besitzer 2.12.): nach 4 und 2, vor dem Facelift, eigenes ADR mit
@@ -330,15 +338,14 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
 - **Bluetooth, neu koppeln bleibt stehen** (`bluetooth`, `lost_key`, einmal am 23.12. im Messbau, Logs
   `~/hw-logs/bluetooth-lost-key/`): Die Gegenseite verbindet sich mit dem alten Schlüssel, während Beize „found again, pairing“
   sagt; danach kam 60 s lang keine Antwort, die Ursache ist nicht belegt. Beize beendet ein solches Koppeln jetzt selbst mit „Couldn't Pair“.
+- **Bluetooth und WirePlumber beim Verbinden: gründlich, von einem Agenten in einem neuen Chat** (Besitzer 28.12.: „locker 5 mal gefixt, immer der
+  gleiche Fehler“). Kein weiterer einzelner Fix, sondern alle Abstürze und Hänger zusammen: die Punkte hier und unter „Fehler anderer“, unsere
+  acht BlueZ-Patches, und ob WirePlumber die Ursache ist, die BlueZ jedes Mal nur anders trifft.
 - **Bluetooth endet mit, wenn WirePlumber beim Koppeln abstürzt** (nächtliche CI 28.12., einmal, Journal in `~/hw-logs/bluetooth-wireplumber/`):
   WirePlumber stürzt in libgobject ab, seine Endpunkte verschwinden, während BlueZ dort nach der Konfiguration fragt („Unable to select a
   valid configuration“), und bluetoothd greift in `avdtp_unref` auf eine Sitzung zu, die es nicht mehr gibt. Danach gibt es kein Bluetooth
   bis zum Neustart, `bluetooth.service` startet nicht von selbst neu. Wer sie freigab, ist offen, auch ob unser Patch 0007 beiträgt.
   Nachstellen: WirePlumber anhalten (SIGSTOP), koppeln, dann beenden; einmal mit, einmal ohne 0007.
-- **Text ist auf Glas kräftiger als auf festem Grund** (gemessen 28.12. an `folder-light.png`): Ein halb gedeckter Randpixel ist auf Glas zu 61 %
-  dunkel, in der Liste zu 39 %, im Entwurf etwa zu 50 %. Fester Grund wird in linearem Licht gemischt, Glas vom Compositor in sRGB-Werten (so
-  liefert Wayland die Puffer), und Skias Kontrast in `quad.frag` ist nur für das erste gedacht. Vorschlag: beide auf 50 %. Es ändert die
-  Schrift in ganz Beize, auch im Terminal, deshalb entscheidet der Besitzer am Bild.
 - **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
   Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
   (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).

@@ -21,13 +21,6 @@ layout(location = 6) flat in vec2 rounding;
 layout(location = 7) flat in vec4 bottom;
 layout(location = 0) out vec4 result;
 
-// Skia's contrast for text (SkMaskGamma.cpp, its defaults: blending in
-// linear light, SK_GAMMA_CONTRAST 0.5). Blended linearly, a glyph's partial
-// coverage looks lighter than it is: dark text on light thins, light text on
-// dark does not. The coverage is raised by `contrast * linear(1 - luminance)`
-// of the text's colour: fully for black, not at all for white (ADR 0027 §9).
-const float CONTRAST = 0.5;
-
 float encoded(float linear) {
     return linear <= 0.0031308 ? linear * 12.92 : 1.055 * pow(linear, 1.0 / 2.4) - 0.055;
 }
@@ -36,14 +29,26 @@ float decoded(float encoded) {
     return encoded <= 0.04045 ? encoded / 12.92 : pow((encoded + 0.055) / 1.055, 2.4);
 }
 
-float coverage(float raw, vec4 text) {
-    vec3 rgb = text.a > 0.0 ? text.rgb / text.a : vec3(0.0);
-    // Luminance of the colour as it is encoded (Rec. 709 weights), as
-    // Skia's SkComputeLuminance.
-    float luminance = dot(vec3(encoded(rgb.r), encoded(rgb.g), encoded(rgb.b)),
-                          vec3(0.2126, 0.7152, 0.0722));
-    float k = CONTRAST * decoded(1.0 - luminance);
-    return raw + (1.0 - raw) * k * raw;
+// How much of a glyph's coverage to blend, so that half covered looks half as
+// dark, as browsers and design tools draw text (ADR 0027 §9). Over nothing it
+// is the coverage itself: the compositor blends what is on glass, as encoded.
+// Over a ground in this image the GPU blends in linear light, where dark text
+// on light thins and light text on dark thickens; `ground` is its luminance,
+// as encoded, and its opacity.
+float coverage(float raw, vec4 text, vec2 ground) {
+    // Rec. 709 weights. `text` is premultiplied: over the ground it is this.
+    float under = decoded(ground.x);
+    float whole = dot(text.rgb, vec3(0.2126, 0.7152, 0.0722)) + under * (1.0 - text.a);
+    // Alike in light, there is no edge to see, and nothing to divide by.
+    if (ground.y <= 0.0 || abs(whole - under) < 1e-3) {
+        return raw;
+    }
+    float light = decoded(mix(ground.x, encoded(whole), raw));
+    // Over a translucent ground both happen: here first, then on the glass. How
+    // much of this one that takes was computed for a glass of about the
+    // ground's light: within 0.04 of what it should be.
+    float share = whole < under ? pow(ground.y, 0.3) : ground.y;
+    return mix(raw, (light - under) / (whole - under), share);
 }
 
 // Apple's continuous corner, as its icons, windows and Dock have it
@@ -480,7 +485,7 @@ void main() {
     if ((flags & MASK) != 0u) {
         // A glyph: the texture's red is its coverage, the colour is the
         // text's (premultiplied).
-        result = color * coverage(sampled.r, color) * shown;
+        result = color * coverage(sampled.r, color, bottom.xy) * shown;
     } else {
         result = sampled * (color.a * shown);
     }

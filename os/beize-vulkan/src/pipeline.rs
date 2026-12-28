@@ -60,7 +60,8 @@ pub const SOLID: u32 = 1;
 /// construction (ADR 0027 §3).
 pub const EXACT: u32 = 2;
 /// The texture is a glyph's coverage (red, 8 bits): drawn in `color`
-/// (ADR 0027 §9).
+/// (ADR 0027 §9) over a ground of luminance `bottom[0]`, as encoded, and
+/// opacity `bottom[1]` (0: none in this image).
 pub const MASK: u32 = 4;
 /// The shadow of the rounded rectangle `clip` in `color`, blurred by
 /// `sigma` (ADR 0028 §2): computed per pixel, no texture.

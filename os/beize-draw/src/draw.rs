@@ -88,6 +88,15 @@ pub(crate) fn decode(channel: u8) -> f32 {
     }
 }
 
+/// sRGB's transfer function (IEC 61966-2-1).
+fn encoded(linear: f32) -> f32 {
+    if linear <= 0.003_130_8 {
+        linear * 12.92
+    } else {
+        1.055 * linear.powf(1.0 / 2.4) - 0.055
+    }
+}
+
 /// How a stroke ends (`Scene::stroke`), as SVG's line caps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cap {
@@ -718,6 +727,7 @@ impl Scene {
     /// scene's do not fit even then.
     pub fn quads(&self, glyphs: &mut Glyphs, atlases: Atlases, scale: f32) -> Option<Vec<Quad>> {
         let mut quads = self.quads.clone();
+        self.ground(&mut quads);
         // At 1 the quads are pixels as they are: nothing is snapped anew.
         if scale != 1.0 {
             for (quad, kind) in quads.iter_mut().zip(&self.kinds) {
@@ -748,6 +758,59 @@ impl Scene {
                 Err(Full) if glyphs.grow() => {}
                 Err(Full) => return None,
             }
+        }
+    }
+
+    /// Tells each glyph and symbol what it lies on (`MASK`): the fills below
+    /// its pen or its middle. Shadows, rings and images count for nothing.
+    fn ground(&self, quads: &mut [Quad]) {
+        let mut placed: Vec<(usize, [f32; 2])> = Vec::new();
+        placed.extend(self.glyphs.iter().map(|g| {
+            // A little up and right from its pen, where its ink is.
+            let size = f32::from_bits(self.runs[g.run].1.size);
+            (g.quad, [g.x + size * 0.25, g.y - size * 0.25])
+        }));
+        #[cfg(feature = "icons")]
+        placed.extend(self.symbols.iter().map(|s| {
+            let half = s.size as f32 / 2.0;
+            (s.quad, [s.x + half, s.y + half])
+        }));
+        placed.sort_unstable_by_key(|(quad, _)| *quad);
+        // The fills so far, back to front.
+        let mut fills: Vec<usize> = Vec::new();
+        let mut next = 0;
+        for (i, at) in placed {
+            fills.extend((next..i).filter(|&q| quads[q].flags & (SOLID | RING) == SOLID));
+            next = i;
+            let mut light = [0.0; 4];
+            for &f in fills.iter().rev() {
+                let fill = &quads[f];
+                let inside = |axis: usize| {
+                    let from = fill.pos[axis];
+                    (from..from + fill.size[axis]).contains(&at[axis])
+                };
+                if !inside(0) || !inside(1) {
+                    continue;
+                }
+                let mut color = fill.color;
+                if fill.flags & GRADIENT != 0 {
+                    let down = ((at[1] - fill.clip[1]) / fill.clip[3].max(1.0)).clamp(0.0, 1.0);
+                    for (c, bottom) in color.iter_mut().zip(fill.bottom) {
+                        *c += (bottom - *c) * down;
+                    }
+                }
+                let left = 1.0 - light[3];
+                for (l, c) in light.iter_mut().zip(color) {
+                    *l += left * c;
+                }
+                // Nothing shows through it, or nothing is left below.
+                if !self.blend[f] || light[3] > 0.999 {
+                    break;
+                }
+            }
+            let [r, g, b, a] = light;
+            let luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / a.max(1e-6);
+            quads[i].bottom = [encoded(luminance), a, 0.0, 0.0];
         }
     }
 
@@ -1029,6 +1092,50 @@ mod tests {
         // Without a fade, whole up to the edge.
         assert_eq!(strip.shows(0.0), 1.0);
         assert_eq!(strip.shows(-1.0), 0.0);
+    }
+
+    #[cfg(feature = "icons")]
+    #[test]
+    fn a_glyph_knows_what_it_lies_on() {
+        let at = |x, y, w, h| Rect { x, y, w, h };
+        let mut scene = Scene::new();
+        scene.clear(at(0.0, 0.0, 400.0, 100.0));
+        let mut ground = |draw: &dyn Fn(&mut Scene)| {
+            draw(&mut scene);
+            // As a glyph, but without the fonts.
+            scene.symbol("wifi-high", 210.0, 40.0, 20, Color::rgb(0));
+            let mut quads = scene.quads.clone();
+            scene.ground(&mut quads);
+            let last = quads.last().expect("the symbol");
+            (last.bottom[0], last.bottom[1])
+        };
+        // On glass there is none: the compositor blends it.
+        assert_eq!(ground(&|_| ()).1, 0.0);
+        // A fill beside it changes nothing, nor does one above or a ring.
+        assert_eq!(
+            ground(&|s| s.fill(at(0.0, 0.0, 200.0, 100.0), Color::rgb(0))).1,
+            0.0
+        );
+        let white = Color::rgb(0xffffff);
+        let ring = ground(&|s| s.ring(at(200.0, 0.0, 200.0, 100.0), 8.0, 1.0, white));
+        assert_eq!(ring.1, 0.0);
+        let (light, opacity) = ground(&|s| s.rounded(at(200.0, 0.0, 200.0, 100.0), 8.0, white));
+        assert!(
+            (light - 1.0).abs() < 1e-3 && opacity == 1.0,
+            "{light} {opacity}"
+        );
+        // Half black over it: half the light, still nothing shows through.
+        let half = Color {
+            a: 0x80,
+            ..Color::rgb(0)
+        };
+        let (light, opacity) = ground(&|s| s.fill(at(200.0, 0.0, 200.0, 100.0), half));
+        assert!(
+            (light - 0.735).abs() < 5e-3 && opacity > 0.999,
+            "{light} {opacity}"
+        );
+        // Cleared again.
+        assert_eq!(ground(&|s| s.clear(at(200.0, 0.0, 200.0, 100.0))).1, 0.0);
     }
 
     #[test]

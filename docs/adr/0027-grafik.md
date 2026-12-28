@@ -383,12 +383,16 @@ Titelleiste und Anordnung: ADR 0028.
   Umgesetzt (22.10.): Parleys Version von Skrifa (0.44) mit `SmoothMode::Light` (Auto-Hinter
   für Schriften ohne eigenes, Vorschübe unverändert); zeno braucht `offset` und
   `render_offset` zusammen, sonst kommt das Viertelpixel nicht an. Atlas 1024² R8, voll
-  beginnt er neu. Gemischt wird in linearem Licht, mit **Skias Kontrast** für Text
-  (`SkMaskGamma.cpp`, `SK_GAMMA_CONTRAST` 0,5): Deckung c' = c + (1 − c) · k · c mit
-  k = 0,5 · linear(1 − Helligkeit der Textfarbe). Ohne ihn wirkte dunkler Text auf Hell dünner
-  als heller auf Dunkel (Besitzer, 0.5.98; 0.5.99 „normal und gut so“). Verworfen: FreeTypes
-  „stem darkening“ (verdickt jede Farbe, der Unterschied bliebe), DirectWrites Korrektur (für
-  Mischen im Gamma-Raum gebaut).
+  beginnt er neu. **Ein halb gedeckter Randpixel sieht halb
+  so dunkel aus** (28.12., Besitzer am Bild): Schrift ist so überall gleich kräftig und so wie im
+  Entwurf, den Browser und Zeichenprogramme ebenso mischen (gemessen: Wörter haben auf 2 % so viel
+  Schwarz wie dort). Von allein ist sie es nicht: Auf Glas mischt der Compositor in sRGB-Werten, wie
+  Wayland die Puffer liefert, auf einer Fläche im selben Bild die GPU in linearem Licht, und dort wird
+  dunkle Schrift auf Hell dünn und helle auf Dunkel dick. `Scene::ground` sagt deshalb jeder Glyphe,
+  welche Farbe und Deckkraft unter ihr liegt, und `quad.frag` rechnet ihre Deckung darauf um.
+  Verworfen: Skias Kontrast (bis 28.12.; hob nur dunkle Schrift, auf Glas zu viel, sonst zu wenig),
+  FreeTypes „stem darkening“ (verdickt jede Farbe), alles in sRGB-Werten zu mischen (ändert jede
+  durchscheinende Farbe, die auf Glas abgenommen ist).
 - **Layout:** **Taffy** (Flexbox/Grid; Zed nutzt dieselbe Version 0.15). Im Terminal kaum
   gebraucht, aber die Grundlage jedes Widgets ab Schritt 4.
 - **Schriften:** Inter 4.1 und JetBrains Mono 2.304, beide variabel, OFL, unter
