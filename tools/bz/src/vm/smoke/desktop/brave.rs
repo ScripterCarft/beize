@@ -18,10 +18,12 @@ const TOP: usize = 48;
 
 /// The line below Brave's toolbar, from the window's top.
 const TOOLBAR_LINE: usize = 80;
+/// A line through the foot of its strip of tabs. What Brave offers when it
+/// likes ("Make Brave faster") points into the toolbar, never this high.
+const STRIP_LINE: usize = 31;
 
-/// How wide the longest run of grey in `row` is: the line below Brave's
-/// toolbar, from one edge of what it drew to the other; the background is
-/// coloured.
+/// How wide the longest run of grey in `row` is: at `STRIP_LINE`, from one
+/// edge of what Brave drew to the other; the background is coloured.
 fn grey_run(screen: &Image, row: usize) -> usize {
     let (mut longest, mut run) = (0, 0);
     for x in 0..screen.width {
@@ -37,17 +39,19 @@ fn grey_run(screen: &Image, row: usize) -> usize {
 
 /// The row under the pointer in the menu of a right click on Brave's tab:
 /// Beize's quiet grey, on which its dark symbols show (Adwaita's blue hid
-/// them), and hardly higher than on Windows (28), whose text has 12 px: at 11 pt,
-/// 15 px and one more of Chromium's own, the owner found it large.
+/// them), and as high as the owner wants it (28.12.): its text has 13 px, the
+/// 12 Beize names and one more of Chromium's own. At 11 pt, 16 in all, they found
+/// it large; smaller than now it is not to get. From Chromium 161 on that one
+/// more is gone, and this says so.
 fn quiet_menu(
     machine: &Machine,
     qmp: &Path,
     screen: (usize, usize),
-    ((x, y), (w, _)): Window,
+    ((x, y), _): Window,
 ) -> Result<()> {
     /// `fill_chosen` on the menu's ground (os/beize-draw/src/titlebar/gtk.rs).
     const ROW: [u8; 3] = [0xdc; 3];
-    const HIGHEST: usize = 29;
+    const HIGH: usize = 29;
     let tab = (x + 160, y + 20);
     let row = (tab.0 + 90, tab.1 + 60);
     let at = |(x, y): (usize, usize)| -> Result<(i32, i32)> {
@@ -76,27 +80,10 @@ fn quiet_menu(
         }
     }
     ensure!(
-        (18..=HIGHEST).contains(&height),
-        "the row under the pointer in Brave's menu is {height} high, its colour {seen:x?}"
+        height == HIGH,
+        "the row under the pointer in Brave's menu is {height} high instead of {HIGH}, its colour {seen:x?}"
     );
     park(qmp, screen)?;
-    // What it offered points into its toolbar, where the next check measures.
-    let mut run = 0;
-    for _ in 0..6 {
-        run = grey_run(
-            &self::screen(machine, "brave-menu-closed")?,
-            y + TOOLBAR_LINE,
-        );
-        if run == w {
-            break;
-        }
-        keys(qmp, &["esc"])?;
-        pause::look_again(Duration::from_secs(1));
-    }
-    ensure!(
-        run == w,
-        "something still lies over Brave's toolbar: {run} of {w} are grey"
-    );
     say!("  ok: the row under the pointer in its menu is quiet grey, {height} high");
     Ok(())
 }
@@ -115,7 +102,7 @@ fn off_maximized(
     until_compositor_says(shell, &format!("animation: {APP} moved"), || {
         keys(qmp, &["meta_l+up"])
     })?;
-    let line = MENU_BAR + TOOLBAR_LINE;
+    let line = MENU_BAR + STRIP_LINE;
     poll_screen(machine, "brave-maximized", |shown| {
         let run = grey_run(shown, line);
         ensure!(run == screen.0, "maximized, Brave is {run} wide");
