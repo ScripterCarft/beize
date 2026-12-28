@@ -235,13 +235,13 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**Noch keiner gebaut.** Gemessen ist 0.5.164; der nächste misst, was danach behoben wurde:
+**0.5.165 ist gebaut** (Zweig und Tag `measure/desktop-0.5.165` in `~/beize-mess`, mit ganzem Smoke-Test). Es fehlt: der Besitzer signiert
+(`./bz release` dort), dann `ci/measure.sh stick`. Er misst, was nach 0.5.164 behoben wurde; das Skript schickt die Mitteilungen selbst, in zwei Teilen:
 
 - **Vom Kontrollzentrum zur Uhr und zurück:** Kommt nichts mehr halb wieder?
 - **Die Liste der Mitteilungen:** kaum noch Schatten, die Karten kommen von der Uhr herunter. Gehört sie so dazu?
 - **Gesperrt:** eine Karte je App statt einer Zeile; ab fünf Apps mit dem Rad scrollen: kommen die unteren weich hoch?
 - **Terminal:** Schrift wieder kräftig genug?
-- **1Password selbst:** Meldet es etwas, mit dem richtigen Symbol? (Der Besitzer sah noch keine.)
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
