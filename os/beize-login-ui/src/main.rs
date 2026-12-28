@@ -45,13 +45,17 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use beize_systemd::desktop;
 use beize_systemd::login::{self, Power};
 use beize_systemd::network;
+use beize_ui::card::Icon;
 use beize_ui::dialog::{self, Dialog};
 use beize_ui::field::{Edit, Field};
 use beize_ui::input::{Button, Input, KeyState, Keysym, Pointer};
 use beize_ui::menu::{Entry, Menu, Outcome};
-use beize_ui::{Align, App, Events, Glass, Motion, Overlay, Popup, Rect, Spring, Watch, WindowId};
+use beize_ui::{
+    Align, App, Events, Glass, IconFiles, Motion, Overlay, Popup, Rect, Spring, Watch, WindowId,
+};
 use beize_update_client::Status;
 use tracing::{info, warn};
 use zeroize::Zeroizing;
@@ -91,6 +95,29 @@ fn main() -> ExitCode {
     }
 }
 
+/// What the shell said came (`beize_shell_v1.lock_notes`): each app's name and
+/// icon from its desktop file, as the shell has them.
+fn came(said: &str) -> Vec<look::Came> {
+    let lines = said.lines().filter_map(|line| line.split_once(' '));
+    let came = lines.filter_map(|(many, id)| {
+        let many = many.parse().ok().filter(|m| *m > 0)?;
+        let (name, icon) = match id {
+            "beize" => ("Beize".to_owned(), Icon::of(None, None)),
+            "-" => ("Another App".to_owned(), Icon::of(None, None)),
+            id => {
+                let entry = desktop::find(id)
+                    .map(|(_, entry)| entry)
+                    .unwrap_or_default();
+                let files = entry.icon.and_then(|i| IconFiles::new(desktop::icon(&i)));
+                let name = entry.name.unwrap_or_else(|| id.to_owned());
+                (name, Icon::of(Some(id), files))
+            }
+        };
+        Some(look::Came { name, icon, many })
+    });
+    came.collect()
+}
+
 /// What the screen shows.
 struct Greeter {
     /// The lock screen, not the greeter.
@@ -115,8 +142,10 @@ struct Greeter {
     /// Unlocked: the lock screen goes.
     done: bool,
     talk: Talk,
-    /// From which apps something came while it is locked.
-    came: String,
+    /// From which apps something came while it is locked, as the shell said it
+    /// and as it is shown.
+    came_said: String,
+    came: Vec<look::Came>,
     redraw: bool,
     /// Where the pointer is, and the size drawn last: what a click hits.
     pointer: Option<(f32, f32)>,
@@ -191,7 +220,8 @@ fn run(lock: bool) -> Result<(), String> {
         } else {
             Talk::default()
         },
-        came: String::new(),
+        came_said: String::new(),
+        came: Vec::new(),
         redraw: false,
         pointer: None,
         size: (0.0, 0.0),
@@ -267,10 +297,11 @@ fn run(lock: bool) -> Result<(), String> {
             greeter.redraw = true;
         }
         // From which apps something came while it is locked.
-        if app.lock_line() != greeter.came {
-            greeter.came = app.lock_line().to_owned();
+        if app.lock_notes() != greeter.came_said {
+            greeter.came_said = app.lock_notes().to_owned();
+            greeter.came = came(&greeter.came_said);
             greeter.redraw = true;
-            info!("{who}: says from which apps something came");
+            info!("{who}: shows from which apps something came");
         }
         let events = dispatched.take(window);
         if events.closed {

@@ -83,7 +83,7 @@ pub(super) fn places(shell: &Shell, screen: (usize, usize), what: &str) -> Resul
     Ok(places.collect())
 }
 
-fn clock(shell: &Shell) -> Result<(i32, i32)> {
+pub(super) fn clock(shell: &Shell) -> Result<(i32, i32)> {
     let line = shell
         .capture(
             "journalctl --user -b -u beize-shell -o cat | grep -F 'menu bar clock: ' | tail -n 1",
@@ -297,10 +297,18 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     comes(&shell, 10, mia, "shown")?;
     shell.capture(&format!(
         "timeout {} sh -c 'until journalctl --user -b -t beize-login-ui -o cat \
-         | grep -qx \"lock: says from which apps something came\"; do sleep 0.1; done'",
+         | grep -qx \"lock: shows from which apps something came\"; do sleep 0.1; done'",
         SCREEN_TIMEOUT.as_secs()
     ))?;
     shot("locked-dark")?;
+    shell.capture(
+        "systemd-run --user --quiet --unit='app-beize\\x2dterminal@10.service' -p SyslogIdentifier=ends-at-once \
+         busctl --user -- call org.freedesktop.Notifications /org/freedesktop/Notifications \
+         org.freedesktop.Notifications Notify susssasa{sv}i \
+         Beize 0 '' 'Build finished' 'It took 6 minutes.' 0 0 -1",
+    )?;
+    pause::on_purpose(SETTLE, "its card shows too");
+    shot("locked-two-dark")?;
     pause::on_purpose(LONGER, "longer than one stays by itself");
     ensure!(
         shell_count(&shell, GONE)? == gone,
@@ -313,7 +321,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     say!("  ok: one that comes while the screen is locked shows only after");
 
     // A link nothing opens: Beize says so, not which.
-    until_shell_says(&shell, "notification 11 from test-app: shown", || {
+    until_shell_says(&shell, "notification 12 from test-app: shown", || {
         shell.capture(&format!(
             "p=$(systemctl show -P MainPID {SANDBOX}); \
              run0 chroot --userspec=1000:1000 /proc/$p/root env \
@@ -325,7 +333,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
 
     // The memory is full: the kernel takes the one process, the app goes on.
     // Ended by that, it does not vanish without a word.
-    const CLOSED: &str = "notification 12 from test-app: shown";
+    const CLOSED: &str = "notification 13 from test-app: shown";
     let runs = shell.capture(&format!(
         "p=$(systemctl show -P MainPID {SANDBOX}); \
          run0 sh -c 'echo $$ | tee /sys/fs/cgroup/user.slice/user-1000.slice/*/app-test*@1000.service/cgroup.procs; \

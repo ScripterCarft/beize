@@ -5,6 +5,7 @@
 //! lies on the background is white, over the shade the compositor lays on
 //! it there (its `backdrop`); what can be used lies on Beize glass (ADR 0033 §6).
 
+use beize_ui::card::{self, Icon};
 use beize_ui::field::Field;
 use beize_ui::{
     Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Style, Text, tokens,
@@ -39,9 +40,11 @@ const FIELD_INSET: f32 = 16.0;
 /// The line why it did not work, its top above the screen's lower edge.
 const NOTE_TOP: f32 = 88.0;
 const NOTE_WIDTH: f32 = 360.0;
-/// The line about what came, below the time.
-const CAME_GAP: f32 = 16.0;
-const CAME_WIDTH: f32 = 640.0;
+/// The cards of what came, below the time: at most so many, and clear of the
+/// account.
+const CAME_GAP: f32 = 24.0;
+const CAME: usize = 3;
+const CAME_HIGH: f32 = 2.0 * card::PADDING + card::ICON as f32;
 /// The offer of the recovery key below it, clear of a note of two lines.
 const FORGOTTEN_TOP: f32 = 44.0;
 const FORGOTTEN_WIDTH: f32 = 480.0;
@@ -69,6 +72,14 @@ const BUSY_BY_CAPS: f32 = 42.0;
 /// A wrong password: red over the field's glass, at most this much.
 const WRONG: Color = Color::rgb(0xd42030);
 const WRONG_SHOWS: f32 = 0.45;
+/// An app that sent notifications while it is locked, and how many: what they
+/// say shows only unlocked, as with macOS' previews off.
+pub struct Came {
+    pub name: String,
+    pub icon: Icon,
+    pub many: usize,
+}
+
 /// What there is to show.
 pub struct Shown<'a> {
     pub accounts: &'a [Account],
@@ -87,7 +98,7 @@ pub struct Shown<'a> {
     /// How much of the sign that it goes on shows, and how far it has turned.
     pub busy: Option<(f32, f32)>,
     /// Locked: from which apps something came (ADR 0040).
-    pub came: &'a str,
+    pub came: &'a [Came],
     pub caps_lock: bool,
     pub keyboard: &'a str,
     pub online: bool,
@@ -164,16 +175,6 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
         h,
     });
     let below = clock(&mut scene, text, (w, h));
-    let look = style(tokens::TEXT, tokens::MEDIUM, INK);
-    let within = (w / 2.0, CAME_WIDTH.min(w));
-    line(
-        &mut scene,
-        text,
-        shown.came,
-        &look,
-        within,
-        below + CAME_GAP,
-    );
     bar(&mut scene, text, w, shown);
     let mut glass = Glass {
         shapes: Vec::new(),
@@ -182,9 +183,11 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
         smoke: None,
     };
     let palette = tokens::palette(shown.appearance);
+    let n = shown.accounts.len();
+    let room = (below + CAME_GAP, account((w, h), 0, n, 0).y - CAME_GAP);
+    came(&mut scene, &mut glass, text, w, room, shown);
     // Whole points: a glyph's picture is kept per quarter of one.
     let aside = shown.aside.round();
-    let n = shown.accounts.len();
     for (i, person) in shown.accounts.iter().enumerate() {
         let mut disc = account((w, h), i, n, shown.chosen);
         disc.x += aside;
@@ -307,6 +310,71 @@ pub fn draw(text: &mut Text, (w, h): (f32, f32), shown: &Shown<'_>) -> (Scene, G
     (scene, glass)
 }
 
+/// How many cards of `all` fit from `top` to `bottom`; of the last's place is
+/// a line then, that there are more.
+fn fit((top, bottom): (f32, f32), all: usize) -> usize {
+    let room = ((bottom - top + card::GAP) / (CAME_HIGH + card::GAP)).max(0.0) as usize;
+    match all <= room.min(CAME) {
+        true => all,
+        false => CAME.min(room.saturating_sub(1)),
+    }
+}
+
+/// What came while it is locked, a card for each app, centred below the time.
+fn came(
+    scene: &mut Scene,
+    glass: &mut Glass,
+    text: &mut Text,
+    w: f32,
+    room: (f32, f32),
+    shown: &Shown<'_>,
+) {
+    let palette = tokens::palette(shown.appearance);
+    let fits = fit(room, shown.came.len());
+    let x = ((w - card::WIDTH) / 2.0).round();
+    let mut y = room.0;
+    for one in &shown.came[..fits] {
+        let rect = Rect {
+            x,
+            y,
+            w: card::WIDTH,
+            h: CAME_HIGH,
+        };
+        let shape = GlassShape::new(rect, tokens::RADIUS_SURFACE, true);
+        glass.shapes.push(shape);
+        one.icon.draw(scene, x + card::PADDING, y + card::PADDING);
+        let to = x + card::PADDING + card::ICON as f32 + card::ICON_GAP;
+        let what = match one.many {
+            1 => "Notification".to_owned(),
+            many => format!("{many} Notifications"),
+        };
+        let name = style(tokens::TEXT, tokens::SEMIBOLD, palette.ink);
+        let wide = x + card::WIDTH - card::PADDING_RIGHT - to;
+        let name = beize_ui::menu::fitted(text, &one.name, &name, wide);
+        let name = text.layout(
+            &name,
+            &style(tokens::TEXT, tokens::SEMIBOLD, palette.ink),
+            None,
+        );
+        let what = text.layout(
+            &what,
+            &style(tokens::TEXT, tokens::REGULAR, palette.ink),
+            None,
+        );
+        let high = name.height() + card::LINE_GAP + what.height();
+        let top = y + ((CAME_HIGH - high) / 2.0).round();
+        scene.text(&name, to, top);
+        scene.text(&what, to, (top + name.height() + card::LINE_GAP).round());
+        y += CAME_HIGH + card::GAP;
+    }
+    let more = shown.came.len() - fits;
+    if more > 0 {
+        let look = style(tokens::TEXT, tokens::MEDIUM, INK);
+        let (middle, words) = ((w / 2.0, card::WIDTH), format!("{more} more"));
+        line(scene, text, &words, &look, middle, y);
+    }
+}
+
 /// The dots that turn about the point `(x, y)`.
 fn busy(scene: &mut Scene, (x, y): (f32, f32), there: f32, turned: f32, ink: Color) {
     for i in 0..BUSY_DOTS {
@@ -419,6 +487,17 @@ mod tests {
         assert_eq!(discs[0].x + discs[2].x + discs[2].w, 1280.0);
         assert_eq!(discs[1].x - (discs[0].x + discs[0].w), ACCOUNTS_APART);
         assert_eq!(discs[1].w, ACCOUNT);
+    }
+
+    #[test]
+    fn cards_stay_clear_of_the_account() {
+        let high = |n: usize| n as f32 * (CAME_HIGH + card::GAP) - card::GAP;
+        assert_eq!(fit((0.0, high(5)), 2), 2);
+        assert_eq!(fit((0.0, high(5)), 4), CAME);
+        // One less than there is room for, and the line that says so.
+        assert_eq!(fit((0.0, high(2)), 3), 1);
+        assert_eq!(fit((0.0, high(3) - 1.0), 3), 1);
+        assert_eq!(fit((100.0, 0.0), 3), 0);
     }
 
     #[test]

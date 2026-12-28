@@ -8,6 +8,7 @@
 mod app;
 pub mod browse;
 pub mod button;
+pub mod card;
 mod clipboard;
 mod damage;
 mod desktop;

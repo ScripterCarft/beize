@@ -309,19 +309,21 @@
       <arg name="locked" type="uint"/>
     </event>
 
-    <request name="set_lock_line">
-      <description summary="what the lock screen says below its clock">
+    <request name="set_lock_notes">
+      <description summary="what came while the screen is locked">
         From which apps something came while it was locked, never what (ADR
-        0040); empty for nothing. Ignored from the lock screen.
+        0040), the newest first: a line for each, how many came, a space and
+        the app's id – "beize" for the system, "-" for a program of no app.
+        Empty for nothing. Ignored from the lock screen.
       </description>
-      <arg name="line" type="string"/>
+      <arg name="came" type="string"/>
     </request>
 
-    <event name="lock_line">
-      <description summary="what to say below the lock screen's clock">
-        As the shell set it (set_lock_line).
+    <event name="lock_notes">
+      <description summary="what to show below the lock screen's clock">
+        As the shell set it (set_lock_notes).
       </description>
-      <arg name="line" type="string"/>
+      <arg name="came" type="string"/>
     </event>
   </interface>
 

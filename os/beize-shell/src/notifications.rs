@@ -5,23 +5,14 @@
 
 use beize_systemd::notify::Notice;
 use beize_ui::button::{self, Kind, Look};
-use beize_ui::dialog::Badge;
+pub use beize_ui::card::{GAP, Icon, WIDTH};
+use beize_ui::card::{ICON, ICON_GAP, LINE_GAP, PADDING, PADDING_RIGHT};
 use beize_ui::menu::fitted;
 use beize_ui::{
-    Appearance, Color, Density, Family, Glass, GlassShape, IconFiles, Rect, Scene, Shadow, Style,
-    Text, tokens,
+    Appearance, Color, Density, Family, Glass, GlassShape, Rect, Scene, Shadow, Style, Text, tokens,
 };
 
-/// A card, as the mock-ups the owner approved (28.12.): its width, what lies
-/// in it, and between two of them.
-pub const WIDTH: f32 = 360.0;
-const PADDING: f32 = 14.0;
-const PADDING_RIGHT: f32 = 16.0;
-const ICON: u32 = 38;
-const ICON_GAP: f32 = 12.0;
-const LINE_GAP: f32 = 2.0;
 const LINES: usize = 2;
-pub const GAP: f32 = tokens::INSET;
 /// The buttons below it, with the space above them.
 pub const BUTTONS: f32 = 12.0 + button::HEIGHT;
 /// The cross at a card's corner, and how far it stands out.
@@ -37,9 +28,16 @@ const NARROWER: f32 = 12.0;
 const HEAD: f32 = 28.0;
 const HEADING: &str = "Notifications";
 const HEAD_TEXT: f32 = 18.0;
-/// So white reads over a white window too, what lies behind the list is
-/// darker where it is light (`Glass::smoke`), as macOS darkens there.
-const SHADE: f32 = 0.5;
+/// So white reads over a white window too, the heading has a soft shadow of
+/// its own, and what lies behind is a little darker where it is light
+/// (`Glass::smoke`). That alone was a grey box at 0.5 (hardware test 28.12.).
+const SHADE: f32 = 0.1;
+/// How far out the heading's shadow falls, and how dark each step of it is.
+const HEAD_SHADOW: [(f32, u8); 3] = [(1.0, 26), (2.5, 18), (5.0, 10)];
+/// As the list opens, each card comes down to its place, out of the clock, a
+/// little after the one above it.
+const DROP: f32 = 20.0;
+const AFTER: f32 = 0.2;
 /// The menu bar above it.
 const BAR: f32 = 32.0;
 const HEAD_GAP: f32 = 10.0;
@@ -175,42 +173,6 @@ pub struct Note {
     pub at: u64,
     /// It stays on the screen until it is closed: Beize's own alone may.
     pub stays: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Icon {
-    App(Badge),
-    /// A symbol on Beize's blue: its own, and a program without an icon.
-    Symbol(&'static str),
-}
-
-impl Icon {
-    pub fn of(app_id: Option<&str>, files: Option<IconFiles>) -> Icon {
-        let own = app_id.and_then(beize_ui::AppIcon::of).map(Badge::Own);
-        own.or(files.map(Badge::File))
-            .map_or(Icon::Symbol("app-window-fill"), Icon::App)
-    }
-
-    fn draw(&self, scene: &mut Scene, x: f32, y: f32) {
-        const TOP: Color = Color::rgb(0x3b97ff);
-        const BOTTOM: Color = Color::rgb(0x0064d2);
-        const SYMBOL: u32 = 24;
-        match self {
-            Icon::App(badge) => badge.draw(scene, x, y, ICON),
-            Icon::Symbol(name) => {
-                let side = ICON as f32;
-                let rect = Rect {
-                    x,
-                    y,
-                    w: side,
-                    h: side,
-                };
-                scene.gradient(rect, side * beize_ui::icon::RADIUS, TOP, BOTTOM);
-                let to = (side - SYMBOL as f32) / 2.0;
-                scene.symbol(name, x + to, y + to, SYMBOL, tokens::ON_ACCENT);
-            }
-        }
-    }
 }
 
 /// The notifications there are, newest first.
@@ -474,21 +436,19 @@ pub fn card(
     }
 }
 
-/// What the lock screen says of notifications from `apps`, the newest first:
-/// from whom, never what.
-pub fn lock_line(apps: impl Iterator<Item = String>) -> String {
-    let mut named: Vec<String> = Vec::new();
+/// What the lock screen hears of notifications from `apps`, the newest first:
+/// a line for each app, how many came and its id, never what they say
+/// (`beize_shell_v1.set_lock_notes`).
+pub fn lock_notes<'a>(apps: impl Iterator<Item = &'a str>) -> String {
+    let mut came: Vec<(&str, usize)> = Vec::new();
     for app in apps {
-        if !named.contains(&app) {
-            named.push(app);
+        match came.iter_mut().find(|(of, _)| *of == app) {
+            Some((_, many)) => *many += 1,
+            None => came.push((app, 1)),
         }
     }
-    match named.as_slice() {
-        [] => String::new(),
-        [one] => format!("New from {one}"),
-        [one, two] => format!("New from {one} and {two}"),
-        [one, two, rest @ ..] => format!("New from {one}, {two} and {} more", rest.len()),
-    }
+    let lines = came.iter().map(|(app, many)| format!("{many} {app}\n"));
+    lines.collect()
 }
 
 /// What a press in the list is on.
@@ -650,7 +610,15 @@ impl Sheet {
         [id].into_iter().chain(below).collect()
     }
 
-    pub fn glass(&self) -> Glass {
+    /// How far card `i` has come, 0 to 1, and how far above its place it is,
+    /// the list `open` so far.
+    fn comes(&self, i: usize, open: f32) -> (f32, f32) {
+        let last = self.cards.len().saturating_sub(1) as f32;
+        let there = (open * (1.0 + AFTER * last) - AFTER * i as f32).clamp(0.0, 1.0);
+        (there, ((there - 1.0) * DROP).round())
+    }
+
+    pub fn glass(&self, open: f32) -> Glass {
         let radius = tokens::RADIUS_SURFACE;
         let mut shapes = Vec::new();
         if self.empty {
@@ -662,19 +630,29 @@ impl Sheet {
             let more = self.more();
             shapes.push(GlassShape::new(more, more.h / 2.0, true));
         }
-        for card in &self.cards {
+        for (i, card) in self.cards.iter().enumerate() {
+            let (there, above) = self.comes(i, open);
+            let mut push = |rect: Rect| {
+                shapes.push(GlassShape {
+                    opacity: there,
+                    ..GlassShape::new(rect, radius, true)
+                });
+            };
             // Those below first, each a little of it seen.
             for below in (1..=card.more.min(2)).rev() {
                 let by = below as f32;
                 let rect = Rect {
                     x: card.rect.x + by * NARROWER,
-                    y: card.rect.y + by * PEEK,
+                    y: card.rect.y + above + by * PEEK,
                     w: card.rect.w - 2.0 * by * NARROWER,
                     h: card.rect.h,
                 };
-                shapes.push(GlassShape::new(rect, radius, true));
+                push(rect);
             }
-            shapes.push(GlassShape::new(card.rect, radius, true));
+            push(Rect {
+                y: card.rect.y + above,
+                ..card.rect
+            });
         }
         Glass {
             shapes,
@@ -698,7 +676,7 @@ impl Sheet {
         &self,
         text: &mut Text,
         over: Option<Hit>,
-        now: u64,
+        (now, open): (u64, f32),
         appearance: Appearance,
     ) -> Scene {
         let p = tokens::palette(appearance);
@@ -709,9 +687,20 @@ impl Sheet {
             w: self.size.0 as f32,
             h: self.size.1 as f32,
         });
-        let head = style(HEAD_TEXT, tokens::SEMIBOLD, Color::rgb(0xffffff));
-        let head = text.layout(HEADING, &head, None);
+        let mut look = style(HEAD_TEXT, tokens::SEMIBOLD, Color::rgb(0xffffff));
+        let head = text.layout(HEADING, &look, None);
         let y = GAP + ((HEAD - head.height()) / 2.0).round();
+        for (out, dark) in HEAD_SHADOW {
+            look.color = Color {
+                a: dark,
+                ..Color::rgb(0)
+            };
+            let shadow = text.layout(HEADING, &look, None);
+            for i in 0..8 {
+                let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                scene.text(&shadow, OUT + out * cos, y + out * sin);
+            }
+        }
         scene.text(&head, OUT, y);
         if self.empty {
             let r = self.nothing();
@@ -730,7 +719,9 @@ impl Sheet {
         }
         let to = ((HEAD - CROSS_SYMBOL as f32) / 2.0).round();
         scene.symbol("x-bold", all.x + to, all.y + to, CROSS_SYMBOL, p.ink);
-        for laid in &self.cards {
+        for (i, laid) in self.cards.iter().enumerate() {
+            let (there, above) = self.comes(i, open);
+            let start = scene.len();
             let id = laid.note.id;
             let on = matches!(over, Some(Hit::Card(o, _) | Hit::Cross(o)) if o == id);
             let shows = Shows {
@@ -738,7 +729,14 @@ impl Sheet {
                 ..Shows::default()
             };
             let what = (&laid.note, laid.more, now);
-            card(&mut scene, text, what, laid.rect, shows, appearance);
+            let rect = Rect {
+                y: laid.rect.y + above,
+                ..laid.rect
+            };
+            card(&mut scene, text, what, rect, shows, appearance);
+            if there < 1.0 {
+                scene.fade_since(start, there);
+            }
         }
         if self.after > 0 {
             let r = self.more();
@@ -850,15 +848,33 @@ mod tests {
     }
 
     #[test]
-    fn the_lock_screen_names_each_app_once() {
-        let line = |apps: &[&str]| lock_line(apps.iter().map(|&a| a.to_owned()));
-        assert_eq!(line(&[]), "");
-        assert_eq!(line(&["Brave", "Brave"]), "New from Brave");
-        assert_eq!(
-            line(&["Brave", "Beize", "Brave"]),
-            "New from Brave and Beize"
-        );
-        assert_eq!(line(&["A", "B", "C", "D"]), "New from A, B and 2 more");
+    fn the_lock_screen_hears_of_each_app_once() {
+        let said = |apps: &[&str]| lock_notes(apps.iter().copied());
+        assert_eq!(said(&[]), "");
+        assert_eq!(said(&["brave", "beize", "brave"]), "2 brave\n1 beize\n");
+    }
+
+    #[test]
+    fn the_list_comes_down_to_its_places() {
+        let laid = |id| Laid {
+            note: note(id, "app", None),
+            below: Vec::new(),
+            more: 0,
+            rect: Sheet::clear_all(),
+            opened: false,
+        };
+        let sheet = Sheet {
+            follow: 0.0,
+            size: (0, 0),
+            cards: (0..3).map(laid).collect(),
+            first: 0,
+            after: 0,
+            empty: false,
+        };
+        assert_eq!(sheet.comes(0, 0.0), (0.0, -DROP));
+        // Whole and in place at the end, the first before the last.
+        assert_eq!([0, 1, 2].map(|i| sheet.comes(i, 1.0)), [(1.0, 0.0); 3]);
+        assert!(sheet.comes(0, 0.5).0 > sheet.comes(2, 0.5).0);
     }
 
     #[test]

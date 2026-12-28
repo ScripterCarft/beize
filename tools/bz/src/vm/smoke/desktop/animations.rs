@@ -53,6 +53,7 @@ pub(in crate::vm::smoke) fn animations(paths: &Paths, installed: &Installed) -> 
     click_while_snapping(&shell, &qmp, screen)?;
     key_while_menu_fades(&shell, &qmp, screen)?;
     key_while_control_center_grows(&shell, &qmp, screen)?;
+    list_in_the_control_centers_place(&shell, &qmp, screen)?;
     ring_while_switching(&shell, &qmp)?;
     timed_while_vblanks_are_late(&shell, &qmp, screen)?;
     journal.passed = true;
@@ -408,6 +409,45 @@ fn key_while_control_center_grows(shell: &Shell, qmp: &Path, screen: (usize, usi
         "  ok: Escape while the control center grew out of its button closed it, and it went \
          back into it"
     );
+    Ok(())
+}
+
+/// From the open control center to the list below the clock: it is gone as the
+/// list comes, not fading over it (hardware test 28.12.).
+fn list_in_the_control_centers_place(
+    shell: &Shell,
+    qmp: &Path,
+    screen: (usize, usize),
+) -> Result<()> {
+    const GONE: &str = "animation: control center closed";
+    const THERE: &str = "animation: control center appeared";
+    let (_, centre) = super::menus::bar_buttons(shell)?;
+    let clock = super::notes::clock(shell)?;
+    until_compositor_says(shell, THERE, || click(qmp, screen, centre, 1))?;
+    let (gone, there) = (
+        compositor_count(shell, GONE)?,
+        compositor_count(shell, THERE)?,
+    );
+    until_compositor_says(shell, "animation: control center appears", || {
+        click(qmp, screen, clock, 1)
+    })?;
+    // Slowed down, its fading takes seconds.
+    pause::on_purpose(Duration::from_millis(300), "a frame or two");
+    let now = (
+        compositor_count(shell, GONE)?,
+        compositor_count(shell, THERE)?,
+    );
+    ensure!(
+        now.1 == there,
+        "the list had come before it was looked at: the check did not run while it came"
+    );
+    ensure!(
+        now.0 == gone + 1,
+        "the control center still fades over the list that came in its place"
+    );
+    say!("  ok: from the control center to the list, the first is gone as the second comes");
+    until_shell_says(shell, "Notifications closed", || keys(qmp, &["esc"]))?;
+    wait_for_compositor_line(shell, GONE)?;
     Ok(())
 }
 

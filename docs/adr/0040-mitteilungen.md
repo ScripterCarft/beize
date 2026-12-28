@@ -22,9 +22,11 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
   oben links und die Knöpfe der App erscheinen. Ein Klick öffnet, was sie meint.
 - **Klick auf die Uhr:** das Verpasste, dieselben Karten frei auf dem Schreibtisch, mehrere derselben App oder Seite als Stapel. Darüber
   „Notifications“, weiß, 18 und halbfett, bündig mit dem Rand der Karten, rechts ein kleines rundes Kreuz, das alle entfernt (Besitzer, nach macOS 26).
-  Damit Weiß auch vor einem weißen Fenster hält, ist es hinter der Liste weich abgedunkelt, je heller, desto mehr (ADR 0033 §6). Verworfen (Besitzer): eine
+  Damit Weiß auch vor einem weißen Fenster hält, hat sie einen eigenen weichen Schatten; dahinter ist es kaum dunkler (ADR 0033 §6). Die Karten
+  kommen beim Öffnen nacheinander von der Uhr herunter. Verworfen (Besitzer): eine
   Glasfläche um alles, eine große Überschrift, ein heller Schein, eine Kapsel aus Glas um das Wort, eine Überschrift als Karte (sah aus wie eine Mitteilung), keine Überschrift.
-- **Gesperrt** steht unter der Uhr nur, von welchen Apps etwas kam („New from Brave and 1Password“); keine läuft dabei ab, sie erscheinen nach dem Entsperren. Shell,
+- **Gesperrt** steht unter der Uhr je App eine Karte wie in der Liste, mit Symbol und Name, statt des Textes nur „Notification“ oder „3
+  Notifications“, wie macOS mit ausgeblendeter Vorschau (Besitzer 28.12.; vorher nur eine Zeile). Höchstens drei, dann „2 more“; keine läuft dabei ab, sie erscheinen nach dem Entsperren. Shell,
   Compositor und Sperre sagen es sich über `beize_shell_v1`, das keine App sieht. **Nicht stören** ist ein Schalter im Kontrollzentrum: Alles geht still in die Liste,
   auch bei Vollbild. Kein Ton.
 

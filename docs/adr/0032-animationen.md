@@ -260,6 +260,9 @@ jedes Bild auf die App warten lassen, und eine langsame App würde die Bewegung 
 Der neue Ort kommt weiter erst mit dem Commit der neuen Größe (ADR 0028 §2). Ab diesem Commit
 federt der Rahmen, nicht vorher.
 
+**Vom Kontrollzentrum zur Liste der Mitteilungen und zurück** ist das erste sofort weg, wie von Menü zu Menü: Ausblendend lag es über dem
+neuen und schien halb wiederzukommen (Besitzer am Rechner, 28.12.).
+
 **Kontrollzentrum, gebaut (18.11.):** Die Shell markiert sein Popup (`beize_shell_v1.grows`).
 Mit dem ersten Inhalt wächst es um die Mitte seines Knopfs (des Ankers seines Positioners), von
 der Breite des Knopfs bis ganz, und blendet dabei ein. Inhalt, Glas und Schatten gehen mit

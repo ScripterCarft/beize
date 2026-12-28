@@ -7,7 +7,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (28.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.163** (28.12.,
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.164** (28.12.,
   „Nächster Messbau“).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
@@ -235,17 +235,12 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.164 ist gebaut** (Zweig und Tag `measure/desktop-0.5.164` in `~/beize-mess`, mit ganzem Smoke-Test). Es fehlt: der Besitzer signiert
-(`./bz release` dort), dann `ci/measure.sh stick`. Er misst, was nach 0.5.163 kam; das Skript führt in vier Teilen durch:
+**Noch keiner gebaut.** Gemessen ist 0.5.164; der nächste misst, was danach behoben wurde:
 
-- **Mitteilungen** (ADR 0040) von einer Testseite, die das Skript selbst unter `localhost:8123` ausliefert (`measure/serve.sh`, in der VM in Brave
-  durchgeklickt): kommen, bleiben, Knopf, Liste unter der Uhr, „Nicht stören“, gesperrt. Von 1Password selbst: Kommt eine an, mit dem richtigen Symbol?
-- **Der Dateidialog:** etwas hochladen, einen Ordner geben, ein Bild speichern.
-- **Die Schrift:** überall gleich kräftig? Auf Glas ist sie dünner als bisher, in Listen kräftiger, im Terminal dünner (ADR 0027 §9).
-- **1Password mit dem Beize-Passwort entsperren.** Ging am PC nicht: 1Password fragte polkit nie, weil der Ordner seines Busses der Person gehörte
-  statt root (ADR 0039 §7). Behoben, in der VM geprüft bis zu Beizes Dialog; mit einem Konto kann es nur der Besitzer prüfen.
-- **Zweimal schlafen:** Beim letzten Mal war es nur einmal.
-- **Update mit sechs Stücken zugleich:** Das kann erst der Abholer von 0.5.163, also misst es dieses Update, wenn es über GitHub kommt.
+- **Vom Kontrollzentrum zur Uhr und zurück:** Kommt nichts mehr halb wieder?
+- **Die Liste der Mitteilungen:** kaum noch Schatten, die Karten kommen von der Uhr herunter. Gehört sie so dazu?
+- **Gesperrt:** eine Karte je App statt einer Zeile.
+- **1Password selbst:** Meldet es etwas, mit dem richtigen Symbol? (Der Besitzer sah noch keine.)
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
@@ -253,6 +248,10 @@ Sagt der Besitzer „Hardware-Test fertig“:
 2. Rot und OFFEN bis zur Ursache lesen, beheben, hier ersetzen.
 3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer). Ältere Messbauten auf dem Stick (`D:\beize-0.5.*`)
    löschen, ohne zu fragen (Besitzer 28.12.).
+
+**0.5.164 gemessen (28.12.)**, Logs in `~/hw-logs/results/results-20261228-201722`: 37 grün, 0 rot. 1Password geht mit dem Beize-Passwort auf,
+auch nach zweimal Schlafen; Mitteilungen aus Brave, Dateidialog und Update gut. Der Besitzer fand: das Kontrollzentrum kam halb wieder, der
+Schatten der Liste zu stark, gesperrt will er Karten sehen (alle drei behoben), die Schrift im Terminal zu dünn (Änderung liegt bereit, er sieht das Bild an).
 
 **0.5.163 gemessen (28.12.)**, das Release ist gelöscht, Logs in `~/hw-logs/results/results-20261228-100022`: 12 grün, 0 rot. 1Password blieb beim
 Sperren und Schlafen offen und war danach gesperrt, nichts von ihm im Journal, kein neuer Absturz. Spät 0,29 % der Bilder (0.5.162: 0,46 %).

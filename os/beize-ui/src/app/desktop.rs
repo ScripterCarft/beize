@@ -162,16 +162,17 @@ impl App {
         self.state.desktop.as_ref().is_some_and(|d| d.locked)
     }
 
-    /// Has the lock screen say `line` below its clock; empty, nothing.
-    pub fn set_lock_line(&self, line: &str) {
+    /// Has the lock screen show what came, `beize_shell_v1.set_lock_notes`
+    /// says how; empty, nothing.
+    pub fn set_lock_notes(&self, came: &str) {
         if let Some(desktop) = &self.state.desktop {
-            desktop.set_lock_line(line);
+            desktop.set_lock_notes(came);
         }
     }
 
-    /// What the shell has the lock screen say.
-    pub fn lock_line(&self) -> &str {
-        self.state.desktop.as_ref().map_or("", |d| &d.lock_line)
+    /// What the shell has the lock screen show.
+    pub fn lock_notes(&self) -> &str {
+        self.state.desktop.as_ref().map_or("", |d| &d.lock_notes)
     }
 
     /// Whether a press outside the held popup came since the last asked.

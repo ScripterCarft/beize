@@ -92,6 +92,9 @@ pub fn is_dialog(surface: &WlSurface) -> bool {
     })
 }
 
+/// A popup that grows out of its button, as the journal calls it.
+const GROWN: &str = "control center";
+
 /// A closed dialog as a frame draws it (`Animations::dialogs_closing`).
 pub struct DialogGoing {
     pub place: Rectangle<i32, Logical>,
@@ -130,10 +133,17 @@ impl Animations {
         if self.dialogs.iter().any(|d| d.surface == *surface) {
             return;
         }
+        // From one along the bar to the other: the one before is gone at once,
+        // as from menu to menu. Fading, it lay over this one, half there again
+        // (hardware test 28.12.).
+        for before in self.dialogs_closing.iter_mut().filter(|c| c.what == GROWN) {
+            before.started = true;
+            before.shown.jump(0.0);
+        }
         info!("animation: control center appears");
         self.dialogs.push(Dialog {
             surface: surface.clone(),
-            what: "control center",
+            what: GROWN,
             small,
             about: Some(about),
             open: GROW,
@@ -275,7 +285,7 @@ impl Animations {
     ) {
         info!("animation: control center closes");
         self.dialogs_closing.push(DialogClosing {
-            what: "control center",
+            what: GROWN,
             small,
             about: Some(about),
             spring: SHRINK_BACK,

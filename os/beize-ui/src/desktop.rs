@@ -182,7 +182,7 @@ pub(crate) struct Desktop {
     /// (`hold_outside`).
     pub(crate) pressed_outside: bool,
     pub(crate) locked: bool,
-    pub(crate) lock_line: String,
+    pub(crate) lock_notes: String,
 }
 
 /// The glass asked for below the app's windows.
@@ -209,7 +209,7 @@ impl Desktop {
             media_keys: Vec::new(),
             pressed_outside: false,
             locked: false,
-            lock_line: String::new(),
+            lock_notes: String::new(),
         }
     }
 
@@ -218,8 +218,8 @@ impl Desktop {
         self.entries.iter().filter_map(|e| e.shown.as_ref())
     }
 
-    pub(crate) fn set_lock_line(&self, line: &str) {
-        self.shell.set_lock_line(line.to_owned());
+    pub(crate) fn set_lock_notes(&self, came: &str) {
+        self.shell.set_lock_notes(came.to_owned());
     }
 
     pub(crate) fn activate(&self, id: DesktopWindowId) {
@@ -544,8 +544,8 @@ impl Dispatch<BeizeShellV1, ()> for State {
                 desktop.changed = true;
                 return;
             }
-            beize_shell_v1::Event::LockLine { line } => {
-                desktop.lock_line = line;
+            beize_shell_v1::Event::LockNotes { came } => {
+                desktop.lock_notes = came;
                 desktop.changed = true;
                 return;
             }

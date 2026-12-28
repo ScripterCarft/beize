@@ -23,6 +23,8 @@ const STAYS: std::time::Duration = std::time::Duration::from_secs(5);
 const COMES: f64 = 0.2;
 const GOES: f64 = 0.15;
 const MOVES: f64 = 0.25;
+/// The list below the clock opens.
+const OPENS: f64 = 0.35;
 /// As one comes, it lands from this far above.
 const RISE: f32 = 8.0;
 /// On the screen at once, each of another app.
@@ -98,7 +100,7 @@ pub(super) struct Notes {
     pressed: Vec<Pressed>,
     /// Come while the screen is locked, and what the lock screen says of it.
     behind: Vec<Id>,
-    lock_line: String,
+    lock_notes: String,
     /// The update that waits; the one that did not start, once said.
     waiting: Waiting,
     fell_back: Option<String>,
@@ -110,6 +112,8 @@ pub(super) struct Notes {
     /// Scrolled so far, in stacks, less than one.
     scrolled: f64,
     over: Option<Hit>,
+    /// How far it has opened.
+    comes: Motion,
 }
 
 impl Notes {
@@ -128,7 +132,7 @@ impl Notes {
             places: String::new(),
             pressed: Vec::new(),
             behind: Vec::new(),
-            lock_line: String::new(),
+            lock_notes: String::new(),
             waiting: Waiting::default(),
             fell_back: None,
             sheet: None,
@@ -136,6 +140,7 @@ impl Notes {
             first: 0,
             scrolled: 0.0,
             over: None,
+            comes: Motion::new(1.0, 0.004),
         }
     }
 
@@ -286,27 +291,22 @@ impl Shell {
             self.notes.pointer = None;
         }
         self.banners_move();
-        self.lock_line();
+        self.lock_notes();
     }
 
-    /// The lock screen says from which apps something came behind it.
-    fn lock_line(&mut self) {
+    /// The lock screen shows from which apps something came behind it.
+    fn lock_notes(&mut self) {
         if !self.app.locked() {
             self.notes.behind.clear();
         }
-        let known = &mut self.known;
-        let apps = self.notes.list.of(&self.notes.behind).map(|note| {
-            let app = note.app.as_deref();
-            match (note.id, app) {
-                (Id::Own(_), _) => "Beize".to_owned(),
-                (_, Some(app)) => names(known, app).name,
-                (_, None) => "another app".to_owned(),
-            }
-        });
-        let line = cards::lock_line(apps);
-        if line != self.notes.lock_line {
-            self.app.set_lock_line(&line);
-            self.notes.lock_line = line;
+        let behind = self.notes.list.of(&self.notes.behind);
+        let came = cards::lock_notes(behind.map(|note| match (note.id, &note.app) {
+            (Id::Own(_), _) => "beize",
+            (_, app) => app.as_deref().unwrap_or("-"),
+        }));
+        if came != self.notes.lock_notes {
+            self.app.set_lock_notes(&came);
+            self.notes.lock_notes = came;
         }
     }
 
@@ -763,6 +763,9 @@ impl Shell {
         self.notes.first = 0;
         self.notes.scrolled = 0.0;
         self.notes.over = None;
+        let (spring, now) = (Spring::new(OPENS * self.slower, 0.0), self.since.elapsed());
+        self.notes.comes.jump(0.0);
+        self.notes.comes.to(1.0, spring, now);
         self.lay_sheet()
     }
 
@@ -870,8 +873,10 @@ impl Shell {
 
     pub(super) fn draw_sheet(&mut self) -> Option<(Glass, Scene)> {
         let sheet = self.notes.sheet.as_ref()?;
-        let now = clock::seconds();
+        let open = self.notes.comes.at(self.since.elapsed()) as f32;
+        let now = (clock::seconds(), open);
         let scene = sheet.draw(self.app.text(), self.notes.over, now, self.appearance);
-        Some((sheet.glass(), scene))
+        self.redraw_open |= self.notes.comes.moving();
+        Some((sheet.glass(open), scene))
     }
 }
