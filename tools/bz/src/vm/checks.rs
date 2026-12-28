@@ -317,17 +317,30 @@ const KEYS_WIPED: &str = "encrypted volume(s); withdrew the request to clear mem
 /// measured once more. With the desktop the system phase came to 3.7 s on the
 /// oldest runners (EPYC 7763, 77 starts until 24.12.; 12 over 4.0 s, no other
 /// model's), 0.67 s of them systemd waiting for terminals that do not answer
-/// – since 25.12. the VM names their type (`image.rs`).
+/// – since 25.12. the VM names their type (`image.rs`). Still 1.3 to 4.7 s on
+/// the runners in the week until 28.12., for the same system: there it is
+/// [`ON_A_RUNNER`] times as much, and the gate, which every push passes on the
+/// owner's PC (1.8 s), holds to these.
 const BOOT_BUDGET: [(&str, u64); 3] = [
     ("kernel", 900_000),
     ("initrd", 5_000_000),
     ("system", 4_000_000),
 ];
 
+/// How much longer a boot may take on a rented machine, whose neighbours take
+/// what they need: a start that hangs is still found.
+const ON_A_RUNNER: u64 = 2;
+
 /// Holds an ordinary boot to [`BOOT_BUDGET`].
 pub(super) fn check_boot_budget(report: &BootReport) -> Result<()> {
+    let runner = std::env::var_os("CI").is_some();
+    boot_within(report, if runner { ON_A_RUNNER } else { 1 })
+}
+
+fn boot_within(report: &BootReport, times: u64) -> Result<()> {
+    let limits = BOOT_BUDGET.map(|(phase, budget)| (phase, budget * times));
     let measured = [report.kernel, report.initrd, report.userspace];
-    let over: Vec<String> = BOOT_BUDGET
+    let over: Vec<String> = limits
         .iter()
         .zip(measured)
         .filter(|((_, budget), took)| took > budget)
@@ -340,7 +353,7 @@ pub(super) fn check_boot_budget(report: &BootReport) -> Result<()> {
         "the boot took longer than its time budget: {}",
         over.join(", ")
     );
-    let budget = BOOT_BUDGET
+    let budget = limits
         .iter()
         .map(|(phase, budget)| format!("{phase} {}", seconds(*budget)))
         .collect::<Vec<_>>()
@@ -730,9 +743,10 @@ mod tests {
         };
         let [(_, kernel), (_, initrd), (_, system)] = BOOT_BUDGET;
         let within = BootReport::parse(&line(kernel, initrd, system)).unwrap();
-        assert!(check_boot_budget(&within).is_ok());
+        assert!(boot_within(&within, 1).is_ok());
         let over = BootReport::parse(&line(kernel + 1, initrd, system + 1)).unwrap();
-        let error = check_boot_budget(&over).unwrap_err().to_string();
+        assert!(boot_within(&over, ON_A_RUNNER).is_ok());
+        let error = boot_within(&over, 1).unwrap_err().to_string();
         assert!(
             error.contains("kernel") && error.contains("system"),
             "{error}"
