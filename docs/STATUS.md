@@ -330,6 +330,15 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
 - **Bluetooth, neu koppeln bleibt stehen** (`bluetooth`, `lost_key`, einmal am 23.12. im Messbau, Logs
   `~/hw-logs/bluetooth-lost-key/`): Die Gegenseite verbindet sich mit dem alten Schlüssel, während Beize „found again, pairing“
   sagt; danach kam 60 s lang keine Antwort, die Ursache ist nicht belegt. Beize beendet ein solches Koppeln jetzt selbst mit „Couldn't Pair“.
+- **Bluetooth endet mit, wenn WirePlumber beim Koppeln abstürzt** (nächtliche CI 28.12., einmal, Journal in `~/hw-logs/bluetooth-wireplumber/`):
+  WirePlumber stürzt in libgobject ab, seine Endpunkte verschwinden, während BlueZ dort nach der Konfiguration fragt („Unable to select a
+  valid configuration“), und bluetoothd greift in `avdtp_unref` auf eine Sitzung zu, die es nicht mehr gibt. Danach gibt es kein Bluetooth
+  bis zum Neustart, `bluetooth.service` startet nicht von selbst neu. Wer sie freigab, ist offen, auch ob unser Patch 0007 beiträgt.
+  Nachstellen: WirePlumber anhalten (SIGSTOP), koppeln, dann beenden; einmal mit, einmal ohne 0007.
+- **Text ist auf Glas kräftiger als auf festem Grund** (gemessen 28.12. an `folder-light.png`): Ein halb gedeckter Randpixel ist auf Glas zu 61 %
+  dunkel, in der Liste zu 39 %, im Entwurf etwa zu 50 %. Fester Grund wird in linearem Licht gemischt, Glas vom Compositor in sRGB-Werten (so
+  liefert Wayland die Puffer), und Skias Kontrast in `quad.frag` ist nur für das erste gedacht. Vorschlag: beide auf 50 %. Es ändert die
+  Schrift in ganz Beize, auch im Terminal, deshalb entscheidet der Besitzer am Bild.
 - **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
   Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
   (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).
