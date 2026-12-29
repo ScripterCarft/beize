@@ -17,6 +17,42 @@ const SETTLE: Duration = Duration::from_millis(700);
 const LONGER: Duration = Duration::from_secs(7);
 const GONE: &str = "no notification on the screen";
 
+/// The lock screen goes in parts, each blurred on its own as at rest: as one
+/// rectangle while it moved, the most a frame blurred was 0.81 MP of this
+/// screen's 1.02 instead of 0.54, and on the owner's PC every sixth frame of
+/// an unlock was late (0.5.166). The most, not the median: that goes with how
+/// many frames the VM draws.
+fn unlocking_blurs_little(shell: &Shell, screen: (usize, usize)) -> Result<()> {
+    let since = "journalctl --user -b -u beize-compositor.service -o cat | tac \
+                 | sed '/^animation: cover went$/q' | tac";
+    let lines = shell.capture(&format!(
+        "for i in $(seq 100); do {since} | grep -q '^pacing: ' && break; sleep 0.2; \
+         [ $i -lt 100 ]; done; {since} | grep '^pacing: ' | head -n 1"
+    ))?;
+    let pacing = lines
+        .iter()
+        .find(|l| l.starts_with("pacing: "))
+        .context("the unlocking was not summed up")?;
+    let blurred: f64 = pacing
+        .split_once("; blurred median ")
+        .and_then(|(_, rest)| {
+            rest.split_once(" MP, max ")?
+                .1
+                .split(';')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .with_context(|| format!("no blurred area in {pacing:?}"))?;
+    let all = (screen.0 * screen.1) as f64 / 1e6;
+    ensure!(
+        blurred < all * 0.65,
+        "unlocking blurred up to {blurred} MP a frame of the screen's {all}: {pacing}"
+    );
+    say!("  ok: unlocking blurs up to {blurred} MP a frame of the screen's {all}");
+    Ok(())
+}
+
 /// Has the app send one, and stay to hear of it, as the unit `name`.
 fn sends(shell: &Shell, name: &str, what: &str) -> Result<()> {
     shell.capture(&format!(
@@ -533,6 +569,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
         unlock(&shell, &qmp, &since, 1)?;
         shot("unlocked-dark")
     })?;
+    unlocking_blurs_little(&shell, screen)?;
     say!("  ok: one that comes while the screen is locked shows only after");
 
     let led = "journalctl --user -b -u beize-shell -o cat | found -c '^unlocked for '";

@@ -29,13 +29,18 @@ use beize_vulkan::memory::Memory;
 const USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
     vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw()
         | vk::ImageUsageFlags::TRANSFER_SRC.as_raw()
-        | vk::ImageUsageFlags::TRANSFER_DST.as_raw(),
+        | vk::ImageUsageFlags::TRANSFER_DST.as_raw()
+        | vk::ImageUsageFlags::SAMPLED.as_raw(),
 );
 
 pub struct Target {
     pub(super) shared: Arc<Shared>,
     pub(super) image: vk::Image,
     pub(super) view: vk::ImageView,
+    /// Its place in the texture array: live glass reads what the frame drew
+    /// where it lies (`VkFrame::blur_behind`). None for a picture, which has
+    /// its texture's.
+    pub(super) slot: Option<u32>,
     memory: Memory,
     pub(super) readback: Option<Readback>,
     pub(super) size: Size<i32, Buffer>,
@@ -101,6 +106,9 @@ impl Drop for Target {
         if self.picture.is_some() {
             return;
         }
+        if let Some(slot) = self.slot {
+            self.shared.defer(self.last_used, Garbage::Slot(slot));
+        }
         self.shared.defer(
             self.last_used,
             Garbage::Image {
@@ -148,10 +156,24 @@ impl VkRenderer {
                 return Err(e);
             }
         };
+        let slot = match self.shared.slot() {
+            Ok(slot) => slot,
+            Err(e) => {
+                // SAFETY: never used.
+                unsafe {
+                    d.destroy_image_view(view, None);
+                    d.destroy_image(image, None);
+                }
+                self.shared.free(memory);
+                return Err(e);
+            }
+        };
+        self.pipelines.write(d, slot, view);
         Ok(Target {
             shared: self.shared.clone(),
             image,
             view,
+            slot: Some(slot),
             memory,
             readback: None,
             size,
@@ -219,12 +241,8 @@ impl VkRenderer {
         if size.w <= 0 || size.h <= 0 {
             return Err(error("an empty picture"));
         }
-        let (image, memory) = image::own_image(
-            &self.shared,
-            format,
-            (size.w as u32, size.h as u32),
-            USAGE | vk::ImageUsageFlags::SAMPLED,
-        )?;
+        let (image, memory) =
+            image::own_image(&self.shared, format, (size.w as u32, size.h as u32), USAGE)?;
         let d = &self.shared.device;
         let view = match image::view(d, image, format, true) {
             Ok(view) => view,
@@ -242,6 +260,7 @@ impl VkRenderer {
             shared: self.shared.clone(),
             image,
             view,
+            slot: None,
             memory: Memory::None,
             readback: None,
             size,

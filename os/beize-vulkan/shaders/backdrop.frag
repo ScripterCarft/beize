@@ -113,9 +113,12 @@ float hash(uvec2 p) {
     return float(h) * (1.0 / 4294967296.0);
 }
 
-// A texel of the source, linear: sources are encoded (the pictures and,
-// later, the screen), the filter mixes them as stored.
+// A texel of the source, linear: sources are encoded (the pictures and the
+// screen), the filter mixes them as stored. `clip` is the part to read, in
+// texels: past its edge the edge, or live glass, which reads the frame
+// where it lies, would take in what an earlier frame left beside it.
 vec3 tap(vec2 at) {
+    at = clamp(at, (clip.xy + 0.5) * texel, (clip.xy + clip.zw - 0.5) * texel);
     return decoded3(textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at, 0.0).rgb);
 }
 

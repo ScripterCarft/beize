@@ -541,6 +541,7 @@ impl State {
             &mut elements,
             (screen, scale),
             self.appearance,
+            self.backdrop.as_ref().and_then(Backdrop::settles),
         );
         // The pointer shows with the first picture of the desktop, while that
         // still fades in: hidden until it had, it was gone for 0.85 s of each

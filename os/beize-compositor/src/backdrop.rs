@@ -214,6 +214,29 @@ const WHITE_UP_TO: f64 = 1.05 / 2.0 - 0.05;
 const SCRIM_HEIGHT: i32 = measures::MENU_BAR as i32;
 const SCRIM_TOP: f32 = 0.15;
 
+/// The background's zoom goes in steps of this much at the screen's edges,
+/// in pixels: less is not seen, and each step draws the whole screen. Its
+/// spring creeps the last 4 px for 0.7 s: 170 whole screens at 240 Hz, in
+/// steps 32.
+const ZOOM_STEP: f64 = 0.125;
+
+/// The part of a picture of `whole` pixels that shows `nearer` than it is,
+/// about its centre, in steps of `ZOOM_STEP`.
+fn nearer_part(whole: (f64, f64), nearer: f64) -> Rectangle<f64, Buffer> {
+    // What is cut off at each end.
+    let cut = |length: f64| (length * (1.0 - 1.0 / nearer) / 2.0 / ZOOM_STEP).round() * ZOOM_STEP;
+    let (x, y) = (cut(whole.0), cut(whole.1));
+    Rectangle::new((x, y).into(), (whole.0 - 2.0 * x, whole.1 - 2.0 * y).into())
+}
+
+/// How far, in points, the settling background may move behind glass before
+/// that is blurred again. Glass blurs by 44 px at a scale of 1
+/// (`Appearance::material`): an edge between black and white behind it,
+/// moved by one, changes the blur by 2.3 of 255 steps at most, and its tint
+/// takes half of that. Where the background comes to rest, it is blurred
+/// once more.
+const CREEP: f32 = 1.0;
+
 /// The scrim's opacity in row `y` of a scrim `height` pixels high.
 fn scrim_alpha(y: i32, height: i32) -> f32 {
     let t = ((y as f32 + 0.5) / height.max(1) as f32).min(1.0);
@@ -271,6 +294,8 @@ pub struct Backdrop {
     id: Id,
     /// How dark `background` last was: drawn again when that changes.
     dimmed: (CommitCounter, (f32, bool)),
+    /// Whether it last showed nearer than it rests.
+    settling: bool,
     tone: Tone,
     /// The strip's luminance once measured (`measure`), for `chosen`.
     luminance: Option<f64>,
@@ -316,6 +341,7 @@ impl Backdrop {
             picture,
             id: Id::new(),
             dimmed: (CommitCounter::default(), (0.0, false)),
+            settling: false,
             tone: appearance.tone(),
             luminance: None,
             measuring,
@@ -342,6 +368,7 @@ impl Backdrop {
             commit: *commit,
             pieces: vec![Piece {
                 rect,
+                rest: rect,
                 radius: 0.0,
                 rim: [0.0; 4],
                 edge: 0.0,
@@ -377,6 +404,7 @@ impl Backdrop {
             commit,
             pieces: vec![Piece {
                 rect,
+                rest: rect,
                 radius: crate::corners::radius(self.scale),
                 // The glass's light line (`PREVIEW_WHITE`).
                 rim: self.appearance.rim(),
@@ -457,22 +485,25 @@ impl Backdrop {
             commit.increment();
         }
         let whole = (f64::from(self.size.w), f64::from(self.size.h));
-        // What is cut off at each end.
-        let part = |length: f64| length * (1.0 - 1.0 / nearer) / 2.0;
+        let src = nearer_part(whole, nearer);
+        self.settling = src.loc != Point::default();
         Background {
             id: self.id.clone(),
             commit: *commit,
             picture: self.picture.clone(),
-            src: Rectangle::new(
-                (part(whole.0), part(whole.1)).into(),
-                (whole.0 / nearer, whole.1 / nearer).into(),
-            ),
+            src,
             size: self.size,
             dim: Dim {
                 shade: (covered > 0.0).then(|| (self.shade.clone(), covered)),
                 scrim: scrim.then(|| (self.scrim.clone(), self.scrim_height)),
             },
         }
+    }
+
+    /// The background, while it is nearer than it rests, for live glass
+    /// (`LiveGlass::update`).
+    pub fn settles(&self) -> Option<&Id> {
+        self.settling.then_some(&self.id)
     }
 
     /// The glass below `surface`, a panel or a popup of one at `at`, if it
@@ -496,12 +527,7 @@ impl Backdrop {
         });
         let ids = (drawn.id, drawn.commit, drawn.shadows);
         let (glass, shadows) = self.glass_of(surface, &state, own, ids, at, pose)?;
-        // Moving with its dialog, it reads as one (`reads`).
-        let parts = if pose.is_still() {
-            glass.split(crate::scale::pixels(LIVE_MARGIN, self.scale))
-        } else {
-            vec![glass]
-        };
+        let parts = glass.split(crate::scale::pixels(LIVE_MARGIN, self.scale));
         Some((parts, shadows))
     }
 
@@ -627,8 +653,10 @@ impl Backdrop {
                 Some(own) => shape.rect.intersection(own).map(|rect| (shape, rect)),
                 None => Some((shape, shape.rect)),
             })
-            .map(|(shape, rect)| Piece {
-                rect: pose.rect(self.on_screen(at, rect)),
+            .map(|(shape, rect)| (shape, self.on_screen(at, rect)))
+            .map(|(shape, rest)| Piece {
+                rect: pose.rect(rest),
+                rest,
                 radius: crate::scale::length(shape.radius, self.scale) * pose.scale as f32,
                 rim: if shape.rim {
                     self.appearance.rim()
@@ -918,6 +946,8 @@ struct Ids {
 #[derive(Clone, Copy, Debug)]
 struct Piece {
     rect: Rectangle<i32, Physical>,
+    /// Where it lies once its dialog no longer moves.
+    rest: Rectangle<i32, Physical>,
     radius: f32,
     rim: [f32; 4],
     /// The hairline outside it (black's alpha; 0 for none).
@@ -983,6 +1013,8 @@ impl Glass {
     /// NSVisualEffectView and Windows each acrylic brush: the lock screen's
     /// field and its power button in the corner were blurred as the
     /// rectangle around both, 3.7 times what they need (audit of 21.12.).
+    /// By where they rest: moving, a panel has the same parts (until 29.12.
+    /// it was one then, and each unlock blurred that rectangle again).
     /// Live glass of a panel only; in the order of their first pieces.
     pub fn split(self, margin: i32) -> Vec<Glass> {
         let Some(Behind::Panel(surface, _)) = self.live.clone() else {
@@ -998,6 +1030,9 @@ impl Glass {
             .filter_map(|(k, part)| {
                 let pieces: Vec<Piece> = part.iter().map(|&i| self.pieces[i]).collect();
                 let bounds = pieces.iter().map(|p| p.rect).reduce(|a, b| a.merge(b))?;
+                let reads = self
+                    .reads
+                    .map(|_| pieces.iter().fold(bounds, |all, p| all.merge(p.rest)));
                 Some(Glass {
                     id: if k == 0 { self.id.clone() } else { Id::new() },
                     commit: self.commit,
@@ -1008,7 +1043,7 @@ impl Glass {
                     covers: self.covers,
                     live: Some(Behind::Panel(surface.clone(), k)),
                     region: None,
-                    reads: None,
+                    reads,
                     blur: None,
                     see_through: false,
                     smoke: None,
@@ -1139,7 +1174,9 @@ impl<R: Effects> RenderElement<R> for Glass {
             && let Ok(mut blur) = blur.lock()
         {
             let blur = &mut *blur;
-            match R::blur_behind(frame, dst, &blur.how, &blur.chain, &mut blur.copy) {
+            // A smoke shows what lies behind it, too, where it blurs nothing.
+            let sharp = self.smoke.is_some().then_some(&mut blur.copy);
+            match R::blur_behind(frame, dst, &blur.how, &blur.chain, sharp) {
                 Ok(glass) => {
                     texture = Some(glass);
                     covers = dst;
@@ -1207,7 +1244,8 @@ pub struct LiveBlur {
     how: Material,
     /// The pictures of the blur; the last is the glass.
     chain: Vec<VkTexture>,
-    /// What lies behind, copied from the frame (in the screen's format).
+    /// What lies behind a smoke, copied from the frame (in the screen's
+    /// format).
     copy: Option<VkTexture>,
     /// A frame blurred into `chain` as it is now: its last picture shows.
     drawn: bool,
@@ -1230,8 +1268,8 @@ struct Seen {
 /// Live glass (ADR 0028 §6): what lies behind a panel or the menu bar over
 /// a fullscreen window – windows, their shadows, the background – blurred
 /// by the frame itself, in its submission, as KWin's blur does: drawing
-/// back to front, the frame stops at the glass, copies what it drew in the
-/// glass's region and blurs it (`VkFrame::blur_behind`). That region is
+/// back to front, the frame stops at the glass and blurs what it drew in the
+/// glass's region (`VkFrame::blur_behind`). That region is
 /// drawn whole then, windows in front of the glass hiding nothing of it
 /// (`Rounded::hides_nothing`) – the screen held the glass there – and only when
 /// something behind changed in it: otherwise the glass shows the last blur
@@ -1310,7 +1348,9 @@ impl LiveGlass {
     /// the frame if something there changed since the last, else the last
     /// blur. The blur reaches as far in points at any scale: its steps
     /// grow with the factor. `smokes` behind it do not count: what lies
-    /// behind them does, and glass blurs far more than they do.
+    /// behind them does, and glass blurs far more than they do. Nor does the
+    /// background that `settles`, until it moved by `CREEP`.
+    #[allow(clippy::too_many_arguments)]
     pub fn update<E: RenderElement<VkRenderer>>(
         &mut self,
         renderer: &mut VkRenderer,
@@ -1319,6 +1359,7 @@ impl LiveGlass {
         (screen, scale): (Size<i32, Physical>, Scale<f64>),
         appearance: Appearance,
         smokes: &[Id],
+        settles: Option<&Id>,
     ) -> Result<()> {
         let s = glass.reads.unwrap_or(glass.bounds);
         // A smoke blurs nothing where it ends: it reads no further.
@@ -1357,12 +1398,21 @@ impl LiveGlass {
         let mut region = blurred_region(self.region, needed, fresh);
         let mut seen = seen_in(region);
         let mut again = fresh || self.region != Some(region);
-        if !again && changed_in(&self.seen, &seen, behind, region, scale) {
-            again = true;
-            // Blurred again anyway: only as far as the glass needs.
-            if region != needed {
-                region = needed;
-                seen = seen_in(region);
+        if !again {
+            // A smoke shows it sharp.
+            let settles = settles.filter(|_| !glass.is_smoke());
+            let most = f64::from(crate::scale::length(CREEP, scale));
+            let held = held(&self.seen, &seen, settles, most);
+            if changed_in(&self.seen, &held, behind, region, scale) {
+                again = true;
+                // Blurred again anyway: only as far as the glass needs.
+                if region != needed {
+                    region = needed;
+                    seen = seen_in(region);
+                }
+            } else {
+                // Still as it was blurred, so what it creeps adds up.
+                seen = held;
             }
         }
         self.seen = seen;
@@ -1409,8 +1459,8 @@ impl LiveGlass {
     }
 }
 
-/// Which of `pieces` go together (their indices): those whose rects, grown
-/// by `margin` on each side, overlap – directly or through others.
+/// Which of `pieces` go together (their indices): those whose rects at rest,
+/// grown by `margin` on each side, overlap – directly or through others.
 fn parts(pieces: &[Piece], margin: i32) -> Vec<Vec<usize>> {
     let grown = |r: Rectangle<i32, Physical>| {
         Rectangle::<i32, Physical>::new(
@@ -1427,7 +1477,7 @@ fn parts(pieces: &[Piece], margin: i32) -> Vec<Vec<usize>> {
     };
     for a in 0..pieces.len() {
         for b in a + 1..pieces.len() {
-            if grown(pieces[a].rect).overlaps(grown(pieces[b].rect)) {
+            if grown(pieces[a].rest).overlaps(grown(pieces[b].rest)) {
                 let (ra, rb) = (root(&part, a), root(&part, b));
                 part[ra.max(rb)] = ra.min(rb);
             }
@@ -1472,6 +1522,27 @@ fn blurred_region(
         }
         _ => needed,
     }
+}
+
+/// What lies behind live glass `now`, but the background that `settles`
+/// where it was when it was blurred, `before`, if it moved less than `most`
+/// pixels since.
+fn held(before: &[Seen], now: &[Seen], settles: Option<&Id>, most: f64) -> Vec<Seen> {
+    let ends =
+        |r: Rectangle<f64, Buffer>| [r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h];
+    let mut held = now.to_vec();
+    for seen in held.iter_mut().filter(|s| Some(&s.id) == settles) {
+        let was = before.iter().find(|b| b.id == seen.id).map(|b| b.src);
+        if let Some(was) = was
+            && ends(was)
+                .iter()
+                .zip(ends(seen.src))
+                .all(|(a, b)| (a - b).abs() < most)
+        {
+            seen.src = was;
+        }
+    }
+    held
 }
 
 /// Whether what lies behind live glass in `region` changed from `before`
@@ -1533,6 +1604,7 @@ mod tests {
     fn glass_far_apart_is_blurred_apart() {
         let piece = |x, y, w, h| Piece {
             rect: Rectangle::new((x, y).into(), (w, h).into()),
+            rest: Rectangle::new((x, y).into(), (w, h).into()),
             radius: 0.0,
             rim: [0.0; 4],
             edge: 0.0,
@@ -1548,6 +1620,87 @@ mod tests {
         // Their margins touching, they are blurred as one.
         let near = piece(1420 + 2 * 64 - 1, 1250, 40, 40);
         assert_eq!(parts(&[field, near], 64), vec![vec![0, 1]]);
+    }
+
+    /// The lock screen passing by, its power button nearing the field on the
+    /// screen: the same parts as at rest. As one they were blurred at 3.7
+    /// times the area in every frame of an unlock (0.5.166).
+    #[test]
+    fn moving_glass_keeps_its_parts() {
+        let piece = |x, y, w, h, by: i32| {
+            let rest = Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
+            Piece {
+                rect: Rectangle::new((x - by, y).into(), rest.size),
+                rest,
+                radius: 0.0,
+                rim: [0.0; 4],
+                edge: 0.0,
+                opacity: 1.0,
+            }
+        };
+        let field = piece(1140, 1250, 280, 40, 0);
+        let power = piece(2496, 1376, 40, 40, 1000);
+        assert_eq!(parts(&[field, power], 64), vec![vec![0], vec![1]]);
+    }
+
+    /// The background's zoom ends at its rest exactly, goes about the centre
+    /// and in steps that are not seen.
+    #[test]
+    fn the_background_settles_in_steps() {
+        let whole = (2560.0, 1440.0);
+        assert_eq!(nearer_part(whole, 1.0), Rectangle::from_size(whole.into()));
+        let mut steps = 0;
+        let mut last = nearer_part(whole, 1.06);
+        for i in (0..=60_000).rev() {
+            let nearer = 1.0 + f64::from(i) / 1e6;
+            let part = nearer_part(whole, nearer);
+            let exact = whole.0 * (1.0 - 1.0 / nearer) / 2.0;
+            assert!((part.loc.x - exact).abs() <= ZOOM_STEP / 2.0, "at {nearer}");
+            assert_eq!(part.loc.x * 2.0 + part.size.w, whole.0, "off the centre");
+            steps += usize::from(part != last);
+            last = part;
+        }
+        assert_eq!(last, Rectangle::from_size(whole.into()));
+        // 72 px to the side, 41 up: no more than their eighths.
+        assert!(steps <= 910, "{steps} steps");
+    }
+
+    /// The background creeping behind glass is blurred again once it moved by
+    /// `CREEP` in all, not each frame and not never; at rest, and anything
+    /// else that moves as little, at once.
+    #[test]
+    fn a_creeping_background_adds_up() {
+        let (background, window) = (Id::new(), Id::new());
+        let seen = |id: &Id, x: f64| Seen {
+            id: id.clone(),
+            commit: CommitCounter::default(),
+            geometry: Rectangle::from_size((2560, 1440).into()),
+            alpha: 1.0,
+            src: Rectangle::new((x, 0.0).into(), (2560.0 - 2.0 * x, 1440.0).into()),
+        };
+        let mut before = vec![seen(&background, 10.0)];
+        let mut blurs = 0;
+        for eighth in 1..=80 {
+            let now = vec![seen(&background, 10.0 - f64::from(eighth) / 8.0)];
+            let settles = (eighth < 80).then_some(&background);
+            let held = held(&before, &now, settles, 1.0);
+            if held[0].src == before[0].src {
+                before = held;
+            } else {
+                blurs += 1;
+                assert!(held[0].src == now[0].src);
+                before = now;
+            }
+        }
+        assert_eq!(blurs, 10, "each whole pixel, the last at rest");
+        assert!(before[0].src.loc.x == 0.0);
+        let moved = held(
+            &[seen(&window, 1.0)],
+            &[seen(&window, 0.875)],
+            Some(&background),
+            1.0,
+        );
+        assert!(moved[0].src.loc.x == 0.875, "a window's picture was held");
     }
 
     /// A smoke is halved as often as its blur takes, at every scale: its

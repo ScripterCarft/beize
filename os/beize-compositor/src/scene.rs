@@ -217,13 +217,15 @@ pub fn anchor(
 /// Live glass shows what lies behind it, blurred by the frame where it
 /// lies; readied back to front, so glass in front sees that the glass
 /// behind it is blurred again. Each panel's keeps its blur (`live`), for a
-/// screen of `screen_size` pixels at `scale`.
+/// screen of `screen_size` pixels at `scale`, whose background `settles`
+/// (`Backdrop::settles`).
 pub fn live_glass(
     renderer: &mut VkRenderer,
     live: &mut Vec<LiveGlass>,
     elements: &mut [Element],
     screen: (Size<i32, Physical>, Scale<f64>),
     appearance: Appearance,
+    settles: Option<&Id>,
 ) {
     let mut smokes = Vec::new();
     for i in (0..elements.len()).rev() {
@@ -243,7 +245,9 @@ pub fn live_glass(
                 &mut live[last]
             }
         };
-        if let Err(e) = glass_of.update(renderer, behind, glass, screen, appearance, &smokes) {
+        if let Err(e) = glass_of.update(
+            renderer, behind, glass, screen, appearance, &smokes, settles,
+        ) {
             warn!("live glass: {e}");
         }
         if glass.is_smoke() {

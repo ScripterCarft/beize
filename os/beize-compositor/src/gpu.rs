@@ -320,11 +320,13 @@ fn vulkan(
 }
 
 /// Drawn into, and read from by live glass (`blur_behind`), as the renderer
-/// imports it: only modifiers that allow both.
+/// imports it: only modifiers that allow all of it.
 fn allocator(phd: &PhysicalDevice) -> Result<VulkanAllocator> {
     VulkanAllocator::new(
         phd,
-        ImageUsageFlags::COLOR_ATTACHMENT | ImageUsageFlags::TRANSFER_SRC,
+        ImageUsageFlags::COLOR_ATTACHMENT
+            | ImageUsageFlags::TRANSFER_SRC
+            | ImageUsageFlags::SAMPLED,
     )
     .context("Vulkan allocator")
 }

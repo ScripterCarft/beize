@@ -85,20 +85,43 @@ pub(super) fn glass_sizes(
     Ok(sizes)
 }
 
+/// What a pass reads: `part` of what holds the place `slot` in the texture
+/// array and is `whole` large. Past the part's edge it reads the edge, as the
+/// sampler does past a texture's.
+pub(super) struct Source {
+    pub slot: u32,
+    pub whole: Size<i32, Buffer>,
+    pub part: Rectangle<i32, Buffer>,
+    /// The texture, if it is one: kept until the pass is done.
+    pub texture: Option<VkTexture>,
+}
+
+impl Source {
+    /// All of `texture`.
+    pub fn all(texture: &VkTexture) -> Source {
+        Source {
+            slot: texture.0.gpu.slot,
+            whole: texture.0.size,
+            part: Rectangle::from_size(texture.0.size),
+            texture: Some(texture.clone()),
+        }
+    }
+}
+
 /// The passes that draw the glass of `source` through `chain`, prepared
 /// for its size (`prepare_glass`); the last pass's picture is the glass.
 pub(super) fn glass_passes(
-    source: &VkTexture,
+    source: Source,
     material: &Material,
     chain: &[VkTexture],
 ) -> Result<Vec<Pass>> {
     use beize_vulkan::pipeline::{BLUR_DOWN, BLUR_UP, MATERIAL};
-    let sizes = glass_sizes(source.0.size, material)?;
+    let sizes = glass_sizes(source.part.size, material)?;
     if chain.len() != sizes.len() || chain.iter().zip(&sizes).any(|(t, s)| t.0.size != *s) {
         return Err(error("the glass's pictures do not fit its source"));
     }
     let mut passes = Vec::with_capacity(sizes.len());
-    let mut from = source.clone();
+    let mut from = source;
     for (step, texture) in chain.iter().enumerate() {
         let size = sizes[step];
         let mut quad = pass_quad(size, Some(&from));
@@ -118,26 +141,28 @@ pub(super) fn glass_passes(
             quads: vec![quad],
             blend: vec![false],
             backdrop: true,
-            reads: vec![from],
+            reads: from.texture.into_iter().collect(),
         });
-        from = texture.clone();
+        from = Source::all(texture);
     }
     Ok(passes)
 }
 
-/// A quad over a whole picture of `size`, reading all of `source` (a
+/// A quad over a whole picture of `size`, reading all of `source`'s part (a
 /// pass of the backdrop).
-pub(super) fn pass_quad(size: Size<i32, Buffer>, source: Option<&VkTexture>) -> Quad {
+pub(super) fn pass_quad(size: Size<i32, Buffer>, source: Option<&Source>) -> Quad {
     let mut quad = Quad {
         size: [size.w as f32, size.h as f32],
         ..Quad::default()
     };
     if let Some(source) = source {
-        let s = source.0.size;
+        let (at, s) = (source.part.loc, source.part.size);
+        quad.uv = [at.x as f32, at.y as f32];
         quad.uv_x = [s.w as f32, 0.0];
         quad.uv_y = [0.0, s.h as f32];
-        quad.texel = [1.0 / s.w as f32, 1.0 / s.h as f32];
-        quad.texture = source.0.gpu.slot;
+        quad.texel = [1.0 / source.whole.w as f32, 1.0 / source.whole.h as f32];
+        quad.texture = source.slot;
+        quad.clip = [at.x as f32, at.y as f32, s.w as f32, s.h as f32];
     }
     quad
 }
