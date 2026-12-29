@@ -156,8 +156,15 @@ pub fn committed(state: &mut State, surface: &WlSurface) {
     if zone_changed {
         state.arrange_windows();
     }
-    if new && takes_keyboard(&output, surface) {
-        state.give_overlay_keyboard(surface.clone());
+    match (takes_keyboard_now(&output, surface), new) {
+        (Some(true), _) => state.give_overlay_keyboard(surface.clone()),
+        // It has done with it: back to the window.
+        (Some(false), false) if state.overlay_keyboard.as_ref() == Some(surface) => {
+            state.overlay_keyboard = None;
+            let active = state.active_window();
+            state.focus(active);
+        }
+        _ => {}
     }
     panel_shown(&output, surface);
     overlay_opened(state, &output, surface);
@@ -242,6 +249,21 @@ fn takes_keyboard(output: &Output, surface: &WlSurface) -> bool {
     layer_map_for_output(output)
         .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
         .is_some_and(|l| l.layer() == Layer::Overlay && l.can_receive_keyboard_focus())
+}
+
+/// Whether an overlay took the keyboard, as last seen.
+struct TookKeyboard(std::sync::atomic::AtomicBool);
+
+/// `takes_keyboard`, if that is new.
+fn takes_keyboard_now(output: &Output, surface: &WlSurface) -> Option<bool> {
+    let takes = takes_keyboard(output, surface);
+    let took = with_states(surface, |states| {
+        let took = states
+            .data_map
+            .get_or_insert_threadsafe(|| TookKeyboard(false.into()));
+        took.0.swap(takes, std::sync::atomic::Ordering::Relaxed)
+    });
+    (takes != took).then_some(takes)
 }
 
 /// An overlay's first showing: the pointer is over it now, so a click goes

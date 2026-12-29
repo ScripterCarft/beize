@@ -4,13 +4,16 @@
 //! is that app. It says what it hears.
 //!
 //!     beize-notifier send TITLE TEXT ORIGIN [BUTTON…]
+//!
+//! A button called "Reply" asks for an answer.
+//!
 //!     beize-notifier close NUMBER
 //!     beize-notifier listen
 
 use std::process::ExitCode;
 
 use beize_systemd::bus::{Bus, Event, Value};
-use beize_systemd::notify::NAME;
+use beize_systemd::notify::{NAME, REPLY};
 
 const PATH: &str = "/org/freedesktop/Notifications";
 
@@ -40,7 +43,12 @@ fn run() -> Result<(), String> {
         ("send", [title, text, origin, labels @ ..]) => {
             let mut actions = vec!["default".to_owned(), String::new()];
             for (i, label) in labels.iter().enumerate() {
-                actions.extend([i.to_string(), label.clone()]);
+                let key = if label == "Reply" {
+                    REPLY.to_owned()
+                } else {
+                    i.to_string()
+                };
+                actions.extend([key, label.clone()]);
             }
             let mut hints = vec![
                 ("urgency", Value::Byte(2)),

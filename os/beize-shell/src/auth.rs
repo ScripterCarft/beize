@@ -13,7 +13,6 @@
 //! conversation with the helper, as libpolkit-agent-1 starts one.
 
 use std::collections::VecDeque;
-use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
 
 use beize_systemd::polkit::{self, Agent, Answer, Event, Helper, Identity, Request, Said};
@@ -28,11 +27,10 @@ use tracing::{info, warn};
 use zeroize::Zeroizing;
 
 use crate::apps;
+use crate::paste::Paste;
 
 /// The lock above the dialog's title (recipes/fluent-emoji.toml).
 const LOCK: &str = "/usr/share/beize/images/locked.png";
-/// The longest paste read: more than a field takes is cut off anyway.
-const PASTE_BYTES: usize = 4096;
 const TRY_AGAIN: &str = "Sorry, that didn't work. Please try again.";
 
 /// The request on screen.
@@ -59,8 +57,7 @@ struct Asking {
     /// PAM said what went wrong in this attempt.
     pam_error: bool,
     redraw: bool,
-    /// A paste on its way: the clipboard's pipe and what came so far.
-    paste: Option<(OwnedFd, Zeroizing<Vec<u8>>)>,
+    paste: Option<Paste>,
 }
 
 /// The agent, the request on screen and those that wait.
@@ -204,9 +201,9 @@ impl Auth {
                 watched.helper = Some(first + fds.len());
                 fds.push(Watch::Read(helper.fd()));
             }
-            if let Some((pipe, _)) = &asking.paste {
+            if let Some(paste) = &asking.paste {
                 watched.paste = Some(first + fds.len());
-                fds.push(Watch::Read(pipe.as_fd()));
+                fds.push(Watch::Read(paste.fd()));
             }
         }
         (fds, watched)
@@ -471,14 +468,7 @@ impl Auth {
             match outcome {
                 dialog::Outcome::None => {}
                 dialog::Outcome::Changed => asking.redraw = true,
-                dialog::Outcome::Paste => match app.paste() {
-                    Ok(Some(pipe)) => {
-                        asking.paste =
-                            Some((pipe, Zeroizing::new(Vec::with_capacity(PASTE_BYTES))));
-                    }
-                    Ok(None) => {}
-                    Err(e) => warn!("pasting: {e}"),
-                },
+                dialog::Outcome::Paste => asking.paste = Paste::ask(app),
                 dialog::Outcome::Choose => choose(app, asking),
                 dialog::Outcome::Confirmed => {
                     let answer = asking.dialog.take_answer().unwrap_or_default();
@@ -504,36 +494,11 @@ impl Auth {
         let Some(asking) = &mut self.asking else {
             return;
         };
-        let Some((pipe, text)) = &mut asking.paste else {
+        let Some(pasted) = asking.paste.as_mut().and_then(Paste::receive) else {
             return;
         };
-        let mut chunk = Zeroizing::new([0u8; 512]);
-        loop {
-            match rustix::io::read(&*pipe, &mut chunk[..]) {
-                Ok(0) => break,
-                Ok(n) => {
-                    let room = PASTE_BYTES - text.len();
-                    text.extend_from_slice(&chunk[..n.min(room)]);
-                    // A source that never ends gives no more than fits.
-                    if text.len() == PASTE_BYTES {
-                        break;
-                    }
-                }
-                Err(rustix::io::Errno::AGAIN) => return,
-                Err(rustix::io::Errno::INTR) => continue,
-                Err(e) => {
-                    warn!("reading the clipboard: {e}");
-                    asking.paste = None;
-                    return;
-                }
-            }
-        }
-        if let Some((_, text)) = asking.paste.take() {
-            let pasted = Zeroizing::new(String::from_utf8_lossy(&text).into_owned());
-            if asking.dialog.paste(&pasted) == dialog::Outcome::Changed {
-                asking.redraw = true;
-            }
-        }
+        asking.paste = None;
+        asking.redraw |= asking.dialog.paste(&pasted) == dialog::Outcome::Changed;
     }
 }
 

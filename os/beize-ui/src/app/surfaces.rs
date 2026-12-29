@@ -438,6 +438,16 @@ impl App {
         self.ask_place(id);
     }
 
+    /// The overlay `id` takes the keyboard now, or gives it back: one that is
+    /// typed into only at times (`Overlay::keyboard`).
+    pub fn take_keyboard(&mut self, id: WindowId, takes: bool) {
+        if self.window(id).is_some_and(|w| w.take_keyboard(takes))
+            && let Some(surface) = self.state.surface(id)
+        {
+            surface.wl.commit();
+        }
+    }
+
     /// `id` asked for a new place or size: no frame until the configure
     /// that answers it is taken (`Surface::asking`).
     fn ask_place(&mut self, id: WindowId) {

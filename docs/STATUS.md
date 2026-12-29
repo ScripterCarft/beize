@@ -205,12 +205,11 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    **Beize baut Beize** (Wunsch 27.12., mit dem Reset): bauen, testen und Claude Code direkt auf Beize, auf der vorhandenen Samsung, statt in WSL.
    Es fehlt: KVM im Kernel (`# CONFIG_KVM is not set`), eine Umgebung zum Bauen getrennt vom System, Claude Code dort geprüft, der Git-Schlüssel
    aus 1Password. **Messbauten per Klick:** ein Schalter „Testversionen“; heute findet „Check Now“ nur ganze Releases, keine Vorabversion.
-5. **Mitteilungen** (C1, **ADR 0040**): **gebaut** (28.12., `os/beize-systemd/src/notify.rs`, `os/beize-shell/src/shell/notes.rs`; `bz smoke --only
-   notifications`, Bilder in `build/gallery/notifications`). Offen: Antworten direkt in der Mitteilung (Brave kann es, wenn die Seite es anbietet; erst
-   als Bild), die Knöpfe der Apps auch in der Liste (heute nur, solange die Karte von selbst dasteht; macOS zeigt sie auch dort), ein Dienst, der sich nicht heilt, und „Gerät antwortet nicht“ als Meldung.
-   Entscheidung des Besitzers: Der Dateidialog sagt „… gets only the file you choose“, die App darf die Datei aber auch ändern (`request.rs`
-   antwortet immer `writable`); entweder sagt der Satz das, oder nur Lesen, solange die App nicht mehr verlangt. Ohne Test im echten Bild: Update wartet, Update
-   startete nicht, Firewall aus, von oomd beendet.
+5. **Mitteilungen** (C1, **ADR 0040**): **gebaut** (29.12., `os/beize-systemd/src/notify.rs`, `os/beize-shell/src/{notifications,sheet}.rs`,
+   `shell/notes.rs`; `bz smoke --only notifications`, Bilder in `build/gallery/notifications`): Deckblätter, „Nicht stören“, Knöpfe und Antworten in der Liste.
+   Offen: ein Dienst, der sich nicht heilt, und „Gerät antwortet nicht“ als Meldung. Mit den Einstellungen: eine App stumm schalten, „Nicht stören“ auf Zeit
+   und mit Ausnahmen. Ohne Test im echten Bild: Update wartet, Update startete nicht, Firewall aus, von oomd beendet; Antworten aus Brave
+   (nur nach Chromiums Quelle und mit einer Test-App); das Touchpad (nur die Rechnung ist getestet, die VM hat keins).
    **Für später, zusammen damit** (Besitzer 26.12., „für späte Zukunft“): aus dem Demo-Glas echtes Glas machen. Die Effekte von heute
    wirken unrealistisch; besser aussehen, dabei etwa gleich schnell oder schneller, dann alles überarbeiten (`docs/facelift.md`).
 6. **AirDrop und AirPlay nativ** (Besitzer 2.12.): nach 4 und 2, vor dem Facelift, eigenes ADR mit
@@ -239,8 +238,10 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 Noch nicht gebaut. Zu messen ist, was nach 0.5.165 geändert wurde (ADR 0040 §1):
 
-- **Liste unter der Uhr:** mehr als fünf Karten, mit dem Rad scrollen: gleitet sie so weich wie gesperrt? GPU-Zeit dabei aus dem Pacing-Log.
-- **Stapel:** Doppelklick klappt ihn nur auf; nimmt man die oberste mit dem Kreuz weg, bleibt er offen.
+- **Liste unter der Uhr:** mehr Mitteilungen, als auf den Schirm passen, mit dem Rad scrollen: gleitet sie weich? GPU-Zeit dabei aus dem Pacing-Log
+  (sie ist jetzt so hoch wie der Schirm, also mehr Glas als mit fünf Karten).
+- **Antworten:** in Brave auf einer Seite, die es anbietet (WhatsApp Web), aus der Mitteilung antworten.
+- **Stapel:** Klick auf das Deckblatt, ein Doppelklick öffnet nicht gleich eine Mitteilung; „Nicht stören“ an und aus, auch mit Alt+Klick auf die Uhr.
 - **Terminal:** `btop` im maximierten Fenster, Prozessorzeit je Bild (Text auf vielen Farbflächen ist jetzt gerechnet 17-mal schneller, 1000 Flächen: 7,3 → 0,4 ms).
 - **Gesperrt auf eine Karte klicken**, entsperren: Landet man dort? Einmal mit einer, einmal mit mehreren einer App.
 

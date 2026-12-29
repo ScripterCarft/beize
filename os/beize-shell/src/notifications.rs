@@ -8,6 +8,7 @@ use beize_systemd::notify::Notice;
 use beize_ui::button::{self, Kind, Look};
 pub use beize_ui::card::{GAP, Icon, WIDTH};
 use beize_ui::card::{ICON, ICON_GAP, LINE_GAP, PADDING, PADDING_RIGHT};
+use beize_ui::field::Field;
 use beize_ui::menu::fitted;
 use beize_ui::{Appearance, Color, Family, Rect, Scene, Style, Text, tokens};
 
@@ -400,6 +401,11 @@ pub fn buttons(rect: Rect, count: usize) -> Vec<Rect> {
         .collect()
 }
 
+/// Where an answer is typed, in place of the buttons.
+pub fn field_at(rect: Rect) -> Rect {
+    buttons(rect, 1)[0]
+}
+
 /// The cross at the corner of the card at `rect`, or of a stack's `cover`.
 pub fn cross(rect: Rect, cover: bool) -> Rect {
     Rect {
@@ -413,8 +419,11 @@ pub fn cross(rect: Rect, cover: bool) -> Rect {
 /// How a card shows: the button held, if one is; how far its buttons and the
 /// cross have come.
 #[derive(Clone, Copy, Default)]
-pub struct Shows {
+pub struct Shows<'a> {
     pub held: Option<usize>,
+    /// In place of its buttons the field for an answer, and whether it has
+    /// the keyboard.
+    pub field: Option<(&'a Field, bool)>,
     pub buttons: f32,
     pub cross: f32,
     /// It is a stack's cover.
@@ -427,7 +436,7 @@ pub fn card(
     text: &mut Text,
     (note, words): (&Note, &Words),
     rect: Rect,
-    shows: Shows,
+    shows: Shows<'_>,
     appearance: Appearance,
 ) {
     let p = tokens::palette(appearance);
@@ -464,7 +473,12 @@ pub fn card(
     }
     if shows.buttons > 0.0 {
         let start = scene.len();
-        let labels = &note.notice.buttons;
+        let mut labels = &note.notice.buttons[..];
+        if let Some((field, focused)) = shows.field {
+            labels = &[];
+            let at = field_at(rect);
+            field.draw(scene, text, at, appearance, focused, false, None);
+        }
         for (i, (at, (_, label))) in buttons(rect, labels.len())
             .into_iter()
             .zip(labels)

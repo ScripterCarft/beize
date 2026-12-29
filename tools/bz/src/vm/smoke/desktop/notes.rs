@@ -90,7 +90,7 @@ fn presses_card(
 /// The app heard `line`.
 fn hears(shell: &Shell, line: &str) -> Result<()> {
     let (status, lines) = shell.attempt(&format!(
-        "timeout {} sh -c 'until grep -qx \"{line}\" {LOG}; do sleep 0.1; done'; cat {LOG}",
+        "timeout {} sh -c 'until grep -qx \"{line}\" {LOG}; do sleep 0.1; done'; r=$?; cat {LOG}; (exit $r)",
         SCREEN_TIMEOUT.as_secs()
     ))?;
     ensure!(
@@ -206,7 +206,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     // Under the pointer it stays, and its button reaches the app.
     comes(&shell, 2, mia, "shown")?;
     pause::on_purpose(SETTLE, "it has come");
-    let [card, _, reply, _] = places(&shell, screen, "notifications in ")?[..] else {
+    let [card, cross, reply, _] = places(&shell, screen, "notifications in ")?[..] else {
         bail!("not one card with a cross and two buttons");
     };
     let gone = shell_count(&shell, GONE)?;
@@ -217,16 +217,67 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
         shell_count(&shell, GONE)? == gone,
         "it went from under the pointer"
     );
-    click(&qmp, screen, reply, 1)?;
-    hears(&shell, "ActionInvoked 2 0")?;
+    // An answer is typed right there, the pointer elsewhere meanwhile, and
+    // another of the app's does not take its place; Escape lets it be.
+    until_shell_says(&shell, "notification: an answer begins", || {
+        click(&qmp, screen, reply, 1)
+    })?;
+    park(&qmp, screen)?;
+    keys(&qmp, &["o", "h", "esc"])?;
+    // Its window has the keyboard again, though the card is still there.
+    pause::on_purpose(SETTLE, "the keyboard goes back");
+    for part in [
+        &["t", "o", "u", "c", "h"][..],
+        &["spc", "b", "a", "c", "k", "ret"],
+    ] {
+        keys(&qmp, part)?;
+        pause::on_purpose(Duration::from_millis(300), "a hand is no faster");
+    }
+    let (status, _) = shell.attempt(&format!(
+        "timeout {} sh -c 'until find ~ -name back | grep -q .; do sleep 0.1; done'",
+        SCREEN_TIMEOUT.as_secs()
+    ))?;
+    ensure!(
+        status == 0,
+        "after an answer let be, the window has no keyboard"
+    );
+    click(&qmp, screen, card, 0)?;
+    pause::on_purpose(SETTLE, "its cross shows");
+    until_shell_says(&shell, GONE, || click(&qmp, screen, cross, 1))?;
     hears(&shell, "NotificationClosed 2 2")?;
-    hears(&shell, "ActivationToken 2 (long)")?;
-    say!("  ok: it stays under the pointer, and the button pressed reaches the app");
+    park(&qmp, screen)?;
+    comes(&shell, 3, mia, "shown")?;
+    pause::on_purpose(SETTLE, "it has come");
+    click(&qmp, screen, card, 0)?;
+    pause::on_purpose(SETTLE, "its buttons are open");
+    until_shell_says(&shell, "notification: an answer begins", || {
+        click(&qmp, screen, reply, 1)
+    })?;
+    park(&qmp, screen)?;
+    shot("reply-empty-light")?;
+    keys(&qmp, &["o", "k"])?;
+    shot("reply-light")?;
+    pause::on_purpose(LONGER, "longer than one stays by itself");
+    until_shell_says(&shell, "notification 3: answered", || keys(&qmp, &["ret"]))?;
+    hears(&shell, "NotificationReplied 3 ok")?;
+    hears(&shell, "NotificationClosed 3 2")?;
+    say!("  ok: it stays under the pointer, and an answer typed into it reaches the app");
+    // The other button.
+    comes(&shell, 4, mia, "shown")?;
+    pause::on_purpose(SETTLE, "it has come");
+    click(&qmp, screen, card, 0)?;
+    pause::on_purpose(SETTLE, "its buttons are open");
+    let read = places(&shell, screen, "notifications in ")?[3];
+    click(&qmp, screen, read, 1)?;
+    hears(&shell, "ActionInvoked 4 1")?;
+    hears(&shell, "NotificationClosed 4 2")?;
+    hears(&shell, "ActivationToken 4 (long)")?;
+    say!("  ok: a button pressed reaches the app");
     park(&qmp, screen)?;
 
     // Another program can neither close it nor hear of it.
-    comes(&shell, 3, "First \"\" \"\"", "shown")?;
-    let closed = shell.capture("/run/t/beize-notifier close 3")?;
+    comes(&shell, 5, "First \"\" \"\"", "shown")?;
+    let closed = shell.capture("/run/t/beize-notifier close 5")?;
     ensure!(closed == ["CLOSED"], "closing another's: {closed:?}");
     pause::on_purpose(SETTLE, "it would go");
     let [card, cross] = places(&shell, screen, "notifications in ")?[..] else {
@@ -235,7 +286,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     click(&qmp, screen, card, 0)?;
     pause::on_purpose(SETTLE, "its cross shows");
     click(&qmp, screen, cross, 1)?;
-    hears(&shell, "NotificationClosed 3 2")?;
+    hears(&shell, "NotificationClosed 5 2")?;
     let lines = shell.capture("journalctl --user -b -t listener -o cat")?;
     ensure!(
         lines.iter().any(|l| l == "LISTENS")
@@ -251,7 +302,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     // The list: the first, which nobody looked at, with those that follow.
     let page =
         |n: u32| format!("\"Review {n}\" \"Update the fonts to their new versions\" code.example");
-    for id in 4..7 {
+    for id in 6..9 {
         comes(&shell, id, &page(id), "shown")?;
     }
     let clock = clock(&shell)?;
@@ -289,7 +340,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     until_shell_says(&shell, "Notifications closed", || {
         click(&qmp, screen, opened[0], 1)
     })?;
-    hears(&shell, "ActionInvoked 6 default")?;
+    hears(&shell, "ActionInvoked 8 default")?;
     say!("  ok: the clock lists what came, an app's or page's behind a cover that opens");
     // A button there reaches the app, and the list stays.
     until_shell_says(&shell, "Notifications open", || {
@@ -303,17 +354,47 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     click(&qmp, screen, read, 1)?;
     hears(&shell, "ActionInvoked 1 1")?;
     lists(&shell, ": test-app of 2 [0-9,]+$")?;
+    // An answer there: the first Escape is its own, not the list's.
+    let answers = || -> Result<()> {
+        click(
+            &qmp,
+            screen,
+            places(&shell, screen, "notification list in ")?[0],
+            0,
+        )?;
+        lists(&shell, ": test-app [0-9,]+ \\[")?;
+        let reply = places(&shell, screen, "notification list in ")?[1];
+        until_shell_says(&shell, "notification: an answer begins", || {
+            click(&qmp, screen, reply, 1)
+        })
+    };
+    comes(&shell, 9, mia, "listed, in its place something is open")?;
+    lists(
+        &shell,
+        ": test-app [0-9,]+( \\[.*\\])? \\| test-app of 2 [0-9,]+$",
+    )?;
+    answers()?;
+    keys(&qmp, &["n", "o", "esc"])?;
+    lists(&shell, ": test-app [0-9,]+ \\| test-app of 2 [0-9,]+$")?;
+    park(&qmp, screen)?;
+    answers()?;
+    park(&qmp, screen)?;
+    keys(&qmp, &["h", "i"])?;
+    shot("list-reply-light")?;
+    keys(&qmp, &["ret"])?;
+    hears(&shell, "NotificationReplied 9 hi")?;
+    lists(&shell, ": test-app of 2 [0-9,]+$")?;
     // The cross of a cover takes all behind it.
     let cover = places(&shell, screen, "notification list in ")?[0];
     click(&qmp, screen, cover, 0)?;
     /// From a card's middle to its cross.
     const CROSS: (i32, i32) = (-170, -29);
     click(&qmp, screen, (cover.0 + CROSS.0, cover.1 + CROSS.1), 1)?;
-    hears(&shell, "NotificationClosed 4 2")?;
-    hears(&shell, "NotificationClosed 5 2")?;
+    hears(&shell, "NotificationClosed 6 2")?;
+    hears(&shell, "NotificationClosed 7 2")?;
     until_shell_says(&shell, "Notifications closed", || keys(&qmp, &["esc"]))?;
     park(&qmp, screen)?;
-    comes(&shell, 7, mia, "shown")?;
+    comes(&shell, 10, mia, "shown")?;
     say!("  ok: in the list too a button reaches the app, and a cover goes with all behind it");
     // A white window behind it: its heading still reads.
     shell.capture(
@@ -340,7 +421,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     })?;
     park(&qmp, screen)?;
     shot("list-empty-light")?;
-    hears(&shell, "NotificationClosed 7 2")?;
+    hears(&shell, "NotificationClosed 10 2")?;
     until_shell_says(&shell, "Notifications closed", || keys(&qmp, &["esc"]))?;
     phases.done("the list");
 
@@ -353,7 +434,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     })?;
     shot("quiet-light")?;
     close_control_center(&shell, &qmp)?;
-    for id in 8..10 {
+    for id in 11..13 {
         comes(&shell, id, mia, "listed, do not disturb")?;
     }
     until_shell_says(&shell, "Notifications open", || {
@@ -380,7 +461,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     say!("  ok: with Do Not Disturb it is listed and not shown, below a cover until it is off");
 
     // A program without a sandbox has the name of its app's unit.
-    let from = "notification 10 from beize-terminal: shown";
+    let from = "notification 13 from beize-terminal: shown";
     until_shell_says(&shell, from, || {
         shell.capture(
             "systemd-run --user --quiet --unit='app-beize\\x2dterminal@9.service' -p SyslogIdentifier=ends-at-once \
@@ -392,7 +473,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     say!("  ok: one of a program that ends at once has its app's name too");
 
     set_dark(&shell, &qmp, screen, true)?;
-    comes(&shell, 11, mia, "shown")?;
+    comes(&shell, 14, mia, "shown")?;
     pause::on_purpose(SETTLE, "it has come");
     let card = places(&shell, screen, "notifications in ")?[0];
     click(&qmp, screen, card, 0)?;
@@ -411,7 +492,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     keys(&qmp, &["meta_l+l"])?;
     lock_screen_shows(&shell, &since, 1)?;
     let gone = shell_count(&shell, GONE)?;
-    comes(&shell, 12, mia, "shown")?;
+    comes(&shell, 15, mia, "shown")?;
     shell.capture(&format!(
         "timeout {} sh -c 'until journalctl --user -b -t beize-login-ui -o cat \
          | grep -qx \"lock: shows from which apps something came\"; do sleep 0.1; done'",
@@ -427,7 +508,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     pause::on_purpose(SETTLE, "its card shows too");
     shot("locked-two-dark")?;
     // More than there is room for: they wait below, and the wheel brings them.
-    for (n, app) in (14..).zip(["mail", "chat", "music"]) {
+    for (n, app) in (17..).zip(["mail", "chat", "music"]) {
         of_app(&shell, app, n)?;
     }
     pause::on_purpose(SETTLE, "their cards show too");
@@ -468,15 +549,15 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
         sends()?;
         Ok(since)
     };
-    let since = locks(&|| comes(&shell, 17, mia, "shown"))?;
+    let since = locks(&|| comes(&shell, 20, mia, "shown"))?;
     presses_card(&shell, &qmp, screen, &since, "test-app")?;
     shot("locked-pressed-dark")?;
     until_shell_says(&shell, "unlocked for 1 from test-app", || {
         unlock(&shell, &qmp, &since, 1)
     })?;
-    hears(&shell, "ActionInvoked 17 default")?;
+    hears(&shell, "ActionInvoked 20 default")?;
     // One that means nothing to its app would go unread: the list shows it.
-    let since = locks(&|| of_app(&shell, "chat", 18))?;
+    let since = locks(&|| of_app(&shell, "chat", 21))?;
     presses_card(&shell, &qmp, screen, &since, "chat")?;
     until_shell_says(&shell, "Notifications open", || {
         unlock(&shell, &qmp, &since, 1)
@@ -485,7 +566,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     until_shell_says(&shell, "Notifications closed", || keys(&qmp, &["esc"]))?;
     // Of several, their stack is open in the list, more than it has room for.
     let since = locks(&|| {
-        for id in 19..29 {
+        for id in 22..32 {
             of_app(&shell, "mail", id)?;
         }
         Ok(())
@@ -539,7 +620,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     say!("  ok: the wheel scrolls through a long list, no further");
 
     // A link nothing opens: Beize says so, not which.
-    until_shell_says(&shell, "notification 29 from test-app: shown", || {
+    until_shell_says(&shell, "notification 32 from test-app: shown", || {
         shell.capture(&format!(
             "p=$(systemctl show -P MainPID {SANDBOX}); \
              run0 chroot --userspec=1000:1000 /proc/$p/root env \
@@ -551,7 +632,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
 
     // The memory is full: the kernel takes the one process, the app goes on.
     // Ended by that, it does not vanish without a word.
-    const CLOSED: &str = "notification 30 from test-app: shown";
+    const CLOSED: &str = "notification 33 from test-app: shown";
     let runs = shell.capture(&format!(
         "p=$(systemctl show -P MainPID {SANDBOX}); \
          run0 sh -c 'echo $$ | tee /sys/fs/cgroup/user.slice/user-1000.slice/*/app-test*@1000.service/cgroup.procs; \

@@ -38,7 +38,8 @@ use wayland_protocols::xdg::shell::client::{
     xdg_popup::XdgPopup, xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel, xdg_wm_base::XdgWmBase,
 };
 use wayland_protocols_wlr::layer_shell::v1::client::{
-    zwlr_layer_shell_v1::ZwlrLayerShellV1, zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+    zwlr_layer_shell_v1::ZwlrLayerShellV1,
+    zwlr_layer_surface_v1::{KeyboardInteractivity, ZwlrLayerSurfaceV1},
 };
 
 use crate::app::{Events, SCALE_ONE, State, Surface, WindowId};
@@ -311,6 +312,19 @@ impl Window {
             }
             _ => false,
         }
+    }
+
+    /// Whether a panel takes the keyboard; false if it is none.
+    pub(crate) fn take_keyboard(&mut self, takes: bool) -> bool {
+        let Role::Panel { layer, .. } = &self.role else {
+            return false;
+        };
+        layer.set_keyboard_interactivity(if takes {
+            KeyboardInteractivity::OnDemand
+        } else {
+            KeyboardInteractivity::None
+        });
+        true
     }
 
     pub(crate) fn set_appearance(&mut self, appearance: Appearance) {

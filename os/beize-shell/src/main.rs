@@ -40,6 +40,7 @@ mod installed;
 mod media;
 mod menus;
 mod notifications;
+mod paste;
 mod sheet;
 mod shell;
 mod sound;

@@ -8,6 +8,7 @@ use std::time::Duration;
 use beize_systemd::notify::Notice;
 use beize_ui::button;
 use beize_ui::card::{self, Column, Lies, NARROWER, PEEK, PEEKS};
+use beize_ui::field::Field;
 use beize_ui::{
     Appearance, Color, Density, Glass, GlassShape, Motion, Rect, Scene, Shadow, Spring, Text,
     tokens,
@@ -59,6 +60,8 @@ pub enum Hit {
     Cover(Id),
     Card(Id),
     Button(Id, usize),
+    /// The field an answer is typed into.
+    Field(Id),
     Cross(Id),
     /// One that waits below the others.
     Waiting,
@@ -67,10 +70,23 @@ pub enum Hit {
 impl Hit {
     fn on(self, card: Id) -> bool {
         match self {
-            Hit::Cover(id) | Hit::Card(id) | Hit::Button(id, _) | Hit::Cross(id) => id == card,
             Hit::ClearAll | Hit::Waiting => false,
+            Hit::Cover(id)
+            | Hit::Card(id)
+            | Hit::Button(id, _)
+            | Hit::Field(id)
+            | Hit::Cross(id) => id == card,
         }
     }
+}
+
+/// What the pointer is on and the button it holds, and the field an answer is
+/// typed into (`Sheet::typing`).
+#[derive(Clone, Copy, Default)]
+pub struct Touched<'a> {
+    pub over: Option<Hit>,
+    pub held: Option<Hit>,
+    pub field: Option<&'a Field>,
 }
 
 /// The list as laid out, and where its cards are (`stand`).
@@ -80,6 +96,8 @@ pub struct Sheet {
     column: Column,
     /// The one whose buttons are open.
     open: Option<Id>,
+    /// In place of its buttons it has the field for an answer.
+    pub typing: bool,
 }
 
 struct Laid {
@@ -236,7 +254,14 @@ impl Sheet {
             }
         });
         let open = before.and_then(|b| b.open);
-        Sheet::of(cards.collect(), open, height)
+        let mut sheet = Sheet::of(cards.collect(), open, height);
+        sheet.typing = sheet.open.is_some() && before.is_some_and(|b| b.typing);
+        sheet
+    }
+
+    /// Closed: it opens again as new, only the words are kept.
+    pub fn closed(&mut self) {
+        (self.open, self.typing, self.size.1) = (None, false, 0);
     }
 
     fn of(cards: Vec<Laid>, open: Option<Id>, height: u32) -> Sheet {
@@ -244,6 +269,7 @@ impl Sheet {
         let mut sheet = Sheet {
             size: ((OUT + WIDTH) as u32, height),
             open: open.filter(single),
+            typing: false,
             cards,
             column: Column {
                 x: OUT,
@@ -315,6 +341,12 @@ impl Sheet {
         };
         let same = |c: &Laid| c.ids.iter().any(|id| first.ids.contains(id));
         let i = self.cards.iter().position(same).unwrap_or(on as usize);
+        self.points(i as f32 + on.fract())
+    }
+
+    /// Scrolled to `on`, in cards: in points.
+    fn points(&self, on: f32) -> f64 {
+        let i = on as usize;
         let (from, to) = (self.column.begins(i), self.column.begins(i + 1));
         (from + (to - from) * on.fract()).into()
     }
@@ -389,8 +421,9 @@ impl Sheet {
         self.buttons_open(spring, now);
     }
 
-    /// `id`'s buttons open, any others close, `scrolled` so far.
-    pub fn opens(&mut self, id: Option<Id>, scrolled: f64, spring: Spring, now: Duration) {
+    /// `id`'s buttons open, any others close; it stays `scrolled` to the same
+    /// card.
+    pub fn opens(&mut self, id: Option<Id>, scrolled: &mut Motion, spring: Spring, now: Duration) {
         let id = id.filter(|id| {
             let mut cards = self.cards.iter();
             cards.any(|c| c.cover.is_none() && c.ids[0] == *id && c.buttons() > 0)
@@ -398,15 +431,21 @@ impl Sheet {
         if id == self.open {
             return;
         }
-        self.stand(scrolled, now);
+        let (at, to) = (scrolled.at(now), scrolled.target());
+        self.stand(at, now);
         let stood: Vec<Rect> = self.cards.iter().map(|c| c.lies.rect).collect();
+        let on = [at, to].map(|points| self.column.at(points as f32));
         self.open = id;
         self.arrange();
+        if at > 0.0 {
+            let [at, to] = on.map(|on| self.points(on));
+            scrolled.carry(at, to, now);
+        }
         for card in &mut self.cards {
             card.off.jump(0.0);
             card.inset.jump(0.0);
         }
-        self.stand(scrolled, now);
+        self.stand(scrolled.at(now), now);
         for (card, from) in self.cards.iter_mut().zip(stood) {
             card.goes_on(from, spring, now);
         }
@@ -490,6 +529,10 @@ impl Sheet {
             let id = card.ids[0];
             if card.cover.is_some() {
                 return Some(Hit::Cover(id));
+            }
+            if self.typing && self.open == Some(id) {
+                let on = button::holds(cards::field_at(card.card()), at);
+                return Some(if on { Hit::Field(id) } else { Hit::Card(id) });
             }
             let mut buttons = cards::buttons(card.card(), card.buttons()).into_iter();
             let on = buttons.position(|r| button::holds(r, at));
@@ -577,15 +620,15 @@ impl Sheet {
         }
     }
 
-    /// `over` is what the pointer is on, `held` the button it holds; the list
-    /// is `open` so far.
+    /// The list is `open` so far.
     pub fn draw(
         &self,
         text: &mut Text,
-        (over, held): (Option<Hit>, Option<Hit>),
+        touched: Touched<'_>,
         open: f32,
         appearance: Appearance,
     ) -> Scene {
+        let Touched { over, held, field } = touched;
         let p = tokens::palette(appearance);
         let mut scene = Scene::new();
         scene.clear(Rect {
@@ -626,6 +669,9 @@ impl Sheet {
                     Some(Hit::Button(of, i)) if of == id => Some(i),
                     _ => None,
                 },
+                field: field
+                    .filter(|_| self.typing && self.open == Some(id))
+                    .map(|f| (f, true)),
                 buttons: laid.open,
                 cross: if over.is_some_and(|o| o.on(id)) {
                     1.0
@@ -673,7 +719,8 @@ impl Sheet {
             };
             let mut said = format!("{what} {}", middle(c.card()));
             if self.open == Some(c.ids[0]) && c.cover.is_none() {
-                let buttons = cards::buttons(c.card(), c.buttons()).into_iter();
+                let many = if self.typing { 1 } else { c.buttons() };
+                let buttons = cards::buttons(c.card(), many).into_iter();
                 let buttons: Vec<String> = buttons.map(middle).collect();
                 said += &format!(" [{}]", buttons.join(" "));
             }
@@ -867,7 +914,12 @@ mod tests {
         let whole = |s: &Sheet| s.cards.iter().filter(|c| c.lies.waits == 0.0).count();
         let (rests, lie) = (whole(&sheet), y(&sheet, 5));
         for (n, i) in (0..).zip([0, 4, rests as u32 - 1]) {
-            sheet.opens(Some(Id::App(i)), 0.0, SPRING, at(5000 * n));
+            sheet.opens(
+                Some(Id::App(i)),
+                &mut Motion::new(0.0, 0.4),
+                SPRING,
+                at(5000 * n),
+            );
             let pushed = if i < 5 { BUTTONS } else { 0.0 };
             sheet.stand(0.0, at(5000 * n + 4999));
             assert!(!sheet.moving());
@@ -882,11 +934,16 @@ mod tests {
         // At its end it stays there, the last one's open.
         let mut end = super::tests::sheet(&[60.0; 12]);
         let ends = end.scrolls();
-        end.opens(Some(Id::App(11)), ends, SPRING, at(0));
+        end.opens(
+            Some(Id::App(11)),
+            &mut Motion::new(ends, 0.4),
+            SPRING,
+            at(0),
+        );
         end.stand(ends, at(5000));
         assert_eq!((end.scrolls(), end.cards[11].lies.waits), (ends, 0.0));
         // Nothing jumps as they close.
-        sheet.opens(None, 0.0, SPRING, at(15_000));
+        sheet.opens(None, &mut Motion::new(0.0, 0.4), SPRING, at(15_000));
         sheet.stand(0.0, at(15_000));
         assert_eq!(sheet.cards[rests - 1].lies.rect.h, 60.0 + BUTTONS);
     }

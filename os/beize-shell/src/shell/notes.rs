@@ -12,15 +12,18 @@
 //!
 //! The journal: which app, never the title or the text.
 
-use beize_systemd::notify::{News, Notice, Reason, Server};
+use beize_systemd::notify::{News, Notice, REPLY, Reason, Server};
 use beize_ui::DOUBLE_CLICK;
+use beize_ui::field::{Edit, Field};
+use beize_ui::input::Key;
 use beize_varlink::retry::Retry;
 
 use super::*;
 use crate::notifications::{
     self as cards, Icon, Id, List, Note, Own, Shows, Stack, Waiting, Words,
 };
-use crate::sheet::{Hit, Sheet};
+use crate::paste::Paste;
+use crate::sheet::{Hit, Sheet, Touched};
 
 /// How long one stays, and as fast as they come, go and make room (ADR 0032).
 const STAYS: std::time::Duration = std::time::Duration::from_secs(5);
@@ -83,7 +86,16 @@ impl Banner {
 enum Part {
     Cross,
     Button(usize),
+    Field,
     Card,
+}
+
+/// An answer that is typed into a notification, in the list or on the screen.
+struct Reply {
+    id: Id,
+    field: Field,
+    listed: bool,
+    paste: Option<Paste>,
 }
 
 /// A press an app is to hear of, once the token to raise its window is made.
@@ -151,6 +163,9 @@ pub(super) struct Notes {
     redraw: bool,
     places: String,
     pressed: Vec<Pressed>,
+    reply: Option<Reply>,
+    /// Those on the screen have the keyboard: one is answered.
+    keyboard: bool,
     /// Beize's own that stay, gone from the screen while something is open in
     /// their place: they come back after it.
     back: Vec<Id>,
@@ -194,6 +209,8 @@ impl Notes {
             redraw: false,
             places: String::new(),
             pressed: Vec::new(),
+            reply: None,
+            keyboard: false,
             back: Vec::new(),
             behind: Vec::new(),
             lock_notes: String::new(),
@@ -222,7 +239,13 @@ impl Notes {
     }
 
     pub(super) fn fds(&self) -> Vec<(BorrowedFd<'_>, bool)> {
-        self.server.iter().flat_map(Server::fds).collect()
+        let paste = self.reply.iter().filter_map(|r| r.paste.as_ref());
+        let paste = paste.map(|paste| (paste.fd(), false));
+        self.server
+            .iter()
+            .flat_map(Server::fds)
+            .chain(paste)
+            .collect()
     }
 
     /// When it must be looked at even if nothing arrives.
@@ -272,9 +295,16 @@ impl Notes {
         }
     }
 
+    /// The banner that is answered.
+    fn answered(&self) -> Option<Id> {
+        let reply = self.reply.as_ref().filter(|r| !r.listed);
+        reply.map(|r| r.id)
+    }
+
     /// The banner under the pointer, and what of it.
     fn under(&mut self, now: std::time::Duration) -> Option<(Id, Part)> {
         let at = self.pointer?;
+        let answered = self.answered();
         let banners = self.banners.iter_mut().filter(|b| !b.goes);
         for banner in banners {
             let (card, whole) = banner.rects(now);
@@ -283,6 +313,10 @@ impl Notes {
             }
             if !button::holds(whole, at) {
                 continue;
+            }
+            if answered == Some(banner.note.id) {
+                let on = button::holds(cards::field_at(card), at);
+                return Some((banner.note.id, if on { Part::Field } else { Part::Card }));
             }
             let labels = banner.note.notice.buttons.len();
             let on = cards::buttons(card, labels)
@@ -340,6 +374,7 @@ impl Shell {
             }
         }
         self.updates_noted();
+        self.reply_turn(ready);
         if let Some(events) = &turn.notes {
             self.notes.redraw |= events.configured;
             for input in &events.input {
@@ -371,6 +406,7 @@ impl Shell {
             }
             self.notes.banners.clear();
             self.notes.pointer = None;
+            self.notes.reply.take_if(|r| !r.listed);
         }
         self.banners_move();
         self.lock_notes();
@@ -459,11 +495,13 @@ impl Shell {
         self.notes.top = top;
         let frames = self.notes.window.map_or(0, |id| self.app.frames(id).1);
         let over = self.notes.under(now).map(|(id, _)| id);
+        let answered = self.notes.answered();
         let spring = Spring::new(MOVES * self.slower, 0.0);
         let locked = self.app.locked();
         let mut ended = Vec::new();
         for banner in self.notes.banners.iter_mut().filter(|b| !b.goes) {
-            let here = over == Some(banner.note.id);
+            // One that is answered stays as if under the pointer.
+            let here = over == Some(banner.note.id) || answered == Some(banner.note.id);
             let open = if here && !banner.note.notice.buttons.is_empty() {
                 1.0
             } else {
@@ -612,13 +650,17 @@ impl Shell {
             return;
         }
         // One of an app; the oldest that may go makes room.
+        let answered = self.notes.answered();
         let app = |other: &Note| {
-            matches!((note.id, other.id), (Id::App(_), Id::App(_))) && other.app == note.app
+            answered != Some(other.id)
+                && matches!((note.id, other.id), (Id::App(_), Id::App(_)))
+                && other.app == note.app
         };
         let mut here = self.notes.banners.iter().filter(|b| !b.goes);
         let mut gives_way = here.clone().find(|b| app(&b.note)).map(|b| b.note.id);
         if gives_way.is_none() && here.clone().count() >= AT_ONCE {
-            let oldest = here.clone().rev().find(|b| !b.note.stays);
+            let may = |b: &&Banner| !b.note.stays && answered != Some(b.note.id);
+            let oldest = here.clone().rev().find(may);
             gives_way = oldest.or(here.next_back()).map(|b| b.note.id);
         }
         if let Some(id) = gives_way {
@@ -643,8 +685,27 @@ impl Shell {
     }
 
     fn banner_input(&mut self, input: &Input) {
-        let Input::Pointer(pointer) = input else {
-            return;
+        let pointer = match input {
+            Input::Pointer(pointer) => pointer,
+            Input::Key(key) => {
+                self.reply_key(key);
+                return;
+            }
+            Input::Focus(on) => {
+                self.notes.keyboard = *on;
+                self.notes.redraw = true;
+                // What was typed stays for another press on it.
+                if !on
+                    && self
+                        .notes
+                        .reply
+                        .as_ref()
+                        .is_some_and(|r| r.field.is_empty())
+                {
+                    self.reply_ends();
+                }
+                return;
+            }
         };
         let now = self.since.elapsed();
         match *pointer {
@@ -674,9 +735,16 @@ impl Shell {
                     return;
                 };
                 let window = self.notes.window;
-                self.banner_goes(id);
+                match part {
+                    Part::Field => return,
+                    Part::Button(i) if self.asks_reply(id, i) => {
+                        self.reply_begins(id, false);
+                        return;
+                    }
+                    _ => self.banner_goes(id),
+                }
                 match (part, window) {
-                    (Part::Cross, _) | (_, None) => self.dismiss(&[id]),
+                    (Part::Cross | Part::Field, _) | (_, None) => self.dismiss(&[id]),
                     (Part::Button(i), Some(window)) => self.press(id, Some(i), window),
                     (Part::Card, Some(window)) => self.press(id, None, window),
                 }
@@ -694,6 +762,140 @@ impl Shell {
             self.notes.closed(id, Reason::Dismissed);
         }
         self.sheet_changed();
+    }
+
+    /// Whether the button `i` of `id` asks for an answer.
+    fn asks_reply(&self, id: Id, i: usize) -> bool {
+        let note = self.notes.list.of(&[id]).next();
+        note.and_then(|note| note.notice.buttons.get(i))
+            .is_some_and(|(key, _)| key == REPLY)
+    }
+
+    /// An answer is typed into `id`, in the list or on the screen.
+    fn reply_begins(&mut self, id: Id, listed: bool) {
+        let Some(note) = self.notes.list.of(&[id]).next() else {
+            return;
+        };
+        let says = match note.notice.reply.as_str() {
+            "" => "Reply",
+            says => says,
+        };
+        let field = Field::plain(says);
+        // Another of the same may come meanwhile: no cover goes over it.
+        let stack = note.stack().filter(|s| !self.notes.opened.contains(s));
+        self.notes.reply = Some(Reply {
+            id,
+            field,
+            listed,
+            paste: None,
+        });
+        info!("notification: an answer begins");
+        if listed {
+            self.notes.opened.extend(stack);
+            self.sheet_buttons(Some(id));
+            if let Some(sheet) = &mut self.notes.sheet {
+                sheet.typing = true;
+            }
+            self.notes.sheet_places.clear();
+            self.redraw_open = true;
+        } else if let Some(window) = self.notes.window {
+            self.app.take_keyboard(window, true);
+            self.notes.redraw = true;
+        }
+    }
+
+    /// No answer is typed any more: sent, or let be.
+    fn reply_ends(&mut self) {
+        let Some(reply) = self.notes.reply.take() else {
+            return;
+        };
+        if !reply.listed {
+            if let Some(window) = self.notes.window {
+                self.app.take_keyboard(window, false);
+            }
+            self.notes.redraw = true;
+            return;
+        }
+        if let Some(sheet) = &mut self.notes.sheet {
+            sheet.typing = false;
+        }
+        self.notes.sheet_places.clear();
+        self.sheet_buttons(None);
+        self.redraw_open = true;
+    }
+
+    /// What was pasted into an answer; and one whose notification is gone ends.
+    fn reply_turn(&mut self, ready: bool) {
+        let Some(reply) = &mut self.notes.reply else {
+            return;
+        };
+        if ready && let Some(pasted) = reply.paste.as_mut().and_then(Paste::receive) {
+            reply.paste = None;
+            reply.field.paste(&pasted);
+            self.notes.redraw = true;
+            self.redraw_open |= reply.listed;
+        }
+        let id = reply.id;
+        if self.notes.list.of(&[id]).next().is_none() {
+            self.reply_ends();
+        }
+    }
+
+    /// A key into the answer; false if none is typed.
+    fn reply_key(&mut self, key: &Key) -> bool {
+        use beize_ui::Keysym;
+        let Some(reply) = &mut self.notes.reply else {
+            return false;
+        };
+        match key.sym {
+            _ if key.state == KeyState::Released => {}
+            Keysym::Escape => self.reply_ends(),
+            Keysym::Return | Keysym::KP_Enter if key.state == KeyState::Pressed => {
+                self.reply_goes();
+            }
+            _ => match reply.field.key(key) {
+                Edit::None => {}
+                Edit::Changed => {
+                    self.notes.redraw = true;
+                    self.redraw_open |= reply.listed;
+                }
+                Edit::Paste => reply.paste = Paste::ask(&mut self.app),
+            },
+        }
+        true
+    }
+
+    /// The answer goes to its app, and the notification with it, as if
+    /// pressed.
+    fn reply_goes(&mut self) {
+        let Some(reply) = &self.notes.reply else {
+            return;
+        };
+        let (id, text) = (reply.id, reply.field.text().trim().to_owned());
+        let Id::App(number) = id else {
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
+        self.reply_ends();
+        self.banner_goes(id);
+        let Some(note) = self.notes.list.take(id) else {
+            return;
+        };
+        self.sheet_changed();
+        info!("notification {number}: answered");
+        self.notes.pressed.push(Pressed {
+            id: number,
+            app: note.app,
+            key: REPLY.to_owned(),
+            asked: false,
+        });
+        let told = match &mut self.notes.server {
+            Some(server) => server.replied(number, &text),
+            None => Ok(false),
+        };
+        self.told(number, told);
     }
 
     /// The button `i` of `id` pressed, or all of it, on `window`: the app
@@ -774,13 +976,19 @@ impl Shell {
             Some(server) => server.pressed(id, &self.notes.pressed[at].key, token),
             None => Ok(false),
         };
+        self.told(id, told);
+    }
+
+    /// Whether the app of `id`, one of those pressed, hears of it.
+    fn told(&mut self, id: u32, told: Result<bool, String>) {
         let told = told.unwrap_or_else(|e| {
             warn!("notifications: {e}");
             false
         });
         // Its sender is not known any more, as after the bus went.
         if !told {
-            if let Some(app) = self.notes.pressed.remove(at).app {
+            let at = self.notes.pressed.iter().position(|p| p.id == id);
+            if let Some(app) = at.and_then(|at| self.notes.pressed.remove(at).app) {
                 self.bring(&app);
             }
             return;
@@ -816,6 +1024,7 @@ impl Shell {
         let appearance = self.appearance;
         let over = self.notes.under(now);
         let held = self.notes.held.filter(|h| over == Some(*h));
+        let reply = self.notes.reply.as_ref().filter(|r| !r.listed);
         let mut scene = Scene::new();
         scene.clear(Rect {
             x: 0.0,
@@ -844,6 +1053,9 @@ impl Shell {
                     Some((of, Part::Button(i))) if of == id => Some(i),
                     _ => None,
                 },
+                field: reply
+                    .filter(|r| r.id == id)
+                    .map(|r| (&r.field, self.notes.keyboard)),
                 buttons: opens,
                 cross: if here { 1.0 } else { 0.0 },
                 cover: false,
@@ -860,7 +1072,10 @@ impl Shell {
             input.push(cards::cross(card, false));
             let middle =
                 |r: Rect| format!("{},{}", (r.x + r.w / 2.0) as i32, (r.y + r.h / 2.0) as i32);
-            let labels = banner.note.notice.buttons.len();
+            let labels = match reply {
+                Some(reply) if reply.id == id => 1,
+                _ => banner.note.notice.buttons.len(),
+            };
             let buttons = cards::buttons(card, labels).into_iter().map(middle);
             let buttons: Vec<String> = buttons.collect();
             places.push(format!(
@@ -918,8 +1133,9 @@ impl Shell {
         self.notes.comes.to(1.0, spring, now);
         // Laid out once the room is known (`sheet_fits`).
         if let Some(sheet) = &mut self.notes.sheet {
-            sheet.size.1 = 0;
+            sheet.closed();
         }
+        self.notes.reply = None;
         ((cards::OUT + cards::WIDTH) as u32, Popup::ROOM)
     }
 
@@ -987,11 +1203,12 @@ impl Shell {
     /// The buttons of `id` open, any others close.
     fn sheet_buttons(&mut self, id: Option<Id>) {
         let (spring, now) = (Spring::new(MOVES * self.slower, 0.0), self.since.elapsed());
-        let scrolled = self.notes.scrolled.at(now);
+        // Those of one that is answered stay.
+        let id = self.notes.reply.as_ref().map(|r| r.id).or(id);
         if let Some(sheet) = &mut self.notes.sheet
             && sheet.open() != id
         {
-            sheet.opens(id, scrolled, spring, now);
+            sheet.opens(id, &mut self.notes.scrolled, spring, now);
             self.redraw_open = true;
         }
     }
@@ -1063,7 +1280,10 @@ impl Shell {
     /// to close.
     pub(super) fn sheet_input(&mut self, input: &Input, popup: WindowId) -> bool {
         if let Input::Key(key) = input {
-            return key.sym == beize_ui::Keysym::Escape && key.state != KeyState::Released;
+            // The first Escape is the answer's.
+            return !self.reply_key(key)
+                && key.sym == beize_ui::Keysym::Escape
+                && key.state != KeyState::Released;
         }
         let Input::Pointer(pointer) = input else {
             return false;
@@ -1072,7 +1292,7 @@ impl Shell {
             Pointer::Enter(..) | Pointer::Motion(..) if !self.sheet_scrolling() => {
                 // Between two cards those of the last stay open.
                 match self.sheet_under() {
-                    Some(Hit::Card(id) | Hit::Button(id, _) | Hit::Cross(id)) => {
+                    Some(Hit::Card(id) | Hit::Button(id, _) | Hit::Field(id) | Hit::Cross(id)) => {
                         self.sheet_buttons(Some(id));
                     }
                     Some(_) => self.sheet_buttons(None),
@@ -1087,16 +1307,16 @@ impl Shell {
                 button: Button::Left,
                 pressed,
             } => return self.sheet_pressed(pressed, popup),
-            Pointer::Scroll { y, steps_y, .. } if steps_y != 0.0 => {
+            Pointer::Scroll { steps_y, .. } if steps_y != 0.0 => {
                 self.notes.fingers = None;
                 self.notes.notch += steps_y;
                 let whole = self.notes.notch.trunc();
                 self.notes.notch -= whole;
-                if whole != 0.0 || y == 0.0 {
+                if whole != 0.0 {
                     self.sheet_scrolls(whole as isize);
                 }
             }
-            Pointer::Scroll { y: 0.0, .. } => self.sheet_let_go(),
+            Pointer::Scroll { x: 0.0, y: 0.0, .. } => self.sheet_let_go(),
             Pointer::Scroll { y, .. } => self.sheet_follows(y),
             _ => {}
         }
@@ -1113,6 +1333,10 @@ impl Shell {
         if !pressed {
             let held = self.notes.sheet_held.take();
             if let Some(Hit::Button(id, i)) = held.filter(|_| held == under) {
+                if self.asks_reply(id, i) {
+                    self.reply_begins(id, true);
+                    return false;
+                }
                 self.press(id, Some(i), popup);
                 // Beize's own open a dialog in front.
                 return matches!(id, Id::Own(_));
@@ -1147,6 +1371,7 @@ impl Shell {
                 return true;
             }
             button @ Some(Hit::Button(..)) => self.notes.sheet_held = button,
+            Some(Hit::Field(_)) => {}
             None => {
                 let sheet = self.notes.sheet.as_ref();
                 return sheet
@@ -1173,12 +1398,16 @@ impl Shell {
         let open = self.notes.comes.at(now) as f32;
         let moving = self.sheet_scrolling();
         let sheet = self.notes.sheet.as_ref()?;
-        let held = self
-            .notes
-            .sheet_held
-            .filter(|h| self.notes.over == Some(*h));
-        let pointer = (self.notes.over, held);
-        let scene = sheet.draw(self.app.text(), pointer, open, self.appearance);
+        let reply = self.notes.reply.as_ref();
+        let touched = Touched {
+            over: self.notes.over,
+            held: self
+                .notes
+                .sheet_held
+                .filter(|h| self.notes.over == Some(*h)),
+            field: reply.map(|reply| &reply.field),
+        };
+        let scene = sheet.draw(self.app.text(), touched, open, self.appearance);
         let moving = moving || self.notes.comes.moving() || sheet.moving();
         if !moving {
             let places = sheet.places();
@@ -1187,8 +1416,9 @@ impl Shell {
                 self.notes.sheet_places = places;
             }
         }
-        // As long as the fingers hold it, they say when.
-        self.redraw_open |= moving && self.notes.fingers.is_none() || sheet.moving();
+        // Not for fingers that rest on it.
+        self.redraw_open |=
+            self.notes.scrolled.moving() || self.notes.comes.moving() || sheet.moving();
         Some((sheet.glass(open), scene))
     }
 }

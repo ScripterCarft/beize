@@ -38,8 +38,12 @@ const MANAGER: (&str, &str, &str) = (
 );
 /// What Beize says it can. No markup and no pictures: a program then sends
 /// plain text. `x-kde-origin-name`: Chromium sends a web page's address apart
-/// from its text.
-const CAPABILITIES: [&str; 4] = ["actions", "body", "persistence", "x-kde-origin-name"];
+/// from its text. `inline-reply`, KDE's too: a button with this key stands for
+/// an answer typed in the notification (Chromium, Telegram); without it an app
+/// opens its window instead.
+const CAPABILITIES: [&str; 5] = ["actions", "body", REPLY, "persistence", "x-kde-origin-name"];
+/// The key of the button that asks for an answer.
+pub const REPLY: &str = "inline-reply";
 
 /// Characters kept of a title, a text, an address and a button's label.
 const TITLE: usize = 120;
@@ -69,6 +73,8 @@ pub struct Notice {
     pub origin: Option<String>,
     /// Its buttons: the key the app knows each by, and its label.
     pub buttons: Vec<(String, String)>,
+    /// What the field for an answer says while it is empty (`REPLY`).
+    pub reply: String,
     /// A click on it means something to the app.
     pub opens: bool,
     /// Not to be kept once it went.
@@ -112,10 +118,17 @@ enum Asked {
     OwnUnit(String, u32),
     /// Still the same process, of the app found.
     Again(String, u32, Option<String>),
-    /// Whether the connection is still there, for a press on this button.
-    There(u32, String, Option<String>),
+    /// Whether the connection is still there, to hear of this.
+    There(u32, Did),
     /// The firewall's unit, if it failed.
     Firewall,
+}
+
+/// What the person did with a notification.
+enum Did {
+    /// Pressed the button with this key; with a token to raise a window.
+    Press(String, Option<String>),
+    Reply(String),
 }
 
 pub struct Server {
@@ -222,12 +235,21 @@ impl Server {
     /// may raise its window with `token`. If it is gone, [`News::Gone`];
     /// false if nobody is known to have sent it.
     pub fn pressed(&mut self, id: u32, key: &str, token: Option<String>) -> Result<bool, String> {
+        self.did(id, Did::Press(key.to_owned(), token))
+    }
+
+    /// Answered with `text`; as `pressed`.
+    pub fn replied(&mut self, id: u32, text: &str) -> Result<bool, String> {
+        self.did(id, Did::Reply(text.to_owned()))
+    }
+
+    fn did(&mut self, id: u32, did: Did) -> Result<bool, String> {
         let Some(sender) = self.owners.get(&id).cloned() else {
             return Ok(false);
         };
         let args = [Value::str(&sender)];
-        let for_it = Asked::There(id, key.to_owned(), token);
-        self.ask(false, BROKER, "NameHasOwner", &args, for_it)?;
+        let what = Asked::There(id, did);
+        self.ask(false, BROKER, "NameHasOwner", &args, what)?;
         Ok(true)
     }
 
@@ -425,17 +447,23 @@ impl Server {
                 let app = app.filter(|_| number == Some(pid));
                 self.known(&sender, app, news);
             }
-            Asked::There(id, key, token) => {
+            Asked::There(id, did) => {
                 let sender = self.owners.get(&id).cloned();
                 let there = answer.as_ref().and_then(Value::as_bool) == Some(true);
                 match sender {
                     Some(sender) if there => {
-                        if let Some(token) = token {
-                            let args = [Value::U32(id), Value::str(&token)];
-                            self.tell(&sender, "ActivationToken", &args);
+                        let mut tell = |member, what: &str| {
+                            self.tell(&sender, member, &[Value::U32(id), Value::str(what)]);
+                        };
+                        match did {
+                            Did::Press(key, token) => {
+                                if let Some(token) = token {
+                                    tell("ActivationToken", &token);
+                                }
+                                tell("ActionInvoked", &key);
+                            }
+                            Did::Reply(text) => tell("NotificationReplied", &text),
                         }
-                        let args = [Value::U32(id), Value::str(&key)];
-                        self.tell(&sender, "ActionInvoked", &args);
                         self.closed(id, Reason::Dismissed);
                     }
                     _ => {
@@ -498,6 +526,11 @@ fn notice(args: &[Value]) -> Option<(u32, Notice)> {
             .and_then(Value::as_str)
             .map(|origin| line(origin, ORIGIN))
             .filter(|origin| !origin.is_empty()),
+        reply: hints
+            .get("x-kde-reply-placeholder-text")
+            .and_then(Value::as_str)
+            .map(|says| line(says, LABEL))
+            .unwrap_or_default(),
         transient: hints.get("transient").and_then(Value::as_bool) == Some(true),
         ..Notice::default()
     };
@@ -619,11 +652,12 @@ mod tests {
         let hints = vec![
             ("x-kde-origin-name", Value::str("web.example")),
             ("urgency", Value::Byte(2)),
+            ("x-kde-reply-placeholder-text", Value::str("To\nMia")),
         ];
         let actions = [
             "default",
             "",
-            "0",
+            "inline-reply",
             "Reply",
             "settings",
             "Settings",
@@ -641,9 +675,10 @@ mod tests {
                 text: "Are we still on?".into(),
                 origin: Some("web.example".into()),
                 buttons: vec![
-                    ("0".into(), "Reply".into()),
+                    (REPLY.into(), "Reply".into()),
                     ("1".into(), "Mark as Read".into())
                 ],
+                reply: "To Mia".into(),
                 opens: true,
                 transient: false,
             }
