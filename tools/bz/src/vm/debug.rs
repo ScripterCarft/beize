@@ -299,7 +299,7 @@ impl Shell {
                     "`{command}` asked for a password, and no `run0` in it says that it \
                      may: {lines:?}"
                 );
-                return Ok((status.parse()?, lines));
+                return Ok((exit_status(status)?, lines));
             }
             lines.push(line);
         }
@@ -503,6 +503,17 @@ fn leaves_a_job(command: &str) -> bool {
     command.contains("=$!")
 }
 
+/// The exit status from what follows its marker on the line. The kernel writes
+/// to the same console and does not wait for the line's end: "0[   91.993708]
+/// [drm:virtio_gpu…" (29.12., 1 of 3 gates, as `invalid digit found in string`).
+fn exit_status(said: &str) -> Result<i32> {
+    let digits = said.split(|c: char| !c.is_ascii_digit()).next();
+    digits
+        .unwrap_or_default()
+        .parse()
+        .with_context(|| format!("no exit status in {said:?}"))
+}
+
 /// Takes the steps that failed out of the lines a command printed, as words
 /// for the report.
 fn failed_steps(lines: Vec<String>) -> (Vec<String>, Vec<String>) {
@@ -591,6 +602,15 @@ mod tests {
             ]),
             expected
         );
+    }
+
+    #[test]
+    fn the_kernel_may_write_behind_the_exit_status() -> Result<()> {
+        assert_eq!(exit_status("0")?, 0);
+        assert_eq!(exit_status("0[   91.993708] [drm:virtio_gpu_dequ")?, 0);
+        assert_eq!(exit_status("127[   91.993708] beize")?, 127);
+        assert!(exit_status("[   91.993708] beize").is_err());
+        Ok(())
     }
 
     #[test]
