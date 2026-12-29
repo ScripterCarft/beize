@@ -1,0 +1,65 @@
+From 83f08824dba9f7faf84908e54d5a764c52ef856d Mon Sep 17 00:00:00 2001
+From: Joe <joe@sudmix.de>
+Date: Tue, 29 Dec 2026 14:41:36 +0100
+Subject: [PATCH] emulator: Tell the accepting device that a connection was
+ cancelled
+
+When a device cancelled its Create Connection before the other one
+accepted it, btdev answered the late Accept Connection Request with a
+second failed Connection Complete to the device that had cancelled, and
+the accepting one never heard of an outcome. Its kernel kept the
+connection in BT_CONNECT, and a Pair Device after that never ended. Send
+the failed Connection Complete to the accepting device instead.
+---
+ emulator/btdev.c | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/emulator/btdev.c b/emulator/btdev.c
+index 910b6ae..177f7ad 100644
+--- a/emulator/btdev.c
++++ b/emulator/btdev.c
+@@ -1363,6 +1363,18 @@ static int pending_conn_del(struct btdev *btdev, struct btdev *remote)
+ 	return -ENOENT;
+ }
+ 
++static bool pending_conn_has(struct btdev *btdev, struct btdev *remote)
++{
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(btdev->pending_conn); ++i) {
++		if (btdev->pending_conn[i].dev == remote)
++			return true;
++	}
++
++	return false;
++}
++
+ static void sync_conn_init_complete(struct btdev_conn *conn,
+ 		uint8_t link_type, struct bt_hci_evt_sync_conn_complete *cc)
+ {
+@@ -1691,6 +1703,22 @@ static int cmd_accept_conn_complete(struct btdev *dev, const void *data,
+ 	if (!remote)
+ 		return 0;
+ 
++	/* The remote cancelled its connection before it was accepted: it was
++	 * told so already, the accepting host still waits for the outcome.
++	 */
++	if (!pending_conn_has(remote, dev) &&
++			!queue_find(dev->conns, match_acl_remote, remote)) {
++		struct bt_hci_evt_conn_complete cc;
++
++		memset(&cc, 0, sizeof(cc));
++		cc.status = BT_HCI_ERR_UNKNOWN_CONN_ID;
++		memcpy(cc.bdaddr, cmd->bdaddr, 6);
++		cc.link_type = 0x01;
++
++		send_event(dev, BT_HCI_EVT_CONN_COMPLETE, &cc, sizeof(cc));
++		return 0;
++	}
++
+ 	if (dev->auth_enable || remote->auth_enable)
+ 		send_event(remote, BT_HCI_EVT_LINK_KEY_REQUEST, dev->bdaddr, 6);
+ 	else
+-- 
+2.53.0
+
