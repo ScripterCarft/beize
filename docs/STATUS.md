@@ -188,7 +188,16 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    (`os/beize-files`, `bz smoke --only files`; Bilder in `build/gallery/files`). Offen daran: „Devices“ in der Seitenleiste, sobald Beize Sticks
    einhängt; nach einer Spalte sortieren; seine feste Größe (920 × 608, auf sehr kleinen oder stark vergrößerten Bildschirmen zu groß; mit dem
    Layout, das Sift oder die Einstellungen brauchen); ein Ort, der zeigt und zurücknimmt, welche Ordner eine App mit „Always“ hat (mit der App, Stufe 6).
-   **Als Nächstes:** die Fragen nach Mikrofon, Kamera und Standort.
+   **Als Nächstes, eigener Chat nach dem Messbau des Besitzers (29.12.): Mitteilungen verfeinern, dann prüfen, ob bei den Apps alles
+   verbunden ist, was man erwartet**, jeweils im Vergleich mit macOS; Agenten sind dafür erlaubt, wenn nötig.
+   - **Mitteilungen:** „Beize was updated“ einmal nach dem Neustart mit der neuen Version, ein Klick öffnet „About Beize“ (Besitzer: ja). „Update available“
+     bleibt der Punkt am Beize-Zeichen. Der Besitzer findet sie langsam: Mit 0.5.165 am PC lagen 7 ms zwischen Ankunft in der Shell und dem Bild
+     (`user-journal.log`, 42,2825 → 42,2899 s), danach blendet sie 0,2 s ein, die Liste öffnet in 0,35 s. Also zuerst klären, was sich langsam
+     anfühlt: der Weg vor der Shell (Brave, der Bus), die Bewegung oder die Liste.
+   - **Apps, am Code belegt, was fehlt:** Das **Mikrofon** bekommt jede App mit dem Recht auf Ton, ohne dass Beize fragt (Brave fragt nur selbst je Seite).
+     Kamera, Bildschirm teilen und Standort gibt es für Apps nicht. Hell und dunkel nimmt Brave erst beim nächsten Start. Die Medien-Kachel sieht
+     Brave nicht (kein MPRIS durch den Vermittler). Dazu Schlüsselbund, SSH-Agent, Symbole in der Menüleiste und Öffnen beim Anmelden.
+   - **Danach der nächste große Schritt:** die Fragen nach Mikrofon, Kamera und Standort (Rest von Stufe 4), dann die Suche.
    - **Suche** (Wunsch 26.12.; Vorbild Spotlight, `docs/VISION.md`, Super-Taste, ADR 0028): nach Stufe 4, vor Stufe 5, damit nicht jede
      App ins Dock muss. Zuerst nur Apps öffnen; Dateien, Rechner und Einstellungen später.
    - **Maximierte Fenster und Titelleiste** (Wunsch 26.12.), nach oder zwischen den Apps, **vor Einstellungen und Sift:** Drückt man Grün, stört
