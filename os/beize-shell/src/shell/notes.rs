@@ -1380,6 +1380,24 @@ impl Shell {
                 self.notes.opened_at = self.since.elapsed();
                 self.sheet_changed();
             }
+            Some(hit @ (Hit::Less(id) | Hit::ClearStack(id))) => {
+                let stack = self.notes.sheet.as_ref().and_then(|s| s.stack(id));
+                let Some((stack, ids)) = stack else {
+                    return false;
+                };
+                if self.notes.reply.as_ref().is_some_and(|r| r.listed) {
+                    self.reply_ends();
+                }
+                self.notes.opened.retain(|open| *open != stack);
+                // The cover comes where the button was: the second click of a
+                // double one is not for it.
+                self.notes.opened_at = self.since.elapsed();
+                if hit == Hit::Less(id) {
+                    self.sheet_changed();
+                } else {
+                    self.dismiss(&ids);
+                }
+            }
             Some(Hit::Card(id)) => {
                 self.press(id, None, popup);
                 return true;
@@ -1411,6 +1429,8 @@ impl Shell {
         self.notes.over = self.sheet_under().filter(|_| !self.sheet_scrolling());
         let open = self.notes.comes.at(now) as f32;
         let moving = self.sheet_scrolling();
+        let sheet = self.notes.sheet.as_mut()?;
+        sheet.hovers(self.notes.over, Spring::new(GOES * self.slower, 0.0), now);
         let sheet = self.notes.sheet.as_ref()?;
         let reply = self.notes.reply.as_ref();
         let touched = Touched {

@@ -42,7 +42,7 @@ for name in x square copy-simple globe-simple globe-simple-x bluetooth bluetooth
     film-strip folder magnifying-glass list squares-four; do
   install -Dm644 "$SRC/assets/regular/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
-for name in terminal-bold caret-right-bold caret-down-bold check-bold caret-left-bold \
+for name in terminal-bold caret-right-bold caret-down-bold caret-up-bold check-bold caret-left-bold \
     dots-three-bold x-bold; do
   install -Dm644 "$SRC/assets/bold/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done

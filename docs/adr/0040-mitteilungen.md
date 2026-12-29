@@ -23,9 +23,10 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
 - **Klick auf die Uhr:** das Verpasste, dieselben Karten frei auf dem Schreibtisch (`sheet.rs`). Mehrere derselben App oder Seite liegen hinter einem
   **Deckblatt** mit ihrem Namen und „8 Notifications“, wie gesperrt. Ein Klick darauf nimmt es weg, sie gleiten dahinter hervor und liegen
   einzeln; der zweite Klick eines Doppelklicks öffnet nicht gleich eine. Mehrere dürfen offen sein. Schließt und öffnet man die Liste, ist das
-  Deckblatt wieder da. Das Kreuz daran heißt „Clear All“ und nimmt alle dahinter. Die Zeit steht nur an einzelnen: „now“, „4 min“, „2 h“, dann
+  Deckblatt wieder da. Über den offenen steht ihr Kopf (macOS 26): der Name, rechts „Show Less“ und ein Kreuz; unter dem Zeiger wird daraus
+  „Clear All“, und von „Show Less“ bleibt der Pfeil. „Show Less“ schiebt sie wieder hinter das Deckblatt. Das Kreuz daran heißt „Clear All“ und nimmt alle dahinter. Die Zeit steht nur an einzelnen: „now“, „4 min“, „2 h“, dann
   „Yesterday, 21:10“, „Sun 17:30“, nach einer Woche mit Datum. Verworfen (Besitzer 29.12.): Überschriften zwischen den Karten, „Earlier“,
-  „Show Less“, „2 more“ auf der obersten Karte.
+  „2 more“ auf der obersten Karte.
 - **Die Knöpfe der App** erscheinen auch in der Liste unter dem Zeiger. Sie schieben die Karten darunter nach unten, ihr Platz ist unten
   freigehalten; beim Scrollen geht nichts auf, und unter einem ruhenden Zeiger auch nicht.
 - **Scrollen:** Die Liste ist so hoch, wie der Bildschirm Platz hat (`Popup::ROOM`: der Compositor kürzt das Popup). Was nicht passt, wartet

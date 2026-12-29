@@ -1,6 +1,7 @@
 //! The list of notifications below the clock (ADR 0040 §1), as it is laid out
 //! and drawn: several of one app lie behind a cover, as on the lock screen; the
-//! cover pressed, they come out from behind it. As high as the screen has room;
+//! cover pressed, they come out from behind it, and a head above them says whose
+//! they are and puts them together again or away (macOS 26). As high as the screen has room;
 //! what does not fit waits below the last. What a press does is `shell::notes`.
 
 use std::time::Duration;
@@ -9,6 +10,7 @@ use beize_systemd::notify::Notice;
 use beize_ui::button;
 use beize_ui::card::{self, Column, Lies, NARROWER, PEEK, PEEKS};
 use beize_ui::field::Field;
+use beize_ui::menu::fitted;
 use beize_ui::{
     Appearance, Color, Density, Glass, GlassShape, Motion, Rect, Scene, Shadow, Spring, Text,
     tokens,
@@ -36,6 +38,17 @@ const HEAD_SHADOW: [(f32, u8); 3] = [(1.0, 16), (2.5, 15), (5.0, 10)];
 const DROP: f32 = 20.0;
 const AFTER: f32 = 0.2;
 const TOGETHER: usize = 5;
+/// An open stack's head: how large its name is, and as wide its "Show Less".
+/// Beside that is a cross; under the pointer it says "Clear All", so wide, and
+/// of "Show Less" the arrow stays.
+const STACK_TEXT: f32 = 15.0;
+/// The middle of "Show Less" stays clear of the wide cross: a hand on its way
+/// there from the cross would take all of them away.
+const LESS: &str = "Show Less";
+const LESS_WIDE: f32 = 108.0;
+const CLEAR: &str = "Clear All";
+const CLEAR_WIDE: f32 = 84.0;
+const BETWEEN: f32 = 6.0;
 /// The menu bar above it.
 const BAR: f32 = 32.0;
 const HEAD_GAP: f32 = 10.0;
@@ -58,6 +71,9 @@ const GIVES: f64 = 0.55;
 pub enum Hit {
     ClearAll,
     Cover(Id),
+    /// In an open stack's head: all of them behind their cover again, or away.
+    Less(Id),
+    ClearStack(Id),
     Card(Id),
     Button(Id, usize),
     /// The field an answer is typed into.
@@ -70,7 +86,7 @@ pub enum Hit {
 impl Hit {
     fn on(self, card: Id) -> bool {
         match self {
-            Hit::ClearAll | Hit::Waiting => false,
+            Hit::ClearAll | Hit::Waiting | Hit::Less(_) | Hit::ClearStack(_) => false,
             Hit::Cover(id)
             | Hit::Card(id)
             | Hit::Button(id, _)
@@ -98,16 +114,38 @@ pub struct Sheet {
     open: Option<Id>,
     /// In place of its buttons it has the field for an answer.
     pub typing: bool,
+    /// On the way behind the cover that came over them.
+    leaving: Vec<Leaving>,
+}
+
+/// What lies in the column.
+#[derive(Clone, Debug, PartialEq)]
+enum Kind {
+    /// One by itself; `opened`, it lay behind a cover.
+    Card { opened: bool },
+    /// Stands for all of a stack.
+    Cover(Stack),
+    /// Above those of a stack without its cover.
+    Head(Stack),
+}
+
+/// The glass of a card that goes behind a cover: to `rest`, from where it was.
+struct Leaving {
+    rest: Rect,
+    off: Motion,
+    inset: Motion,
+    shows: Motion,
+    /// Where it was as the list last stood, and how much of it showed.
+    lies: Rect,
+    opacity: f32,
 }
 
 struct Laid {
     /// What is written on it: a notification, or a stack's cover.
     note: Note,
-    cover: Option<Stack>,
-    /// Its own, or all that lie behind the cover, the newest first.
+    kind: Kind,
+    /// Its own, or all of its stack, the newest first.
     ids: Vec<Id>,
-    /// It lay behind a cover that is open.
-    opened: bool,
     words: Words,
     /// When its time was looked at last.
     kept: u64,
@@ -117,9 +155,12 @@ struct Laid {
     inset: Motion,
     opens: Motion,
     shows: Motion,
-    /// Where it was as the list last stood, and its last two then.
+    /// How far a head's cross says "Clear All".
+    clears: Motion,
+    /// Where it was as the list last stood, and its last three then.
     lies: Lies,
     open: f32,
+    clear: f32,
 }
 
 /// What stands for `stack` as long as it is closed.
@@ -162,17 +203,18 @@ impl Laid {
     fn new(note: Note, ids: Vec<Id>, words: Words) -> Laid {
         Laid {
             note,
-            cover: None,
+            kind: Kind::Card { opened: false },
             ids,
-            opened: false,
             words,
             kept: 0,
             off: Motion::new(0.0, 0.4),
             inset: Motion::new(0.0, 0.4),
             opens: Motion::new(0.0, 0.004),
             shows: Motion::new(1.0, 0.004),
+            clears: Motion::new(0.0, 0.004),
             lies: Lies::default(),
             open: 0.0,
+            clear: 0.0,
         }
     }
 
@@ -181,7 +223,41 @@ impl Laid {
         self.behind() as f32 * PEEK
     }
 
+    fn is_card(&self) -> bool {
+        matches!(self.kind, Kind::Card { .. })
+    }
+
+    fn is_cover(&self) -> bool {
+        matches!(self.kind, Kind::Cover(_))
+    }
+
+    fn is_head(&self) -> bool {
+        matches!(self.kind, Kind::Head(_))
+    }
+
+    /// The one that `id` is written on, or stands for.
+    fn is_of(&self, id: Id) -> bool {
+        !self.is_head() && self.ids[0] == id
+    }
+
+    /// A head's "Show Less" and its cross.
+    fn puts(&self) -> (Rect, Rect) {
+        let r = self.lies.rect;
+        let part = |from: f32, to: f32| from + (to - from) * self.clear;
+        let clear = part(HEAD, CLEAR_WIDE);
+        let less = part(LESS_WIDE, HEAD);
+        let right = r.x + r.w;
+        let at = |x: f32, w: f32| Rect { x, w, h: HEAD, ..r };
+        (
+            at(right - clear - BETWEEN - less, less),
+            at(right - clear, clear),
+        )
+    }
+
     fn behind(&self) -> usize {
+        if !self.is_cover() {
+            return 0;
+        }
         self.ids.len().saturating_sub(1).min(PEEKS)
     }
 
@@ -198,7 +274,7 @@ impl Laid {
     }
 
     fn moving(&self) -> bool {
-        [self.off, self.inset, self.opens, self.shows]
+        [self.off, self.inset, self.opens, self.shows, self.clears]
             .iter()
             .any(Motion::moving)
     }
@@ -223,18 +299,24 @@ impl Sheet {
             match of.filter(covers) {
                 Some(of) if !opened.contains(&of) => {
                     let ids = stack.iter().map(|n| n.id).collect();
-                    laid.push((cover(&stack, &of), Some(of), ids, false));
+                    laid.push((cover(&stack, &of), Kind::Cover(of), ids));
                 }
                 of => {
-                    let one = |note: &&Note| ((*note).clone(), None, vec![note.id], of.is_some());
+                    let opened = of.is_some();
+                    if let Some(of) = of.filter(|_| stack.len() > 1) {
+                        let ids = stack.iter().map(|n| n.id).collect();
+                        laid.push((cover(&stack, &of), Kind::Head(of), ids));
+                    }
+                    let one =
+                        |note: &&Note| ((*note).clone(), Kind::Card { opened }, vec![note.id]);
                     laid.extend(stack.iter().map(one));
                 }
             }
         }
-        let cards = laid.into_iter().map(|(note, cover, ids, opened)| {
+        let cards = laid.into_iter().map(|(note, kind, ids)| {
             let same = |c: &&Laid| {
                 c.ids[0] == ids[0]
-                    && c.cover == cover
+                    && c.kind == kind
                     && c.note.at == note.at
                     && c.note.notice == note.notice
             };
@@ -242,13 +324,16 @@ impl Sheet {
             let (words, kept) = match known {
                 Some(known) => (known.words.clone(), known.kept),
                 None => {
-                    let time = cover.is_none().then_some(now);
-                    (words(&note, time), now)
+                    let time = matches!(kind, Kind::Card { .. }).then_some(now);
+                    let mut words = words(&note, time);
+                    if matches!(kind, Kind::Head(_)) {
+                        words.height = HEAD;
+                    }
+                    (words, now)
                 }
             };
             Laid {
-                cover,
-                opened,
+                kind,
                 kept,
                 ..Laid::new(note, ids, words)
             }
@@ -265,11 +350,12 @@ impl Sheet {
     }
 
     fn of(cards: Vec<Laid>, open: Option<Id>, height: u32) -> Sheet {
-        let single = |id: &Id| cards.iter().any(|c| c.cover.is_none() && c.ids[0] == *id);
+        let single = |id: &Id| cards.iter().any(|c| c.is_card() && c.ids[0] == *id);
         let mut sheet = Sheet {
             size: ((OUT + WIDTH) as u32, height),
             open: open.filter(single),
             typing: false,
+            leaving: Vec::new(),
             cards,
             column: Column {
                 x: OUT,
@@ -281,7 +367,7 @@ impl Sheet {
         };
         sheet.arrange();
         for card in &mut sheet.cards {
-            let open = sheet.open == Some(card.ids[0]) && card.cover.is_none();
+            let open = sheet.open == Some(card.ids[0]) && card.is_card();
             card.opens.jump(if open { 1.0 } else { 0.0 });
         }
         sheet
@@ -291,7 +377,7 @@ impl Sheet {
     /// own, so which cards lie there whole does not change with them.
     fn arrange(&mut self) {
         let open = self.open;
-        let opens = |c: &Laid| open == Some(c.ids[0]) && c.cover.is_none();
+        let opens = |c: &Laid| open == Some(c.ids[0]) && c.is_card();
         let more = |yes| if yes { BUTTONS } else { 0.0 };
         self.column.cards = self
             .cards
@@ -358,6 +444,7 @@ impl Sheet {
         let down = -scrolled.min(0.0) as f32;
         let mut lie = self.column.lie(on);
         for (lies, card) in lie.iter_mut().zip(&mut self.cards) {
+            card.clear = card.clears.at(now) as f32;
             card.open = card.opens.at(now) as f32;
             let inset = card.inset.at(now) as f32;
             lies.rect = Rect {
@@ -368,15 +455,48 @@ impl Sheet {
             };
             lies.shows *= card.shows.at(now) as f32;
         }
+        // A head has no glass across: it hides nothing of the first below it,
+        // which comes out from where both are.
+        let heads: Vec<_> = lie.iter().map(|lies| lies.rect).collect();
+        for (lies, card) in lie.iter_mut().zip(&self.cards) {
+            if card.is_head() && lies.waits == 0.0 {
+                lies.rect.h = 0.0;
+            }
+        }
         self.column.cover(&mut lie);
-        for (lies, card) in lie.into_iter().zip(&mut self.cards) {
+        for ((mut lies, rect), card) in lie.into_iter().zip(heads).zip(&mut self.cards) {
+            if card.is_head() && lies.waits == 0.0 {
+                (lies.rect, lies.glass, lies.seen) = (rect, rect, rect);
+            }
             card.lies = lies;
+        }
+        for card in &mut self.leaving {
+            let inset = card.inset.at(now) as f32;
+            card.lies = Rect {
+                x: card.rest.x + inset,
+                y: card.rest.y + (card.off.at(now) as f32).round(),
+                w: card.rest.w - 2.0 * inset,
+                h: card.rest.h,
+            };
+            card.opacity = card.shows.at(now) as f32;
+        }
+        self.leaving.retain(|card| card.shows.moving());
+    }
+
+    /// The pointer is on `over`: a head's cross says what it does.
+    pub fn hovers(&mut self, over: Option<Hit>, spring: Spring, now: Duration) {
+        for card in self.cards.iter_mut().filter(|c| c.is_head()) {
+            let on = over == Some(Hit::ClearStack(card.ids[0]));
+            let to = if on { 1.0 } else { 0.0 };
+            if card.clears.target() != to {
+                card.clears.to(to, spring, now);
+            }
         }
     }
 
     /// Whether a card is on the way to its place.
     pub fn moving(&self) -> bool {
-        self.cards.iter().any(Laid::moving)
+        self.cards.iter().any(Laid::moving) || !self.leaving.is_empty()
     }
 
     /// Its cards go on from where they stood `before`, those of a cover from
@@ -384,7 +504,11 @@ impl Sheet {
     pub fn glides(&mut self, before: &Sheet, spring: Spring, now: Duration) {
         for card in &mut self.cards {
             let of_it = |id: &Id| card.ids.contains(id);
-            let was = before.cards.iter().find_map(|was| {
+            let mut were = before.cards.iter();
+            let was = were.find_map(|was| {
+                if was.is_head() != card.is_head() {
+                    return None;
+                }
                 let nth = was.ids.iter().position(of_it)?;
                 Some((was, nth))
             });
@@ -399,7 +523,19 @@ impl Sheet {
                 continue;
             }
             let mut from = was.lies.rect;
-            if was.cover.is_some() && card.cover.is_none() {
+            if card.is_cover() && was.is_card() {
+                // Over the first of them, and the others go behind it.
+                let behind = before.cards.iter().filter(|c| c.is_card());
+                let behind = behind.filter(|c| c.lies.waits == 0.0 && c.lies.shows > 0.0);
+                for one in behind {
+                    let nth = card.ids.iter().position(|id| *id == one.ids[0]);
+                    if let Some(nth) = nth.filter(|nth| *nth > 0) {
+                        self.leaving
+                            .push(Leaving::new(one, card, nth.min(PEEKS), spring, now));
+                    }
+                }
+            }
+            if was.is_cover() && card.is_card() {
                 // As its stack showed below the cover.
                 let deep = nth.min(PEEKS) as f32;
                 let ends = from.y + from.h + deep * PEEK;
@@ -415,6 +551,7 @@ impl Sheet {
             } else {
                 (card.off, card.inset) = (was.off, was.inset);
                 (card.opens, card.shows) = (was.opens, was.shows);
+                card.clears = was.clears;
             }
             card.goes_on(from, spring, now);
         }
@@ -426,7 +563,7 @@ impl Sheet {
     pub fn opens(&mut self, id: Option<Id>, scrolled: &mut Motion, spring: Spring, now: Duration) {
         let id = id.filter(|id| {
             let mut cards = self.cards.iter();
-            cards.any(|c| c.cover.is_none() && c.ids[0] == *id && c.buttons() > 0)
+            cards.any(|c| c.is_card() && c.ids[0] == *id && c.buttons() > 0)
         });
         if id == self.open {
             return;
@@ -454,7 +591,7 @@ impl Sheet {
 
     fn buttons_open(&mut self, spring: Spring, now: Duration) {
         for card in &mut self.cards {
-            let open = self.open == Some(card.ids[0]) && card.cover.is_none();
+            let open = self.open == Some(card.ids[0]) && card.is_card();
             let to = if open { 1.0 } else { 0.0 };
             if card.opens.target() != to {
                 card.opens.to(to, spring, now);
@@ -469,7 +606,7 @@ impl Sheet {
 
     /// The times of those that are seen go on.
     pub fn keep_up(&mut self, text: &mut Text, now: u64) {
-        let seen = |c: &&mut Laid| c.kept != now && c.cover.is_none() && c.lies.shows > 0.0;
+        let seen = |c: &&mut Laid| c.kept != now && c.is_card() && c.lies.shows > 0.0;
         for card in self.cards.iter_mut().filter(seen) {
             card.kept = now;
             card.words.keep_up(text, &card.note, now);
@@ -521,13 +658,23 @@ impl Sheet {
             return Some(Hit::ClearAll);
         }
         let mut whole = self.seen().filter(|c| c.lies.waits == 0.0);
-        let cross = |c: &&Laid| button::holds(cards::cross(c.lies.rect, c.cover.is_some()), at);
+        for head in whole.clone().filter(|c| c.is_head()) {
+            let (less, clear) = head.puts();
+            if button::holds(clear, at) {
+                return Some(Hit::ClearStack(head.ids[0]));
+            }
+            if button::holds(less, at) {
+                return Some(Hit::Less(head.ids[0]));
+            }
+        }
+        let cross =
+            |c: &&Laid| !c.is_head() && button::holds(cards::cross(c.lies.rect, c.is_cover()), at);
         if let Some(card) = whole.clone().find(cross) {
             return Some(Hit::Cross(card.ids[0]));
         }
-        if let Some(card) = whole.find(|c| button::holds(c.lies.seen, at)) {
+        if let Some(card) = whole.find(|c| !c.is_head() && button::holds(c.lies.seen, at)) {
             let id = card.ids[0];
-            if card.cover.is_some() {
+            if card.is_cover() {
                 return Some(Hit::Cover(id));
             }
             if self.typing && self.open == Some(id) {
@@ -548,13 +695,24 @@ impl Sheet {
     /// `id`, or all behind the cover it stands for: they go with it
     /// (`Hit::Cross`).
     pub fn with(&self, id: Id) -> Vec<Id> {
-        let card = self.cards.iter().find(|c| c.ids[0] == id);
+        let card = self.cards.iter().find(|c| c.is_of(id));
         card.map_or(vec![id], |c| c.ids.clone())
+    }
+
+    /// The open stack whose newest is `id`, and all of it.
+    pub fn stack(&self, id: Id) -> Option<(Stack, Vec<Id>)> {
+        self.cards.iter().find_map(|c| match &c.kind {
+            Kind::Head(stack) if c.ids[0] == id => Some((stack.clone(), c.ids.clone())),
+            _ => None,
+        })
     }
 
     /// The stack behind the cover that `id` stands for.
     pub fn behind(&self, id: Id) -> Option<Stack> {
-        self.cards.iter().find(|c| c.ids[0] == id)?.cover.clone()
+        self.cards.iter().find_map(|c| match &c.kind {
+            Kind::Cover(stack) if c.ids[0] == id => Some(stack.clone()),
+            _ => None,
+        })
     }
 
     /// How far the `i`th card seen has come, 0 to 1, and how far above its
@@ -569,34 +727,51 @@ impl Sheet {
     pub fn glass(&self, open: f32) -> Glass {
         let radius = tokens::RADIUS_SURFACE;
         let mut shapes = Vec::new();
+        for card in &self.leaving {
+            shapes.push(GlassShape {
+                opacity: card.opacity,
+                ..GlassShape::new(card.lies, radius, true)
+            });
+        }
         // Those below first, each a little of it seen.
         let seen: Vec<&Laid> = self.seen().collect();
         for (i, card) in seen.into_iter().enumerate().rev() {
             let (there, above) = self.comes(i, open);
             let lies = card.lies;
-            let mut push = |rect: Rect| {
+            let mut push = |rect: Rect, radius: f32, opacity: f32| {
                 let rect = Rect {
                     y: rect.y + above,
                     ..rect
                 };
                 shapes.push(GlassShape {
-                    opacity: there * lies.shows,
+                    opacity: there * lies.shows * opacity,
                     ..GlassShape::new(rect, radius, true)
                 });
             };
+            // A head waits as a card does; whole, only its buttons are glass.
+            let waits = lies.waits.min(1.0);
+            if card.is_head() && waits < 1.0 {
+                let (less, clear) = card.puts();
+                push(less, HEAD / 2.0, 1.0 - waits);
+                push(clear, HEAD / 2.0, 1.0 - waits);
+            }
+            if card.is_head() && waits == 0.0 {
+                continue;
+            }
             // Its stack's, once it has come up itself.
             if lies.waits == 0.0 {
                 for below in (1..=card.behind()).rev() {
                     let by = below as f32;
-                    push(Rect {
+                    let rect = Rect {
                         x: lies.rect.x + by * NARROWER,
                         y: lies.rect.y + by * PEEK,
                         w: lies.rect.w - 2.0 * by * NARROWER,
                         h: lies.rect.h,
-                    });
+                    };
+                    push(rect, radius, 1.0);
                 }
             }
-            push(lies.glass);
+            push(lies.glass, radius, if card.is_head() { waits } else { 1.0 });
         }
         if self.cards.is_empty() {
             shapes.push(GlassShape::new(Sheet::nothing(), radius, true));
@@ -637,7 +812,7 @@ impl Sheet {
             w: self.size.0 as f32,
             h: self.size.1 as f32,
         });
-        heading(&mut scene, text);
+        heading(&mut scene, text, HEADING, HEAD_TEXT, GAP);
         if self.cards.is_empty() {
             let r = Sheet::nothing();
             let nothing = style(tokens::TEXT, tokens::REGULAR, p.ink_secondary);
@@ -664,6 +839,11 @@ impl Sheet {
             if lies.waits >= 1.0 || lies.seen.h <= 0.0 {
                 continue;
             }
+            if laid.is_head() {
+                laid.head(&mut scene, text, above, over, appearance);
+                scene.fade_since(start, there * lies.shows * (1.0 - lies.waits.min(1.0)));
+                continue;
+            }
             let shows = Shows {
                 held: match held {
                     Some(Hit::Button(of, i)) if of == id => Some(i),
@@ -678,7 +858,7 @@ impl Sheet {
                 } else {
                     0.0
                 },
-                cover: laid.cover.is_some(),
+                cover: laid.is_cover(),
             };
             let lower = |rect: Rect| Rect {
                 y: rect.y + above,
@@ -711,14 +891,18 @@ impl Sheet {
         let whole = self.seen().filter(|c| c.lies.waits == 0.0);
         let cards = whole.map(|c| {
             let app = c.note.app.as_deref().unwrap_or("-");
-            let what = match &c.cover {
-                Some(Stack::Quiet) => format!("quiet of {}", c.ids.len()),
-                Some(_) => format!("{app} of {}", c.ids.len()),
-                None if c.opened => format!("{app} opened"),
-                None => app.to_owned(),
+            let what = match &c.kind {
+                Kind::Cover(Stack::Quiet) => format!("quiet of {}", c.ids.len()),
+                Kind::Cover(_) => format!("{app} of {}", c.ids.len()),
+                Kind::Head(_) => {
+                    let (less, clear) = c.puts();
+                    return format!("head {} {}", middle(less), middle(clear));
+                }
+                Kind::Card { opened: true } => format!("{app} opened"),
+                Kind::Card { .. } => app.to_owned(),
             };
             let mut said = format!("{what} {}", middle(c.card()));
-            if self.open == Some(c.ids[0]) && c.cover.is_none() {
+            if self.open == Some(c.ids[0]) && c.is_card() {
                 let many = if self.typing { 1 } else { c.buttons() };
                 let buttons = cards::buttons(c.card(), many).into_iter();
                 let buttons: Vec<String> = buttons.map(middle).collect();
@@ -735,7 +919,78 @@ impl Sheet {
     }
 }
 
+impl Leaving {
+    /// `one` goes behind `cover`, `deep` below it.
+    fn new(one: &Laid, cover: &Laid, deep: usize, spring: Spring, now: Duration) -> Leaving {
+        let (from, over, deep) = (one.lies.rect, cover.lies.rect, deep as f32);
+        let rest = Rect {
+            x: over.x + deep * NARROWER,
+            y: over.y + over.h + deep * PEEK - from.h,
+            w: over.w - 2.0 * deep * NARROWER,
+            h: from.h,
+        };
+        let goes = |from: f32| {
+            let mut motion = Motion::new(0.0, 0.4);
+            motion.carry(from.into(), 0.0, now);
+            motion.to(0.0, spring, now);
+            motion
+        };
+        let mut shows = Motion::new(one.lies.shows.into(), 0.004);
+        shows.to(0.0, spring, now);
+        Leaving {
+            rest,
+            off: goes(from.y - rest.y),
+            inset: goes(from.x - rest.x),
+            shows,
+            lies: from,
+            opacity: one.lies.shows,
+        }
+    }
+}
+
 impl Laid {
+    /// A stack's head: its name, "Show Less" and a cross, or an arrow and
+    /// "Clear All" (`puts`), `above` its place.
+    fn head(
+        &self,
+        scene: &mut Scene,
+        text: &mut Text,
+        above: f32,
+        over: Option<Hit>,
+        appearance: Appearance,
+    ) {
+        let p = tokens::palette(appearance);
+        let id = self.ids[0];
+        let (less, clear) = self.puts();
+        let y = self.lies.rect.y + above;
+        let white = style(STACK_TEXT, tokens::SEMIBOLD, Color::rgb(0xffffff));
+        let room = less.x - OUT - 2.0 * BETWEEN;
+        let name = fitted(text, &self.note.notice.title, &white, room);
+        heading(scene, text, &name, STACK_TEXT, y);
+        let words = style(tokens::TEXT_SMALL, tokens::MEDIUM, p.ink);
+        let to = ((HEAD - CROSS_SYMBOL as f32) / 2.0).round();
+        let parts = [
+            (less, Hit::Less(id), "caret-up-bold", LESS, 1.0 - self.clear),
+            (clear, Hit::ClearStack(id), "x-bold", CLEAR, self.clear),
+        ];
+        for (at, hit, symbol, says, open) in parts {
+            let at = Rect { y, ..at };
+            if over == Some(hit) {
+                scene.rounded(at, HEAD / 2.0, p.fill_chosen);
+            }
+            let start = scene.len();
+            scene.symbol(symbol, at.x + to, y + to, CROSS_SYMBOL, p.ink);
+            if open > 0.0 {
+                let from = scene.len();
+                let says = text.layout(says, &words, None);
+                let below = ((HEAD - says.height()) / 2.0).round();
+                scene.text(&says, at.x + HEAD - 2.0, y + below);
+                scene.fade_since(from, open);
+            }
+            scene.cut_since(start, at);
+        }
+    }
+
     /// Goes to where it stands from where it was.
     fn goes_on(&mut self, from: Rect, spring: Spring, now: Duration) {
         let to = self.lies.rect;
@@ -746,16 +1001,17 @@ impl Laid {
     }
 }
 
-fn heading(scene: &mut Scene, text: &mut Text) {
-    let mut look = style(HEAD_TEXT, tokens::SEMIBOLD, Color::rgb(0xffffff));
-    let head = text.layout(HEADING, &look, None);
-    let y = GAP + ((HEAD - head.height()) / 2.0).round();
+/// `words` on no glass, in a head's height from `top` on.
+fn heading(scene: &mut Scene, text: &mut Text, words: &str, size: f32, top: f32) {
+    let mut look = style(size, tokens::SEMIBOLD, Color::rgb(0xffffff));
+    let head = text.layout(words, &look, None);
+    let y = top + ((HEAD - head.height()) / 2.0).round();
     for (out, dark) in HEAD_SHADOW {
         look.color = Color {
             a: dark,
             ..Color::rgb(0)
         };
-        let shadow = text.layout(HEADING, &look, None);
+        let shadow = text.layout(words, &look, None);
         for i in 0..8 {
             let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
             scene.text(&shadow, OUT + out * cos, y + out * sin);
@@ -819,21 +1075,65 @@ mod tests {
         assert_eq!(closed.with(Id::App(4)), [4, 3, 2].map(Id::App));
         let mail = closed.behind(Id::App(4)).expect("a stack");
         let mut opened = laid(&list, std::slice::from_ref(&mail));
-        assert_eq!(opened.cards.len(), 4);
+        // Their head, the three and the one of another app.
+        assert_eq!(opened.cards.len(), 5);
         // Out from behind the cover: the first in its place, the others below
         // it as its stack showed.
         opened.glides(&closed, SPRING, at(0));
         opened.stand(0.0, at(0));
-        assert_eq!(y(&opened, 0), y(&closed, 0));
-        assert_eq!(opened.cards[1].lies.rect.x, OUT + NARROWER);
-        assert!(opened.cards[1].lies.seen.h <= PEEK);
+        assert_eq!(y(&opened, 1), y(&closed, 0));
+        assert_eq!(opened.cards[2].lies.rect.x, OUT + NARROWER);
+        assert!(opened.cards[2].lies.seen.h <= PEEK);
         opened.stand(0.0, at(5000));
         assert!(!opened.moving());
-        assert_eq!(opened.cards[2].lies.rect.x, OUT);
+        assert_eq!(opened.cards[3].lies.rect.x, OUT);
+        assert_eq!(y(&opened, 1), TOP + HEAD + GAP);
         // The cross takes the one alone, and the rest stays open.
         assert_eq!(opened.with(Id::App(3)), [Id::App(3)]);
         list.take(Id::App(4));
-        assert_eq!(laid(&list, &[mail]).cards.len(), 3);
+        assert_eq!(laid(&list, std::slice::from_ref(&mail)).cards.len(), 4);
+        // One left has no head.
+        list.take(Id::App(3));
+        assert_eq!(laid(&list, &[mail]).cards.len(), 2);
+    }
+
+    #[test]
+    fn an_open_stacks_head_puts_it_together_or_away() {
+        let list = list(&[(1, "chat"), (2, "mail"), (3, "mail"), (4, "mail")]);
+        let mut closed = Sheet::new(words, &list, &[], ROOM, None, 0);
+        closed.stand(0.0, at(0));
+        let mail = closed.behind(Id::App(4)).expect("a stack");
+        let mut opened = Sheet::new(words, &list, std::slice::from_ref(&mail), ROOM, None, 0);
+        opened.stand(0.0, at(0));
+        let on = |r: Rect| (f64::from(r.x + r.w / 2.0), f64::from(r.y + r.h / 2.0));
+        let (less, clear) = opened.cards[0].puts();
+        assert_eq!(opened.hit(on(less)), Some(Hit::Less(Id::App(4))));
+        let cross = opened.hit(on(clear));
+        assert_eq!(cross, Some(Hit::ClearStack(Id::App(4))));
+        let all = [4, 3, 2].map(Id::App).to_vec();
+        assert_eq!(opened.stack(Id::App(4)), Some((mail, all)));
+        // Its name is no button, and a card's cross is still the card's.
+        let name = (f64::from(OUT + 5.0), f64::from(TOP + 5.0));
+        assert_eq!(opened.hit(name), None);
+        assert_eq!(opened.with(Id::App(4)), [Id::App(4)]);
+        // Under the pointer the cross grows to the left, and stays under it.
+        opened.hovers(cross, SPRING, at(0));
+        opened.stand(0.0, at(5000));
+        assert_eq!(opened.hit(on(clear)), cross);
+        let (arrow, wide) = opened.cards[0].puts();
+        assert_eq!((arrow.w, wide.w), (HEAD, CLEAR_WIDE));
+        assert_eq!(arrow.x + arrow.w + BETWEEN, wide.x);
+        assert_ne!(opened.hit(on(less)), cross);
+        // Together again: the others slide behind the cover, then are gone.
+        closed.glides(&opened, SPRING, at(6000));
+        closed.stand(0.0, at(6000));
+        assert_eq!(y(&closed, 0), y(&opened, 1));
+        assert_eq!(closed.leaving.len(), 2);
+        assert_eq!(closed.leaving[0].lies, opened.cards[2].lies.rect);
+        assert!(closed.moving());
+        closed.stand(0.0, at(11_000));
+        assert!(!closed.moving() && closed.leaving.is_empty());
+        assert_eq!(y(&closed, 0), TOP);
     }
 
     #[test]

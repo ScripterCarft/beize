@@ -358,12 +358,18 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     click(&qmp, screen, stack, 0)?;
     shot("list-cover-light")?;
     // The cover goes, and its three come out; closed, it is there again.
-    let three = ": (test-app opened [0-9,]+ \\| ){3}test-app [0-9,]+$";
+    let three = ": head [0-9, ]+ \\| (test-app opened [0-9,]+ \\| ){3}test-app [0-9,]+$";
     click(&qmp, screen, stack, 1)?;
     pause::on_purpose(Duration::from_millis(60), "they are on their way");
     self::screen(&machine, "notifications")?.write_png(&pictures.join("list-opening-light.png"))?;
     lists(&shell, three)?;
     shot("list-opened-light")?;
+    // Its head: the cross says what it does, and "Show Less" brings the cover.
+    let head = places(&shell, screen, "notification list in ")?;
+    click(&qmp, screen, head[1], 0)?;
+    shot("list-head-light")?;
+    click(&qmp, screen, head[0], 1)?;
+    lists(&shell, ": test-app of 3 [0-9,]+ \\| test-app [0-9,]+$")?;
     until_shell_says(&shell, "Notifications closed", || keys(&qmp, &["esc"]))?;
     until_shell_says(&shell, "Notifications open", || {
         click(&qmp, screen, clock, 1)
@@ -374,7 +380,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     let opened = places(&shell, screen, "notification list in ")?;
     // A click on one is the app's, and closes the list.
     until_shell_says(&shell, "Notifications closed", || {
-        click(&qmp, screen, opened[0], 1)
+        click(&qmp, screen, opened[2], 1)
     })?;
     hears(&shell, "ActionInvoked 8 default")?;
     say!("  ok: the clock lists what came, an app's or page's behind a cover that opens");
@@ -631,7 +637,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     let whole = long.matches(" | ").count();
     // The eleven of mail, and behind covers or alone those of four others.
     ensure!(
-        long.contains(": mail opened ") && whole + waits == 15,
+        long.contains(": head ") && long.contains("| mail opened ") && whole + waits == 16,
         "not the stack it was unlocked for first: {long:?}"
     );
     say!("  ok: a press on a card of the lock screen leads there with the password");
