@@ -197,6 +197,15 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - **Apps, am Code belegt, was fehlt:** Das **Mikrofon** bekommt jede App mit dem Recht auf Ton, ohne dass Beize fragt (Brave fragt nur selbst je Seite).
      Kamera, Bildschirm teilen und Standort gibt es für Apps nicht. Hell und dunkel nimmt Brave erst beim nächsten Start. Die Medien-Kachel sieht
      Brave nicht (kein MPRIS durch den Vermittler). Dazu Schlüsselbund, SSH-Agent, Symbole in der Menüleiste und Öffnen beim Anmelden.
+   - **Beize als Ganzes** (Besitzer 29.12.: „wie fühlt es sich an, spielt alles ineinander?“). Der neue Chat geht den Alltag durch wie ein Benutzer
+     (anmelden, AirPods verbinden, Anruf, laden, sperren, Vollbild), vergleicht mit macOS, entscheidet und plant selbst; Sichtbares erst als Bild. Fragen:
+     - **Pille oben in der Mitte der Leiste** (Idee des Besitzers, seit 12.12. in `docs/facelift.md`; nur, wenn sie gut ist und nicht zu viel): zeigt wie
+       die Dynamic Island kurz einen Zustand, mit schönen Bewegungen, etwa AirPods verbunden oder dass etwas lädt. Nichts Dauerhaftes, sonst weg;
+       im Vollbild allein, ohne die Leiste. Kein Browser-Download. Sie soll nicht stören. Abzugrenzen von Mitteilungen und Lautstärke-Anzeige (`hud.rs`).
+     - **AirPods verbunden:** Heute wechselt nur der Ton (`sound/mod.rs`), auf dem Schirm sagt es nichts; man sieht es erst im Kontrollzentrum.
+     - **Wer benutzt gerade Mikrofon, Kamera oder Bildschirm?** Heute zeigt es nichts. Lohnt ein orangener Punkt, der nur aus Software kommt? Zu
+       klären: Er gilt, wenn die App ihn weder unterdrücken noch umgehen kann, und muss auch im Vollbild da sein.
+     - **Apps im Hintergrund:** wo man sie sieht und beendet (1Password läuft ohne Fenster weiter), und ob die Leiste sonst noch etwas braucht.
    - **Danach der nächste große Schritt:** die Fragen nach Mikrofon, Kamera und Standort (Rest von Stufe 4), dann die Suche.
    - **Suche** (Wunsch 26.12.; Vorbild Spotlight, `docs/VISION.md`, Super-Taste, ADR 0028): nach Stufe 4, vor Stufe 5, damit nicht jede
      App ins Dock muss. Zuerst nur Apps öffnen; Dateien, Rechner und Einstellungen später.
