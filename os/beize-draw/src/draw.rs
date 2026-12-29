@@ -784,14 +784,23 @@ impl Scene {
             (s.quad, [s.x + half, s.y + half], false)
         }));
         placed.sort_unstable_by_key(|(quad, ..)| *quad);
-        // The fills so far, back to front.
-        let mut fills: Vec<usize> = Vec::new();
+        // The fills so far, back to front, by the bands of the height they
+        // reach: a terminal has thousands, and few of them at a glyph's.
+        const BAND: f32 = 32.0;
+        let band = |y: f32| (y.max(0.0) / BAND) as usize;
+        let ends = placed.iter().map(|(_, at, _)| band(at[1]) + 1).max();
+        let mut fills: Vec<Vec<usize>> = vec![Vec::new(); ends.unwrap_or(0)];
         let mut next = 0;
         for (i, at, grid) in placed {
-            fills.extend((next..i).filter(|&q| quads[q].flags & (SOLID | RING) == SOLID));
+            for q in (next..i).filter(|&q| quads[q].flags & (SOLID | RING) == SOLID) {
+                let (top, high) = (quads[q].pos[1], quads[q].size[1]);
+                for fills in fills.iter_mut().take(band(top + high) + 1).skip(band(top)) {
+                    fills.push(q);
+                }
+            }
             next = i;
             let mut light = [0.0; 4];
-            for &f in fills.iter().rev() {
+            for &f in fills[band(at[1])].iter().rev() {
                 let fill = &quads[f];
                 let inside = |axis: usize| {
                     let from = fill.pos[axis];
