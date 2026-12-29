@@ -4,10 +4,10 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs`, seit 27.12. alle gepackt: `archiv/results-….tar.zst`. Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (28.12.2026)
+## Stand (29.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.164** (28.12.,
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.165** (29.12.,
   „Nächster Messbau“).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
@@ -207,7 +207,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    aus 1Password. **Messbauten per Klick:** ein Schalter „Testversionen“; heute findet „Check Now“ nur ganze Releases, keine Vorabversion.
 5. **Mitteilungen** (C1, **ADR 0040**): **gebaut** (28.12., `os/beize-systemd/src/notify.rs`, `os/beize-shell/src/shell/notes.rs`; `bz smoke --only
    notifications`, Bilder in `build/gallery/notifications`). Offen: Antworten direkt in der Mitteilung (Brave kann es, wenn die Seite es anbietet; erst
-   als Bild), ein Dienst, der sich nicht heilt, und „Gerät antwortet nicht“ als Meldung. Ohne Test im echten Bild: Update wartet, Update
+   als Bild), vom Besitzer am 29.12. gefragt, noch nicht entschieden: gesperrt auf eine Karte klicken, entsperren und dort landen (heute reagieren die
+   Karten nur auf das Rad; die Sperre kennt nur App und Anzahl, die Shell müsste sich die Karte merken), ein Dienst, der sich nicht heilt, und „Gerät antwortet nicht“ als Meldung. Ohne Test im echten Bild: Update wartet, Update
    startete nicht, Firewall aus, von oomd beendet.
    **Für später, zusammen damit** (Besitzer 26.12., „für späte Zukunft“): aus dem Demo-Glas echtes Glas machen. Die Effekte von heute
    wirken unrealistisch; besser aussehen, dabei etwa gleich schnell oder schneller, dann alles überarbeiten (`docs/facelift.md`).
@@ -235,13 +236,7 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.165 ist signiert** (28.12., Zweig und Tag `measure/desktop-0.5.165` in `~/beize-mess`), liegt auf GitHub und auf dem Stick, samt Testskript.
-Es fehlt: der Besitzer holt es über „Check Now“ und misst. Er misst, was nach 0.5.164 behoben wurde; das Skript schickt die Mitteilungen selbst, in zwei Teilen:
-
-- **Vom Kontrollzentrum zur Uhr und zurück:** Kommt nichts mehr halb wieder?
-- **Die Liste der Mitteilungen:** kaum noch Schatten, die Karten kommen von der Uhr herunter. Gehört sie so dazu?
-- **Gesperrt:** eine Karte je App statt einer Zeile; ab fünf Apps mit dem Rad scrollen: kommen die unteren weich hoch?
-- **Terminal:** Schrift wieder kräftig genug?
+Zurzeit steht keiner an.
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
@@ -249,6 +244,11 @@ Sagt der Besitzer „Hardware-Test fertig“:
 2. Rot und OFFEN bis zur Ursache lesen, beheben, hier ersetzen.
 3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer). Ältere Messbauten auf dem Stick (`D:\beize-0.5.*`)
    löschen, ohne zu fragen (Besitzer 28.12.).
+
+**0.5.165 gemessen (29.12.)**, Logs in `~/hw-logs/results/results-20261229-114516`: 24 grün, 1 rot. Der Besitzer: Wechsel vom Kontrollzentrum zur Uhr,
+Liste, Schrift im Terminal, Karten und Scrollen an der Sperre alle gut. Das Rote war das Testskript, nicht Beize: `systemd-run` schreibt seine
+Befehlszeile samt Text ins Journal (alle 13 Zeilen). Im nächsten Skript die Prüfung auf `beize-`-Programme beschränken.
+Nicht von selbst klar war ihm der Stapel in der Liste: Ein Klick klappt ihn auf, ein zweiter öffnet schon die Mitteilung und schließt die Liste.
 
 **0.5.164 gemessen (28.12.)**, Logs in `~/hw-logs/results/results-20261228-201722`: 37 grün, 0 rot. 1Password geht mit dem Beize-Passwort auf,
 auch nach zweimal Schlafen; Mitteilungen aus Brave, Dateidialog und Update gut. Der Besitzer fand: das Kontrollzentrum kam halb wieder, der
