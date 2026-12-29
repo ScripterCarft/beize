@@ -36,6 +36,14 @@ impl App {
             .is_some_and(|d| std::mem::take(&mut d.beize_menu_key))
     }
 
+    /// Whether Alt was held as a panel was pressed, since the last asked.
+    pub fn take_alt_press(&mut self) -> bool {
+        self.state
+            .desktop
+            .as_mut()
+            .is_some_and(|d| std::mem::take(&mut d.alt_press))
+    }
+
     /// The volume keys pressed since the last asked, in order
     /// (`watch_desktop`).
     pub fn take_volume_keys(&mut self) -> Vec<crate::VolumeKey> {

@@ -466,6 +466,13 @@ fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {
             state.bar_press(&window, event.button_code(), serial);
         }
     }
+    let alt = state
+        .seat
+        .get_keyboard()
+        .is_some_and(|k| k.modifier_state().alt);
+    if pressed && alt && state.panel_under(state.pointer) {
+        state.tell_alt_press();
+    }
     if let Some(pointer) = state.seat.get_pointer() {
         let client = pointer.current_focus().and_then(|surface| surface.client());
         // The press: a menu opening on its release names it, too.

@@ -79,6 +79,8 @@ pub(super) struct BarContent<'a> {
     pub(super) menus: &'a [String],
     pub(super) time: Option<String>,
     pub(super) network: network::Status,
+    /// Do Not Disturb is on: a moon.
+    pub(super) quiet: bool,
     pub(super) open: Option<Open>,
     /// An update waits or failed (ADR 0020): a dot at Beize's mark.
     pub(super) dot: bool,
@@ -308,6 +310,10 @@ pub(super) fn menu_bar(
         GLOBE,
         ink,
     );
+    if content.quiet {
+        let x = (network_x - 2.0 * BUTTON_SPACE - symbol).round();
+        scene.symbol("moon-fill", x, symbol_y, SYMBOL, ink);
+    }
     let buttons = Buttons {
         beize_menu: Some(beize_button),
         control_center: Some(cc_button),

@@ -1175,12 +1175,18 @@ impl Shell {
                     button: Button::Left,
                     pressed: true,
                 } => {
+                    let alt = self.app.take_alt_press();
                     let Some(at) = self.on_bar else {
                         continue;
                     };
                     let Some((pressed, anchor, align)) = self.buttons.at(at) else {
                         continue;
                     };
+                    // With Alt the clock is Do Not Disturb's switch (macOS).
+                    if alt && pressed == Open::Notifications {
+                        self.set_quiet(!self.notes.quiet);
+                        continue;
+                    }
                     // Its own button again: closed above, it stays closed.
                     if was == Some(pressed) {
                         continue;
@@ -1299,6 +1305,9 @@ impl Shell {
             let Input::Pointer(pointer) = input else {
                 continue;
             };
+            if matches!(pointer, Pointer::Button { pressed: true, .. }) {
+                self.app.take_alt_press();
+            }
             match *pointer {
                 Pointer::Enter(x, y) | Pointer::Motion(x, y) => self.dock.hover(Some((x, y))),
                 Pointer::Leave => self.dock.hover(None),
@@ -1409,7 +1418,7 @@ impl Shell {
                         )
                     })
                 }
-                Open::Notifications => self.draw_sheet(),
+                Open::Notifications => self.draw_sheet(size.1),
                 Open::ControlCenter => {
                     // Where to click, for the tests.
                     let rows = self.control_center.rows();
@@ -1581,6 +1590,7 @@ impl Shell {
                 menus: &menus,
                 time: self.shown_time.clone(),
                 network: self.network,
+                quiet: self.notes.quiet,
                 open: self.open.map(|(o, _)| o),
                 dot: self.updates.status().wants_attention(),
                 level: Some((

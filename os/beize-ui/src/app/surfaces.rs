@@ -620,6 +620,10 @@ fn positioner(wm_base: &XdgWmBase, qh: &QueueHandle<State>, popup: &Popup) -> Xd
         // which would leave a gap where a press closes both menus.
         positioner
             .set_constraint_adjustment(ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY);
+    } else if popup.size.1 == Popup::ROOM {
+        positioner.set_constraint_adjustment(
+            ConstraintAdjustment::SlideX | ConstraintAdjustment::ResizeY,
+        );
     } else {
         positioner.set_constraint_adjustment(
             ConstraintAdjustment::SlideX

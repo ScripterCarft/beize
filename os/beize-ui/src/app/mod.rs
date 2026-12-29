@@ -205,6 +205,12 @@ pub struct Popup {
     pub above: bool,
 }
 
+impl Popup {
+    /// As its height: all there is from the anchor to the screen's edge.
+    /// `App::size` says it with the first `configured`.
+    pub const ROOM: u32 = 1 << 14;
+}
+
 /// How far a menu `Align::Beside` lies over its parent, and above its row: by a
 /// menu's padding, so its first row is level with that row.
 const BESIDE_OVERLAP: i32 = 8;

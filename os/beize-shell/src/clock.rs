@@ -31,18 +31,24 @@ pub fn now() -> Option<String> {
 
 /// The local time `seconds` after 1970, as strftime's `format`.
 pub fn at(seconds: u64, format: &CStr) -> Option<String> {
+    formatted(&local(seconds)?, format)
+}
+
+/// Which local day it is `seconds` after 1970, counted from then.
+pub fn day(seconds: u64) -> Option<i64> {
+    let ahead = local(seconds)?.tm_gmtoff;
+    Some((i64::try_from(seconds).ok()? + ahead).div_euclid(86_400))
+}
+
+fn local(seconds: u64) -> Option<libc::tm> {
     let t = libc::time_t::try_from(seconds).ok()?;
     // SAFETY: tm is plain data that localtime_r fills; tzset only reads
     // the environment and /etc/localtime (again, if timedated changed it).
-    let tm = unsafe {
+    unsafe {
         tzset();
         let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&t, &mut tm).is_null() {
-            return None;
-        }
-        tm
-    };
-    formatted(&tm, format)
+        (!libc::localtime_r(&t, &mut tm).is_null()).then_some(tm)
+    }
 }
 
 fn formatted(tm: &libc::tm, format: &CStr) -> Option<String> {

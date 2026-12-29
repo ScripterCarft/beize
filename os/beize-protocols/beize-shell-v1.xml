@@ -342,6 +342,13 @@
       </description>
       <arg name="app" type="string"/>
     </event>
+
+    <event name="alt_press">
+      <description summary="Alt is held as a panel is pressed">
+        Sent before the press itself: a panel has no keyboard, so it does not
+        hear of the keys held.
+      </description>
+    </event>
   </interface>
 
   <interface name="beize_window_v1" version="1">

@@ -174,6 +174,8 @@ pub(crate) struct Desktop {
     pub(crate) menu_bar_backdrop: Option<Appearance>,
     /// The Beize menu's key was pressed since the app last heard.
     pub(crate) beize_menu_key: bool,
+    /// Alt was held as a panel was pressed, since the app last heard.
+    pub(crate) alt_press: bool,
     /// The volume keys pressed since the app last heard, in order.
     pub(crate) volume_keys: Vec<VolumeKey>,
     /// The media keys, the same way.
@@ -207,6 +209,7 @@ impl Desktop {
             appearance: Appearance::Light,
             menu_bar_backdrop: None,
             beize_menu_key: false,
+            alt_press: false,
             volume_keys: Vec::new(),
             media_keys: Vec::new(),
             pressed_outside: false,
@@ -546,6 +549,10 @@ impl Dispatch<BeizeShellV1, ()> for State {
             }
             beize_shell_v1::Event::BeizeMenu => {
                 desktop.beize_menu_key = true;
+                return;
+            }
+            beize_shell_v1::Event::AltPress => {
+                desktop.alt_press = true;
                 return;
             }
             beize_shell_v1::Event::Locked { locked } => {

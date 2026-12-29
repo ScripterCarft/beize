@@ -146,6 +146,14 @@ impl Motion {
         self.velocity = 0.0;
     }
 
+    /// Is `value` on its way to `target` at `now`, as fast as it was: what
+    /// both are counted from has moved.
+    pub fn carry(&mut self, value: f64, target: f64, now: Duration) {
+        self.advance(now);
+        self.value = value;
+        self.target = target;
+    }
+
     /// The value at `now`; a time before the last one gives the last value.
     pub fn at(&mut self, now: Duration) -> f64 {
         self.advance(now);
@@ -254,6 +262,17 @@ mod tests {
         assert_eq!(m.velocity, v);
         // It goes on a little the old way before it turns: no jump back.
         assert!(m.at(s(0.101)) > before);
+    }
+
+    #[test]
+    fn counted_from_elsewhere_it_goes_on_as_it_was() {
+        let spring = Spring::new(0.45, 0.0);
+        let (mut one, mut other) = (Motion::new(0.0, 1e-9), Motion::new(0.0, 1e-9));
+        one.to(1.0, spring, Duration::ZERO);
+        other.to(1.0, spring, Duration::ZERO);
+        let value = other.at(s(0.1));
+        other.carry(value + 5.0, 6.0, s(0.1));
+        assert!((one.at(s(0.2)) + 5.0 - other.at(s(0.2))).abs() < 1e-9);
     }
 
     #[test]

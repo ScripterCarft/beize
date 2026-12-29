@@ -18,8 +18,9 @@ use beize_varlink::retry::Retry;
 
 use super::*;
 use crate::notifications::{
-    self as cards, Hit, Icon, Id, List, Note, Own, Sheet, Shows, Stack, Waiting, Words,
+    self as cards, Icon, Id, List, Note, Own, Shows, Stack, Waiting, Words,
 };
+use crate::sheet::{Hit, Sheet};
 
 /// How long one stays, and as fast as they come, go and make room (ADR 0032).
 const STAYS: std::time::Duration = std::time::Duration::from_secs(5);
@@ -29,6 +30,13 @@ const MOVES: f64 = 0.25;
 /// The list below the clock opens, and scrolls: as the lock screen's.
 const OPENS: f64 = 0.35;
 const SCROLLS: f64 = 0.3;
+/// Let go by the fingers, it goes on for as far as it went in this long, in
+/// seconds, slower and slower; and comes back this fast where it cannot.
+const RUNS_OUT: f64 = 0.2;
+const COMES_BACK: f64 = 0.4;
+/// The fingers' speed is that of about so long; after this it has stopped.
+const LATELY: f64 = 0.04;
+const RESTED: std::time::Duration = std::time::Duration::from_millis(60);
 /// As one comes, it lands from this far above.
 const RISE: f32 = 8.0;
 /// On the screen at once, each of another app.
@@ -86,6 +94,46 @@ struct Pressed {
     asked: bool,
 }
 
+/// Two fingers on the touchpad that scroll the list: where to, in points, and
+/// how fast, per second.
+struct Fingers {
+    at: f64,
+    speed: f64,
+    when: std::time::Duration,
+}
+
+impl Fingers {
+    fn go(&mut self, by: f64, now: std::time::Duration) {
+        let took = now.saturating_sub(self.when).as_secs_f64().max(1e-3);
+        let new = 1.0 - (-took / LATELY).exp();
+        self.speed += (by / took - self.speed) * new;
+        self.at += by;
+        self.when = now;
+    }
+
+    /// As they leave it.
+    fn speed(&self, now: std::time::Duration) -> f64 {
+        if now.saturating_sub(self.when) < RESTED {
+            self.speed
+        } else {
+            0.0
+        }
+    }
+}
+
+/// The spring that takes a list at `speed` over the `far` left to its rest: it
+/// slows down evenly and does not go past it (critically damped, that is
+/// `omega` = speed / way).
+fn runs(speed: f64, far: f64) -> f64 {
+    let fastest = std::f64::consts::TAU / COMES_BACK;
+    let omega = if speed * far > 0.0 {
+        (speed / far).clamp(1.0 / RUNS_OUT, fastest)
+    } else {
+        fastest
+    };
+    std::f64::consts::TAU / omega
+}
+
 pub(super) struct Notes {
     server: Option<Server>,
     retry: Retry,
@@ -112,18 +160,20 @@ pub(super) struct Notes {
     /// The update that waits; the one that did not start, once said.
     waiting: Waiting,
     fell_back: Option<String>,
-    /// The list below the clock while it is open: which of its stacks is,
-    /// since when, and which is to be as it opens.
+    /// The list below the clock while it is open: which of its stacks have
+    /// no cover, since when, and which is to have none as it opens.
     sheet: Option<Sheet>,
-    opened: Option<Stack>,
+    opened: Vec<Stack>,
     opened_at: std::time::Duration,
     opens: Option<Stack>,
-    /// How far it is scrolled, in cards, and whether it moved; of a wheel,
-    /// less than a notch.
+    /// How far it is scrolled, in points, and the fingers that do; of a
+    /// wheel, less than a notch.
     scrolled: Motion,
-    scrolling: bool,
+    fingers: Option<Fingers>,
     notch: f64,
     over: Option<Hit>,
+    sheet_held: Option<Hit>,
+    sheet_places: String,
     /// How far it has opened.
     comes: Motion,
 }
@@ -150,13 +200,15 @@ impl Notes {
             waiting: Waiting::default(),
             fell_back: None,
             sheet: None,
-            opened: None,
+            opened: Vec::new(),
             opened_at: std::time::Duration::ZERO,
             opens: None,
-            scrolled: Motion::new(0.0, 0.004),
-            scrolling: false,
+            scrolled: Motion::new(0.0, 0.4),
+            fingers: None,
             notch: 0.0,
             over: None,
+            sheet_held: None,
+            sheet_places: String::new(),
             comes: Motion::new(1.0, 0.004),
         }
     }
@@ -226,7 +278,7 @@ impl Notes {
         let banners = self.banners.iter_mut().filter(|b| !b.goes);
         for banner in banners {
             let (card, whole) = banner.rects(now);
-            if button::holds(cards::cross(card), at) {
+            if button::holds(cards::cross(card, false), at) {
                 return Some((banner.note.id, Part::Cross));
             }
             if !button::holds(whole, at) {
@@ -474,18 +526,23 @@ impl Shell {
     /// quiet, a window fills it, or the list is open.
     fn note_came(&mut self, id: u32, app: Option<String>, notice: Notice) {
         let known = app.as_deref().map(|id| names(&mut self.known, id));
+        let name = known.as_ref().map(|k| k.name.clone());
         let icon = Icon::of(app.as_deref(), known.and_then(|k| k.icon));
         self.note(Note {
             id: Id::App(id),
             app,
+            // As on the lock screen.
+            name: name.unwrap_or_else(|| "Another App".to_owned()),
             icon,
+            quiet: false,
             notice,
             at: clock::seconds(),
             stays: false,
         });
     }
 
-    pub(super) fn note(&mut self, note: Note) {
+    pub(super) fn note(&mut self, mut note: Note) {
+        note.quiet = self.notes.quiet;
         let fills = self.active.as_ref().is_some_and(|w| w.fullscreen);
         let taken = self
             .open
@@ -545,7 +602,7 @@ impl Shell {
             }
         }
         let came = self.notes.window.map_or(0, |id| self.app.frames(id).1);
-        let words = cards::words(self.app.text(), &note, 0, clock::seconds());
+        let words = cards::words(self.app.text(), &note, Some(clock::seconds()));
         self.notes.redraw = true;
         // The same one again: in its place, its time anew.
         let here = self.notes.banners.iter_mut();
@@ -789,9 +846,10 @@ impl Shell {
                 },
                 buttons: opens,
                 cross: if here { 1.0 } else { 0.0 },
+                cover: false,
             };
             let words = &mut banner.words;
-            words.keep_up(self.app.text(), &banner.note, 0, clock::seconds());
+            words.keep_up(self.app.text(), &banner.note, clock::seconds());
             let what = (&banner.note, &banner.words);
             cards::card(&mut scene, self.app.text(), what, card, how, appearance);
             scene.fade_since(start, shows);
@@ -799,7 +857,7 @@ impl Shell {
                 continue;
             }
             input.push(whole);
-            input.push(cards::cross(card));
+            input.push(cards::cross(card, false));
             let middle =
                 |r: Rect| format!("{},{}", (r.x + r.w / 2.0) as i32, (r.y + r.h / 2.0) as i32);
             let labels = banner.note.notice.buttons.len();
@@ -809,7 +867,7 @@ impl Shell {
                 "{} {} {} [{}]",
                 banner.note.app.as_deref().unwrap_or("-"),
                 middle(card),
-                middle(cards::cross(card)),
+                middle(cards::cross(card, false)),
                 buttons.join(" ")
             ));
         }
@@ -834,81 +892,171 @@ impl Shell {
         Ok(())
     }
 
-    /// The list as it is now, laid out for the clock to open.
+    /// Do Not Disturb, on or off: off, what came meanwhile lies with its app's.
+    pub(super) fn set_quiet(&mut self, quiet: bool) {
+        info!("do not disturb {quiet}");
+        self.notes.quiet = quiet;
+        self.redraw_bar = true;
+        if !quiet {
+            self.notes.list.heard();
+            self.notes.opened.retain(|stack| *stack != Stack::Quiet);
+            self.sheet_changed();
+        }
+    }
+
+    /// The clock opens the list, with every stack behind its cover but the one
+    /// it opens for: as high as there is room.
     pub(super) fn sheet_opens(&mut self) -> (u32, u32) {
-        self.notes.opened = self.notes.opens.take();
+        self.notes.opened = self.notes.opens.clone().into_iter().collect();
         self.notes.scrolled.jump(0.0);
-        self.notes.scrolling = false;
+        self.notes.fingers = None;
         self.notes.notch = 0.0;
-        self.notes.over = None;
+        (self.notes.over, self.notes.sheet_held) = (None, None);
+        self.notes.sheet_places.clear();
         let (spring, now) = (Spring::new(OPENS * self.slower, 0.0), self.since.elapsed());
         self.notes.comes.jump(0.0);
         self.notes.comes.to(1.0, spring, now);
-        let size = self.lay_sheet();
+        // Laid out once the room is known (`sheet_fits`).
+        if let Some(sheet) = &mut self.notes.sheet {
+            sheet.size.1 = 0;
+        }
+        ((cards::OUT + cards::WIDTH) as u32, Popup::ROOM)
+    }
+
+    /// The list laid out in `height`, the screen's room for it.
+    fn sheet_fits(&mut self, height: u32) {
+        let sheet = self.lay_sheet(height);
+        let scrolled = self.notes.scrolled.target().min(sheet.scrolls());
         // The stack it opens for is seen.
-        if let (Some(sheet), Some(stack)) = (&self.notes.sheet, &self.notes.opened) {
-            let to = sheet.index_of(stack).map_or(0.0, |i| sheet.shows(i));
-            self.notes.scrolled.jump(to);
-        }
-        size
-    }
-
-    fn lay_sheet(&mut self) -> (u32, u32) {
-        let (opened, before) = (self.notes.opened.as_ref(), self.notes.sheet.as_ref());
-        let sheet = Sheet::new(self.app.text(), &self.notes.list, opened, before);
-        // Shorter than before: no further than it goes.
-        if self.notes.scrolled.target() > sheet.scrolls() {
-            self.notes.scrolled.jump(sheet.scrolls());
-        }
-        let scrolled = self.notes.scrolled.target();
-        info!("notification list in {}", sheet.places(scrolled));
-        let size = sheet.size;
+        let stack = self.notes.opens.take();
+        let to = stack.map_or(scrolled, |stack| sheet.shows(&stack));
+        self.notes.scrolled.jump(to);
         self.notes.sheet = Some(sheet);
-        size
     }
 
-    /// The list changed: laid out anew while it is open.
+    fn lay_sheet(&mut self, height: u32) -> Sheet {
+        let text = self.app.text();
+        Sheet::new(
+            |note: &Note, time| cards::words(text, note, time),
+            &self.notes.list,
+            &self.notes.opened,
+            height,
+            self.notes.sheet.as_ref(),
+            clock::seconds(),
+        )
+    }
+
+    /// The list or what of it is behind a cover changed: while it is open, its
+    /// cards go to their new places.
     pub(super) fn sheet_changed(&mut self) {
-        let Some((Open::Notifications, id)) = self.open else {
+        if !matches!(self.open, Some((Open::Notifications, _))) {
+            // Its words are cut as it comes: many at once would hold up the
+            // list as it opens.
+            self.notes.sheet = Some(self.lay_sheet(0));
             return;
-        };
-        let before = self.notes.sheet.as_ref().map(|s| s.size);
-        let size = self.lay_sheet();
-        if before != Some(size) {
-            let (_, anchor, align) = self.buttons.clock_opens();
-            let popup = Popup {
-                anchor,
-                size,
-                align,
-                above: false,
-            };
-            if !self.app.move_popup(id, &popup) {
-                self.close_menu();
-                return;
-            }
         }
         self.redraw_open = true;
-    }
-
-    /// The list goes `by` cards on.
-    fn sheet_scrolls(&mut self, by: isize) {
-        let Some(sheet) = &self.notes.sheet else {
+        let height = match &self.notes.sheet {
+            Some(sheet) if sheet.size.1 > 0 => sheet.size.1,
+            _ => return,
+        };
+        let mut sheet = self.lay_sheet(height);
+        let Some(mut before) = self.notes.sheet.take() else {
             return;
         };
-        let from = self.notes.scrolled.target();
-        let to = (from.round() + by as f64).clamp(0.0, sheet.scrolls());
-        if to != from {
-            let spring = Spring::new(SCROLLS * self.slower, 0.0);
-            self.notes.scrolled.to(to, spring, self.since.elapsed());
-            self.notes.scrolling = true;
+        let (spring, now) = (Spring::new(MOVES * self.slower, 0.0), self.since.elapsed());
+        let scrolled = &mut self.notes.scrolled;
+        let from = scrolled.at(now);
+        before.stand(from, now);
+        let (value, target) = (
+            sheet.follows(&before, from),
+            sheet.follows(&before, scrolled.target()),
+        );
+        scrolled.carry(value, target, now);
+        if target > sheet.scrolls() {
+            scrolled.to(sheet.scrolls(), spring, now);
+        }
+        if let Some(fingers) = &mut self.notes.fingers {
+            fingers.at += value - from;
+        }
+        sheet.stand(value, now);
+        sheet.glides(&before, spring, now);
+        self.notes.sheet = Some(sheet);
+    }
+
+    /// The buttons of `id` open, any others close.
+    fn sheet_buttons(&mut self, id: Option<Id>) {
+        let (spring, now) = (Spring::new(MOVES * self.slower, 0.0), self.since.elapsed());
+        let scrolled = self.notes.scrolled.at(now);
+        if let Some(sheet) = &mut self.notes.sheet
+            && sheet.open() != id
+        {
+            sheet.opens(id, scrolled, spring, now);
             self.redraw_open = true;
         }
     }
 
+    /// The list goes `by` cards on: several notches of a wheel are one
+    /// motion.
+    fn sheet_scrolls(&mut self, by: isize) {
+        self.sheet_buttons(None);
+        let Some(sheet) = &self.notes.sheet else {
+            return;
+        };
+        let from = self.notes.scrolled.target();
+        let to = sheet.rest(from, by).min(sheet.scrolls());
+        if to != from {
+            let spring = Spring::new(SCROLLS * self.slower, 0.0);
+            self.notes.scrolled.to(to, spring, self.since.elapsed());
+            self.redraw_open = true;
+        }
+    }
+
+    /// Two fingers on the touchpad went `by` points on: the list with them.
+    fn sheet_follows(&mut self, by: f64) {
+        self.sheet_buttons(None);
+        let now = self.since.elapsed();
+        let from = self.notes.scrolled.at(now);
+        let fingers = self.notes.fingers.get_or_insert(Fingers {
+            at: from,
+            speed: 0.0,
+            when: now,
+        });
+        fingers.go(by, now);
+        if let Some(sheet) = &self.notes.sheet {
+            self.notes.scrolled.jump(sheet.pulled(fingers.at));
+            self.redraw_open = true;
+        }
+    }
+
+    /// The fingers left it: it runs out, and rests with a whole card first.
+    fn sheet_let_go(&mut self) {
+        let (Some(fingers), Some(sheet)) = (self.notes.fingers.take(), &self.notes.sheet) else {
+            return;
+        };
+        let now = self.since.elapsed();
+        let from = self.notes.scrolled.at(now);
+        let speed = fingers.speed(now);
+        let to = sheet.rest(from + speed * RUNS_OUT, 0).min(sheet.scrolls());
+        // Pulled past an end it comes back, however fast it went.
+        let speed = if (0.0..=sheet.scrolls()).contains(&from) {
+            speed
+        } else {
+            0.0
+        };
+        self.notes.scrolled.kick(speed, Spring::SMOOTH, now);
+        let spring = Spring::new(runs(speed, to - from) * self.slower, 0.0);
+        self.notes.scrolled.to(to, spring, now);
+        self.redraw_open = true;
+    }
+
     /// What of the open list the pointer is on.
-    fn sheet_under(&mut self) -> Option<Hit> {
-        let scrolled = self.notes.scrolled.at(self.since.elapsed());
-        self.notes.sheet.as_ref()?.hit(self.on_menu?, scrolled)
+    fn sheet_under(&self) -> Option<Hit> {
+        self.notes.sheet.as_ref()?.hit(self.on_menu?)
+    }
+
+    fn sheet_scrolling(&self) -> bool {
+        self.notes.fingers.is_some() || self.notes.scrolled.moving()
     }
 
     /// The pointer, the wheel and the keys in the open list; whether it is
@@ -921,91 +1069,176 @@ impl Shell {
             return false;
         };
         match *pointer {
-            Pointer::Button {
-                button: Button::Left,
-                pressed: true,
-            } if self.since.elapsed() < self.notes.opened_at + DOUBLE_CLICK => {
-                // The second click of a double one on a stack.
+            Pointer::Enter(..) | Pointer::Motion(..) if !self.sheet_scrolling() => {
+                // Between two cards those of the last stay open.
+                match self.sheet_under() {
+                    Some(Hit::Card(id) | Hit::Button(id, _) | Hit::Cross(id)) => {
+                        self.sheet_buttons(Some(id));
+                    }
+                    Some(_) => self.sheet_buttons(None),
+                    None => {}
+                }
+            }
+            Pointer::Leave => {
+                self.notes.sheet_held = None;
+                self.sheet_buttons(None);
             }
             Pointer::Button {
                 button: Button::Left,
-                pressed: true,
-            } => match self.sheet_under() {
-                Some(Hit::ClearAll) => {
-                    info!("notifications cleared");
-                    for note in self.notes.list.take_all() {
-                        self.notes.closed(note.id, Reason::Dismissed);
-                    }
-                    self.sheet_changed();
-                }
-                Some(Hit::Waiting) => self.sheet_scrolls(1),
-                Some(Hit::Cross(id)) => {
-                    let ids = self.notes.sheet.as_ref().map(|s| s.with(id));
-                    self.dismiss(&ids.unwrap_or_default());
-                }
-                Some(Hit::Card(id, true)) => {
-                    let note = self.notes.list.of(&[id]).next();
-                    self.notes.opened = note.and_then(Note::stack);
-                    self.notes.opened_at = self.since.elapsed();
-                    let index = |sheet: &Option<Sheet>| sheet.as_ref()?.index(id);
-                    let before = index(&self.notes.sheet);
-                    self.sheet_changed();
-                    // Another one above that was open is closed: this one stays
-                    // below the pointer.
-                    if let (Some(before), Some(now), Some(sheet)) =
-                        (before, index(&self.notes.sheet), &self.notes.sheet)
-                    {
-                        let to = self.notes.scrolled.target() + now as f64 - before as f64;
-                        self.notes.scrolled.jump(to.clamp(0.0, sheet.scrolls()));
-                    }
-                }
-                Some(Hit::Card(id, false)) => {
-                    self.press(id, None, popup);
-                    return true;
-                }
-                None => {}
-            },
-            Pointer::Scroll { y, steps_y, .. } => {
-                // A notch is a card; on a touchpad it follows the fingers.
-                if steps_y == 0.0 {
-                    let from = self.notes.scrolled.target();
-                    if let Some(sheet) = &self.notes.sheet {
-                        self.notes.scrolled.jump(sheet.on(from, y));
-                        self.redraw_open = true;
-                    }
-                } else {
-                    self.notes.notch += steps_y;
-                    let whole = self.notes.notch.trunc();
-                    self.notes.notch -= whole;
+                pressed,
+            } => return self.sheet_pressed(pressed, popup),
+            Pointer::Scroll { y, steps_y, .. } if steps_y != 0.0 => {
+                self.notes.fingers = None;
+                self.notes.notch += steps_y;
+                let whole = self.notes.notch.trunc();
+                self.notes.notch -= whole;
+                if whole != 0.0 || y == 0.0 {
                     self.sheet_scrolls(whole as isize);
                 }
             }
+            Pointer::Scroll { y: 0.0, .. } => self.sheet_let_go(),
+            Pointer::Scroll { y, .. } => self.sheet_follows(y),
             _ => {}
         }
         let over = self.sheet_under();
-        if over != self.notes.over {
-            self.notes.over = over;
-            self.redraw_open = true;
+        self.redraw_open |= over != self.notes.over;
+        false
+    }
+
+    /// The left button went down or up in the open list; whether that closes
+    /// it.
+    fn sheet_pressed(&mut self, pressed: bool, popup: WindowId) -> bool {
+        self.redraw_open = true;
+        let under = self.sheet_under();
+        if !pressed {
+            let held = self.notes.sheet_held.take();
+            if let Some(Hit::Button(id, i)) = held.filter(|_| held == under) {
+                self.press(id, Some(i), popup);
+                // Beize's own open a dialog in front.
+                return matches!(id, Id::Own(_));
+            }
+            return false;
+        }
+        // The second click of a double one on a cover.
+        if self.since.elapsed() < self.notes.opened_at + DOUBLE_CLICK {
+            return false;
+        }
+        match under {
+            Some(Hit::ClearAll) => {
+                info!("notifications cleared");
+                for note in self.notes.list.take_all() {
+                    self.notes.closed(note.id, Reason::Dismissed);
+                }
+                self.sheet_changed();
+            }
+            Some(Hit::Waiting) => self.sheet_scrolls(1),
+            Some(Hit::Cross(id)) => {
+                let ids = self.notes.sheet.as_ref().map(|s| s.with(id));
+                self.dismiss(&ids.unwrap_or_default());
+            }
+            Some(Hit::Cover(id)) => {
+                let stack = self.notes.sheet.as_ref().and_then(|s| s.behind(id));
+                self.notes.opened.extend(stack);
+                self.notes.opened_at = self.since.elapsed();
+                self.sheet_changed();
+            }
+            Some(Hit::Card(id)) => {
+                self.press(id, None, popup);
+                return true;
+            }
+            button @ Some(Hit::Button(..)) => self.notes.sheet_held = button,
+            None => {
+                let sheet = self.notes.sheet.as_ref();
+                return sheet
+                    .zip(self.on_menu)
+                    .is_some_and(|(sheet, at)| sheet.size.1 > 0 && sheet.below(at));
+            }
         }
         false
     }
 
-    pub(super) fn draw_sheet(&mut self) -> Option<(Glass, Scene)> {
-        // The cards go by below a pointer that stands still.
-        self.notes.over = self.sheet_under();
-        let now = self.since.elapsed();
-        let sheet = self.notes.sheet.as_mut()?;
-        sheet.keep_up(self.app.text(), clock::seconds());
-        let open = self.notes.comes.at(now) as f32;
-        let scrolled = self.notes.scrolled.at(now);
-        let shows = (open, scrolled);
-        let scene = sheet.draw(self.app.text(), self.notes.over, shows, self.appearance);
-        let moving = self.notes.scrolled.moving();
-        if self.notes.scrolling && !moving {
-            self.notes.scrolling = false;
-            info!("notification list in {}", sheet.places(scrolled));
+    /// The list in `height`, the screen's room for it.
+    pub(super) fn draw_sheet(&mut self, height: u32) -> Option<(Glass, Scene)> {
+        let laid = self.notes.sheet.as_ref();
+        if laid.is_none_or(|sheet| sheet.size.1 != height) {
+            self.sheet_fits(height);
         }
-        self.redraw_open |= moving || self.notes.comes.moving();
-        Some((sheet.glass(open, scrolled), scene))
+        let now = self.since.elapsed();
+        let scrolled = self.notes.scrolled.at(now);
+        let sheet = self.notes.sheet.as_mut()?;
+        sheet.stand(scrolled, now);
+        sheet.keep_up(self.app.text(), clock::seconds());
+        // The cards go by below a pointer that stands still.
+        self.notes.over = self.sheet_under().filter(|_| !self.sheet_scrolling());
+        let open = self.notes.comes.at(now) as f32;
+        let moving = self.sheet_scrolling();
+        let sheet = self.notes.sheet.as_ref()?;
+        let held = self
+            .notes
+            .sheet_held
+            .filter(|h| self.notes.over == Some(*h));
+        let pointer = (self.notes.over, held);
+        let scene = sheet.draw(self.app.text(), pointer, open, self.appearance);
+        let moving = moving || self.notes.comes.moving() || sheet.moving();
+        if !moving {
+            let places = sheet.places();
+            if places != self.notes.sheet_places {
+                info!("notification list in {places}");
+                self.notes.sheet_places = places;
+            }
+        }
+        // As long as the fingers hold it, they say when.
+        self.redraw_open |= moving && self.notes.fingers.is_none() || sheet.moving();
+        Some((sheet.glass(open), scene))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(ms: u64) -> std::time::Duration {
+        std::time::Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn fingers_let_go_as_fast_as_they_went() {
+        let mut fingers = Fingers {
+            at: 0.0,
+            speed: 0.0,
+            when: at(0),
+        };
+        for i in 1..=40 {
+            fingers.go(8.0, at(i * 8));
+        }
+        assert_eq!(fingers.at, 320.0);
+        assert!((fingers.speed(at(322)) - 1000.0).abs() < 20.0);
+        // They rested before they left.
+        assert_eq!(fingers.speed(at(420)), 0.0);
+    }
+
+    #[test]
+    fn it_runs_out_without_going_past_its_rest() {
+        for (speed, far) in [
+            (1000.0, 200.0),
+            (4000.0, 60.0),
+            (-900.0, -150.0),
+            (0.0, 40.0),
+        ] {
+            let mut scrolled = Motion::new(0.0, 0.01);
+            scrolled.kick(speed, Spring::SMOOTH, at(0));
+            scrolled.to(far, Spring::new(runs(speed, far), 0.0), at(0));
+            let mut most: f64 = 0.0;
+            for ms in 0..4000 {
+                most = most.max(scrolled.at(at(ms)) / far);
+            }
+            assert_eq!(scrolled.at(at(4000)), far);
+            // An end that comes too soon gives a little.
+            let over = (most - 1.0) * far.abs();
+            assert!(
+                over < if far == 60.0 { 80.0 } else { 0.5 },
+                "{speed} {far}: {over}"
+            );
+        }
     }
 }

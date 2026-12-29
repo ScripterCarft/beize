@@ -31,7 +31,7 @@ pub fn count(many: usize) -> String {
 }
 
 /// A card of a column that scrolls.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Lies {
     /// All of it, for what is written on it.
     pub rect: Rect,
@@ -90,6 +90,25 @@ impl Column {
         (0..self.cards.len()).find(whole).unwrap_or(0)
     }
 
+    /// How far the `i`th begins below the first, in points.
+    pub fn begins(&self, i: usize) -> f32 {
+        self.cards.iter().take(i).map(|(h, s)| h + s + GAP).sum()
+    }
+
+    /// In cards, how far one is that scrolled `points` from the first: evenly
+    /// in points it goes evenly for the eye, however high the cards are.
+    pub fn at(&self, points: f32) -> f32 {
+        let mut left = points.max(0.0);
+        for (i, (h, stack)) in self.cards.iter().enumerate() {
+            let pitch = h + stack + GAP;
+            if left < pitch {
+                return i as f32 + left / pitch;
+            }
+            left -= pitch;
+        }
+        self.cards.len() as f32
+    }
+
     /// `points` on from `scrolled`, as fingers go: in cards, no further than
     /// it goes.
     pub fn on(&self, scrolled: f32, points: f32) -> f32 {
@@ -103,10 +122,8 @@ impl Column {
         let first = scrolled.max(0.0) as usize;
         let on = scrolled.max(0.0) - first as f32;
         let (from, to) = (self.rests(first), self.rests(first + 1));
-        let mut lie: Vec<Lies> = Vec::new();
-        // To where the one before covers.
-        let mut covered = f32::NEG_INFINITY;
-        for (&(h, stack), (from, to)) in self.cards.iter().zip(from.iter().zip(to)) {
+        let lies = self.cards.iter().zip(from.iter().zip(to));
+        let lies = lies.map(|(&(h, _), (from, to))| {
             let y = from.0 + (to.0 - from.0) * on;
             let waits = from.1 + (to.1 - from.1) * on;
             let narrower = peeks(waits) * NARROWER;
@@ -121,6 +138,26 @@ impl Column {
             } else {
                 1.0 - (self.top - y) / self.fade
             };
+            Lies {
+                rect,
+                glass: rect,
+                seen: rect,
+                shows: shows.clamp(0.0, 1.0),
+                waits,
+            }
+        });
+        let mut lies: Vec<Lies> = lies.collect();
+        self.cover(&mut lies);
+        lies
+    }
+
+    /// Each of `lies` lies below the ones before it, wherever it is: what of
+    /// it they leave.
+    pub fn cover(&self, lies: &mut [Lies]) {
+        let mut top = f32::NEG_INFINITY;
+        let mut covered = f32::NEG_INFINITY;
+        for (lies, (_, stack)) in lies.iter_mut().zip(&self.cards) {
+            let rect = lies.rect;
             let below = |from: f32| {
                 let y = rect.y.max(from);
                 Rect {
@@ -129,16 +166,12 @@ impl Column {
                     ..rect
                 }
             };
-            lie.push(Lies {
-                rect,
-                glass: below(lie.last().map_or(rect.y, |above| above.glass.y)),
-                seen: below(covered),
-                shows: shows.clamp(0.0, 1.0),
-                waits,
-            });
-            covered = rect.y + rect.h + if waits > 0.0 { 0.0 } else { stack };
+            lies.glass = below(top);
+            lies.seen = below(covered);
+            top = lies.glass.y;
+            let ends = rect.y + rect.h + if lies.waits > 0.0 { 0.0 } else { *stack };
+            covered = covered.max(ends);
         }
-        lie
     }
 }
 
@@ -152,6 +185,8 @@ pub enum Icon {
     App(Badge),
     /// A symbol on Beize's blue: its own, and a program without an icon.
     Symbol(&'static str),
+    /// What came while Do Not Disturb was on: a moon on indigo.
+    Quiet,
 }
 
 impl Icon {
@@ -162,24 +197,25 @@ impl Icon {
     }
 
     pub fn draw(&self, scene: &mut Scene, x: f32, y: f32) {
-        const TOP: Color = Color::rgb(0x3b97ff);
-        const BOTTOM: Color = Color::rgb(0x0064d2);
+        const BLUE: (u32, u32) = (0x3b97ff, 0x0064d2);
+        const INDIGO: (u32, u32) = (0x7f79ea, 0x4f49bd);
         const SYMBOL: u32 = 24;
-        match self {
-            Icon::App(badge) => badge.draw(scene, x, y, ICON),
-            Icon::Symbol(name) => {
-                let side = ICON as f32;
-                let rect = Rect {
-                    x,
-                    y,
-                    w: side,
-                    h: side,
-                };
-                scene.gradient(rect, side * icon::RADIUS, TOP, BOTTOM);
-                let to = (side - SYMBOL as f32) / 2.0;
-                scene.symbol(name, x + to, y + to, SYMBOL, tokens::ON_ACCENT);
-            }
-        }
+        let (name, (top, bottom)) = match self {
+            Icon::App(badge) => return badge.draw(scene, x, y, ICON),
+            Icon::Symbol(name) => (*name, BLUE),
+            Icon::Quiet => ("moon-fill", INDIGO),
+        };
+        let side = ICON as f32;
+        let rect = Rect {
+            x,
+            y,
+            w: side,
+            h: side,
+        };
+        let radius = side * icon::RADIUS;
+        scene.gradient(rect, radius, Color::rgb(top), Color::rgb(bottom));
+        let to = (side - SYMBOL as f32) / 2.0;
+        scene.symbol(name, x + to, y + to, SYMBOL, tokens::ON_ACCENT);
     }
 }
 
@@ -258,6 +294,20 @@ mod tests {
             let (low, high) = (lie[1], lie[2]);
             assert!(high.glass.y >= low.glass.y, "above the one that covers it");
             assert!(high.seen.y >= low.rect.y + low.rect.h, "written over it");
+        }
+    }
+
+    #[test]
+    fn evenly_in_points_the_first_goes_evenly() {
+        let high = [66.0, 102.0, 85.0, 66.0, 150.0, 66.0, 66.0];
+        let cards: Vec<(f32, f32)> = high.map(|h| (h, 0.0)).to_vec();
+        let column = column(&cards, 260.0);
+        assert_eq!(column.at(column.begins(3)), 3.0);
+        for points in 0..column.begins(column.last()) as u32 {
+            let scrolled = column.at(points as f32);
+            let first = column.lie(scrolled)[scrolled as usize].rect.y;
+            let at = TOP + column.begins(scrolled as usize) - points as f32;
+            assert!((first - at).abs() <= 1.0, "{points}: {first} for {at}");
         }
     }
 

@@ -390,8 +390,7 @@ impl Shell {
                         self.app.choose_appearance(chosen);
                     }
                     Some(control_center::Action::Quiet(quiet)) => {
-                        info!("control center: do not disturb {quiet}");
-                        self.notes.quiet = quiet;
+                        self.set_quiet(quiet);
                         self.redraw_open = true;
                     }
                     Some(control_center::Action::Mute(muted)) => {

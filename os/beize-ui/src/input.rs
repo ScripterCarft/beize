@@ -66,7 +66,8 @@ pub enum Pointer {
         pressed: bool,
     },
     /// Scrolled, in pixels (touchpad); `steps` are a wheel's notches
-    /// (fractions on high-resolution wheels), zero for a touchpad.
+    /// (fractions on high-resolution wheels), zero for a touchpad. All zero:
+    /// the fingers left it.
     Scroll {
         x: f64,
         y: f64,
@@ -376,6 +377,10 @@ impl PointerState {
                     WEnum::Value(Axis::VerticalScroll) => scroll[3] += value120 as f64 / NOTCH,
                     _ => {}
                 }
+                return;
+            }
+            Event::AxisStop { .. } => {
+                self.scroll.get_or_insert_default();
                 return;
             }
             Event::Frame => match self.scroll.take() {

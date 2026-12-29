@@ -385,6 +385,13 @@ impl State {
         }
     }
 
+    /// Alt is held as a panel is pressed.
+    pub fn tell_alt_press(&mut self) {
+        for instance in &self.shell_windows.instances {
+            instance.alt_press();
+        }
+    }
+
     /// Super+R: the shell opens the Beize menu, or closes it.
     pub fn tell_beize_menu(&mut self) {
         for instance in &self.shell_windows.instances {
