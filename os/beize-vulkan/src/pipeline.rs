@@ -103,8 +103,8 @@ pub const ROUND: u32 = 4096;
 /// A triangle in `color`, as `STROKE`: its corners `bottom[0..2]`,
 /// `bottom[2..4]` and `texel`.
 pub const TRIANGLE: u32 = 8192;
-/// Smoke (ADR 0033 §6): the texture is what lies behind, sharp, 1:1;
-/// `color` its halvings by Dual Kawase (`SMOKE_OFFSET`), each a slot of the
+/// Smoke (ADR 0033 §6), blended over what lies behind: `texel` one by its
+/// size; `color` its halvings by Dual Kawase (`SMOKE_OFFSET`), each a slot of the
 /// texture array, a fifth in `bottom[2]`; the first `bottom[1]` of them
 /// there. Blurred by `sigma` px
 /// deep in the rectangle `clip`, by half of it at a side, and by nothing

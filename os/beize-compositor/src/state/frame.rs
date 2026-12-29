@@ -535,13 +535,19 @@ impl State {
             })
             .collect();
         self.live_glass.retain(|l| l.wanted(plated, &shown_glass));
-        scene::live_glass(
+        self.glass_waits = scene::live_glass(
             gpu.renderer(),
             &mut self.live_glass,
             &mut elements,
             (screen, scale),
             self.appearance,
             self.backdrop.as_ref().and_then(Backdrop::settles),
+            crate::backdrop::Pace {
+                at: shown_at,
+                refresh,
+                taken: false,
+                first: None,
+            },
         );
         // The pointer shows with the first picture of the desktop, while that
         // still fades in: hidden until it had, it was gone for 0.85 s of each
@@ -1310,6 +1316,7 @@ impl State {
             self.opening.finish();
             self.light = None;
             self.animations.finish();
+            self.glass_waits = false;
             self.rest.take_if(|rest| {
                 rest.finish();
                 rest.over()
@@ -1321,6 +1328,8 @@ impl State {
             || self.down.as_ref().is_some_and(crate::light::Down::moving)
             || self.rest.as_ref().is_some_and(Rest::moving)
             || self.animations.moving()
+            // Its last blur is not yet of what lies there now.
+            || self.glass_waits
         {
             self.changed();
         }

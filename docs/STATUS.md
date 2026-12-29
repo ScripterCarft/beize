@@ -260,7 +260,9 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-Noch nicht gebaut. Zu messen ist, was nach 0.5.166 geändert wird.
+**0.5.167** misst das Entsperren mit und ohne Liste, je Runde gezählt, Glas über einem laufenden Video und die bunten Flächen im Terminal.
+Als Zusatz (`hw-test.sh intel`, Schritte in `docs/hardware.md`) dasselbe auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber
+steckt nur im Zweig des Messbaus.
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
@@ -273,8 +275,11 @@ Sagt der Besitzer „Hardware-Test fertig“:
 schreibt den Text ins Journal): Im nächsten die Prüfung auf Zeilen von `beize-`-Programmen beschränken. Scrollen „ganz weich“, „Nicht stören“ gut,
 Antworten kamen in Brave an, oben rechts und aus der Liste.
 - **Entsperren ruckelt, wenn dabei die Liste aufgeht** (Besitzer: „es hat gewackelt“): 60 und 57 von rund 350 Bildern zu spät, fast alle wegen der GPU
-  (Median 2 ms, bis 4,06 von 4,17 ms); ohne Liste waren es zuletzt 9 bis 13. Sperre, Desktop und Liste bewegen sich zugleich, jedes Bild malt den ganzen Schirm
-  und rechnet 1,1 MP Glas. Auch die 9 bis 13 ohne Liste sind zu viele. Einmal beim Entsperren (28.12.) kostete es nur 0,19 ms: nachsehen, was da anders war.
+  (Median 2 ms, bis 4,06 von 4,17 ms); ohne Liste waren es zuletzt 9 bis 13. Ursache (`docs/berichte/last-gpu.md`, „Entsperren“): Die Karte steht dabei im
+  Ruhetakt, und jedes Bild malte den ganzen Schirm und rechnete 1,1 MP Glas neu, gut die Hälfte davon den Rauch um die Liste. In der VM rechnet ein Bild
+  jetzt höchstens halb so viel (GPU-Median 23,7 → 12,7 ms); ob am PC noch Bilder zu spät kommen, sagt 0.5.167. Reicht es nicht, der Reihe nach: das nächste Bild
+  schon zeichnen, während eines auf den Bildschirm wartet (heute verboten, `Output::busy`; rund 3,5 ms GPU passen in 4,17, mit der CPU davor nicht), kein Blur, wo ein
+  Fenster den Hintergrund verdeckt, zuletzt die Liste erst nach der Sperre öffnen.
 - **Liste unter der Uhr in Bewegung:** GPU 0,51 ms, Compositor 0,05 bis 0,09 ms CPU je Bild von 4,17 ms, 7 späte unter rund 3900 Bildern. Steht alles, zeichnet
   sie nichts. Nicht gemessen: Glas über einem laufenden Video und eine schwache GPU.
 - **Terminal, bunte Flächen:** 5,6 ms CPU je Bild bei 80 × 24 (alle Threads, mit dem Lesen der 18 KB). Ohne Wert davor, die Größe des Fensters fehlt

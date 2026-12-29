@@ -27,33 +27,6 @@ impl VkRenderer {
         Ok(())
     }
 
-    /// An image in the format of a frame's target, `size` large, that a
-    /// part of the frame is copied into and read from (live glass).
-    pub(super) fn copy_texture_for(
-        &mut self,
-        target: &Target,
-        size: Size<i32, Buffer>,
-    ) -> Result<VkTexture> {
-        let (image, memory) = beize_vulkan::image::own_image(
-            &self.shared,
-            target.format,
-            (size.w as u32, size.h as u32),
-            vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
-        )?;
-        let texture = texture::wrap(
-            &self.shared,
-            image,
-            memory,
-            target.fourcc(),
-            size,
-            None,
-            None,
-        )?;
-        self.pipelines
-            .write(&self.shared.device, texture.0.gpu.slot, texture.0.gpu.view);
-        Ok(texture)
-    }
-
     pub(super) fn backdrop_pass(&mut self, texture: &VkTexture, quad: Quad) {
         self.passes.push(Pass {
             texture: texture.clone(),

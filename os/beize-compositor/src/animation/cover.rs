@@ -123,6 +123,15 @@ impl Animations {
         (1.0 + BACKGROUND_NEAR * near, shaded as f32)
     }
 
+    /// Whether the cover on `surface` goes and shows no more: it is drawn no
+    /// further, though the background still settles, for a second.
+    pub fn cover_gone(&mut self, surface: &WlSurface, at: Duration) -> bool {
+        self.cover
+            .as_mut()
+            .filter(|c| c.surface == *surface && !c.here && c.started)
+            .is_some_and(|c| c.shown.at(at) < 0.002)
+    }
+
     pub(super) fn cover_pose(
         &mut self,
         surface: &WlSurface,

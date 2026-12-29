@@ -26,7 +26,7 @@ use smithay::wayland::shell::wlr_layer::Layer;
 use tracing::warn;
 
 use crate::animation::{Animations, Pose};
-use crate::backdrop::{Appearance, Backdrop, LiveGlass};
+use crate::backdrop::{Appearance, Backdrop, LiveGlass, Pace};
 use crate::corners::{Rounded, Shadow};
 use crate::decorations::Decorations;
 use crate::render::{VkRenderer, VkTexture};
@@ -218,7 +218,10 @@ pub fn anchor(
 /// lies; readied back to front, so glass in front sees that the glass
 /// behind it is blurred again. Each panel's keeps its blur (`live`), for a
 /// screen of `screen_size` pixels at `scale`, whose background `settles`
-/// (`Backdrop::settles`).
+/// (`Backdrop::settles`). In a frame of `pace`: glass takes turns.
+/// Whether some waits for another frame: only what this one shows, for a panel
+/// hidden meanwhile would ask for frames without end.
+#[allow(clippy::too_many_arguments)]
 pub fn live_glass(
     renderer: &mut VkRenderer,
     live: &mut Vec<LiveGlass>,
@@ -226,7 +229,21 @@ pub fn live_glass(
     screen: (Size<i32, Physical>, Scale<f64>),
     appearance: Appearance,
     settles: Option<&Id>,
-) {
+    mut pace: Pace,
+) -> bool {
+    let shown: Vec<_> = elements
+        .iter()
+        .filter_map(|e| match e {
+            Element::Glass(glass) => glass.live(),
+            _ => None,
+        })
+        .collect();
+    pace.first = live
+        .iter()
+        .filter(|l| shown.iter().any(|behind| l.is_for(behind)))
+        .filter_map(LiveGlass::waits)
+        .min();
+    let mut waits = false;
     let mut smokes = Vec::new();
     for i in (0..elements.len()).rev() {
         let (front, behind) = elements.split_at_mut(i + 1);
@@ -246,14 +263,16 @@ pub fn live_glass(
             }
         };
         if let Err(e) = glass_of.update(
-            renderer, behind, glass, screen, appearance, &smokes, settles,
+            renderer, behind, glass, screen, appearance, &smokes, settles, &pace,
         ) {
             warn!("live glass: {e}");
         }
+        waits |= glass_of.waits().is_some();
         if glass.is_smoke() {
             smokes.push(glass.id().clone());
         }
         if glass.blurring() {
+            pace.taken = true;
             for element in in_front {
                 match element {
                     Element::Window(window) => window.hides_nothing(),
@@ -265,6 +284,7 @@ pub fn live_glass(
             }
         }
     }
+    waits
 }
 
 /// The black over all of a screen of `size` pixels the desktop fades in
@@ -464,6 +484,9 @@ pub fn panels(
     for panel in map.layers().rev() {
         let locks = crate::lock::is_locks(panel.wl_surface());
         if locks && whose == Whose::Desktop || !locks && whose == Whose::LockScreen {
+            continue;
+        }
+        if locks && animations.cover_gone(panel.wl_surface(), at) {
             continue;
         }
         let Some(place) = map.layer_geometry(panel) else {

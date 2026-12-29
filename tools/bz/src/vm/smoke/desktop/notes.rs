@@ -17,11 +17,11 @@ const SETTLE: Duration = Duration::from_millis(700);
 const LONGER: Duration = Duration::from_secs(7);
 const GONE: &str = "no notification on the screen";
 
-/// The lock screen goes in parts, each blurred on its own as at rest: as one
-/// rectangle while it moved, the most a frame blurred was 0.81 MP of this
-/// screen's 1.02 instead of 0.54, and on the owner's PC every sixth frame of
-/// an unlock was late (0.5.166). The most, not the median: that goes with how
-/// many frames the VM draws.
+/// Unlocking, no frame blurs much: the lock screen's glass goes in parts, each
+/// blurred on its own, and all glass takes turns. Until 0.5.166 a frame
+/// blurred up to 0.81 MP of this screen's 1.02, now 0.32, and on the owner's PC
+/// every sixth frame of an unlock was late. The most, not the median: that
+/// goes with how many frames the VM draws.
 fn unlocking_blurs_little(shell: &Shell, screen: (usize, usize)) -> Result<()> {
     let since = "journalctl --user -b -u beize-compositor.service -o cat | tac \
                  | sed '/^animation: cover went$/q' | tac";
@@ -46,7 +46,7 @@ fn unlocking_blurs_little(shell: &Shell, screen: (usize, usize)) -> Result<()> {
         .with_context(|| format!("no blurred area in {pacing:?}"))?;
     let all = (screen.0 * screen.1) as f64 / 1e6;
     ensure!(
-        blurred < all * 0.65,
+        blurred < all * 0.42,
         "unlocking blurred up to {blurred} MP a frame of the screen's {all}: {pacing}"
     );
     say!("  ok: unlocking blurs up to {blurred} MP a frame of the screen's {all}");

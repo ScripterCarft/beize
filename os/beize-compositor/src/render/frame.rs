@@ -128,13 +128,11 @@ impl Canvas {
 
 /// Live glass in the frame (`VkFrame::blur_behind`): once the quads before
 /// `at` are drawn, `region` of the target – what lies behind the glass, as
-/// this frame drew it – is blurred by `passes`, which read it where it lies,
-/// or from its `copy` (a smoke, which shows it sharp too); then the frame
-/// draws on.
+/// this frame drew it – is blurred by `passes`, the first of which reads it
+/// where it lies; then the frame draws on.
 pub(super) struct Insert {
     pub at: usize,
     pub region: Rectangle<i32, Physical>,
-    pub copy: Option<VkTexture>,
     pub passes: Vec<Pass>,
 }
 
@@ -376,15 +374,12 @@ impl<'frame, 'buffer> VkFrame<'frame, 'buffer> {
         self.uses(glass);
     }
 
-    /// Smoke (ADR 0033 §6) in `dst`, cut to its `damage`: `behind`, what
-    /// lies there as the frame drew it, blurred through its `halvings`
-    /// (`blur_behind`) as `look` has it. Opaque: where nothing is blurred
-    /// it shows what lies there.
+    /// Smoke (ADR 0033 §6) in `dst`, cut to its `damage`: the `halvings` of
+    /// what lies there (`blur_behind`) over it, as `look` has it.
     pub fn draw_smoke(
         &mut self,
         dst: Rectangle<i32, Physical>,
         damage: &[Rectangle<i32, Physical>],
-        behind: &VkTexture,
         halvings: &[VkTexture],
         look: &SmokeLook,
     ) {
@@ -402,9 +397,9 @@ impl<'frame, 'buffer> VkFrame<'frame, 'buffer> {
         let slot = |k: usize| halvings.get(k).map_or(0.0, |t| t.0.gpu.slot as f32);
         let parts: Vec<_> = geometry::absolute(dst, damage).collect();
         for part in parts {
-            let mut quad = geometry::quad(&self.space, part, Some((&mapping, behind.0.size)));
+            let size = (dst.size.w, dst.size.h).into();
+            let mut quad = geometry::quad(&self.space, part, Some((&mapping, size)));
             quad.flags = SMOKE;
-            quad.texture = behind.0.gpu.slot;
             quad.color = [slot(0), slot(1), slot(2), slot(3)];
             quad.clip = [
                 fb.loc.x as f32,
@@ -415,9 +410,8 @@ impl<'frame, 'buffer> VkFrame<'frame, 'buffer> {
             quad.sigma = look.sigma;
             quad.bottom = [look.reach.max(1.0), there as f32, slot(4), look.shade];
             self.recorded.quads.push(quad);
-            self.recorded.blend.push(false);
+            self.recorded.blend.push(true);
         }
-        self.uses(behind);
         for halving in &halvings[..there] {
             self.uses(halving);
         }
@@ -540,17 +534,15 @@ impl<'frame, 'buffer> VkFrame<'frame, 'buffer> {
     /// Live glass (ADR 0033 §6): blurs what this frame has drawn so far in
     /// `region` (the output's space) – what lies behind the glass, the frame
     /// drawing back to front – through `chain`, prepared for its size
-    /// (`VkRenderer::prepare_glass`), in this frame's submission. `sharp`
-    /// asks for the region as it is, too: a copy, made or made again here to
-    /// fit the target. Without, nothing is copied: that was half of what a
-    /// blur moves through memory, and memory is what a weak GPU lacks. The
-    /// glass, `chain`'s last picture, is ready for the quads drawn after.
+    /// (`VkRenderer::prepare_glass`), in this frame's submission. Nothing
+    /// is copied: that was half of what a blur moves through memory, and
+    /// memory is what a weak GPU lacks. The glass, `chain`'s last picture, is
+    /// ready for the quads drawn after.
     pub fn blur_behind(
         &mut self,
         region: Rectangle<i32, Physical>,
         material: &Material,
         chain: &[VkTexture],
-        sharp: Option<&mut Option<VkTexture>>,
     ) -> Result<VkTexture> {
         let fb = self.space.framebuffer_rect(region);
         let target = &*self.recorded.target;
@@ -559,26 +551,11 @@ impl<'frame, 'buffer> VkFrame<'frame, 'buffer> {
             return Err(error("live glass off its target"));
         }
         let size = (fb.size.w, fb.size.h).into();
-        let copy = match sharp {
-            Some(copy) => {
-                let fits = copy
-                    .as_ref()
-                    .is_some_and(|c| c.0.size == size && c.0.fourcc == target.fourcc());
-                if !fits {
-                    *copy = Some(self.renderer.copy_texture_for(target, size)?);
-                }
-                copy.clone()
-            }
-            None => None,
-        };
-        let source = match &copy {
-            Some(copy) => Source::all(copy),
-            None => Source {
-                slot: target.slot.context("live glass in a picture")?,
-                whole: target.size,
-                part: Rectangle::new((fb.loc.x, fb.loc.y).into(), size),
-                texture: None,
-            },
+        let source = Source {
+            slot: target.slot.context("live glass in a picture")?,
+            whole: target.size,
+            part: Rectangle::new((fb.loc.x, fb.loc.y).into(), size),
+            texture: None,
         };
         let passes = super::glass::glass_passes(source, material, chain)?;
         let glass = passes
@@ -588,7 +565,6 @@ impl<'frame, 'buffer> VkFrame<'frame, 'buffer> {
         self.recorded.inserts.push(Insert {
             at: self.recorded.quads.len(),
             region: fb,
-            copy,
             passes,
         });
         Ok(glass)
@@ -865,8 +841,8 @@ pub(super) fn record_passes(
 }
 
 /// Live glass in the frame (`Insert`): the target's region blurred by its
-/// passes (`pass_pipelines`, their quads at `addresses`), read where it lies
-/// or from its copy; the target back to be drawn on.
+/// passes (`pass_pipelines`, their quads at `addresses`), read where it lies;
+/// the target back to be drawn on.
 #[allow(clippy::too_many_arguments)]
 fn record_insert(
     d: &ash::Device,
@@ -878,122 +854,29 @@ fn record_insert(
     addresses: &[u64],
     submission: u64,
 ) {
-    let passes = || {
-        record_passes(
-            d,
-            commands,
-            layouts,
-            pass_pipelines,
-            &insert.passes,
-            addresses,
-            submission,
-        );
-    };
-    let Some(copied) = &insert.copy else {
-        // Only the first pass reads it, and draws elsewhere.
-        let drawn = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
-        let read = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
-        let image = target.image;
-        barriers(
-            d,
-            commands,
-            &[barrier(image, drawn, read, COLOR_WRITE, SHADER_READ, SAME)],
-        );
-        passes();
-        barriers(
-            d,
-            commands,
-            &[barrier(image, read, drawn, SHADER_READ, COLOR_WRITE, SAME)],
-        );
-        return;
-    };
-    let copy = copied.0.gpu.image;
-    let copy_old = if copied.0.filled.load(Ordering::Relaxed) {
-        (vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, SHADER_READ)
-    } else {
-        (vk::ImageLayout::UNDEFINED, NONE)
-    };
+    // Only the first pass reads it, and draws elsewhere.
+    let drawn = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
+    let read = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+    let image = target.image;
     barriers(
         d,
         commands,
-        &[
-            barrier(
-                target.image,
-                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                COLOR_WRITE,
-                TRANSFER_READ,
-                SAME,
-            ),
-            // Written whole: what it held goes, once earlier reads are done.
-            barrier(
-                copy,
-                copy_old.0,
-                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                copy_old.1,
-                TRANSFER_WRITE,
-                SAME,
-            ),
-        ],
+        &[barrier(image, drawn, read, COLOR_WRITE, SHADER_READ, SAME)],
     );
-    let layers = vk::ImageSubresourceLayers {
-        aspect_mask: vk::ImageAspectFlags::COLOR,
-        mip_level: 0,
-        base_array_layer: 0,
-        layer_count: 1,
-    };
-    let r = insert.region;
-    let region = vk::ImageCopy::default()
-        .src_subresource(layers)
-        .src_offset(vk::Offset3D {
-            x: r.loc.x,
-            y: r.loc.y,
-            z: 0,
-        })
-        .dst_subresource(layers)
-        .extent(vk::Extent3D {
-            width: r.size.w as u32,
-            height: r.size.h as u32,
-            depth: 1,
-        });
-    // SAFETY: the region lies within the target (`blur_behind`) and is the
-    // copy's size; both are in the layouts named (barriers above); the copy
-    // has the target's format.
-    unsafe {
-        d.cmd_copy_image(
-            commands,
-            target.image,
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            copy,
-            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-            &[region],
-        )
-    };
+    record_passes(
+        d,
+        commands,
+        layouts,
+        pass_pipelines,
+        &insert.passes,
+        addresses,
+        submission,
+    );
     barriers(
         d,
         commands,
-        &[
-            barrier(
-                target.image,
-                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-                TRANSFER_READ,
-                COLOR_WRITE,
-                SAME,
-            ),
-            barrier(
-                copy,
-                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                TRANSFER_WRITE,
-                SHADER_READ,
-                SAME,
-            ),
-        ],
+        &[barrier(image, read, drawn, SHADER_READ, COLOR_WRITE, SAME)],
     );
-    copied.0.filled.store(true, Ordering::Relaxed);
-    copied.used(submission);
-    passes();
 }
 
 /// The frame's quads, drawn into its target, with its live glass between

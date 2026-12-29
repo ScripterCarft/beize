@@ -268,6 +268,8 @@ pub struct State {
     backdrops: u64,
     /// What lies behind live glass, per panel that has it.
     live_glass: Vec<LiveGlass>,
+    /// Some of it waits for its turn to be blurred (`scene::live_glass`).
+    glass_waits: bool,
     /// The desktop's start (`opening`): when the screen was taken, the
     /// wait for the shell, the black it fades in from.
     opening: Opening,
@@ -559,6 +561,7 @@ impl State {
             backdrop_retry: None,
             backdrops: 0,
             live_glass: Vec::new(),
+            glass_waits: false,
             opening: Opening::Waiting { shell: false },
             standing: None,
             animations: Animations::from_environment(),

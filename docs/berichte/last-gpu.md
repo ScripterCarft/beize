@@ -307,3 +307,21 @@ Was Last kostet, ist der **Umfang des Neuzeichnens** (F1–F4), nicht ein Effekt
 - Späte Bilder beim Wackeln der Sperre: weg. 0 von 1.178 (0.5.146: 98 von 203), GPU im Median 0,05 ms je
   Bild. Die ms je MP hängen nicht an der Ruhezeit davor (1,08 / 0,75 / 0,96 / 1,00 nach 54 / 4 / 57 / 21 s):
   den Takt als Ursache belegt das nicht.
+
+## Entsperren (0.5.166, 29.12.)
+
+- **Gleiche Arbeit, zehnmal so teuer.** Entsperren malt je Bild 3,686 MP. Kurz nach dem Aufwachen aus dem Schlaf kostete das 0,05 ms je MP,
+  sonst 0,45 bis 0,58, bei gleich viel Glas und gleich vielen Quads. **BELEGT**
+- **Der Takt erklärt es.** Nach dem Aufwachen läuft die Karte voll, sonst im Ruhetakt. Unter Windows steht sie in Ruhe auf 210 MHz und der Speicher auf
+  405 MHz, das sind rund 26 GB/s: so viel wie DDR4 in einem Notebook von 2018 (19 bis 38). **ERSCHLOSSEN**, denn nouveau sagt den Takt nicht.
+- **Folge:** Wer auf der RTX im Ruhetakt in 4,17 ms fertig wird, hat auf einer UHD 620 mit 60 Hz (16,7 ms) Luft, soweit der Speicher bremst. Gemessen ist
+  das auf Intel noch nicht.
+- **Was seitdem fehlt:**
+  - Nichts wird mehr kopiert: Glas und Rauch lesen das Bild, wo es liegt, der Rauch legt sich halb durchsichtig darüber. Die Kopie war die Hälfte des
+    Speicherverkehrs eines Blurs.
+  - Glas wechselt sich ab (`Turns`): auf Bildschirmen über 60 Hz höchstens alle 15 ms ein neuer Blur je Glas und möglichst einer je Bild, das älteste
+    zuerst. Bei 60 Hz hat ein Bild viermal so viel Zeit wie bei 240, dort ändert das nichts.
+  - Glas, das um einen Pixel wächst, rechnet nicht mehr sofort neu; der Rauch reicht nur noch, so weit man ihn sieht, nicht über die ganze Fläche der Liste.
+  - Die gehende Sperre wird nicht mehr gezeichnet, sobald sie unsichtbar ist (nach etwa 0,6 von 1,6 s); der Hintergrund geht die letzten Pixel in Achtelschritten.
+- **In der VM (1280 × 800):** höchstens 0,32 statt 0,81 MP Blur je Bild beim Entsperren, mit Liste 0,53 statt 1,10.
+- **Aussehen:** in Ruhe jedes Bild gleich bis auf eine von 255 Stufen, an der Sperre bis auf drei. Der Rand des Rauchs über Text ist nur vergrößert anders.

@@ -84,21 +84,18 @@ pub trait Effects: Renderer<TextureId = VkTexture> {
         opacity: f32,
     );
     /// Blurs what the frame drew so far in `region` (live glass,
-    /// `VkFrame::blur_behind`), kept as it is in `sharp` if asked for; the
-    /// glass, ready for what is drawn after.
+    /// `VkFrame::blur_behind`); the glass, ready for what is drawn after.
     fn blur_behind(
         frame: &mut Self::Frame<'_, '_>,
         region: Rectangle<i32, Physical>,
         material: &Material,
         chain: &[VkTexture],
-        sharp: Option<&mut Option<VkTexture>>,
     ) -> Result<VkTexture, Self::Error>;
     /// What lies behind, blurred around a place (`VkFrame::draw_smoke`).
     fn draw_smoke(
         frame: &mut Self::Frame<'_, '_>,
         dst: Rectangle<i32, Physical>,
         damage: &[Rectangle<i32, Physical>],
-        behind: &VkTexture,
         halvings: &[VkTexture],
         look: &SmokeLook,
     );
@@ -120,11 +117,10 @@ impl Effects for VkRenderer {
         frame: &mut VkFrame<'_, '_>,
         dst: Rectangle<i32, Physical>,
         damage: &[Rectangle<i32, Physical>],
-        behind: &VkTexture,
         halvings: &[VkTexture],
         look: &SmokeLook,
     ) {
-        frame.draw_smoke(dst, damage, behind, halvings, look);
+        frame.draw_smoke(dst, damage, halvings, look);
     }
 
     fn draw_background(
@@ -147,9 +143,8 @@ impl Effects for VkRenderer {
         region: Rectangle<i32, Physical>,
         material: &Material,
         chain: &[VkTexture],
-        sharp: Option<&mut Option<VkTexture>>,
     ) -> Result<VkTexture, Self::Error> {
-        frame.blur_behind(region, material, chain, sharp)
+        frame.blur_behind(region, material, chain)
     }
 
     fn set_rounding(

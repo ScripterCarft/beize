@@ -295,11 +295,13 @@ vec4 glass(vec4 sampled) {
 
 // Smoke (ADR 0033 §6, src/pipeline.rs `SMOKE`): what lies behind, blurred
 // around `clip` less and less, by a sigma per pixel. No loop over taps:
-// between the sharp picture and its halvings (Dual Kawase, backdrop.frag),
-// the two whose blur lies next to the one wanted are mixed so that their
-// variance is the one wanted, as a mip chain gives depth of field. Each is
-// read through a cubic B-spline, so no halving shows its texels; on the
-// colours as encoded, as the frame blends.
+// between the frame and its halvings (Dual Kawase, backdrop.frag), the two
+// whose blur lies next to the one wanted are mixed so that their variance is
+// the one wanted, as a mip chain gives depth of field. Each halving is read
+// through a cubic B-spline, so none shows its texels; on the colours as
+// encoded, as the frame blends. The frame itself is the sharpest of them:
+// blended with, not read, so it need not be copied, and where nothing is
+// blurred nothing is drawn.
 
 // The variance of a halving in px² (src/pipeline.rs, `smoke_variance`).
 float smoke_variance(float k) {
@@ -342,20 +344,6 @@ vec3 cubic(float k, vec2 at) {
     return mix(top, bottom_row, low.y);
 }
 
-// The sharp picture blurred by a variance up to `BARELY` px²: the mean of
-// four bilinear reads that far off each way, which is that variance exactly:
-// along each axis 1/4, 1/2, 1/4 at the most. Further off, the middle would
-// weigh less than its neighbours, and every stroke show twice.
-const float BARELY = 0.5;
-
-vec3 barely(vec2 at, float variance) {
-    vec2 d = variance * texel;
-    return 0.25 * (textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at + d, 0.0).rgb
-        + textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at - d, 0.0).rgb
-        + textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at + vec2(d.x, -d.y), 0.0).rgb
-        + textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at - vec2(d.x, -d.y), 0.0).rgb);
-}
-
 // The part of a Gaussian below `x` of its sigmas (Abramowitz and Stegun
 // 7.1.27, off by 0.0003 at most).
 float below(float x) {
@@ -378,20 +366,17 @@ float haze(vec2 p) {
     return (below(low.x) - below(high.x)) * (below(low.y) - below(high.y));
 }
 
-vec3 smoke() {
+// The blur here, and how much of it lies over the frame.
+vec4 smoke() {
     float sigma = rounding.y * haze(gl_FragCoord.xy);
     float variance = sigma * sigma;
     vec2 at = uv * texel;
     if (variance < 0.001) {
-        return texelFetch(sampler2D(textures[nonuniformEXT(texture)], linear), ivec2(uv), 0).rgb;
-    }
-    if (variance <= BARELY) {
-        return barely(at, variance);
+        return vec4(0.0);
     }
     float most = smoke_variance(1.0);
     if (variance <= most) {
-        return mix(barely(at, BARELY), cubic(1.0, at),
-                   (variance - BARELY) / (most - BARELY));
+        return vec4(cubic(1.0, at), variance / most);
     }
     // The halvings either side of it.
     float k = 1.0;
@@ -404,23 +389,24 @@ vec3 smoke() {
         least = most;
     }
     if (k > bottom.y - 0.5) {
-        return cubic(k, at);
+        return vec4(cubic(k, at), 1.0);
     }
-    return mix(cubic(k, at), cubic(k + 1.0, at),
-               (variance - least) / (most - least));
+    return vec4(mix(cubic(k, at), cubic(k + 1.0, at),
+                    (variance - least) / (most - least)), 1.0);
 }
 
 void main() {
     if ((flags & SMOKE) != 0u) {
-        vec3 behind = smoke();
+        vec4 behind = smoke();
         // The shade (`bottom.w`): white gets darker by all of it, a colour
         // by less, what is dark not at all. Along the box's top, where the
         // text is; from there it runs out, without an edge.
-        float light = dot(behind, vec3(0.2126, 0.7152, 0.0722));
+        float light = dot(behind.rgb, vec3(0.2126, 0.7152, 0.0722));
         float down = (gl_FragCoord.y - clip.y) / bottom.x;
         float there = smoothstep(0.0, 0.8, haze(gl_FragCoord.xy))
             * (1.0 - smoothstep(0.6, 1.9, down));
-        result = vec4(behind * (1.0 - bottom.w * there * light * light), 1.0);
+        float lit = 1.0 - bottom.w * there * light * light;
+        result = vec4(behind.rgb * behind.a * lit, 1.0 - (1.0 - behind.a) * lit);
         return;
     }
     if ((flags & SHADOW) != 0u) {

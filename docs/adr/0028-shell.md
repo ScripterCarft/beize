@@ -366,11 +366,11 @@ Schatten; gilt mit ihrem nächsten Commit), und zeichnet darauf nur ihren Inhalt
 - **Beize-Glas** (ADR 0033 §6; wie NSVisualEffectView: ein Mechanismus, Materialien als
   Dichten): was hinter dem Glas liegt – Fenster, ihre Schatten, der Hintergrund –, im selben
   Durchgang wie das Bild, wie KWins Blur: Der Compositor zeichnet von hinten nach vorn, hält am
-  Glas an, kopiert, was er im Bereich des Glases und 64 px darum (für den Rand des Blurs)
-  gezeichnet hat, und zeichnet es weich – Dual Kawase, vier Halbierungen und zwei Verdopplungen
+  Glas an und zeichnet weich, was er im Bereich des Glases und 64 px darum (für den Rand des
+  Blurs) gezeichnet hat, ohne Kopie – Dual Kawase, vier Halbierungen und zwei Verdopplungen
   zurück, das Glas hat ¼ der Größe –, Sättigung ×1,8, dann die neutrale Tönung des
   Erscheinungsbilds in der Deckkraft der Dichte (`dense`, `medium`, `thin`; Werte in
-  `beize-draw` `tokens`). Nur wenn sich dahinter etwas geändert hat; sonst kostet es ein Bild
+  `beize-draw` `tokens`). Nur wenn sich dahinter etwas geändert hat, und je Glas höchstens alle 15 ms (`Turns`); sonst kostet es ein Bild
   nichts als das Lesen. Ein Bild fügt je Pixel nur Korn (±1,5 Stufen) und die Lichtkante hinzu;
   das Glas gilt als deckend, darunter wird nichts gezeichnet. Hintergrund und Blur haben einen
   eigenen Shader (`backdrop.frag`), damit der Shader jedes Bildes klein bleibt. Glas kann den

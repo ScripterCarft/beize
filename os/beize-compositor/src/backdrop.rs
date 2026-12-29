@@ -34,6 +34,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size};
 use smithay::wayland::compositor::with_states;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::animation::Pose;
 use crate::corners::{Effects, Shadow};
@@ -236,6 +237,56 @@ fn nearer_part(whole: (f64, f64), nearer: f64) -> Rectangle<f64, Buffer> {
 /// takes half of that. Where the background comes to rest, it is blurred
 /// once more.
 const CREEP: f32 = 1.0;
+
+/// Live glass is blurred again at most this often: each frame of a 60 Hz
+/// screen, every fourth of a 240 Hz one, where a frame has a quarter of the
+/// time. Blurred by 44 px, what moved in 15 ms is not seen, and blurring it
+/// each frame was a third of an unlock's work (0.5.166).
+const BLUR_EVERY: Duration = Duration::from_millis(15);
+
+/// The frame live glass is readied for, and what it blurs.
+pub struct Pace {
+    /// When it shows.
+    pub at: Duration,
+    /// How long the screen shows a frame.
+    pub refresh: Duration,
+    /// Glass is blurred in it already: other glass takes one of the next, so
+    /// that no frame pays for all of it.
+    pub taken: bool,
+    /// Since when the glass of this frame waits that waits longest: it goes
+    /// before all other, or what lies in front would always come last.
+    pub first: Option<Duration>,
+}
+
+/// When live glass was blurred, and since when what lies behind it is
+/// another.
+#[derive(Default)]
+struct Turns {
+    blurred: Option<Duration>,
+    waits: Option<Duration>,
+}
+
+impl Turns {
+    /// Whether glass whose background changed is blurred in this frame;
+    /// otherwise it shows its last blur and waits for one of the next. It
+    /// waits no longer than `BLUR_EVERY` for its own sake and twice as long
+    /// for other glass: at 144 Hz four take their turns within that.
+    fn due(&mut self, pace: &Pace) -> bool {
+        let long = |since: Option<Duration>, most: Duration| {
+            since.is_none_or(|since| pace.at.saturating_sub(since) >= most)
+        };
+        let waits = *self.waits.get_or_insert(pace.at);
+        let turn = !pace.taken && pace.first.is_none_or(|first| waits <= first);
+        pace.refresh >= BLUR_EVERY
+            || long(self.blurred, BLUR_EVERY) && (turn || long(Some(waits), BLUR_EVERY * 2))
+    }
+
+    /// Blurred in this frame.
+    fn taken(&mut self, pace: &Pace) {
+        self.blurred = Some(pace.at);
+        self.waits = None;
+    }
+}
 
 /// The scrim's opacity in row `y` of a scrim `height` pixels high.
 fn scrim_alpha(y: i32, height: i32) -> f32 {
@@ -611,9 +662,6 @@ impl Backdrop {
             .intersection(Rectangle::from_size(self.size))
         };
         let bounds = reached(around)?;
-        // As far as it may come to reach: a module growing out of its tile
-        // takes the smoke with it, within the popup.
-        let whole = self.on_screen((0, 0).into(), place).merge(around);
         Some(Glass {
             id: Id::new(),
             commit: CommitCounter::default(),
@@ -624,7 +672,7 @@ impl Backdrop {
             covers: bounds,
             live: Some(Behind::Smoke(surface.clone())),
             region: None,
-            reads: reached(whole),
+            reads: None,
             blur: None,
             see_through: false,
             smoke: Some(Smoke {
@@ -975,9 +1023,9 @@ pub struct Glass {
     /// its place in the frame – what lies there is drawn again when it is
     /// blurred.
     region: Option<Rectangle<i32, Physical>>,
-    /// While its dialog grows or shrinks, and for a smoke: where it reads, the whole shape
-    /// and the shown one, so the pictures it blurs through keep their size
-    /// – read where it showed, they were made anew each frame (audit of
+    /// While its dialog grows or shrinks: where it reads, the whole shape and
+    /// the shown one, so the pictures it blurs through keep their size –
+    /// read where it showed, they were made anew each frame (audit of
     /// 0.5.130), and blurred again.
     reads: Option<Rectangle<i32, Physical>>,
     /// Live glass blurred again in this frame: by the frame itself, of what
@@ -1126,13 +1174,9 @@ impl Element for Glass {
     /// when the frame blurs it again or a smoke behind it (`see_through`),
     /// which reads what lies below, or when it has nothing to show.
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
-        if let Some(smoke) = &self.smoke {
-            // What lies behind is in it, blurred or not.
-            return if self.blur.is_none() && smoke.pictures.is_some() {
-                OpaqueRegions::from_slice(&[Rectangle::from_size(self.place().size)])
-            } else {
-                OpaqueRegions::default()
-            };
+        // It lies over the frame, blended.
+        if self.is_smoke() {
+            return OpaqueRegions::default();
         }
         let reads = self.blur.is_some() || self.see_through;
         if reads || self.texture.is_none() || self.opacity < 1.0 {
@@ -1174,9 +1218,7 @@ impl<R: Effects> RenderElement<R> for Glass {
             && let Ok(mut blur) = blur.lock()
         {
             let blur = &mut *blur;
-            // A smoke shows what lies behind it, too, where it blurs nothing.
-            let sharp = self.smoke.is_some().then_some(&mut blur.copy);
-            match R::blur_behind(frame, dst, &blur.how, &blur.chain, sharp) {
+            match R::blur_behind(frame, dst, &blur.how, &blur.chain) {
                 Ok(glass) => {
                     texture = Some(glass);
                     covers = dst;
@@ -1189,13 +1231,12 @@ impl<R: Effects> RenderElement<R> for Glass {
             if let Some(pictures) = &smoke.pictures
                 && let Ok(pictures) = pictures.lock()
                 && pictures.drawn
-                && let Some(copy) = &pictures.copy
             {
                 let look = SmokeLook {
                     around: Rectangle::new(smoke.look.around.loc + origin, smoke.look.around.size),
                     ..smoke.look
                 };
-                R::draw_smoke(frame, dst, damage, copy, &pictures.chain, &look);
+                R::draw_smoke(frame, dst, damage, &pictures.chain, &look);
             }
             return Ok(());
         }
@@ -1238,15 +1279,27 @@ impl<R: Effects> RenderElement<R> for Glass {
 /// points), so the blur at its edge takes in what is beside it.
 const LIVE_MARGIN: i32 = 64;
 
+/// Where glass that moves, or a smoke, reads goes in steps of this many
+/// points: it grew by a pixel in each frame of an unlock, and each time was
+/// blurred again through new pictures.
+const READ_STEP: i32 = 32;
+
+/// `rect` grown to whole steps of `step` pixels.
+fn stepped(rect: Rectangle<i32, Physical>, step: i32) -> Rectangle<i32, Physical> {
+    let step = step.max(1);
+    let end = rect.loc + rect.size;
+    let low = |v: i32| v.div_euclid(step) * step;
+    let (x, y) = (low(rect.loc.x), low(rect.loc.y));
+    let size = (low(end.x + step - 1) - x, low(end.y + step - 1) - y);
+    Rectangle::new((x, y).into(), size.into())
+}
+
 /// What live glass blurs through, kept from one change to the next: its
 /// `LiveGlass` prepares it, the frame that blurs draws it (`Glass::draw`).
 pub struct LiveBlur {
     how: Material,
     /// The pictures of the blur; the last is the glass.
     chain: Vec<VkTexture>,
-    /// What lies behind a smoke, copied from the frame (in the screen's
-    /// format).
-    copy: Option<VkTexture>,
     /// A frame blurred into `chain` as it is now: its last picture shows.
     drawn: bool,
 }
@@ -1290,12 +1343,19 @@ pub struct LiveGlass {
     /// How a smoke blurred at the last frame: another look is drawn again,
     /// from the same halvings.
     smoke: Option<SmokeLook>,
+    turns: Turns,
     blur: Arc<Mutex<LiveBlur>>,
     id: Id,
     commit: CommitCounter,
 }
 
 impl LiveGlass {
+    /// What lies behind it changed since it was blurred, at the last frame it
+    /// showed in, since then: it needs another, even if nothing else does.
+    pub fn waits(&self) -> Option<Duration> {
+        self.turns.waits
+    }
+
     /// Live glass below `behind`.
     pub fn new(behind: Behind) -> LiveGlass {
         LiveGlass {
@@ -1305,10 +1365,10 @@ impl LiveGlass {
             seen: Vec::new(),
             pieces: Vec::new(),
             smoke: None,
+            turns: Turns::default(),
             blur: Arc::new(Mutex::new(LiveBlur {
                 how: Appearance::Light.material(glass::Material::Thin),
                 chain: Vec::new(),
-                copy: None,
                 drawn: false,
             })),
             id: Id::new(),
@@ -1349,7 +1409,9 @@ impl LiveGlass {
     /// blur. The blur reaches as far in points at any scale: its steps
     /// grow with the factor. `smokes` behind it do not count: what lies
     /// behind them does, and glass blurs far more than they do. Nor does the
-    /// background that `settles`, until it moved by `CREEP`.
+    /// background that `settles`, until it moved by `CREEP`. `pace` says
+    /// whether it is its turn (`Turns`): until then it shows its last blur, as
+    /// long as that reaches it.
     #[allow(clippy::too_many_arguments)]
     pub fn update<E: RenderElement<VkRenderer>>(
         &mut self,
@@ -1360,7 +1422,15 @@ impl LiveGlass {
         appearance: Appearance,
         smokes: &[Id],
         settles: Option<&Id>,
+        pace: &Pace,
     ) -> Result<()> {
+        // Not yet seen, it waits: the frame its panel comes in blurs enough.
+        if let Some(smoke) = &glass.smoke
+            && self.look.is_none()
+            && smoke.look.sigma < 1.0
+        {
+            return Ok(());
+        }
         let s = glass.reads.unwrap_or(glass.bounds);
         // A smoke blurs nothing where it ends: it reads no further.
         let margin = if glass.is_smoke() {
@@ -1368,13 +1438,23 @@ impl LiveGlass {
         } else {
             crate::scale::pixels(LIVE_MARGIN, scale)
         };
-        let around = Rectangle::new(
-            (s.loc.x - margin, s.loc.y - margin).into(),
-            (s.size.w + 2 * margin, s.size.h + 2 * margin).into(),
-        );
-        let needed = around
+        let on_screen = |margin: i32| {
+            Rectangle::new(
+                (s.loc.x - margin, s.loc.y - margin).into(),
+                (s.size.w + 2 * margin, s.size.h + 2 * margin).into(),
+            )
             .intersection(Rectangle::from_size(screen))
-            .context("live glass off the screen")?;
+            .context("live glass off the screen")
+        };
+        let mut needed = on_screen(margin)?;
+        if glass.is_smoke() || glass.reads.is_some() {
+            let step = crate::scale::pixels(READ_STEP, scale);
+            needed = stepped(needed, step)
+                .intersection(Rectangle::from_size(screen))
+                .unwrap_or(needed);
+        }
+        // Half the margin does for a moment.
+        let least = on_screen(margin / 2)?;
         let seen_in = |region: Rectangle<i32, Physical>| -> Vec<Seen> {
             behind
                 .iter()
@@ -1397,23 +1477,33 @@ impl LiveGlass {
         let fresh = !blur.drawn || self.look != Some(look);
         let mut region = blurred_region(self.region, needed, fresh);
         let mut seen = seen_in(region);
-        let mut again = fresh || self.region != Some(region);
-        if !again {
-            // A smoke shows it sharp.
-            let settles = settles.filter(|_| !glass.is_smoke());
+        let reaches = |r: Rectangle<i32, Physical>| r.contains_rect(least);
+        let last = self.region.filter(|last| !fresh && reaches(*last));
+        let mut again = last.is_none();
+        if let Some(last) = last {
             let most = f64::from(crate::scale::length(CREEP, scale));
             let held = held(&self.seen, &seen, settles, most);
-            if changed_in(&self.seen, &held, behind, region, scale) {
+            let changed = changed_in(&self.seen, &held, behind, region, scale);
+            if !changed && region == last {
+                // Still as it was blurred, so what it creeps adds up.
+                seen = held;
+                self.turns.waits = None;
+            } else if !self.turns.due(pace) {
+                region = last;
+                seen = self.seen.clone();
+            } else if !changed {
+                again = true;
+            } else {
                 again = true;
                 // Blurred again anyway: only as far as the glass needs.
                 if region != needed {
                     region = needed;
                     seen = seen_in(region);
                 }
-            } else {
-                // Still as it was blurred, so what it creeps adds up.
-                seen = held;
             }
+        }
+        if again {
+            self.turns.taken(pace);
         }
         self.seen = seen;
         self.region = Some(region);
@@ -1622,6 +1712,27 @@ mod tests {
         assert_eq!(parts(&[field, near], 64), vec![vec![0, 1]]);
     }
 
+    /// Glass growing by a pixel a frame reads the same region for a step, and
+    /// never less than it needs.
+    #[test]
+    fn growing_glass_reads_in_steps() {
+        let mut regions = 0;
+        let mut last = None;
+        for by in 0..64 {
+            let needed = Rectangle::<i32, Physical>::new(
+                (500 - by, 300 - by).into(),
+                (400 + 2 * by, 200 + 2 * by).into(),
+            );
+            let region = stepped(needed, 32);
+            assert!(region.contains_rect(needed));
+            regions += usize::from(last != Some(region));
+            last = Some(region);
+        }
+        assert!(regions <= 9, "{regions} regions in 64 frames");
+        let whole = Rectangle::new((-32, 0).into(), (64, 96).into());
+        assert_eq!(stepped(whole, 32), whole);
+    }
+
     /// The lock screen passing by, its power button nearing the field on the
     /// screen: the same parts as at rest. As one they were blurred at 3.7
     /// times the area in every frame of an unlock (0.5.166).
@@ -1701,6 +1812,39 @@ mod tests {
             1.0,
         );
         assert!(moved[0].src.loc.x == 0.875, "a window's picture was held");
+    }
+
+    /// Four pieces of glass over something that moves for a second: at
+    /// 240 Hz one is blurred in a frame, each about 50 times and never more
+    /// than 30 ms late; at 60 Hz all are in each, as before.
+    #[test]
+    fn glass_takes_turns() {
+        for (hz, most, least) in [(240, 1, 45), (144, 1, 34), (60, 4, 60)] {
+            let refresh = Duration::from_secs(1) / hz;
+            let mut glass: [Turns; 4] = Default::default();
+            let mut blurs = [0; 4];
+            for frame in 0..hz {
+                let mut pace = Pace {
+                    at: Duration::from_secs(9) + refresh * frame,
+                    refresh,
+                    taken: false,
+                    first: glass.iter().filter_map(|t| t.waits).min(),
+                };
+                let mut now = 0;
+                for (turns, blurs) in glass.iter_mut().zip(&mut blurs) {
+                    if turns.due(&pace) {
+                        turns.taken(&pace);
+                        pace.taken = true;
+                        *blurs += 1;
+                        now += 1;
+                    }
+                    let last = turns.blurred.unwrap_or(Duration::from_secs(9));
+                    assert!(pace.at - last < Duration::from_millis(31), "{hz} Hz: stale");
+                }
+                assert!(now <= most, "{hz} Hz: {now} blurs in frame {frame}");
+            }
+            assert!(blurs.iter().all(|b| *b >= least), "{hz} Hz: {blurs:?}");
+        }
     }
 
     /// A smoke is halved as often as its blur takes, at every scale: its
