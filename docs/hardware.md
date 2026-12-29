@@ -91,9 +91,13 @@ Bluetooth, TPM. Messbau = Zweig `measure/desktop-0.5.<n>`: `main` + `kernel/meas
 1. Claude: `ci/measure.sh start 0.5.<n>`, Skript und Messzeilen in `~/beize-mess`, dort `ci/measure.sh finish`.
 2. Du, in WSL, 1Password entsperrt: `cd ~/beize-mess && ./bz release`
    Erwartet: `build/out/desktop/release/0.5.<n>/` (9 Dateien). Dann Claude sagen: „Release fertig“.
-3. Claude: `ci/measure.sh stick` kopiert auf den Stick **BEIZE** und vergleicht.
+3. Claude: `ci/measure.sh stick` kopiert auf den Stick **BEIZE** und vergleicht. Den braucht das Testskript und seine Logs.
+4. Du, in PowerShell: auf GitHub veröffentlichen, wie oben, mit dem Ordner in `beize-mess`.
 
 **B. Update installieren (Beize, angemeldet)**
+
+Beize-Menü → „About Beize“ → „Check Now“, dann „Update and Restart…“ (so kam 0.5.165, 10 s). Danach das Release auf GitHub löschen.
+Nur wenn das nicht geht, vom Stick:
 
 4. ```sh
    run0 mkdir -p /run/stick

@@ -123,8 +123,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
 2. **Updates übers Internet** (C4, #15; ADR 0020): **gebaut und auf dem PC abgenommen** (24.12., Logs
    `~/hw-logs/results-20261224-230929`). 0.5.159 kam mit dem neuen Updater: 11 von 249 MiB geholt, in 3,1 s installiert, Neustart aus dem Menü
    ohne F8. „Check Now“ fragte GitHub und sagte „up to date“. Der blaue Punkt im Menü kam danach, auf dem PC noch nicht gesehen. Offen:
-   - **Der Weg über GitHub** ist erst mit dem ersten Release des Besitzers prüfbar (Schritte: `docs/hardware.md`).
-   - Messbauten kommen danach über GitHub als ganzes Release (eine Vorabversion findet „Check Now“ nicht). Testskript und Logs brauchen ihn weiter.
+   - Messbauten kommen über GitHub als ganzes Release (0.5.165: „Check Now“, 31 von 314 MB, 10 s; eine Vorabversion findet es nicht). Den Stick
+     brauchen nur Testskript und Logs.
    - Ein schlankeres Image (Größe je Paket).
 3. **Vor den Apps: erledigt** (25.12.). Mit den Apps zu entscheiden: Einfügen mit der mittleren
    Taste, Eingabemethoden (`text-input-v3`), Bilder in der Zwischenablage behalten. Nur entworfen: der Schutz gegen ältere signierte
@@ -254,8 +254,8 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.166 ist gebaut und in der VM grün** (29.12., `~/beize-mess`), es wartet auf den Besitzer: `./bz release` dort, danach
-`ci/measure.sh stick`. Das Skript fragt dazu, was sich langsam anfühlt, was beim Verbinden der AirPods fehlte und wo unklar war, ob etwas
+**0.5.166 ist gebaut und in der VM grün** (29.12., `~/beize-mess`), es wartet auf den Besitzer: `./bz release` dort, dann auf GitHub (`docs/hardware.md`) und von
+Claude `ci/measure.sh stick` für das Testskript. Das Skript fragt dazu, was sich langsam anfühlt, was beim Verbinden der AirPods fehlte und wo unklar war, ob etwas
 geklappt hat; `update.txt` stellt den Klick auf der Testseite in Brave neben die Ankunft in der Shell. Zu messen ist, was nach 0.5.165 geändert
 wurde (ADR 0040 §1):
 
