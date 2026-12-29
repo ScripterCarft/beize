@@ -325,6 +325,23 @@
       </description>
       <arg name="came" type="string"/>
     </event>
+
+    <request name="open_lock_note">
+      <description summary="what is to open once unlocked">
+        The app, as set_lock_notes names it, whose card on the lock screen was
+        pressed. Sent before unlock, and nothing if that does not follow.
+        Heard from the lock screen only.
+      </description>
+      <arg name="app" type="string"/>
+    </request>
+
+    <event name="lock_note_opened">
+      <description summary="unlocked to see what came from an app">
+        Told as the desktop comes back, before locked: the shell opens what
+        came from the app while it was locked.
+      </description>
+      <arg name="app" type="string"/>
+    </event>
   </interface>
 
   <interface name="beize_window_v1" version="1">

@@ -20,14 +20,20 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
 - **Kommt eine**, liegt sie oben rechts unter der Uhr: dichtes Glas (ADR 0033), 360 breit, Ecken 28, Symbol der App 38, Titel halbfett, bis
   zwei Zeilen Text, die Zeit; bei Webseiten klein die Adresse. Nach 5 s geht sie. Unter dem Zeiger bleibt sie, und ein Kreuz an der Ecke
   oben links und die Knöpfe der App erscheinen. Ein Klick öffnet, was sie meint.
-- **Klick auf die Uhr:** das Verpasste, dieselben Karten frei auf dem Schreibtisch, mehrere derselben App oder Seite als Stapel. Darüber
+- **Klick auf die Uhr:** das Verpasste, dieselben Karten frei auf dem Schreibtisch, mehrere derselben App oder Seite als Stapel mit ihrer Zahl
+  („3 Notifications“, dieselben Worte wie gesperrt). Ein Klick klappt ihn auf, alle liegen untereinander; der zweite Klick eines Doppelklicks öffnet
+  nicht gleich eine. Er bleibt offen, auch wenn seine oberste geht: Sonst klappte er unter dem Zeiger zu, und das nächste Kreuz nähme alle. Fünf Karten liegen ganz da, die nächsten warten schmaler darunter und gleiten mit Rad oder zwei Fingern hoch, wie
+  gesperrt (eine Rechnung für beide, `card::column`). Verworfen (Besitzer 29.12.): eine Kapsel „2 more“ und Sprünge von Karte zu Karte. Darüber
   „Notifications“, weiß, 18 und halbfett, bündig mit dem Rand der Karten, rechts ein kleines rundes Kreuz, das alle entfernt (Besitzer, nach macOS 26).
   Damit Weiß auch vor einem weißen Fenster hält, hat sie einen eigenen weichen Schatten; dahinter ist es kaum dunkler (ADR 0033 §6). Die Karten
   kommen beim Öffnen nacheinander von der Uhr herunter. Verworfen (Besitzer): eine
   Glasfläche um alles, eine große Überschrift, ein heller Schein, eine Kapsel aus Glas um das Wort, eine Überschrift als Karte (sah aus wie eine Mitteilung), keine Überschrift.
 - **Gesperrt** steht unter der Uhr je App eine Karte wie in der Liste, mit Symbol und Name, statt des Textes nur „Notification“ oder „3
   Notifications“, wie macOS mit ausgeblendeter Vorschau (Besitzer 28.12.; vorher nur eine Zeile). Höchstens vier
-  ganz, die nächsten warten schmaler darunter; das Rad oder zwei Finger holen sie hoch, die ersten verblassen vor der Uhr (Besitzer, nach iOS); keine läuft dabei ab, sie erscheinen nach dem Entsperren. Shell,
+  ganz, die nächsten warten schmaler darunter; das Rad oder zwei Finger holen sie hoch, die ersten verblassen vor der Uhr (Besitzer, nach iOS); keine läuft dabei ab, sie erscheinen nach dem Entsperren.
+  Ein Klick auf eine Karte bringt das Passwortfeld, auf ihr steht „Unlock to open“, und entsperrt öffnet sich diese Mitteilung; bei mehreren die Liste mit
+  dem Stapel der App (Besitzer 29.12., nach iOS). Die Liste kommt auch, wenn ein Klick der App nichts sagt oder die Mitteilung von Beize ist:
+  Gelesen hat sie noch niemand. Escape, Schlaf und ein Bildschirm, der ausgeht, vergessen den Wunsch. Shell,
   Compositor und Sperre sagen es sich über `beize_shell_v1`, das keine App sieht. **Nicht stören** ist ein Schalter im Kontrollzentrum: Alles geht still in die Liste,
   auch bei Vollbild. Kein Ton.
 
@@ -49,7 +55,7 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
 - **Fremdes schließen oder ersetzen:** Eine Nummer gilt nur für den, der sie bekam.
 - **Knöpfe häufen:** höchstens zwei je Mitteilung; Chromiums eigener („Settings“) fällt weg, er führt zu einer Seite in Brave.
 - **Fluten:** Titel und Text sind begrenzt, Steuer- und unsichtbare Zeichen fallen weg. Je App gibt es höchstens 20 in der Liste, die älteste
-  geht; am Schirm stehen höchstens drei zugleich, je App eine.
+  geht, aber nie eine von Beize; am Schirm stehen höchstens drei zugleich, je App eine.
 - **Stehen bleiben:** `urgency` 2 und „nie ablaufen“ gelten nur für Beizes eigene Meldungen; für Apps wären sie Werbung, die nicht geht.
 - **Mitlesen lassen:** Titel und Text stehen nie im Journal und nie auf der Platte. Nach dem Abmelden ist die Liste leer.
 
@@ -57,7 +63,7 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
 
 Nur, wenn etwas zu tun oder zu wissen ist: eine App, die der volle Speicher beendete; ein Link, den keine App öffnet; ein Update, das seit
 Tagen wartet oder nicht startete (ADR 0020); die Firewall lädt nicht; später ein Dienst, der sich nicht heilt.
-Sicherheit bleibt stehen, bis man sie schließt. Dass ein Link ins Leere führt, sagt `beize-app` für die App, die ihn öffnen wollte, ohne die Adresse zu nennen.
+Sicherheit bleibt stehen, bis man sie schließt; öffnet sich an ihrer Stelle die Liste oder das Kontrollzentrum, kommt sie danach wieder. Dass ein Link ins Leere führt, sagt `beize-app` für die App, die ihn öffnen wollte, ohne die Adresse zu nennen.
 
 ## Folgen
 

@@ -175,6 +175,20 @@ impl App {
         self.state.desktop.as_ref().map_or("", |d| &d.lock_notes)
     }
 
+    /// Has the shell open what came from `app` once unlocked: the lock
+    /// screen's, before `unlock`.
+    pub fn open_lock_note(&self, app: &str) {
+        if let Some(desktop) = &self.state.desktop {
+            desktop.open_lock_note(app);
+        }
+    }
+
+    /// The app it was unlocked for, to see what came from it, since the last
+    /// asked.
+    pub fn take_lock_note_opened(&mut self) -> Option<String> {
+        self.state.desktop.as_mut()?.lock_note_opened.take()
+    }
+
     /// Whether a press outside the held popup came since the last asked.
     pub fn take_pressed_outside(&mut self) -> bool {
         self.state

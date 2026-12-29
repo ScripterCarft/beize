@@ -13,18 +13,22 @@
 //! The journal: which app, never the title or the text.
 
 use beize_systemd::notify::{News, Notice, Reason, Server};
+use beize_ui::DOUBLE_CLICK;
 use beize_varlink::retry::Retry;
 
 use super::*;
-use crate::notifications::{self as cards, Hit, Icon, Id, List, Note, Own, Sheet, Shows, Waiting};
+use crate::notifications::{
+    self as cards, Hit, Icon, Id, List, Note, Own, Sheet, Shows, Stack, Waiting, Words,
+};
 
 /// How long one stays, and as fast as they come, go and make room (ADR 0032).
 const STAYS: std::time::Duration = std::time::Duration::from_secs(5);
 const COMES: f64 = 0.2;
 const GOES: f64 = 0.15;
 const MOVES: f64 = 0.25;
-/// The list below the clock opens.
+/// The list below the clock opens, and scrolls: as the lock screen's.
 const OPENS: f64 = 0.35;
+const SCROLLS: f64 = 0.3;
 /// As one comes, it lands from this far above.
 const RISE: f32 = 8.0;
 /// On the screen at once, each of another app.
@@ -35,8 +39,7 @@ const SIZE: (u32, u32) = ((cards::OUT + cards::WIDTH) as u32, 560);
 
 struct Banner {
     note: Note,
-    /// Without its buttons.
-    height: f32,
+    words: Words,
     y: Motion,
     shows: Motion,
     /// How far its buttons are open: under the pointer.
@@ -56,7 +59,7 @@ impl Banner {
             x: cards::OUT,
             y: self.y.at(now) as f32 - (1.0 - shows) * RISE,
             w: cards::WIDTH,
-            h: self.height,
+            h: self.words.height,
         };
         let opens = self.opens.at(now) as f32;
         let whole = Rect {
@@ -86,6 +89,8 @@ struct Pressed {
 pub(super) struct Notes {
     server: Option<Server>,
     retry: Retry,
+    /// The number the server gave last, for the next one.
+    last: u32,
     list: List,
     /// Do Not Disturb: nothing comes on the screen.
     pub(super) quiet: bool,
@@ -98,6 +103,9 @@ pub(super) struct Notes {
     redraw: bool,
     places: String,
     pressed: Vec<Pressed>,
+    /// Beize's own that stay, gone from the screen while something is open in
+    /// their place: they come back after it.
+    back: Vec<Id>,
     /// Come while the screen is locked, and what the lock screen says of it.
     behind: Vec<Id>,
     lock_notes: String,
@@ -105,12 +113,16 @@ pub(super) struct Notes {
     waiting: Waiting,
     fell_back: Option<String>,
     /// The list below the clock while it is open: which of its stacks is,
-    /// and how many the wheel went past.
-    pub(super) sheet: Option<Sheet>,
-    opened: Option<Id>,
-    first: usize,
-    /// Scrolled so far, in stacks, less than one.
-    scrolled: f64,
+    /// since when, and which is to be as it opens.
+    sheet: Option<Sheet>,
+    opened: Option<Stack>,
+    opened_at: std::time::Duration,
+    opens: Option<Stack>,
+    /// How far it is scrolled, in cards, and whether it moved; of a wheel,
+    /// less than a notch.
+    scrolled: Motion,
+    scrolling: bool,
+    notch: f64,
     over: Option<Hit>,
     /// How far it has opened.
     comes: Motion,
@@ -121,6 +133,7 @@ impl Notes {
         Notes {
             server: None,
             retry: Retry::new(),
+            last: 0,
             list: List::default(),
             quiet: false,
             window: None,
@@ -131,14 +144,18 @@ impl Notes {
             redraw: false,
             places: String::new(),
             pressed: Vec::new(),
+            back: Vec::new(),
             behind: Vec::new(),
             lock_notes: String::new(),
             waiting: Waiting::default(),
             fell_back: None,
             sheet: None,
             opened: None,
-            first: 0,
-            scrolled: 0.0,
+            opened_at: std::time::Duration::ZERO,
+            opens: None,
+            scrolled: Motion::new(0.0, 0.004),
+            scrolling: false,
+            notch: 0.0,
             over: None,
             comes: Motion::new(1.0, 0.004),
         }
@@ -171,7 +188,7 @@ impl Notes {
     fn news(&mut self, ready: bool) -> Vec<News> {
         let Some(server) = &mut self.server else {
             if self.retry.due() {
-                match Server::new() {
+                match Server::new(self.last) {
                     Ok(server) => {
                         self.server = Some(server);
                         self.retry.began();
@@ -184,7 +201,9 @@ impl Notes {
         if !ready && !server.timeout().is_some_and(|t| t.is_zero()) {
             return Vec::new();
         }
-        server.process().unwrap_or_else(|e| {
+        let news = server.process();
+        self.last = server.last();
+        news.unwrap_or_else(|e| {
             match self.retry.ended(true) {
                 Ok(()) => warn!("notifications: {e}; asked again"),
                 Err(pause) => warn!("notifications: {e}{pause}"),
@@ -233,7 +252,7 @@ impl Notes {
                 banner.y.to(to, spring, now);
                 self.redraw = true;
             }
-            y += banner.height + cards::BUTTONS * banner.opens.target() as f32 + cards::GAP;
+            y += banner.words.height + cards::BUTTONS * banner.opens.target() as f32 + cards::GAP;
         }
     }
 }
@@ -279,10 +298,21 @@ impl Shell {
         let taken = self
             .open
             .is_some_and(|(o, _)| matches!(o, Open::ControlCenter | Open::Notifications));
-        if taken && self.notes.window.is_some() {
-            for id in self.banner_ids() {
-                self.banner_goes(id);
+        if !taken {
+            for id in std::mem::take(&mut self.notes.back) {
+                let note = self.notes.list.of(&[id]).next().cloned();
+                if let Some(note) = note {
+                    self.banner(note);
+                }
             }
+        }
+        if taken && self.notes.window.is_some() {
+            let stay = self
+                .notes
+                .banners
+                .iter()
+                .filter(|b| b.note.stays && !b.goes);
+            self.notes.back.extend(stay.map(|b| b.note.id));
             if let Some(window) = self.notes.window.take() {
                 self.app.mark_fades(window, false);
                 self.app.close(window);
@@ -297,16 +327,45 @@ impl Shell {
     /// The lock screen shows from which apps something came behind it.
     fn lock_notes(&mut self) {
         if !self.app.locked() {
-            self.notes.behind.clear();
+            let behind = std::mem::take(&mut self.notes.behind);
+            if let Some(app) = self.app.take_lock_note_opened() {
+                self.behind_opens(&app, &behind);
+            }
         }
         let behind = self.notes.list.of(&self.notes.behind);
-        let came = cards::lock_notes(behind.map(|note| match (note.id, &note.app) {
-            (Id::Own(_), _) => "beize",
-            (_, app) => app.as_deref().unwrap_or("-"),
-        }));
+        let came = cards::lock_notes(behind.map(Note::lock_name));
         if came != self.notes.lock_notes {
             self.app.set_lock_notes(&came);
             self.notes.lock_notes = came;
+        }
+    }
+
+    /// Unlocked for what came from `app` (`Note::lock_name`), one of those
+    /// `behind` the lock screen: one that means something to its app opens as
+    /// if pressed. Several, and what would go unread by that, show in the list.
+    fn behind_opens(&mut self, app: &str, behind: &[Id]) {
+        let of_it = self.notes.list.of(behind);
+        let of_it = of_it.filter(|note| note.lock_name() == app);
+        let of_it: Vec<&Note> = of_it.collect();
+        info!("unlocked for {} from {app}", of_it.len());
+        match of_it[..] {
+            // Forgotten by a shell that started anew meanwhile.
+            [] if !matches!(app, "beize" | "-") => self.bring(app),
+            [
+                Note {
+                    id: id @ Id::App(_),
+                    notice,
+                    ..
+                },
+            ] if notice.opens => {
+                let id = *id;
+                self.banner_goes(id);
+                self.press(id, None, self.bar);
+            }
+            _ => {
+                self.notes.opens = of_it.first().and_then(|newest| newest.stack());
+                self.open_next(self.buttons.clock_opens());
+            }
         }
     }
 
@@ -332,11 +391,6 @@ impl Shell {
                 }
             }
         }
-    }
-
-    fn banner_ids(&self) -> Vec<Id> {
-        let here = self.notes.banners.iter().filter(|b| !b.goes);
-        here.map(|b| b.note.id).collect()
     }
 
     /// The pointer's place and the time decide what is open and what stays.
@@ -450,12 +504,19 @@ impl Shell {
             None => info!("notification {from}: shown"),
             Some(why) => info!("notification {from}: listed, {why}"),
         }
-        if self.app.locked() && !self.notes.quiet {
-            self.notes.behind.push(note.id);
+        if note.stays && taken && !self.notes.quiet && !fills {
+            self.notes.back.push(note.id);
         }
         for gone in self.notes.list.add(note.clone()) {
             self.banner_goes(gone);
             self.notes.closed(gone, Reason::Expired);
+        }
+        if self.app.locked() && !self.notes.quiet {
+            // Each once, however often it is sent anew, and none that is gone.
+            let list = &self.notes.list;
+            let behind = &mut self.notes.behind;
+            behind.retain(|id| *id != note.id && list.of(&[*id]).next().is_some());
+            behind.push(note.id);
         }
         if why.is_none() {
             self.banner(note);
@@ -484,12 +545,12 @@ impl Shell {
             }
         }
         let came = self.notes.window.map_or(0, |id| self.app.frames(id).1);
-        let height = cards::height(self.app.text(), &note);
+        let words = cards::words(self.app.text(), &note, 0, clock::seconds());
         self.notes.redraw = true;
         // The same one again: in its place, its time anew.
         let here = self.notes.banners.iter_mut();
         if let Some(banner) = here.into_iter().find(|b| b.note.id == note.id && !b.goes) {
-            (banner.height, banner.came, banner.until) = (height, came, None);
+            (banner.words, banner.came, banner.until) = (words, came, None);
             banner.note = note;
             return;
         }
@@ -509,7 +570,7 @@ impl Shell {
         let mut shows = Motion::new(0.0, 0.002);
         let banner = Banner {
             note,
-            height,
+            words,
             y: Motion::new(0.0, 0.1),
             shows,
             opens: Motion::new(0.0, 0.002),
@@ -558,7 +619,7 @@ impl Shell {
                 let window = self.notes.window;
                 self.banner_goes(id);
                 match (part, window) {
-                    (Part::Cross, _) | (_, None) => self.dismiss(id),
+                    (Part::Cross, _) | (_, None) => self.dismiss(&[id]),
                     (Part::Button(i), Some(window)) => self.press(id, Some(i), window),
                     (Part::Card, Some(window)) => self.press(id, None, window),
                 }
@@ -568,11 +629,13 @@ impl Shell {
     }
 
     /// Taken away unread.
-    fn dismiss(&mut self, id: Id) {
-        info!("notification dismissed");
-        self.notes.list.take(id);
-        self.banner_goes(id);
-        self.notes.closed(id, Reason::Dismissed);
+    fn dismiss(&mut self, ids: &[Id]) {
+        for &id in ids {
+            info!("notification dismissed");
+            self.notes.list.take(id);
+            self.banner_goes(id);
+            self.notes.closed(id, Reason::Dismissed);
+        }
         self.sheet_changed();
     }
 
@@ -596,7 +659,7 @@ impl Shell {
                 );
                 match key.as_deref() {
                     Some(cards::RESTART) => self.confirm(Command::Power(Power::Restart), false),
-                    None if own == Own::Memory => {
+                    None if matches!(own, Own::Memory(_)) => {
                         if let Some(app) = &note.app {
                             self.bring(app);
                         }
@@ -647,11 +710,23 @@ impl Shell {
     }
 
     fn press_goes(&mut self, id: u32, token: Option<String>) {
-        let press = self.notes.pressed.iter().find(|p| p.id == id);
-        if let (Some(press), Some(server)) = (press, &mut self.notes.server)
-            && let Err(e) = server.pressed(id, &press.key, token)
-        {
+        let Some(at) = self.notes.pressed.iter().position(|p| p.id == id) else {
+            return;
+        };
+        let told = match &mut self.notes.server {
+            Some(server) => server.pressed(id, &self.notes.pressed[at].key, token),
+            None => Ok(false),
+        };
+        let told = told.unwrap_or_else(|e| {
             warn!("notifications: {e}");
+            false
+        });
+        // Its sender is not known any more, as after the bus went.
+        if !told {
+            if let Some(app) = self.notes.pressed.remove(at).app {
+                self.bring(&app);
+            }
+            return;
         }
         // Kept for an app that is gone; the last few are enough.
         const KEPT: usize = 16;
@@ -715,7 +790,9 @@ impl Shell {
                 buttons: opens,
                 cross: if here { 1.0 } else { 0.0 },
             };
-            let what = (&banner.note, 0, clock::seconds());
+            let words = &mut banner.words;
+            words.keep_up(self.app.text(), &banner.note, 0, clock::seconds());
+            let what = (&banner.note, &banner.words);
             cards::card(&mut scene, self.app.text(), what, card, how, appearance);
             scene.fade_since(start, shows);
             if banner.goes {
@@ -759,21 +836,32 @@ impl Shell {
 
     /// The list as it is now, laid out for the clock to open.
     pub(super) fn sheet_opens(&mut self) -> (u32, u32) {
-        self.notes.opened = None;
-        self.notes.first = 0;
-        self.notes.scrolled = 0.0;
+        self.notes.opened = self.notes.opens.take();
+        self.notes.scrolled.jump(0.0);
+        self.notes.scrolling = false;
+        self.notes.notch = 0.0;
         self.notes.over = None;
         let (spring, now) = (Spring::new(OPENS * self.slower, 0.0), self.since.elapsed());
         self.notes.comes.jump(0.0);
         self.notes.comes.to(1.0, spring, now);
-        self.lay_sheet()
+        let size = self.lay_sheet();
+        // The stack it opens for is seen.
+        if let (Some(sheet), Some(stack)) = (&self.notes.sheet, &self.notes.opened) {
+            let to = sheet.index_of(stack).map_or(0.0, |i| sheet.shows(i));
+            self.notes.scrolled.jump(to);
+        }
+        size
     }
 
     fn lay_sheet(&mut self) -> (u32, u32) {
-        let (opened, first) = (self.notes.opened, self.notes.first);
-        let sheet = Sheet::new(self.app.text(), &self.notes.list, opened, first);
-        info!("notification list in {}", sheet.places());
-        self.notes.first = sheet.first;
+        let (opened, before) = (self.notes.opened.as_ref(), self.notes.sheet.as_ref());
+        let sheet = Sheet::new(self.app.text(), &self.notes.list, opened, before);
+        // Shorter than before: no further than it goes.
+        if self.notes.scrolled.target() > sheet.scrolls() {
+            self.notes.scrolled.jump(sheet.scrolls());
+        }
+        let scrolled = self.notes.scrolled.target();
+        info!("notification list in {}", sheet.places(scrolled));
         let size = sheet.size;
         self.notes.sheet = Some(sheet);
         size
@@ -799,9 +887,28 @@ impl Shell {
                 return;
             }
         }
-        let input = self.notes.sheet.as_ref().map(Sheet::input);
-        self.app.set_input(id, input.as_deref());
         self.redraw_open = true;
+    }
+
+    /// The list goes `by` cards on.
+    fn sheet_scrolls(&mut self, by: isize) {
+        let Some(sheet) = &self.notes.sheet else {
+            return;
+        };
+        let from = self.notes.scrolled.target();
+        let to = (from.round() + by as f64).clamp(0.0, sheet.scrolls());
+        if to != from {
+            let spring = Spring::new(SCROLLS * self.slower, 0.0);
+            self.notes.scrolled.to(to, spring, self.since.elapsed());
+            self.notes.scrolling = true;
+            self.redraw_open = true;
+        }
+    }
+
+    /// What of the open list the pointer is on.
+    fn sheet_under(&mut self) -> Option<Hit> {
+        let scrolled = self.notes.scrolled.at(self.since.elapsed());
+        self.notes.sheet.as_ref()?.hit(self.on_menu?, scrolled)
     }
 
     /// The pointer, the wheel and the keys in the open list; whether it is
@@ -810,10 +917,6 @@ impl Shell {
         if let Input::Key(key) = input {
             return key.sym == beize_ui::Keysym::Escape && key.state != KeyState::Released;
         }
-        let hit = |shell: &Shell| {
-            let sheet = shell.notes.sheet.as_ref()?;
-            sheet.hit(shell.on_menu?)
-        };
         let Input::Pointer(pointer) = input else {
             return false;
         };
@@ -821,7 +924,13 @@ impl Shell {
             Pointer::Button {
                 button: Button::Left,
                 pressed: true,
-            } => match hit(self) {
+            } if self.since.elapsed() < self.notes.opened_at + DOUBLE_CLICK => {
+                // The second click of a double one on a stack.
+            }
+            Pointer::Button {
+                button: Button::Left,
+                pressed: true,
+            } => match self.sheet_under() {
                 Some(Hit::ClearAll) => {
                     info!("notifications cleared");
                     for note in self.notes.list.take_all() {
@@ -829,18 +938,26 @@ impl Shell {
                     }
                     self.sheet_changed();
                 }
-                Some(Hit::More) => {
-                    self.notes.first += 1;
-                    self.sheet_changed();
-                }
+                Some(Hit::Waiting) => self.sheet_scrolls(1),
                 Some(Hit::Cross(id)) => {
-                    for id in self.notes.sheet.as_ref().map_or(vec![id], |s| s.with(id)) {
-                        self.dismiss(id);
-                    }
+                    let ids = self.notes.sheet.as_ref().map(|s| s.with(id));
+                    self.dismiss(&ids.unwrap_or_default());
                 }
                 Some(Hit::Card(id, true)) => {
-                    self.notes.opened = Some(id);
+                    let note = self.notes.list.of(&[id]).next();
+                    self.notes.opened = note.and_then(Note::stack);
+                    self.notes.opened_at = self.since.elapsed();
+                    let index = |sheet: &Option<Sheet>| sheet.as_ref()?.index(id);
+                    let before = index(&self.notes.sheet);
                     self.sheet_changed();
+                    // Another one above that was open is closed: this one stays
+                    // below the pointer.
+                    if let (Some(before), Some(now), Some(sheet)) =
+                        (before, index(&self.notes.sheet), &self.notes.sheet)
+                    {
+                        let to = self.notes.scrolled.target() + now as f64 - before as f64;
+                        self.notes.scrolled.jump(to.clamp(0.0, sheet.scrolls()));
+                    }
                 }
                 Some(Hit::Card(id, false)) => {
                     self.press(id, None, popup);
@@ -849,21 +966,23 @@ impl Shell {
                 None => {}
             },
             Pointer::Scroll { y, steps_y, .. } => {
-                // A notch is one; on a touchpad, as far as a card is high.
-                const PIXELS: f64 = 90.0;
-                let by = if steps_y == 0.0 { y / PIXELS } else { steps_y };
-                self.notes.scrolled += by;
-                let whole = self.notes.scrolled.trunc();
-                self.notes.scrolled -= whole;
-                let first = self.notes.first.saturating_add_signed(whole as isize);
-                if first != self.notes.first {
-                    self.notes.first = first;
-                    self.sheet_changed();
+                // A notch is a card; on a touchpad it follows the fingers.
+                if steps_y == 0.0 {
+                    let from = self.notes.scrolled.target();
+                    if let Some(sheet) = &self.notes.sheet {
+                        self.notes.scrolled.jump(sheet.on(from, y));
+                        self.redraw_open = true;
+                    }
+                } else {
+                    self.notes.notch += steps_y;
+                    let whole = self.notes.notch.trunc();
+                    self.notes.notch -= whole;
+                    self.sheet_scrolls(whole as isize);
                 }
             }
             _ => {}
         }
-        let over = hit(self);
+        let over = self.sheet_under();
         if over != self.notes.over {
             self.notes.over = over;
             self.redraw_open = true;
@@ -872,11 +991,21 @@ impl Shell {
     }
 
     pub(super) fn draw_sheet(&mut self) -> Option<(Glass, Scene)> {
-        let sheet = self.notes.sheet.as_ref()?;
-        let open = self.notes.comes.at(self.since.elapsed()) as f32;
-        let now = (clock::seconds(), open);
-        let scene = sheet.draw(self.app.text(), self.notes.over, now, self.appearance);
-        self.redraw_open |= self.notes.comes.moving();
-        Some((sheet.glass(open), scene))
+        // The cards go by below a pointer that stands still.
+        self.notes.over = self.sheet_under();
+        let now = self.since.elapsed();
+        let sheet = self.notes.sheet.as_mut()?;
+        sheet.keep_up(self.app.text(), clock::seconds());
+        let open = self.notes.comes.at(now) as f32;
+        let scrolled = self.notes.scrolled.at(now);
+        let shows = (open, scrolled);
+        let scene = sheet.draw(self.app.text(), self.notes.over, shows, self.appearance);
+        let moving = self.notes.scrolled.moving();
+        if self.notes.scrolling && !moving {
+            self.notes.scrolling = false;
+            info!("notification list in {}", sheet.places(scrolled));
+        }
+        self.redraw_open |= moving || self.notes.comes.moving();
+        Some((sheet.glass(open, scrolled), scene))
     }
 }

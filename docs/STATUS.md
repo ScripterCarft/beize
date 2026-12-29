@@ -207,8 +207,9 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    aus 1Password. **Messbauten per Klick:** ein Schalter „Testversionen“; heute findet „Check Now“ nur ganze Releases, keine Vorabversion.
 5. **Mitteilungen** (C1, **ADR 0040**): **gebaut** (28.12., `os/beize-systemd/src/notify.rs`, `os/beize-shell/src/shell/notes.rs`; `bz smoke --only
    notifications`, Bilder in `build/gallery/notifications`). Offen: Antworten direkt in der Mitteilung (Brave kann es, wenn die Seite es anbietet; erst
-   als Bild), vom Besitzer am 29.12. gefragt, noch nicht entschieden: gesperrt auf eine Karte klicken, entsperren und dort landen (heute reagieren die
-   Karten nur auf das Rad; die Sperre kennt nur App und Anzahl, die Shell müsste sich die Karte merken), ein Dienst, der sich nicht heilt, und „Gerät antwortet nicht“ als Meldung. Ohne Test im echten Bild: Update wartet, Update
+   als Bild), die Knöpfe der Apps auch in der Liste (heute nur, solange die Karte von selbst dasteht; macOS zeigt sie auch dort), ein Dienst, der sich nicht heilt, und „Gerät antwortet nicht“ als Meldung.
+   Entscheidung des Besitzers: Der Dateidialog sagt „… gets only the file you choose“, die App darf die Datei aber auch ändern (`request.rs`
+   antwortet immer `writable`); entweder sagt der Satz das, oder nur Lesen, solange die App nicht mehr verlangt. Ohne Test im echten Bild: Update wartet, Update
    startete nicht, Firewall aus, von oomd beendet.
    **Für später, zusammen damit** (Besitzer 26.12., „für späte Zukunft“): aus dem Demo-Glas echtes Glas machen. Die Effekte von heute
    wirken unrealistisch; besser aussehen, dabei etwa gleich schnell oder schneller, dann alles überarbeiten (`docs/facelift.md`).
@@ -236,7 +237,12 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-Zurzeit steht keiner an.
+Noch nicht gebaut. Zu messen ist, was nach 0.5.165 geändert wurde (ADR 0040 §1):
+
+- **Liste unter der Uhr:** mehr als fünf Karten, mit dem Rad scrollen: gleitet sie so weich wie gesperrt? GPU-Zeit dabei aus dem Pacing-Log.
+- **Stapel:** Doppelklick klappt ihn nur auf; nimmt man die oberste mit dem Kreuz weg, bleibt er offen.
+- **Terminal:** `btop` im maximierten Fenster, Prozessorzeit je Bild (Text auf vielen Farbflächen ist jetzt gerechnet 17-mal schneller, 1000 Flächen: 7,3 → 0,4 ms).
+- **Gesperrt auf eine Karte klicken**, entsperren: Landet man dort? Einmal mit einer, einmal mit mehreren einer App.
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
@@ -248,7 +254,7 @@ Sagt der Besitzer „Hardware-Test fertig“:
 **0.5.165 gemessen (29.12.)**, Logs in `~/hw-logs/results/results-20261229-114516`: 24 grün, 1 rot. Der Besitzer: Wechsel vom Kontrollzentrum zur Uhr,
 Liste, Schrift im Terminal, Karten und Scrollen an der Sperre alle gut. Das Rote war das Testskript, nicht Beize: `systemd-run` schreibt seine
 Befehlszeile samt Text ins Journal (alle 13 Zeilen). Im nächsten Skript die Prüfung auf `beize-`-Programme beschränken.
-Nicht von selbst klar war ihm der Stapel in der Liste: Ein Klick klappt ihn auf, ein zweiter öffnet schon die Mitteilung und schließt die Liste.
+Unklar waren ihm die Kapsel „2 more“ und das Scrollen in Sprüngen: beide sind weg.
 
 **0.5.164 gemessen (28.12.)**, Logs in `~/hw-logs/results/results-20261228-201722`: 37 grün, 0 rot. 1Password geht mit dem Beize-Passwort auf,
 auch nach zweimal Schlafen; Mitteilungen aus Brave, Dateidialog und Update gut. Der Besitzer fand: das Kontrollzentrum kam halb wieder, der

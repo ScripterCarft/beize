@@ -1268,8 +1268,6 @@ impl Shell {
                     self.app.mark_grows(id);
                 }
                 if to == Open::Notifications {
-                    let input = self.notes.sheet.as_ref().map(notifications::Sheet::input);
-                    self.app.set_input(id, input.as_deref());
                     self.app.mark_grows(id);
                 }
                 self.dock_menu = commands.map(|(entries, list)| (Menu::new(entries), list));

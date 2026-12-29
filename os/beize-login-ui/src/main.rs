@@ -116,7 +116,12 @@ fn came(said: &str) -> Vec<look::Came> {
                 (name, Icon::of(Some(id), files))
             }
         };
-        Some(look::Came { name, icon, many })
+        Some(look::Came {
+            id: id.to_owned(),
+            name,
+            icon,
+            many,
+        })
     });
     came.collect()
 }
@@ -149,9 +154,15 @@ struct Greeter {
     /// and as it is shown.
     came_said: String,
     came: Vec<look::Came>,
-    /// How far their list is scrolled, in points, and whether it moved.
+    /// How far their list is scrolled, in cards, and whether it moved; of a
+    /// wheel, less than a notch.
     scrolled: Motion,
+    notch: f64,
     scrolling: bool,
+    /// The one that was pressed: the shell opens it once unlocked.
+    wanted: Option<String>,
+    /// Where they lie is to be said, for the tests.
+    came_new: bool,
     redraw: bool,
     /// Where the pointer is, and the size drawn last: what a click hits.
     pointer: Option<(f32, f32)>,
@@ -228,8 +239,11 @@ fn run(lock: bool) -> Result<(), String> {
         },
         came_said: String::new(),
         came: Vec::new(),
-        scrolled: Motion::new(0.0, 0.25),
+        scrolled: Motion::new(0.0, 0.004),
+        notch: 0.0,
         scrolling: false,
+        wanted: None,
+        came_new: false,
         redraw: false,
         pointer: None,
         size: (0.0, 0.0),
@@ -310,6 +324,12 @@ fn run(lock: bool) -> Result<(), String> {
             greeter.came = came(&greeter.came_said);
             // The newest is above.
             greeter.scroll_to(0.0);
+            greeter.came_new = true;
+            let came = &greeter.came;
+            greeter.wanted = greeter
+                .wanted
+                .take()
+                .filter(|w| came.iter().any(|c| c.id == *w));
             greeter.redraw = true;
             info!("{who}: shows from which apps something came");
         }
@@ -349,6 +369,9 @@ fn run(lock: bool) -> Result<(), String> {
             greeter.here = !greeter.done;
             app.show_cover(window, greeter.here);
             if greeter.done {
+                if let Some(wanted) = &greeter.wanted {
+                    app.open_lock_note(wanted);
+                }
                 app.unlock();
             }
         }
@@ -430,9 +453,11 @@ impl Greeter {
         }
     }
 
-    /// Escape: the field goes, empty, and with it what PAM was asked.
+    /// Escape: the field goes, empty, and with it what PAM was asked and what
+    /// was to open.
     fn put_away(&mut self) {
         self.asked = false;
+        self.wanted = None;
         self.open.to(0.0, OPEN, self.since.elapsed());
         self.note = None;
         self.reset();
@@ -452,8 +477,11 @@ impl Greeter {
 
     /// How far the list of what came scrolls.
     fn scrolls(&self) -> f64 {
-        let (accounts, came) = (self.accounts.len(), self.came.len());
-        look::came_scrolls(self.size, accounts, came).into()
+        self.column().map_or(0.0, |column| column.last() as f64)
+    }
+
+    fn column(&self) -> Option<beize_ui::card::Column> {
+        look::came_column(self.size, self.accounts.len(), self.came.len())
     }
 
     fn scroll_to(&mut self, to: f64) {
@@ -481,14 +509,17 @@ impl Greeter {
             // A notch of the wheel is a card; on a touchpad the list follows
             // the fingers.
             Pointer::Scroll { steps_y, .. } if steps_y != 0.0 => {
-                let card = f64::from(look::CAME_PITCH);
-                let to = (self.scrolled.target() / card).round() + steps_y;
-                self.scroll_to(to * card);
+                self.notch += steps_y;
+                let whole = self.notch.trunc();
+                self.notch -= whole;
+                self.scroll_to(self.scrolled.target().round() + whole);
             }
             Pointer::Scroll { y, .. } => {
-                let to = (self.scrolled.target() + y).clamp(0.0, self.scrolls());
-                self.scrolled.jump(to);
-                self.redraw = true;
+                if let Some(column) = self.column() {
+                    let to = column.on(self.scrolled.target() as f32, y as f32);
+                    self.scrolled.jump(to.into());
+                    self.redraw = true;
+                }
             }
             Pointer::Button {
                 button: Button::Left,
@@ -502,7 +533,7 @@ impl Greeter {
                     self.open_menu(app, window);
                 } else if !self.waiting && self.forgotten() && on(look::forgotten(self.size)) {
                     self.recover();
-                } else if !self.waiting {
+                } else if !self.waiting && !self.came_pressed((x, y)) {
                     let n = self.accounts.len();
                     let disc = |i: &usize| on(look::account(self.size, *i, n, self.chosen));
                     if let Some(i) = (0..n).find(disc) {
@@ -513,6 +544,31 @@ impl Greeter {
             }
             _ => {}
         }
+    }
+
+    /// A press at `at` on a card of what came, if one is there: the password
+    /// leads to it (macOS, iOS). One that waits comes up first.
+    fn came_pressed(&mut self, at: (f32, f32)) -> bool {
+        let scrolled = self.scrolled.at(self.since.elapsed());
+        let Some(lie) = self.column().map(|column| column.lie(scrolled as f32)) else {
+            return false;
+        };
+        let on = |l: &beize_ui::card::Lies| {
+            l.shows > 0.0 && beize_ui::button::holds(l.glass, (at.0.into(), at.1.into()))
+        };
+        let Some(i) = lie.iter().position(on) else {
+            return false;
+        };
+        if lie[i].waits > 0.0 {
+            self.scroll_to(self.scrolled.target().round() + 1.0);
+            return true;
+        }
+        let id = self.came[i].id.clone();
+        info!("lock: what came from {id} opens once unlocked");
+        self.wanted = Some(id);
+        self.redraw = true;
+        self.ask();
+        true
     }
 
     fn open_menu(&mut self, app: &mut App, window: WindowId) {
@@ -904,6 +960,7 @@ impl Greeter {
             busy: self.busy.at(self.waiting, now),
             came: &self.came,
             came_scrolled: self.scrolled.at(now) as f32,
+            wanted: self.wanted.as_deref(),
             caps_lock: app.modifiers().caps_lock,
             keyboard: &self.keyboard,
             online: self.online,
@@ -922,10 +979,24 @@ impl Greeter {
             ]
             .iter()
             .any(|m| m.moving());
+        if std::mem::take(&mut self.came_new) {
+            let lie = self.column().map(|column| column.lie(0.0));
+            let whole = self
+                .came
+                .iter()
+                .zip(lie.iter().flatten())
+                .filter(|(_, l)| l.waits == 0.0);
+            let places = whole.map(|(one, l)| {
+                let (x, y) = (l.rect.x + l.rect.w / 2.0, l.rect.y + l.rect.h / 2.0);
+                format!("{} {},{}", one.id, x as i32, y as i32)
+            });
+            let places: Vec<String> = places.collect();
+            info!("{}: what came lies at {}", self.who(), places.join(" | "));
+        }
         if self.scrolling && !self.scrolled.moving() {
             self.scrolling = false;
-            let first = self.scrolled.target() / f64::from(look::CAME_PITCH);
-            info!("{}: what came is scrolled to {}", self.who(), first.round());
+            let first = self.scrolled.target().round();
+            info!("{}: what came is scrolled to {first}", self.who());
         }
         if self.glass.as_ref() != Some(&glass) {
             app.set_glass(window, Some(glass.clone()));

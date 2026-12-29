@@ -47,6 +47,8 @@ pub struct ShellWindows {
     tone: Option<Tone>,
     /// What the lock screen says below its clock.
     lock_notes: String,
+    /// Which of it opens once unlocked (`open_lock_note`).
+    lock_opens: Option<String>,
     /// Set while the next change must wait (`listing_changed`), and whether
     /// one does.
     timer: Option<RegistrationToken>,
@@ -407,8 +409,14 @@ impl State {
     /// The screen is locked, or the desktop back.
     pub fn tell_locked(&mut self) {
         // Of the time it was locked, also if the shell died in it.
+        let opens = self.shell_windows.lock_opens.take();
         if !self.locked() {
             self.shell_windows.lock_notes.clear();
+            if let Some(app) = opens {
+                for instance in &self.shell_windows.instances {
+                    instance.lock_note_opened(app.clone());
+                }
+            }
         }
         for instance in &self.shell_windows.instances {
             instance.locked(u32::from(self.locked()));
@@ -572,6 +580,11 @@ impl Dispatch<BeizeShellV1, ()> for State {
             beize_shell_v1::Request::Unlock => {
                 if client.get_data::<ClientState>().is_some_and(|c| c.lock) {
                     state.unlock(&client.id());
+                }
+            }
+            beize_shell_v1::Request::OpenLockNote { app } => {
+                if state.is_lock_screen(&client.id()) {
+                    state.shell_windows.lock_opens = Some(app);
                 }
             }
             beize_shell_v1::Request::SetLockNotes { came }

@@ -130,8 +130,9 @@ pub struct Server {
 
 impl Server {
     /// On the session bus, under its name; whether the name was free the
-    /// journal says.
-    pub fn new() -> Result<Server, String> {
+    /// journal says. Its numbers go on from `last`, those of the one before
+    /// it: what that one showed may still be there.
+    pub fn new(last: u32) -> Result<Server, String> {
         /// `DBUS_NAME_FLAG_DO_NOT_QUEUE`.
         const NOT_QUEUED: u32 = 4;
         let mut bus = Bus::session()?;
@@ -142,7 +143,7 @@ impl Server {
             asked: Vec::new(),
             senders: VecDeque::new(),
             owners: HashMap::new(),
-            last: 0,
+            last,
         };
         let args = [Value::str(NAME), Value::U32(NOT_QUEUED)];
         server.ask(false, BROKER, "RequestName", &args, Asked::Name)?;
@@ -156,6 +157,11 @@ impl Server {
         let member = "ListUnitsByPatterns";
         server.ask(true, MANAGER, member, &failed, Asked::Firewall)?;
         Ok(server)
+    }
+
+    /// The number given last.
+    pub fn last(&self) -> u32 {
+        self.last
     }
 
     /// Its connections, to wait on: until each can be read, and written
@@ -213,14 +219,16 @@ impl Server {
     }
 
     /// Pressed: the button `key`, or with `default` the whole of it. Its app
-    /// may raise its window with `token`. If it is gone, [`News::Gone`].
-    pub fn pressed(&mut self, id: u32, key: &str, token: Option<String>) -> Result<(), String> {
+    /// may raise its window with `token`. If it is gone, [`News::Gone`];
+    /// false if nobody is known to have sent it.
+    pub fn pressed(&mut self, id: u32, key: &str, token: Option<String>) -> Result<bool, String> {
         let Some(sender) = self.owners.get(&id).cloned() else {
-            return Ok(());
+            return Ok(false);
         };
         let args = [Value::str(&sender)];
         let for_it = Asked::There(id, key.to_owned(), token);
-        self.ask(false, BROKER, "NameHasOwner", &args, for_it)
+        self.ask(false, BROKER, "NameHasOwner", &args, for_it)?;
+        Ok(true)
     }
 
     fn ask(

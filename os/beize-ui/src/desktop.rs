@@ -183,6 +183,8 @@ pub(crate) struct Desktop {
     pub(crate) pressed_outside: bool,
     pub(crate) locked: bool,
     pub(crate) lock_notes: String,
+    /// Unlocked to see what came from this app, since it last heard.
+    pub(crate) lock_note_opened: Option<String>,
 }
 
 /// The glass asked for below the app's windows.
@@ -210,6 +212,7 @@ impl Desktop {
             pressed_outside: false,
             locked: false,
             lock_notes: String::new(),
+            lock_note_opened: None,
         }
     }
 
@@ -296,6 +299,12 @@ impl Desktop {
     /// Locks the session (`beize_shell_v1.lock`).
     pub(crate) fn lock(&self) {
         self.shell.lock();
+    }
+
+    /// What came from `app` opens once unlocked
+    /// (`beize_shell_v1.open_lock_note`).
+    pub(crate) fn open_lock_note(&self, app: &str) {
+        self.shell.open_lock_note(app.to_owned());
     }
 
     /// The password was right (`beize_shell_v1.unlock`).
@@ -541,12 +550,20 @@ impl Dispatch<BeizeShellV1, ()> for State {
             }
             beize_shell_v1::Event::Locked { locked } => {
                 desktop.locked = locked != 0;
+                if desktop.locked {
+                    // Of an unlocking that is over.
+                    desktop.lock_note_opened = None;
+                }
                 desktop.changed = true;
                 return;
             }
             beize_shell_v1::Event::LockNotes { came } => {
                 desktop.lock_notes = came;
                 desktop.changed = true;
+                return;
+            }
+            beize_shell_v1::Event::LockNoteOpened { app } => {
+                desktop.lock_note_opened = Some(app);
                 return;
             }
             beize_shell_v1::Event::PressedOutside => {

@@ -41,6 +41,52 @@ fn comes(shell: &Shell, id: u32, what: &str, how: &str) -> Result<()> {
     })
 }
 
+/// The `id`th there is, of the program `app`, without a sandbox: a click on
+/// it means nothing to it.
+fn of_app(shell: &Shell, app: &str, id: u32) -> Result<()> {
+    let line = format!("notification {id} from {app}: shown");
+    until_shell_says(shell, &line, || {
+        shell.capture(&format!(
+            "systemd-run --user --quiet --unit='app-{app}@{id}.service' -p SyslogIdentifier=ends-at-once \
+             busctl --user -- call org.freedesktop.Notifications /org/freedesktop/Notifications \
+             org.freedesktop.Notifications Notify susssasa{{sv}}i {app} 0 '' 'New' 'More' 0 0 -1"
+        ))
+    })?;
+    Ok(())
+}
+
+/// Presses the card of `app` on the lock screen, up since `since`.
+fn presses_card(
+    shell: &Shell,
+    qmp: &Path,
+    screen: (usize, usize),
+    since: &str,
+    app: &str,
+) -> Result<()> {
+    let said = shell.capture(&format!(
+        "timeout {} sh -c 'until journalctl --user -b -t beize-login-ui -o cat --after-cursor=\"{since}\" \
+         | grep \"^lock: what came lies at .*{app} \" | tail -n 1 | grep .; do sleep 0.1; done'",
+        SCREEN_TIMEOUT.as_secs()
+    ))?;
+    pause::on_purpose(SETTLE, "its card has come");
+    let at = said.iter().flat_map(|line| {
+        let words = line.trim_start_matches("lock: what came lies at ");
+        words.split(" | ").filter_map(|one| one.split_once(' '))
+    });
+    let at = at.clone().find(|(of, _)| *of == app);
+    let (x, y) = at
+        .and_then(|(_, at)| at.split_once(','))
+        .with_context(|| format!("the lock screen has no card of {app}: {said:?}"))?;
+    click(qmp, screen, (x.parse()?, y.parse()?), 1)?;
+    let line = format!("lock: what came from {app} opens once unlocked");
+    shell.capture(&format!(
+        "timeout {} sh -c 'until journalctl --user -b -t beize-login-ui -o cat --after-cursor=\"{since}\" \
+         | grep -qx \"{line}\"; do sleep 0.1; done'",
+        SCREEN_TIMEOUT.as_secs()
+    ))?;
+    Ok(())
+}
+
 /// The app heard `line`.
 fn hears(shell: &Shell, line: &str) -> Result<()> {
     let (status, lines) = shell.attempt(&format!(
@@ -310,13 +356,8 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     pause::on_purpose(SETTLE, "its card shows too");
     shot("locked-two-dark")?;
     // More than there is room for: they wait below, and the wheel brings them.
-    for (n, app) in ["mail", "chat", "music"].iter().enumerate() {
-        shell.capture(&format!(
-            "systemd-run --user --quiet --unit='app-{app}@{}.service' -p SyslogIdentifier=ends-at-once \
-             busctl --user -- call org.freedesktop.Notifications /org/freedesktop/Notifications \
-             org.freedesktop.Notifications Notify susssasa{{sv}}i {app} 0 '' 'New' 'More' 0 0 -1",
-            20 + n
-        ))?;
+    for (n, app) in (12..).zip(["mail", "chat", "music"]) {
+        of_app(&shell, app, n)?;
     }
     pause::on_purpose(SETTLE, "their cards show too");
     shot("locked-many-dark")?;
@@ -342,8 +383,87 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     })?;
     say!("  ok: one that comes while the screen is locked shows only after");
 
+    let led = "journalctl --user -b -u beize-shell -o cat | found -c '^unlocked for '";
+    ensure!(
+        shell.capture(led)? == ["0"],
+        "nothing was pressed, and the password led somewhere"
+    );
+
+    // A press on its card there: the password leads to it.
+    let locks = |sends: &dyn Fn() -> Result<()>| -> Result<String> {
+        let since = shell.capture(JOURNAL_HERE)?.pop().context("no time")?;
+        keys(&qmp, &["meta_l+l"])?;
+        lock_screen_shows(&shell, &since, 1)?;
+        sends()?;
+        Ok(since)
+    };
+    let since = locks(&|| comes(&shell, 15, mia, "shown"))?;
+    presses_card(&shell, &qmp, screen, &since, "test-app")?;
+    shot("locked-pressed-dark")?;
+    until_shell_says(&shell, "unlocked for 1 from test-app", || {
+        unlock(&shell, &qmp, &since, 1)
+    })?;
+    hears(&shell, "ActionInvoked 15 default")?;
+    // One that means nothing to its app would go unread: the list shows it.
+    let since = locks(&|| of_app(&shell, "chat", 16))?;
+    presses_card(&shell, &qmp, screen, &since, "chat")?;
+    until_shell_says(&shell, "Notifications open", || {
+        unlock(&shell, &qmp, &since, 1)
+    })?;
+    shot("list-unread-dark")?;
+    until_shell_says(&shell, "Notifications closed", || keys(&qmp, &["esc"]))?;
+    // Of several, their stack opens in the list.
+    let since = locks(&|| {
+        for id in 17..19 {
+            of_app(&shell, "mail", id)?;
+        }
+        Ok(())
+    })?;
+    presses_card(&shell, &qmp, screen, &since, "mail")?;
+    until_shell_says(&shell, "unlocked for 2 from mail", || {
+        unlock(&shell, &qmp, &since, 1)
+    })?;
+    shot("list-long-dark")?;
+    let listed = |shell: &Shell| -> Result<String> {
+        let line = shell.capture(
+            "journalctl --user -b -u beize-shell -o cat | grep -F 'notification list in ' | tail -n 1",
+        )?;
+        line.into_iter()
+            .next()
+            .context("the shell never said its list")
+    };
+    let long = listed(&shell)?;
+    ensure!(
+        long.matches("mail opened").count() == 3 && long.ends_with("| 2 wait"),
+        "not the stack it was unlocked for, and two that wait: {long:?}"
+    );
+    say!("  ok: a press on a card of the lock screen leads there with the password");
+
+    // More than there is room for: the wheel brings them, and no further.
+    let on_list = (i32::try_from(screen.0)? - 200, 300);
+    // Each rest begins with a whole card: two of the three from mail are left
+    // after a notch.
+    let mail = "mail opened [0-9,]+ \\| ";
+    for (notches, name, said) in [
+        (1, "1", format!(": ({mail}){{2}}chat .* wait")),
+        (5, "end", ": .*,[0-9]+".to_owned()),
+        (-5, "0", format!(": ({mail}){{3}}chat .* wait")),
+    ] {
+        crate::vm::console::wheel(&qmp, screen, on_list, notches)?;
+        shell.capture(&format!(
+            "timeout {} sh -c 'until journalctl --user -b -u beize-shell -o cat \
+             | grep -F \"notification list in \" | tail -n 1 | grep -qE \"{said}$\"; do sleep 0.1; done'",
+            SCREEN_TIMEOUT.as_secs()
+        ))?;
+        shot(&format!("list-scrolled-{name}-dark"))?;
+    }
+    ensure!(listed(&shell)? == long, "not back where it began");
+    until_shell_says(&shell, "Notifications closed", || keys(&qmp, &["esc"]))?;
+    park(&qmp, screen)?;
+    say!("  ok: the wheel scrolls through a long list, no further");
+
     // A link nothing opens: Beize says so, not which.
-    until_shell_says(&shell, "notification 15 from test-app: shown", || {
+    until_shell_says(&shell, "notification 19 from test-app: shown", || {
         shell.capture(&format!(
             "p=$(systemctl show -P MainPID {SANDBOX}); \
              run0 chroot --userspec=1000:1000 /proc/$p/root env \
@@ -355,7 +475,7 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
 
     // The memory is full: the kernel takes the one process, the app goes on.
     // Ended by that, it does not vanish without a word.
-    const CLOSED: &str = "notification 16 from test-app: shown";
+    const CLOSED: &str = "notification 20 from test-app: shown";
     let runs = shell.capture(&format!(
         "p=$(systemctl show -P MainPID {SANDBOX}); \
          run0 sh -c 'echo $$ | tee /sys/fs/cgroup/user.slice/user-1000.slice/*/app-test*@1000.service/cgroup.procs; \

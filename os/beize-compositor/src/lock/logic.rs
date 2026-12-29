@@ -129,8 +129,12 @@ impl<S: PartialEq, C: PartialEq> Lock<S, C> {
 
     /// `client` says the password was right; whether that unlocks.
     pub fn unlock(&mut self, client: &C) -> bool {
+        self.is_screen(client) && std::mem::take(&mut self.locked)
+    }
+
+    /// Whether `client` is the lock screen there is now.
+    pub fn is_screen(&self, client: &C) -> bool {
         self.screen.as_ref().is_some_and(|s| s.client == *client)
-            && std::mem::take(&mut self.locked)
     }
 
     /// The greeter took the password for the locking `period`, or could not

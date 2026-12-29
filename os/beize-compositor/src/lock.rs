@@ -289,6 +289,11 @@ impl State {
     }
 
     /// `client`, a lock screen, says the password was right.
+    /// Whether `client` is the lock screen that would unlock.
+    pub fn is_lock_screen(&self, client: &ClientId) -> bool {
+        self.lock.is_screen(client)
+    }
+
     pub fn unlock(&mut self, client: &ClientId) {
         if self.lock.unlock(client) {
             info!("unlocked");
