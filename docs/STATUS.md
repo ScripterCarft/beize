@@ -7,7 +7,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (29.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.165** (29.12.,
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.166** (29.12.,
   „Nächster Messbau“).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
@@ -188,12 +188,17 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    (`os/beize-files`, `bz smoke --only files`; Bilder in `build/gallery/files`). Offen daran: „Devices“ in der Seitenleiste, sobald Beize Sticks
    einhängt; nach einer Spalte sortieren; seine feste Größe (920 × 608, auf sehr kleinen oder stark vergrößerten Bildschirmen zu groß; mit dem
    Layout, das Sift oder die Einstellungen brauchen); ein Ort, der zeigt und zurücknimmt, welche Ordner eine App mit „Always“ hat (mit der App, Stufe 6).
-   **Als Nächstes, eigener Chat nach dem Messbau des Besitzers (29.12.): Mitteilungen verfeinern, dann prüfen, ob bei den Apps alles
+   **Als Nächstes, eigener Chat, der Messbau 0.5.166 ist gemessen (29.12.): Mitteilungen verfeinern, dann prüfen, ob bei den Apps alles
    verbunden ist, was man erwartet**, jeweils im Vergleich mit macOS; Agenten sind dafür erlaubt, wenn nötig.
    - **Mitteilungen:** „Beize was updated“ einmal nach dem Neustart mit der neuen Version, ein Klick öffnet „About Beize“ (Besitzer: ja). „Update available“
-     bleibt der Punkt am Beize-Zeichen. Der Besitzer findet sie langsam: Mit 0.5.165 am PC lagen 7 ms zwischen Ankunft in der Shell und dem Bild
-     (`user-journal.log`, 42,2825 → 42,2899 s), danach blendet sie 0,2 s ein, die Liste öffnet in 0,35 s. Also zuerst klären, was sich langsam
-     anfühlt: der Weg vor der Shell (Brave, der Bus), die Bewegung oder die Liste.
+     bleibt der Punkt am Beize-Zeichen. Geschwindigkeit: „alles schnell“ (0.5.166; vom Klick in Brave bis zum Bild etwa 15 ms). **Zuerst das Ruckeln beim
+     Entsperren** (0.5.166, „Nächster Messbau“); der Besitzer will alles leicht, auch auf schwächeren Rechnern.
+   - **Offener Stapel wie bei Apple** (Besitzer 29.12., auf seinem Mac gesehen; ersetzt „kein Show Less“ in ADR 0040): Über den offenen Mitteilungen steht der Name
+     der App, rechts „Show Less“ und ein Kreuz; unter dem Zeiger wird aus dem Kreuz „Clear All“ und von „Show Less“ bleibt der Pfeil. Er sah es nur
+     oberhalb von „Notification Center“: nachsehen, warum. Erst als Bild.
+   - **Dürfen Apps Mitteilungen schicken?** Heute jede ohne Frage; nur Brave fragt je Seite. macOS fragt je App. Entscheiden, mit dem Stummschalten.
+   - **WhatsApp Web in Brave:** Die Mitteilung kommt mit Braves Symbol und ohne „Reply“. Das Symbol: Beize liest keine fremden Bilder (ADR 0040 §2), neu
+     entscheiden. „Reply“: Die Testseite bekam es, also schickt WhatsApp es wohl nicht mit; am Aufruf belegen.
    - **Apps, am Code belegt, was fehlt:** Das **Mikrofon** bekommt jede App mit dem Recht auf Ton, ohne dass Beize fragt (Brave fragt nur selbst je Seite).
      Kamera, Bildschirm teilen und Standort gibt es für Apps nicht. Hell und dunkel nimmt Brave erst beim nächsten Start. Die Medien-Kachel sieht
      Brave nicht (kein MPRIS durch den Vermittler). Dazu Schlüsselbund, SSH-Agent, Symbole in der Menüleiste und Öffnen beim Anmelden.
@@ -203,6 +208,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
        die Dynamic Island kurz einen Zustand, mit schönen Bewegungen, etwa AirPods verbunden oder dass etwas lädt. Nichts Dauerhaftes, sonst weg;
        im Vollbild allein, ohne die Leiste. Kein Browser-Download. Sie soll nicht stören. Abzugrenzen von Mitteilungen und Lautstärke-Anzeige (`hud.rs`).
      - **AirPods verbunden:** Heute wechselt nur der Ton (`sound/mod.rs`), auf dem Schirm sagt es nichts; man sieht es erst im Kontrollzentrum.
+       Beim Test (0.5.166) die einzige Stelle, an der der Besitzer nicht wusste, ob es geklappt hat: „irgendwo wüsste ich das gerne“, für alle Benutzer.
      - **Wer benutzt gerade Mikrofon, Kamera oder Bildschirm?** Heute zeigt es nichts. Lohnt ein orangener Punkt, der nur aus Software kommt? Zu
        klären: Er gilt, wenn die App ihn weder unterdrücken noch umgehen kann, und muss auch im Vollbild da sein.
      - **Apps im Hintergrund:** wo man sie sieht und beendet (1Password läuft ohne Fenster weiter), und ob die Leiste sonst noch etwas braucht.
@@ -254,17 +260,7 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.166 ist gebaut, in der VM grün und signiert** (29.12., `~/beize-mess`), das Testskript liegt auf dem Stick. Es fehlt: der Besitzer legt das
-Release auf GitHub an (`docs/hardware.md`), holt es mit „Check Now“ und misst. Das Skript fragt dazu, was sich langsam anfühlt, was beim Verbinden der AirPods fehlte und wo unklar war, ob etwas
-geklappt hat; `update.txt` stellt den Klick auf der Testseite in Brave neben die Ankunft in der Shell. Zu messen ist, was nach 0.5.165 geändert
-wurde (ADR 0040 §1):
-
-- **Liste unter der Uhr:** mehr Mitteilungen, als auf den Schirm passen, mit dem Rad scrollen: gleitet sie weich? GPU-Zeit dabei aus dem Pacing-Log
-  (sie ist jetzt so hoch wie der Schirm, also mehr Glas als mit fünf Karten).
-- **Antworten:** in Brave auf einer Seite, die es anbietet (WhatsApp Web), aus der Mitteilung antworten.
-- **Stapel:** Klick auf das Deckblatt, ein Doppelklick öffnet nicht gleich eine Mitteilung; „Nicht stören“ an und aus, auch mit Alt+Klick auf die Uhr.
-- **Terminal:** bunte Flächen aus dem Skript, Prozessorzeit je Bild (Text auf vielen Farbflächen ist jetzt gerechnet 17-mal schneller, 1000 Flächen: 7,3 → 0,4 ms).
-- **Gesperrt auf eine Karte klicken**, entsperren: Landet man dort? Einmal mit einer, einmal mit mehreren einer App.
+Noch nicht gebaut. Zu messen ist, was nach 0.5.166 geändert wird.
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
@@ -272,6 +268,17 @@ Sagt der Besitzer „Hardware-Test fertig“:
 2. Rot und OFFEN bis zur Ursache lesen, beheben, hier ersetzen.
 3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer). Ältere Messbauten auf dem Stick (`D:\beize-0.5.*`)
    löschen, ohne zu fragen (Besitzer 28.12.).
+
+**0.5.166 gemessen (29.12.)**, Logs in `~/hw-logs/results/results-20261229-173531`: 30 grün, 1 rot. Das Rote war wieder das Testskript (`systemd-run`
+schreibt den Text ins Journal): Im nächsten die Prüfung auf Zeilen von `beize-`-Programmen beschränken. Scrollen „ganz weich“, „Nicht stören“ gut,
+Antworten kamen in Brave an, oben rechts und aus der Liste.
+- **Entsperren ruckelt, wenn dabei die Liste aufgeht** (Besitzer: „es hat gewackelt“): 60 und 57 von rund 350 Bildern zu spät, fast alle wegen der GPU
+  (Median 2 ms, bis 4,06 von 4,17 ms); ohne Liste waren es zuletzt 9 bis 13. Sperre, Desktop und Liste bewegen sich zugleich, jedes Bild malt den ganzen Schirm
+  und rechnet 1,1 MP Glas. Auch die 9 bis 13 ohne Liste sind zu viele. Einmal beim Entsperren (28.12.) kostete es nur 0,19 ms: nachsehen, was da anders war.
+- **Liste unter der Uhr in Bewegung:** GPU 0,51 ms, Compositor 0,05 bis 0,09 ms CPU je Bild von 4,17 ms, 7 späte unter rund 3900 Bildern. Steht alles, zeichnet
+  sie nichts. Nicht gemessen: Glas über einem laufenden Video und eine schwache GPU.
+- **Terminal, bunte Flächen:** 5,6 ms CPU je Bild bei 80 × 24 (alle Threads, mit dem Lesen der 18 KB). Ohne Wert davor, die Größe des Fensters fehlt
+  (`tput` las sie nicht): nächstes Mal mit `stty size`.
 
 **0.5.165 gemessen (29.12.)**, Logs in `~/hw-logs/results/results-20261229-114516`: 24 grün, 1 rot. Der Besitzer: Wechsel vom Kontrollzentrum zur Uhr,
 Liste, Schrift im Terminal, Karten und Scrollen an der Sperre alle gut. Das Rote war das Testskript, nicht Beize: `systemd-run` schreibt seine
