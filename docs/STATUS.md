@@ -254,8 +254,8 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.166 ist gebaut und in der VM grün** (29.12., `~/beize-mess`), es wartet auf den Besitzer: `./bz release` dort, dann auf GitHub (`docs/hardware.md`) und von
-Claude `ci/measure.sh stick` für das Testskript. Das Skript fragt dazu, was sich langsam anfühlt, was beim Verbinden der AirPods fehlte und wo unklar war, ob etwas
+**0.5.166 ist gebaut, in der VM grün und signiert** (29.12., `~/beize-mess`), das Testskript liegt auf dem Stick. Es fehlt: der Besitzer legt das
+Release auf GitHub an (`docs/hardware.md`), holt es mit „Check Now“ und misst. Das Skript fragt dazu, was sich langsam anfühlt, was beim Verbinden der AirPods fehlte und wo unklar war, ob etwas
 geklappt hat; `update.txt` stellt den Klick auf der Testseite in Brave neben die Ankunft in der Shell. Zu messen ist, was nach 0.5.165 geändert
 wurde (ADR 0040 §1):
 

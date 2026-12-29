@@ -101,7 +101,8 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: n
 - **Messbau für den Test-PC:** `ci/measure.sh start 0.5.N` (eigener Ordner `~/beize-mess` mit eigenem Bau,
   darin ein Zweig von `main` mit `hw-test.sh` und `kernel/measure` des letzten; `~/beize` bleibt frei) → dort `hw-test.sh` auf das kürzen, was dieser Bau
   misst, Messzeilen `MEASURE 0.5.N` einbauen → `ci/measure.sh finish` (Tag, Bau, Smoke,
-  Stick-Dateien) → Besitzer: dort `./bz release` → `ci/measure.sh stick` (nur auf den USB-Stick
+  Stick-Dateien) → Besitzer: dort `./bz release`, dann das Release auf GitHub (`docs/hardware.md`), in Beize „Check Now“ → für das Testskript
+  `ci/measure.sh stick` (nur auf den USB-Stick
   BEIZE an D:, verglichen mit dem, was der Stick selbst hält: `ci/stick-hashes.ps1`). Am Ende des Tests steht, was grün, rot und nicht gemessen ist;
   `ci/hw-verdict.sh ~/hw-logs/results-*` sagt es auch hier. Ergebnisse: `D:\beize-test\results-*` nach `~/hw-logs`. Messcode
   kommt nie auf `main`.

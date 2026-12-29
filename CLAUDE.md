@@ -73,5 +73,8 @@ Diese Datei gilt für alle, die an Beize arbeiten, mit oder ohne Claude. Immer z
   Aufrufer: jeden Fehlerweg (auch -ENOMEM), Lebensdauer und Freigabe, Grenzfälle, den Stil des
   Projekts, ob ein Test den neuen Weg abdeckt und ob dieselbe Regel woanders fehlt. Jeden Fund
   prüft Claude am Quelltext nach und behebt ihn; was bewusst bleibt, steht mit Grund in der Vorlage.
+- **Ein Messbau kommt über GitHub auf den PC, nicht vom Stick** (Besitzer 29.12.: „jeder Chat missversteht es“): Er signiert, legt das Release
+  auf GitHub an, in Beize „Check Now“, danach löscht er es. Ihm dafür den fertigen Befehl geben (`docs/hardware.md`). Der Stick ist nur für
+  das Testskript und seine Logs; `beize-update install` vom Stick nur, wenn GitHub nicht geht.
 - Hardware-Schritte für Menschen nummeriert: wo, was zu sehen ist, was ein Fehlschlag bedeutet.
   Der Hardware-Test misst nur und bleibt kurz; Aussehen prüft der Besitzer selbst.
