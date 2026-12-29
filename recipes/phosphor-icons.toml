@@ -47,7 +47,7 @@ for name in terminal-bold caret-right-bold caret-down-bold check-bold caret-left
   install -Dm644 "$SRC/assets/bold/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
 for name in toggle-left-fill circle-half-fill folder-fill moon-fill app-window-fill \
-    arrow-circle-down-fill shield-warning-fill link-break-fill warning-fill; do
+    arrow-circle-down-fill check-circle-fill shield-warning-fill link-break-fill warning-fill; do
   install -Dm644 "$SRC/assets/fill/$name.svg" "$PKG/usr/share/beize/symbols/$name.svg"
 done
 for name in play-fill pause-fill skip-back-fill skip-forward-fill; do

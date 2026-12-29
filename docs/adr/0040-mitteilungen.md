@@ -79,7 +79,8 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
 ### 4. Was Beize selbst meldet
 
 Nur, wenn etwas zu tun oder zu wissen ist: eine App, die der volle Speicher beendete; ein Link, den keine App öffnet; ein Update, das seit
-Tagen wartet oder nicht startete (ADR 0020); die Firewall lädt nicht; später ein Dienst, der sich nicht heilt.
+Tagen wartet oder nicht startete (ADR 0020); einmal nach dem Neustart mit einer neueren Version „Beize was updated“ (ein Klick öffnet „About
+Beize“; die Shell merkt sich je Benutzer die letzte Version, beim ersten Anmelden sagt sie nichts); die Firewall lädt nicht; später ein Dienst, der sich nicht heilt.
 Sicherheit bleibt stehen, bis man sie schließt; öffnet sich an ihrer Stelle die Liste oder das Kontrollzentrum, kommt sie danach wieder. Dass ein Link ins Leere führt, sagt `beize-app` für die App, die ihn öffnen wollte, ohne die Adresse zu nennen.
 
 ## Folgen

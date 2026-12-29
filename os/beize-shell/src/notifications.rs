@@ -41,6 +41,8 @@ pub enum Id {
 pub enum Own {
     /// An update has waited for days.
     Update,
+    /// The last one runs since this start.
+    Updated,
     /// The last one did not start.
     FellBack,
     /// The computer started without its firewall.
@@ -86,6 +88,13 @@ impl Own {
                 "Update waiting",
                 format!("Beize {version} has been ready for {WAITS} days."),
                 vec![("later", "Later"), restart],
+                false,
+            ),
+            Own::Updated => (
+                "check-circle-fill",
+                "Beize was updated",
+                format!("This computer now runs version {version}."),
+                vec![],
                 false,
             ),
             Own::FellBack => (

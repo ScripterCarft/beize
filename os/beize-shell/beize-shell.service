@@ -48,7 +48,7 @@ Slice=session.slice
 OOMScoreAdjust=100
 # Sandbox (images/desktop/security.toml), as the compositor's: Vulkan opens
 # the GPU's render node itself (no PrivateDevices); it writes nothing but
-# Mesa's shader cache, in a directory of its own. Lavapipe compiles shaders
+# Mesa's shader cache and the version last seen, in directories of its own. Lavapipe compiles shaders
 # to machine code, hence no MemoryDenyWriteExecute. Sockets: the
 # compositor's, the buses' and the system services' (AF_UNIX), nothing else.
 # The shell is only the surface (ADR 0035 §6.3): what touches the kernel or
@@ -57,6 +57,8 @@ OOMScoreAdjust=100
 ProtectSystem=strict
 ProtectHome=read-only
 CacheDirectory=beize-shell
+# The version this person last had (updates.rs): "Beize was updated", once.
+StateDirectory=beize-shell
 Environment=MESA_SHADER_CACHE_DIR=%C/beize-shell
 PrivateTmp=yes
 PrivateUsers=self

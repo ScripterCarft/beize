@@ -55,6 +55,46 @@ const A_DAY_LATER: &str = "run0 sh -c '\
      cat /var/lib/beize-update/kept; rm /boot/EFI/Linux/*_VERSION*.efi; \
      systemctl start beize-update-check.service; cat /run/beize-update/status; echo'";
 
+/// The first sign-in only keeps the version. With an older one kept, as after
+/// an update, the shell says so once, and a click opens About Beize.
+fn says_it_was_updated(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> {
+    const KEPT: &str = "$HOME/.local/state/beize-shell/version";
+    const SAID: &str = "notification Updated from Beize: shown";
+    let screen = screen_size(machine)?;
+    let version = crate::layout::OS_VERSION;
+    let kept = || -> Result<()> {
+        let lines = shell.capture(&format!("echo \"KEPT $(cat {KEPT})\""))?;
+        ensure!(
+            lines.contains(&format!("KEPT {version}")),
+            "the shell should have kept {version}: {lines:?}"
+        );
+        Ok(())
+    };
+    kept()?;
+    ensure!(
+        shell_count(shell, SAID)? == 0,
+        "the first sign-in is no update"
+    );
+    until_shell_says(shell, SAID, || {
+        shell
+            .capture(&format!(
+                "printf 0.0.1 > {KEPT}; systemctl --user restart beize-shell.service"
+            ))
+            .map(drop)
+    })?;
+    pause::on_purpose(Duration::from_millis(700), "it has come");
+    let card = super::notes::places(shell, screen, "notifications in ")?[0];
+    click(qmp, screen, card, 0)?;
+    pause::until_still(machine)?;
+    screendump(qmp, &machine.screens.join("updated.png"))?;
+    until_session_says(shell, "about Beize: .*", || click(qmp, screen, card, 1))?;
+    until_shell_says(shell, "about Beize closed", || keys(qmp, &["esc"]))?;
+    park(qmp, screen)?;
+    kept()?;
+    say!("  ok: after an update the shell says so, once, and a click opens About Beize");
+    Ok(())
+}
+
 /// The timer's check finds nothing, and says so nowhere. Then a version is
 /// there: About Beize finds and installs it, fetching only what is new; the
 /// mark has its dot, the menu says "Update and Restart…", and that starts it,
@@ -82,6 +122,8 @@ pub(in crate::vm::smoke) fn update_by_itself(
     sign_in(&shell, &machine, &qmp)?;
     let screen = screen_size(&machine)?;
     phases.done("boot and sign-in");
+    says_it_was_updated(&shell, &machine, &qmp)?;
+    phases.done("Beize was updated");
 
     let lines = shell.capture(IN_THE_BACKGROUND)?;
     ensure!(

@@ -170,6 +170,31 @@ impl Updates {
     }
 }
 
+/// The version that runs, if it is newer than the one this person had last
+/// (kept in the unit's `StateDirectory`): said once, and not at the first
+/// sign-in, nor after going back.
+pub fn updated() -> Option<String> {
+    let version = menus::os_release("IMAGE_VERSION")?;
+    let kept = std::path::PathBuf::from(std::env::var_os("STATE_DIRECTORY")?).join("version");
+    let last = std::fs::read_to_string(&kept).ok();
+    if last.as_ref() != Some(&version)
+        && let Err(e) = std::fs::write(&kept, &version)
+    {
+        // Said now, it would be at every start.
+        warn!("updates: {}: {e}", kept.display());
+        return None;
+    }
+    newer(&version, &last?).then_some(version)
+}
+
+fn newer(version: &str, last: &str) -> bool {
+    let parts = |version: &str| -> Option<Vec<u32>> {
+        let numbers = version.trim().split('.').map(|n| n.parse().ok());
+        numbers.collect()
+    };
+    matches!((parts(version), parts(last)), (Some(now), Some(last)) if now > last)
+}
+
 /// The status as things are now. Its file is not there before the first
 /// request of a start, and the timer's comes minutes later.
 fn refresh() {
@@ -322,6 +347,16 @@ mod tests {
     fn shown(status: &Status, asked: bool, refused: Option<&str>) -> (String, &'static str, bool) {
         let about = about(status, asked, refused, 6, |t| Some(format!("at {t}")));
         (about.lines.join(" "), about.action, about.busy)
+    }
+
+    #[test]
+    fn only_a_newer_version_is_an_update() {
+        assert!(newer("0.5.167", "0.5.99"));
+        assert!(newer("0.6", "0.5.167\n"));
+        assert!(!newer("0.5.167", "0.5.167"));
+        assert!(!newer("0.5.166", "0.5.167"));
+        // A file cut short.
+        assert!(!newer("0.5.167", ""));
     }
 
     fn checked() -> Status {

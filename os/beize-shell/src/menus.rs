@@ -97,12 +97,15 @@ pub(super) fn show_dialog(
 
 /// The system, as an app's About names it.
 pub(super) fn system_name() -> String {
-    let text = std::fs::read_to_string("/usr/lib/os-release").unwrap_or_default();
-    let field = text
-        .lines()
-        .find_map(|line| line.strip_prefix("PRETTY_NAME="))
-        .map(|name| name.trim_matches('"').to_owned());
-    field.unwrap_or_else(|| "Beize".to_owned())
+    os_release("PRETTY_NAME").unwrap_or_else(|| "Beize".to_owned())
+}
+
+/// What the running system's os-release says for `key`.
+pub(super) fn os_release(key: &str) -> Option<String> {
+    let text = std::fs::read_to_string("/usr/lib/os-release").ok()?;
+    text.lines()
+        .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+        .map(|value| value.trim_matches('"').to_owned())
 }
 
 /// The active app's menu by its name, the system's for every app (ADR 0028 §3),

@@ -190,7 +190,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    Layout, das Sift oder die Einstellungen brauchen); ein Ort, der zeigt und zurücknimmt, welche Ordner eine App mit „Always“ hat (mit der App, Stufe 6).
    **Als Nächstes, eigener Chat, der Messbau 0.5.166 ist gemessen (29.12.): Mitteilungen verfeinern, dann prüfen, ob bei den Apps alles
    verbunden ist, was man erwartet**, jeweils im Vergleich mit macOS; Agenten sind dafür erlaubt, wenn nötig.
-   - **Mitteilungen:** „Beize was updated“ einmal nach dem Neustart mit der neuen Version, ein Klick öffnet „About Beize“ (Besitzer: ja). „Update available“
+   - **Mitteilungen:** „Beize was updated“ kommt einmal nach dem Neustart mit der neuen Version (gebaut 29.12., `updates.rs`). „Update available“
      bleibt der Punkt am Beize-Zeichen. Geschwindigkeit: „alles schnell“ (0.5.166; vom Klick in Brave bis zum Bild etwa 15 ms). **Zuerst das Ruckeln beim
      Entsperren** (0.5.166, „Nächster Messbau“); der Besitzer will alles leicht, auch auf schwächeren Rechnern.
    - **Offener Stapel wie bei Apple** (Besitzer 29.12., auf seinem Mac gesehen; ersetzt „kein Show Less“ in ADR 0040): Über den offenen Mitteilungen steht der Name

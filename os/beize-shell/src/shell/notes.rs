@@ -42,6 +42,9 @@ const LATELY: f64 = 0.04;
 const RESTED: std::time::Duration = std::time::Duration::from_millis(60);
 /// As one comes, it lands from this far above.
 const RISE: f32 = 8.0;
+/// "Beize was updated" waits until the desktop has come: nothing slides in
+/// while the background behind it still moves.
+const SETTLED: std::time::Duration = std::time::Duration::from_secs(2);
 /// On the screen at once, each of another app.
 const AT_ONCE: usize = 3;
 /// Their window: room for as many of the highest, one with its buttons, below
@@ -175,6 +178,8 @@ pub(super) struct Notes {
     /// The update that waits; the one that did not start, once said.
     waiting: Waiting,
     fell_back: Option<String>,
+    /// The version this computer was updated to, until that is said.
+    updated: Option<String>,
     /// The list below the clock while it is open: which of its stacks have
     /// no cover, since when, and which is to have none as it opens.
     sheet: Option<Sheet>,
@@ -216,6 +221,7 @@ impl Notes {
             lock_notes: String::new(),
             waiting: Waiting::default(),
             fell_back: None,
+            updated: updates::updated(),
             sheet: None,
             opened: Vec::new(),
             opened_at: std::time::Duration::ZERO,
@@ -256,7 +262,9 @@ impl Notes {
         };
         let banners = self.banners.iter().filter_map(|b| b.until);
         let banner = banners.min().map(|until| until.saturating_sub(now));
-        bus.into_iter().chain(banner).min()
+        let updated = self.updated.as_ref();
+        let updated = updated.map(|_| SETTLED.saturating_sub(now));
+        bus.into_iter().chain(banner).chain(updated).min()
     }
 
     /// What the apps sent, if `ready` or due (as `Media::handle`).
@@ -457,9 +465,15 @@ impl Shell {
         }
     }
 
-    /// An update that waits for days, and one that did not start.
+    /// An update that waits for days, one that runs now, and one that did not
+    /// start.
     fn updates_noted(&mut self) {
         let now = clock::seconds();
+        if self.since.elapsed() >= SETTLED
+            && let Some(version) = self.notes.updated.take()
+        {
+            self.note(Own::Updated.note(&version, now));
+        }
         let status = self.updates.status();
         let waits = self.notes.waiting.due(status.ready.as_deref(), now);
         let fell_back = status.fell_back.clone();
