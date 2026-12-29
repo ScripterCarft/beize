@@ -278,8 +278,8 @@ Antworten kamen in Brave an, oben rechts und aus der Liste.
   (Median 2 ms, bis 4,06 von 4,17 ms); ohne Liste waren es zuletzt 9 bis 13. Ursache (`docs/berichte/last-gpu.md`, „Entsperren“): Die Karte steht dabei im
   Ruhetakt, und jedes Bild malte den ganzen Schirm und rechnete 1,1 MP Glas neu, gut die Hälfte davon den Rauch um die Liste. In der VM rechnet ein Bild
   jetzt höchstens halb so viel (GPU-Median 23,7 → 12,7 ms); ob am PC noch Bilder zu spät kommen, sagt 0.5.167. Reicht es nicht, der Reihe nach: das nächste Bild
-  schon zeichnen, während eines auf den Bildschirm wartet (heute verboten, `Output::busy`; rund 3,5 ms GPU passen in 4,17, mit der CPU davor nicht), kein Blur, wo ein
-  Fenster den Hintergrund verdeckt, zuletzt die Liste erst nach der Sperre öffnen.
+  schon zeichnen, während eines auf den Bildschirm wartet (heute verboten, `Output::busy`; rund 3,5 ms GPU passen in 4,17, mit der CPU davor nicht), zuletzt die
+  Liste erst nach der Sperre öffnen.
 - **Liste unter der Uhr in Bewegung:** GPU 0,51 ms, Compositor 0,05 bis 0,09 ms CPU je Bild von 4,17 ms, 7 späte unter rund 3900 Bildern. Steht alles, zeichnet
   sie nichts. Nicht gemessen: Glas über einem laufenden Video und eine schwache GPU.
 - **Terminal, bunte Flächen:** 5,6 ms CPU je Bild bei 80 × 24 (alle Threads, mit dem Lesen der 18 KB). Ohne Wert davor, die Größe des Fensters fehlt

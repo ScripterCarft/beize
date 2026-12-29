@@ -1456,10 +1456,15 @@ impl LiveGlass {
         // Half the margin does for a moment.
         let least = on_screen(margin / 2)?;
         let seen_in = |region: Rectangle<i32, Physical>| -> Vec<Seen> {
-            behind
+            let mut covering = Covering::over(region);
+            let mut seen: Vec<_> = behind
                 .iter()
-                .rev()
-                .filter(|e| e.geometry(scale).overlaps(region) && !smokes.contains(e.id()))
+                .filter(|e| !smokes.contains(e.id()))
+                .filter(|e| {
+                    let place = e.geometry(scale);
+                    let opaque = e.opaque_regions(scale);
+                    covering.shows(place, opaque.iter().map(|o| (o.loc + place.loc, o.size)))
+                })
                 .map(|e| Seen {
                     id: e.id().clone(),
                     commit: e.current_commit(),
@@ -1467,7 +1472,9 @@ impl LiveGlass {
                     alpha: e.alpha(),
                     src: e.src(),
                 })
-                .collect()
+                .collect();
+            seen.reverse();
+            seen
         };
         let blur = self.blur.clone();
         let mut blur = blur
@@ -1546,6 +1553,32 @@ impl LiveGlass {
         glass.id = self.id.clone();
         glass.commit = self.commit;
         Ok(())
+    }
+}
+
+/// What still shows in a region, gone through front to back: what lies under
+/// an opaque window does not count for glass over it. Until 29.12. the dock's
+/// was blurred for a background that settled behind a window over all of it.
+struct Covering(Vec<Rectangle<i32, Physical>>);
+
+impl Covering {
+    fn over(region: Rectangle<i32, Physical>) -> Covering {
+        Covering(vec![region])
+    }
+
+    /// Whether some of `place` shows, whose `opaque` parts then cover what
+    /// lies behind.
+    fn shows(
+        &mut self,
+        place: Rectangle<i32, Physical>,
+        opaque: impl Iterator<Item = (Point<i32, Physical>, Size<i32, Physical>)>,
+    ) -> bool {
+        let shows = self.0.iter().any(|left| left.overlaps(place));
+        if shows {
+            let opaque = opaque.map(|(at, size)| Rectangle::new(at, size));
+            self.0 = Rectangle::subtract_rects_many(self.0.iter().copied(), opaque);
+        }
+        shows
     }
 }
 
@@ -1710,6 +1743,24 @@ mod tests {
         // Their margins touching, they are blurred as one.
         let near = piece(1420 + 2 * 64 - 1, 1250, 40, 40);
         assert_eq!(parts(&[field, near], 64), vec![vec![0, 1]]);
+    }
+
+    /// Glass over a window with rounded corners: the background behind it shows
+    /// at them only, and not where the glass lies further in.
+    #[test]
+    fn what_a_window_hides_does_not_count() {
+        let rect = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
+        let (window, screen) = (rect(0, 0, 1000, 800), rect(0, 0, 1000, 800));
+        let opaque = [rect(12, 0, 976, 800), rect(0, 12, 1000, 776)].map(|r| (r.loc, r.size));
+        let mut inside = Covering::over(rect(300, 700, 400, 88));
+        assert!(inside.shows(window, opaque.into_iter()));
+        assert!(!inside.shows(screen, std::iter::empty()));
+        let mut corner = Covering::over(rect(0, 700, 400, 100));
+        assert!(corner.shows(window, opaque.into_iter()));
+        assert!(corner.shows(screen, std::iter::empty()));
+        let mut beside = Covering::over(rect(300, 700, 400, 100));
+        assert!(!beside.shows(rect(0, 0, 200, 200), std::iter::empty()));
+        assert!(beside.shows(screen, std::iter::empty()));
     }
 
     /// Glass growing by a pixel a frame reads the same region for a step, and
