@@ -254,13 +254,16 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-Noch nicht gebaut. Zu messen ist, was nach 0.5.165 geändert wurde (ADR 0040 §1):
+**0.5.166 ist gebaut und in der VM grün** (29.12., `~/beize-mess`), es wartet auf den Besitzer: `./bz release` dort, danach
+`ci/measure.sh stick`. Das Skript fragt dazu, was sich langsam anfühlt, was beim Verbinden der AirPods fehlte und wo unklar war, ob etwas
+geklappt hat; `update.txt` stellt den Klick auf der Testseite in Brave neben die Ankunft in der Shell. Zu messen ist, was nach 0.5.165 geändert
+wurde (ADR 0040 §1):
 
 - **Liste unter der Uhr:** mehr Mitteilungen, als auf den Schirm passen, mit dem Rad scrollen: gleitet sie weich? GPU-Zeit dabei aus dem Pacing-Log
   (sie ist jetzt so hoch wie der Schirm, also mehr Glas als mit fünf Karten).
 - **Antworten:** in Brave auf einer Seite, die es anbietet (WhatsApp Web), aus der Mitteilung antworten.
 - **Stapel:** Klick auf das Deckblatt, ein Doppelklick öffnet nicht gleich eine Mitteilung; „Nicht stören“ an und aus, auch mit Alt+Klick auf die Uhr.
-- **Terminal:** `btop` im maximierten Fenster, Prozessorzeit je Bild (Text auf vielen Farbflächen ist jetzt gerechnet 17-mal schneller, 1000 Flächen: 7,3 → 0,4 ms).
+- **Terminal:** bunte Flächen aus dem Skript, Prozessorzeit je Bild (Text auf vielen Farbflächen ist jetzt gerechnet 17-mal schneller, 1000 Flächen: 7,3 → 0,4 ms).
 - **Gesperrt auf eine Karte klicken**, entsperren: Landet man dort? Einmal mit einer, einmal mit mehreren einer App.
 
 Sagt der Besitzer „Hardware-Test fertig“:
