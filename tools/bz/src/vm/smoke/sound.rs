@@ -1000,7 +1000,8 @@ fn supervision_timeout(shell: &Shell) -> Result<()> {
 /// side has no key at all, so Beize's stored key is changed instead, with
 /// bluetoothd stopped – and masked meanwhile: anyone asking for BlueZ on the
 /// bus starts it, which cancels the stop –; the other side's agent comes
-/// again after it.
+/// again after it. The other side, not done with the first connection, may
+/// connect again within 16 ms (29.12.): it is parted until it stays so.
 fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
     const ANEW: &str = "Bluetooth: pairing beize anew, it lost Beize's key";
     // btvirt's controllers always give 000000 (`btdev.c`).
@@ -1024,9 +1025,10 @@ fn lost_key(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         .unwrap_or(0);
     let lines = shell.capture(&format!(
         "d=$(busctl tree org.bluez --list | grep '^{OURS}/dev_' | head -n 1); \
-         busctl call org.bluez $d org.bluez.Device1 Disconnect; \
-         for i in $(seq 100); do busctl get-property org.bluez $d org.bluez.Device1 Connected \
-         | grep -q false && break; sleep 0.2; [ $i -lt 100 ]; done; \
+         n=0; for i in $(seq 100); do \
+         if busctl get-property org.bluez $d org.bluez.Device1 Connected | grep -q true; \
+         then n=0; busctl call org.bluez $d org.bluez.Device1 Disconnect || true; \
+         else n=$((n + 1)); [ $n -lt 3 ] || break; fi; sleep 0.2; [ $i -lt 100 ]; done; \
          ours=$(busctl get-property org.bluez {OURS} org.bluez.Adapter1 Address | cut -d '\"' -f 2); \
          theirs=$(busctl get-property org.bluez $d org.bluez.Device1 Address | cut -d '\"' -f 2); \
          systemctl --user stop {PEER_UNIT} || true; systemctl --user reset-failed {PEER_UNIT} 2>/dev/null || true; \
