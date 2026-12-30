@@ -28,8 +28,10 @@ use tracing::{info, warn};
 
 use crate::state::State;
 
-/// gnome-shell's POPUP_DELAY_TIMEOUT (altTab.js).
-const SHOW_AFTER: Duration = Duration::from_millis(150);
+/// KWin's (`TabBox::reconfigure`, DelayTime). gnome-shell waits 150 ms
+/// (switcherPopup.js) and shows it whole; here it fades in after, and until
+/// 0.5.168 with that wait it was there only 0.3 s after the key.
+const SHOW_AFTER: Duration = Duration::from_millis(90);
 
 pub struct Switcher {
     pub entries: Vec<Window>,

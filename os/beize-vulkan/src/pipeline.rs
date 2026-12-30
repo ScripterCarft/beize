@@ -147,6 +147,11 @@ pub const STRIP: u32 = 524288;
 /// `clip`'s height – its texture `bottom[0]`, `bottom[1]` of it (0: none) –
 /// and by another over its first `sigma` rows (0: none), `bottom[2]`.
 pub const DIMMED: u32 = 1048576;
+/// A texture shown at less than half its size: the mean of the texels below
+/// each pixel, in up to 6 x 6 reads. One read meets four of them: of a window
+/// 2560 wide in Alt+Tab's 232 a quarter of the pixels were plainly wrong, and
+/// text that moved flickered (0.5.168).
+pub const SHRUNK: u32 = 2097152;
 
 /// Rows of a mesh among a run of quads: `rows` quads from `first` on are
 /// `STRIP`s of `columns` columns each, drawn as one instanced draw of

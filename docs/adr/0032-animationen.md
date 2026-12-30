@@ -157,11 +157,11 @@ enden und den Compositor weiter wecken. Heute betrifft das schon die Startblende
 | Kontrollzentrum | erscheint unter seinem Knopf wie ein Menü, von 97 % mit Einblenden | 0,2 / 0 auf, 0,15 / 0 zu | macOS (Panel unter dem Symbol, kein Wachsen aus der Ecke) |
 | Dialog | von 94 % mit Einblenden; zu schneller; Inhalt und Glas mit denselben Kanten gerundet, das Glas liest aus der ganzen Form | 0,2 / 0 auf, 0,15 / 0 zu | macOS-Alert (kurzer Pop) |
 | Falsches Passwort | Stoß zur Seite, erster Ausschlag 10 px | 0,15 / 0,7 | macOS-Autorisierungsdialog |
-| Alt+Tab | erscheint nach 150 ms (`SHOW_AFTER`) und blendet ein; der Auswahlring gleitet ohne Nachschwingen | ein: 0,1 / 0; Ring 0,1 / 0 | macOS ⌘⇥ (praktisch sofort) |
+| Alt+Tab | erscheint nach 90 ms (`SHOW_AFTER`) und blendet mit den Vorschaubildern ein; der Auswahlring gleitet ohne Nachschwingen | ein: 0,1 / 0; Ring 0,1 / 0 | macOS ⌘⇥ (praktisch sofort) |
 | Desktop einblenden | gebaut | 0,5 / 0 | `.smooth` |
 | Vollbild | springt, wie heute | – | eigene Entscheidung mit Spaces |
 | Einrast-Vorschau | blendet ein, helle Linie wie ein Menü-Glas; die Zone reicht 48 px vom Rand | 0,1 / 0 | mutter (`DRAG_THRESHOLD_TO_SHAKE_THRESHOLD_FACTOR`: 8 × 6 px) |
-| Anmelden, Abmelden | der Greeter landet auf dem Hintergrund (aus 115 %) und zieht beim Anmelden am Betrachter vorbei; der Hintergrund steht dahinter 6 % näher und geht zurück; Leiste und Dock landen aus 108 % um die Bildschirmmitte, über dem stehenden Bild der anderen Sitzung | kommt 0,7 / 0, geht 0,45 / 0, Hintergrund 1,2 / 0, Leisten 0,6 / 0 | iOS und macOS beim Entsperren (Anmutung; Apple nennt keine Werte) |
+| Anmelden, Abmelden | der Greeter landet auf dem Hintergrund (aus 115 %) und zieht beim Anmelden am Betrachter vorbei; der Hintergrund steht dahinter 6 % näher und geht zurück; Leiste und Dock landen aus 108 % um die Bildschirmmitte (nicht, was währenddessen für sich erscheint: Die Liste der Mitteilungen sprang dabei, 0.5.168), über dem stehenden Bild der anderen Sitzung | kommt 0,7 / 0, geht 0,45 / 0, Hintergrund 1,2 / 0, Leisten 0,6 / 0 | iOS und macOS beim Entsperren (Anmutung; Apple nennt keine Werte) |
 | Passwortfeld des Greeters | kommt an die Stelle der leisen Zeile; falsch: schüttelt sich wie der Anmeldedialog, dazu kurz rot | 0,25 / 0; Schütteln 0,15 / 0,7; Rot 0,9 / 0 | macOS-Anmeldefenster; das Rot wünscht der Besitzer (20.12.) |
 
 Nachschwingen gibt es nur beim Schütteln. Kontrollzentrum (0,6 %) und Ring (0,5 %) schwangen

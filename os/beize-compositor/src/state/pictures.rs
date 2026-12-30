@@ -104,7 +104,7 @@ impl State {
         let renderer = gpu.renderer();
         let bar = self
             .decorations
-            .elements(renderer, &[(window.clone(), geometry)], scale)
+            .elements(renderer, &[(window.clone(), geometry)], scale, 1.0)
             .pop()
             .map(|(_, bar)| bar);
         let (mut own, mut shadow) = scene::own(renderer, window, geometry, bar, scale);

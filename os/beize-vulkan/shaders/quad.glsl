@@ -40,6 +40,7 @@ const uint FLAT_RIM = 131072u;
 const uint RING = 262144u;
 const uint STRIP = 524288u;
 const uint DIMMED = 1048576u;
+const uint SHRUNK = 2097152u;
 
 // Oklab (Björn Ottosson), from and to linear light: mixed there, colours
 // keep their lightness and hue instead of turning muddy between two; its

@@ -54,7 +54,7 @@ pub(in crate::vm::smoke) fn animations(paths: &Paths, installed: &Installed) -> 
     key_while_menu_fades(&shell, &qmp, screen)?;
     key_while_control_center_grows(&shell, &qmp, screen)?;
     list_in_the_control_centers_place(&shell, &qmp, screen)?;
-    ring_while_switching(&shell, &qmp)?;
+    ring_while_switching(&shell, &machine, &qmp, screen)?;
     list_while_the_desktop_lands(&shell, &machine, &qmp, screen)?;
     timed_while_vblanks_are_late(&shell, &qmp, screen)?;
     journal.passed = true;
@@ -217,9 +217,14 @@ fn closing(shell: &Shell) -> Result<()> {
 /// Starts the test client in the unit `unit`, in the compositor's frame,
 /// and waits until its window opened: where its content lies.
 fn opened_window(shell: &Shell, unit: &str) -> Result<Window> {
+    opened_with(shell, unit, "")
+}
+
+/// As `opened_window`, the client with `more` of its options.
+fn opened_with(shell: &Shell, unit: &str, more: &str) -> Result<Window> {
     let opened = compositor_mark(shell, "animation: beize-testclient opened")?;
     let (status, lines) = shell.attempt(&format!(
-        "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient --server-side"
+        "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient --server-side {more}"
     ))?;
     ensure!(
         status == 0,
@@ -452,35 +457,57 @@ fn list_in_the_control_centers_place(
     Ok(())
 }
 
-/// Alt+Tab's ring springs from tile to tile in the shell, driven by its
-/// frame callbacks to its rest (ADR 0032 §4, §5); Alt let go while it
-/// moves chooses at once – the compositor keeps the selection, the ring is
-/// only drawn (§2).
-fn ring_while_switching(shell: &Shell, qmp: &Path) -> Result<()> {
-    opened_window(shell, "animations-ring-a")?;
-    opened_window(shell, "animations-ring-b")?;
-    let tab = || keys(qmp, &["tab"]);
-    until_compositor_says(shell, "switcher shown", || {
-        hold(qmp, "alt", true)?;
-        tab()
-    })?;
-    until_shell_says(shell, "switcher: ring rests", || {
-        until_shell_says(shell, "switcher: ring moves", tab)
-    })?;
-    let rests = shell_count(shell, "switcher: ring rests")?;
-    until_shell_says(shell, "switcher: ring moves", tab)?;
-    until_compositor_says(shell, "switcher chose beize-testclient", || {
-        hold(qmp, "alt", false)
-    })?;
+/// The windows' pictures in Alt+Tab, as it `comes` and once it is `there`: in
+/// front the client's fine squares, behind it one with its quadrants. They fade
+/// in with it (whole from its first frame on, until 0.5.168), and each of their
+/// pixels is the mean of what lies below it: read once, half of them were black
+/// or white, whichever they met.
+fn pictures_of_the_switcher(
+    shell: &Shell,
+    screen: (usize, usize),
+    comes: &Image,
+    there: &Image,
+) -> Result<()> {
+    let (first, step) = super::windows::first_picture(shell, screen, 2)?;
+    let (x, y, w, h) = first;
+    let (cx, cy) = (x + step + w / 2, y + h / 2);
+    let (dx, dy) = (w / 8, h / 8);
+    let quadrants = [
+        (cx - dx, cy - dy),
+        (cx + dx, cy - dy),
+        (cx - dx, cy + dy),
+        (cx + dx, cy + dy),
+    ];
+    let whole = |shown: &Image| {
+        let mut all = quadrants.iter().zip(QUADRANTS);
+        all.all(|(at, colour)| same(shown.pixel(at.0, at.1), colour))
+    };
     ensure!(
-        shell_count(shell, "switcher: ring rests")? == rests,
-        "the ring rested before Alt let go chose: the check did not run while it moved"
+        whole(there),
+        "Alt+Tab's second tile does not show the client"
+    );
+    ensure!(
+        !whole(comes),
+        "a window's picture is whole while Alt+Tab still fades in around it"
+    );
+    // Its middle, clear of the title bar and the corners.
+    let pixels =
+        (y + h / 3..y + 2 * h / 3).flat_map(|y| (x + w / 4..x + 3 * w / 4).map(move |x| (x, y)));
+    let pixels: Vec<u8> = pixels.map(|(x, y)| there.pixel(x, y)[1]).collect();
+    let mean = pixels.iter().map(|p| f64::from(*p)).sum::<f64>() / pixels.len().max(1) as f64;
+    let met = pixels.iter().filter(|p| **p < 48 || **p > 207).count() * 100 / pixels.len().max(1);
+    ensure!(
+        (100.0..155.0).contains(&mean),
+        "Alt+Tab's first tile does not show the squares: {mean:.0} in the mean"
+    );
+    ensure!(
+        met < 10,
+        "{met} % of a small picture's pixels are what one read met, not the mean below them"
     );
     say!(
-        "  ok: Alt+Tab's ring sprang to the next tile and rested there; Alt let go while it \
-         moved chose at once"
+        "  ok: the windows' pictures fade in with Alt+Tab, and show the mean of what they shrink \
+         ({met} % black or white)"
     );
-    shell.capture("systemctl --user stop animations-ring-a animations-ring-b || true")?;
     Ok(())
 }
 
@@ -531,4 +558,55 @@ fn heading(screen: &Image) -> Result<(usize, usize)> {
     let left = xs.clone().find(|&x| ys.clone().any(|y| white(x, y)));
     let top = ys.clone().find(|&y| xs.clone().any(|x| white(x, y)));
     left.zip(top).context("the list has no heading")
+}
+
+/// Alt+Tab's ring springs from tile to tile in the shell, driven by its
+/// frame callbacks to its rest (ADR 0032 §4, §5); Alt let go while it
+/// moves chooses at once – the compositor keeps the selection, the ring is
+/// only drawn (§2). The windows' pictures come with it.
+fn ring_while_switching(
+    shell: &Shell,
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+) -> Result<()> {
+    opened_window(shell, "animations-ring-a")?;
+    opened_with(shell, "animations-ring-b", "--fine")?;
+    let tab = || keys(qmp, &["tab"]);
+    let there = compositor_mark(shell, "animation: surface appeared")?;
+    let before = compositor_count(shell, "animation: surface appeared")?;
+    until_compositor_says(shell, "panel shown switcher .*", || {
+        hold(qmp, "alt", true)?;
+        tab()
+    })?;
+    let comes = super::image::screen(machine, "switcher-comes")?;
+    ensure!(
+        compositor_count(shell, "animation: surface appeared")? == before,
+        "Alt+Tab was there before it was looked at: the check did not run while it came"
+    );
+    there.again()?;
+    pictures_of_the_switcher(
+        shell,
+        screen,
+        &comes,
+        &super::image::screen(machine, "switcher-there")?,
+    )?;
+    until_shell_says(shell, "switcher: ring rests", || {
+        until_shell_says(shell, "switcher: ring moves", tab)
+    })?;
+    let rests = shell_count(shell, "switcher: ring rests")?;
+    until_shell_says(shell, "switcher: ring moves", tab)?;
+    until_compositor_says(shell, "switcher chose beize-testclient", || {
+        hold(qmp, "alt", false)
+    })?;
+    ensure!(
+        shell_count(shell, "switcher: ring rests")? == rests,
+        "the ring rested before Alt let go chose: the check did not run while it moved"
+    );
+    say!(
+        "  ok: Alt+Tab's ring sprang to the next tile and rested there; Alt let go while it \
+         moved chose at once"
+    );
+    shell.capture("systemctl --user stop animations-ring-a animations-ring-b || true")?;
+    Ok(())
 }

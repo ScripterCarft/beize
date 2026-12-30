@@ -10,7 +10,7 @@
 
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 
-pub use beize_vulkan::pipeline::{EXACT, Quad, SOLID};
+pub use beize_vulkan::pipeline::{EXACT, Quad, SHRUNK, SOLID};
 
 /// A line across a mesh (`Mesh`), in the output's space: at `y`, from
 /// `left` to `right`, its texels from `u[0]` to `u[1]` at `v`.
@@ -128,6 +128,11 @@ pub fn quad(
     {
         quad.flags = EXACT;
     }
+    // More than the four texels one filtered read meets.
+    let texels = |d: Point<f64, Buffer>, len: f64| d.x.hypot(d.y) / len;
+    if texels(uv_x, fb.size.w).max(texels(uv_y, fb.size.h)) > 2.0 {
+        quad.flags = SHRUNK;
+    }
     quad
 }
 
@@ -178,6 +183,23 @@ mod tests {
         assert_eq!(q.uv, [0.0, 0.0]);
         assert_eq!(at(&q, 1.0, 1.0), [100.0, 50.0]);
         assert_eq!(q.flags, EXACT);
+    }
+
+    #[test]
+    fn a_texture_shown_much_smaller_is_averaged() {
+        for (size, flags) in [((400, 300), 0), ((399, 299), SHRUNK), ((80, 60), SHRUNK)] {
+            let mapping = Mapping {
+                src: Rectangle::from_size((800.0, 600.0).into()),
+                dst: Rectangle::new((10, 20).into(), size.into()),
+                transform: Transform::Normal,
+            };
+            let q = quad(
+                &normal((800, 600)),
+                mapping.dst,
+                Some((&mapping, (800, 600).into())),
+            );
+            assert_eq!(q.flags, flags, "{size:?}");
+        }
     }
 
     #[test]

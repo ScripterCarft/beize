@@ -395,6 +395,24 @@ vec4 smoke() {
                     (variance - least) / (most - least)), 1.0);
 }
 
+// The mean of the texels below this pixel (src/pipeline.rs, `SHRUNK`): each
+// read has two by two of them, so half as many along each side as there are,
+// at most 6. `flags` is flat: the derivatives are defined.
+vec4 averaged(uint slot) {
+    vec2 across = dFdx(uv);
+    vec2 down = dFdy(uv);
+    int n = int(clamp(ceil(0.5 * max(length(across), length(down))), 1.0, 6.0));
+    vec4 sum = vec4(0.0);
+    for (int y = 0; y < n; y++) {
+        for (int x = 0; x < n; x++) {
+            vec2 off = (vec2(x, y) + 0.5) / float(n) - 0.5;
+            sum += textureLod(sampler2D(textures[nonuniformEXT(slot)], linear),
+                              (uv + off.x * across + off.y * down) * texel, 0.0);
+        }
+    }
+    return sum / float(n * n);
+}
+
 void main() {
     if ((flags & SMOKE) != 0u) {
         vec4 behind = smoke();
@@ -463,6 +481,8 @@ void main() {
     if ((flags & EXACT) != 0u) {
         // One texel per pixel: the texel itself, never a blend of two.
         sampled = texelFetch(sampler2D(textures[t], linear), ivec2(floor(uv)), 0);
+    } else if ((flags & SHRUNK) != 0u) {
+        sampled = averaged(texture);
     } else {
         sampled = textureLod(sampler2D(textures[t], linear), uv * texel, 0.0);
     }

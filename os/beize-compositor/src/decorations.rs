@@ -309,6 +309,7 @@ impl Decorations {
         renderer: &mut VkRenderer,
         windows: &[(Window, Rectangle<i32, Logical>)],
         scale: Scale<f64>,
+        alpha: f32,
     ) -> Vec<(Window, TextureRenderElement<VkTexture>)> {
         let mut elements = Vec::new();
         let mut drawn = Vec::new();
@@ -329,7 +330,7 @@ impl Decorations {
                         TextureRenderElement::from_texture_buffer(
                             frame.loc.to_f64(),
                             &picture,
-                            None,
+                            Some(alpha),
                             Some(Rectangle::from_size(whole.into())),
                             Some(size),
                             Kind::Unspecified,

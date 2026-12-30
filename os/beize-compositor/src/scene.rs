@@ -106,7 +106,7 @@ pub fn windows(
         .filter_map(|w| Some((w.clone(), space.element_geometry(w)?)))
         .filter(|(_, geometry)| geometry.overlaps(area))
         .collect();
-    let mut bars = decorations.elements(renderer, &windows, scale);
+    let mut bars = decorations.elements(renderer, &windows, scale, 1.0);
     let mut popup_glass = 0;
     for (window, geometry) in &windows {
         let Some(toplevel) = window.toplevel() else {
@@ -374,6 +374,7 @@ fn thumbnail(
     window: &Window,
     place: Rectangle<i32, Logical>,
     scale: Scale<f64>,
+    opacity: f32,
     elements: &mut Vec<Element>,
 ) {
     let Some(toplevel) = window.toplevel() else {
@@ -408,7 +409,7 @@ fn thumbnail(
         toplevel.wl_surface(),
         origin - crate::scale::point(geometry.loc, scale),
         scale,
-        1.0,
+        opacity,
         Kind::Unspecified,
     );
     elements.extend(surfaces.into_iter().map(|surface| {
@@ -422,7 +423,7 @@ fn thumbnail(
         )
     }));
     let at = Rectangle::new(content_at, geometry.size);
-    for (_, title) in decorations.elements(renderer, &[(window.clone(), at)], scale) {
+    for (_, title) in decorations.elements(renderer, &[(window.clone(), at)], scale, opacity) {
         elements.push(Element::ThumbnailBar(
             Rounded::new(
                 RescaleRenderElement::from_element(title, origin, shrink),
@@ -517,11 +518,23 @@ pub fn panels(
                 &mut elements,
             );
         }
+        let pose = animations.pose(panel.wl_surface(), place, at);
+        // As far there as what they lie on: whole from the first frame on,
+        // they stood alone while Alt+Tab faded in around them (0.5.168).
         if panel.layer() == Layer::Overlay && !numbered.is_empty() {
             for (number, at) in crate::switcher::current(panel.wl_surface()) {
                 if let Some((_, window)) = numbered.iter().find(|(n, _)| *n == number) {
                     let place = Rectangle::new(place.loc + at.loc, at.size);
-                    thumbnail(renderer, decorations, window, place, scale, &mut elements);
+                    let opacity = pose.opacity;
+                    thumbnail(
+                        renderer,
+                        decorations,
+                        window,
+                        place,
+                        scale,
+                        opacity,
+                        &mut elements,
+                    );
                 }
             }
         }
@@ -530,7 +543,6 @@ pub fn panels(
         let own = backdrop
             .as_deref_mut()
             .filter(|_| !plate.is_some_and(|band| band.contains_rect(place)));
-        let pose = animations.pose(panel.wl_surface(), place, at);
         surface_with_glass(
             renderer,
             panel.wl_surface(),

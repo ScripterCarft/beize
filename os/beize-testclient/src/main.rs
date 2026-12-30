@@ -47,6 +47,9 @@
 //! `VIEWPORT_SOURCE` – off centre, so its quadrants split at three
 //! quarters – scaled to `VIEWPORT_SIZE`, the window's size.
 //!
+//! `--fine` shows black and white squares of `FINE` pixels instead: shown
+//! smaller, they are grey, or whichever a pixel happened to meet.
+//!
 //! `--large` chooses a size larger than any screen, whatever the bounds, as
 //! GTK 3's file dialog does.
 //!
@@ -152,6 +155,9 @@ const RED: u32 = 0xffd0_3030;
 const GREEN: u32 = 0xff30_b040;
 const BLUE: u32 = 0xff30_50d0;
 const WHITE: u32 = 0xffff_ffff;
+const BLACK: u32 = 0xff00_0000;
+/// The squares' side (`--fine`).
+const FINE: i32 = 2;
 const BAR: u32 = 0xff20_2020;
 /// The edge of `--own-frame` and how wide it is.
 const EDGE: u32 = 0xffff_00ff;
@@ -211,6 +217,7 @@ struct Options {
     own_frame: bool,
     old_insets: bool,
     viewport: bool,
+    fine: bool,
     large: bool,
     maximized: bool,
     lock_pointer: bool,
@@ -243,6 +250,7 @@ fn options() -> Result<Options> {
         own_frame: false,
         old_insets: false,
         viewport: false,
+        fine: false,
         large: false,
         maximized: false,
         lock_pointer: false,
@@ -275,6 +283,7 @@ fn options() -> Result<Options> {
             "--own-frame" => options.own_frame = true,
             "--old-insets" => options.old_insets = true,
             "--viewport" => options.viewport = true,
+            "--fine" => options.fine = true,
             "--large" => options.large = true,
             "--maximized" => options.maximized = true,
             "--lock-pointer" => options.lock_pointer = true,
@@ -328,6 +337,8 @@ struct App {
     /// Where the pointer is on the window, down.
     pointer_y: f64,
     /// Without a size from the compositor, a large one (`--large`).
+    /// Squares instead of the quadrants (`--fine`).
+    fine: bool,
     large: bool,
     /// Says when a configure names a size (`--maximized`).
     says_named: bool,
@@ -606,6 +617,7 @@ fn run() -> Result<()> {
         maximized: false,
         framed: false,
         decoration,
+        fine: options.fine,
         large: options.large,
         says_named: options.maximized,
         own_frame: options.own_frame.then(|| xdg_surface.clone()),
@@ -788,9 +800,14 @@ impl App {
         } else {
             size.1
         };
+        let pixels = if self.fine {
+            squares(size.0, rows)
+        } else {
+            pattern(size, bar, rows, edge)
+        };
         buffer
             .file
-            .write_all_at(&pattern(size, bar, rows, edge), 0)
+            .write_all_at(&pixels, 0)
             .map_err(|e| format!("writing the buffer: {e}"))?;
         buffer.filled = true;
         buffer.busy = true;
@@ -1239,6 +1256,20 @@ fn pattern((w, h): (i32, i32), bar: Option<i32>, rows: i32, edge: i32) -> Vec<u8
         }
     }
     pixels
+}
+
+/// Black and white squares of `FINE` pixels (`--fine`).
+fn squares(w: i32, rows: i32) -> Vec<u8> {
+    let at = |x: i32, y: i32| {
+        if (x / FINE + y / FINE) % 2 == 0 {
+            BLACK
+        } else {
+            WHITE
+        }
+    };
+    (0..rows)
+        .flat_map(|y| (0..w).flat_map(move |x| at(x, y).to_le_bytes()))
+        .collect()
 }
 
 /// What names the layout in a keymap as libxkbcommon writes it:

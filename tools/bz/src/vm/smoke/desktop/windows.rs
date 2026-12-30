@@ -3,6 +3,33 @@
 
 use super::*;
 
+/// Where Alt+Tab, open with `count` windows in one row, shows the picture of the
+/// first – x, y, width, height –, and how far right of it the next one's is.
+pub(super) fn first_picture(
+    shell: &Shell,
+    screen: (usize, usize),
+    count: usize,
+) -> Result<((usize, usize, usize, usize), usize)> {
+    let line = wait_for_shell_line(shell, |l| {
+        l.starts_with("switcher: ") && l.contains(" the first picture at ")
+    })?;
+    // "switcher: WxH with N windows, the first picture at Some((x, y, w, h))"
+    let numbers: Vec<f64> = line
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    ensure!(numbers.len() == 7, "the switcher said {line:?}");
+    let [w, h, windows, x, y, width, height] = [0, 1, 2, 3, 4, 5, 6].map(|i| numbers[i] as usize);
+    ensure!(
+        windows == count,
+        "the switcher has not {count} windows: {line:?}"
+    );
+    let area_h = screen.1 - MENU_BAR - DOCK_ZONE;
+    let (left, top) = ((screen.0 - w) / 2, MENU_BAR + (area_h - h) / 2);
+    let step = (w - 2 * x - width) / (count - 1).max(1);
+    Ok(((left + x, top + y, width, height), step))
+}
+
 /// Alt+Tab (ADR 0028 §7), with the client's window in front of the two
 /// terminals: a tap goes to the window before and back, whatever shows. Held,
 /// the switcher shows the client's live picture in its first tile; Escape
@@ -31,26 +58,7 @@ pub(super) fn switcher(
 
     // Held: shown, the client's picture in the first tile.
     show()?;
-    let line = wait_for_shell_line(shell, |l| l.starts_with("switcher: "))?;
-    // "switcher: WxH with N windows, the first picture at Some((x, y, w, h))"
-    let numbers: Vec<f64> = line
-        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
-        .filter_map(|n| n.parse().ok())
-        .collect();
-    ensure!(numbers.len() == 7, "the switcher said {line:?}");
-    let (w, h) = (numbers[0] as usize, numbers[1] as usize);
-    ensure!(
-        numbers[2] == 3.0,
-        "the switcher has not 3 windows: {line:?}"
-    );
-    let area_h = screen.1 - MENU_BAR - DOCK_ZONE;
-    let (left, top) = ((screen.0 - w) / 2, MENU_BAR + (area_h - h) / 2);
-    let picture = (
-        left + numbers[3] as usize,
-        top + numbers[4] as usize,
-        numbers[5] as usize,
-        numbers[6] as usize,
-    );
+    let (picture, _) = first_picture(shell, screen, 3)?;
     let (cx, cy) = (picture.0 + picture.2 / 2, picture.1 + picture.3 / 2);
     // Two thirds out from the middle of the picture lie the client's four
     // colours; the window's own height keeps them inside however it fits.
