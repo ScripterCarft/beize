@@ -43,6 +43,8 @@ pub(super) struct Arrival {
     /// Waits for the session's first frame to show (`first_shown`).
     held: bool,
     started: bool,
+    /// What appears on its own while they land: it stays in its place.
+    stays: Vec<WlSurface>,
 }
 
 impl Animations {
@@ -78,7 +80,18 @@ impl Animations {
             near: Motion::new(0.0, UNSEEN),
             held: false,
             started: false,
+            stays: self.dialogs.iter().map(|d| d.surface.clone()).collect(),
         });
+    }
+
+    /// `surface` appears on its own: should the panels land meanwhile, it
+    /// does not land with them. Until 0.5.168 it did, from the moment it had
+    /// appeared: the list of notifications that an unlock opened stood in its
+    /// place, then jumped some 20 pixels and crept back.
+    pub(super) fn stays_put(&mut self, surface: &WlSurface) {
+        if let Some(arrival) = &mut self.arrival {
+            arrival.stays.push(surface.clone());
+        }
     }
 
     /// As `arrive`, after the greeter: the background settles, too, and all
@@ -148,12 +161,12 @@ impl Animations {
             };
         }
         match &mut self.arrival {
-            Some(arrival) => Pose {
+            Some(arrival) if !arrival.stays.contains(surface) => Pose {
                 scale: 1.0 + PANELS_NEAR * (1.0 - arrival.landed.at(at)),
                 about: arrival.about,
                 ..Pose::still()
             },
-            None => Pose::still(),
+            _ => Pose::still(),
         }
     }
 

@@ -718,6 +718,7 @@ impl Animations {
             return;
         }
         info!("animation: fades in");
+        self.stays_put(surface);
         self.dialogs.push(Dialog {
             surface: surface.clone(),
             what: "surface",

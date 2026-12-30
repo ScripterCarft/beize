@@ -55,6 +55,7 @@ pub(in crate::vm::smoke) fn animations(paths: &Paths, installed: &Installed) -> 
     key_while_control_center_grows(&shell, &qmp, screen)?;
     list_in_the_control_centers_place(&shell, &qmp, screen)?;
     ring_while_switching(&shell, &qmp)?;
+    list_while_the_desktop_lands(&shell, &machine, &qmp, screen)?;
     timed_while_vblanks_are_late(&shell, &qmp, screen)?;
     journal.passed = true;
     drop(journal);
@@ -481,4 +482,53 @@ fn ring_while_switching(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     shell.capture("systemctl --user stop animations-ring-a animations-ring-b || true")?;
     Ok(())
+}
+
+/// Unlocked, the bar and the dock land; the list below the clock, opened
+/// meanwhile, comes in its place and stays there. Until 0.5.168 it landed with
+/// them once it had come: it jumped and crept back in each unlock (the owner
+/// on hardware, 30.12.).
+fn list_while_the_desktop_lands(
+    shell: &Shell,
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+) -> Result<()> {
+    const LANDED: &str = "animation: desktop arrived";
+    let clock = super::notes::clock(shell)?;
+    let since = shell.capture(JOURNAL_HERE)?.pop().context("no time")?;
+    keys(qmp, &["meta_l+l"])?;
+    super::lock::lock_screen_shows(shell, &since, 1)?;
+    super::lock::unlock(shell, qmp, &since, 1)?;
+    let landed = compositor_count(shell, LANDED)?;
+    until_compositor_says(shell, "animation: control center appeared", || {
+        click(qmp, screen, clock, 1)
+    })?;
+    let came = heading(&super::image::screen(machine, "list-came")?)?;
+    ensure!(
+        compositor_count(shell, LANDED)? == landed,
+        "the desktop had landed before the list came: the check did not run while it landed"
+    );
+    wait_for_compositor_line(shell, LANDED)?;
+    let rests = heading(&super::image::screen(machine, "list-rests")?)?;
+    ensure!(
+        came == rests,
+        "the list moved after it had come, as the desktop landed: its heading from {came:?} to \
+         {rests:?}"
+    );
+    say!(
+        "  ok: the list opened while an unlocked desktop lands comes in its place and stays there"
+    );
+    until_shell_says(shell, "Notifications closed", || keys(qmp, &["esc"]))?;
+    Ok(())
+}
+
+/// Where the white of the list's heading begins, its left and its top: below
+/// the menu bar, left of the button beside it.
+fn heading(screen: &Image) -> Result<(usize, usize)> {
+    let (xs, ys) = (screen.width - 420..screen.width - 60, 36..80);
+    let white = |x: usize, y: usize| screen.pixel(x, y).iter().all(|c| *c > 245);
+    let left = xs.clone().find(|&x| ys.clone().any(|y| white(x, y)));
+    let top = ys.clone().find(|&y| xs.clone().any(|x| white(x, y)));
+    left.zip(top).context("the list has no heading")
 }

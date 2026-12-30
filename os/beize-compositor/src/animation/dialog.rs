@@ -111,6 +111,7 @@ impl Animations {
             return;
         }
         info!("animation: dialog appears");
+        self.stays_put(surface);
         self.dialogs.push(Dialog {
             surface: surface.clone(),
             what: "dialog",
@@ -141,6 +142,7 @@ impl Animations {
             before.shown.jump(0.0);
         }
         info!("animation: control center appears");
+        self.stays_put(surface);
         self.dialogs.push(Dialog {
             surface: surface.clone(),
             what: GROWN,
