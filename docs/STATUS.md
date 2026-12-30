@@ -44,7 +44,8 @@ Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine
 - **Zwischenablage:** Eine App liest sie, sobald sie vorn ist, auch ohne Einfügen; jederzeit nur 1Password (Recht `clipboard`). Ein kopiertes Passwort sieht
   also jede App, zu der man wechselt, bis 1Password es wegnimmt. Ziel (Besitzer): Eine Mail-App findet dort nie ein Passwort, 1Password behält alle
   Funktionen. Idee, nicht geprüft: Was als Passwort markiert ist (`x-kde-passwordManagerHint`), bekommt eine App erst, wenn die Person einfügt; offen ist
-  das Einfügen über ein Menü der App. Die Prüf-App versucht Tasten und Zwischenablage noch nicht: eintragen.
+  das Einfügen über ein Menü der App. Stelle: `state/clipboard.rs`; Smithay reicht den Text eines
+  Programms selbst weiter (`selection/offer.rs`), ohne den Compositor zu fragen. Die Prüf-App versucht Tasten und Zwischenablage noch nicht: eintragen.
 - Die UUID des Dateisystems: ginge nur mit einem Kernel-Patch oder einem Vorschlag an den Kernel.
 - Vor der nächsten App mit Kamera: Ein Nein muss auch gelten, wenn ein anderes Programm mit derselben weiterfilmt (ADR 0039 §4, „Offen“).
 - Vor der nächsten App mit Mikrofon: PipeWire muss den Tonserver einer App sicher erkennen, nicht an der Prozessnummer (ADR 0039 §4, „Offen“).
@@ -144,7 +145,7 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 ## Nächster Messbau (Besitzer misst)
 
-0.5.169, in Vorbereitung. Ablauf in `docs/hardware.md`. Zu prüfen:
+0.5.169: gebaut, signiert, auf dem Stick (30.12.); der Besitzer veröffentlicht und misst ab dem 31.12. Ablauf in `docs/hardware.md`. Zu prüfen:
 - **Entsperren mit offener Liste:** springt oder ruckelt sie noch? Überschriften scharf? (Die Liste zoomte mit dem Desktop mit, jetzt steht sie.)
 - **Alt+Tab:** noch hakelig? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log). Gefällt der blaue Ring, auch
   im Dunklen? Mit 20 offenen Fenstern: noch flüssig? (In der VM geprüft ist nur das Bild, bis 45 Fenster.)
@@ -153,7 +154,7 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
   Dazu das Mikrofon der AirPods.
 - **Start der Apps:** 1Password 1,7 s oder darunter? Das Netz je App braucht in der VM 30 statt 240 ms (am PC waren es 580).
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
-- **`hw-test.sh intel`:** das Entsperren auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber steckt nur im Zweig des Messbaus.
+- **Nicht in 0.5.169, `hw-test.sh intel`:** das Entsperren auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber und der Teil im Skript stecken nur in `measure/desktop-0.5.168`.
 - **Braves Grafikabsturz** (0.5.161: `gsp: mmu fault`, Karte verloren): wohl unser Mesa-Patch 0001, der einen Adressbereich zu früh zurückgab
   (`~/upstream/vorgaenge/nouveau-vmm-unref`), behoben, am PC nicht belegt. Kein `mmu fault` nach einer Stunde Brave mit Minimieren und Video, und
   `freed N GPU objects` unter 1 ms.
