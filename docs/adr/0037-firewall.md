@@ -25,8 +25,12 @@ So machen es andere:
    Alles andere wird ohne Antwort verworfen.
 2. **nftables, eine eigene Tabelle** `inet beize` aus `/usr/lib/beize/firewall.nft`, geladen von
    `beize-firewall.service` vor `network-pre.target` in einem Schritt. Container (netavark, Docker) und VPNs legen eigene
-   Tabellen an; Beize fasst sie nicht an. Kein Dienst läuft dafür, und kein firewalld: Es gibt eine Regel, keine Zonen.
-3. **Nur die Eingangskette.** Weiterleiten ist im Kernel aus; das regelt der App-ADR zusammen mit den Containern.
+   Tabellen an; Beize fasst sie nicht an. Kein Dienst läuft dafür, und kein firewalld: Es gibt wenige feste Regeln, keine Zonen.
+3. **Weitergeleitet wird nur für Apps** (30.12., ADR 0039 §3): aus ihrem eigenen Netz ins Internet, mit der Adresse des Rechners. Abgelehnt werden
+   private Netze, das Netz, in dem der Rechner selbst ist, auch wenn dessen Adressen öffentlich sind (IPv4 trägt networkd ein, `NFTSet=`; bei IPv6 zählt, ob
+   ein Router dazwischen liegt), und andere Apps. Was unter fremder Adresse kommt, wird vor allem anderen verworfen: Eine Antwort auf Gefälschtes sähe
+   sonst erlaubt aus. Auf dem Rechner selbst erreichen Apps nur `beize-app-names`. Fremde Tabellen kommen an der Kette nicht vorbei, darum braucht
+   Docker hier eine eigene Regel, mit seinem ADR.
 4. **Gelingt das Laden nicht**, gilt der Start nicht als gut (`beize-boot-health`), wie bei jedem Dienst.
 
 ## Folgen
@@ -42,7 +46,7 @@ So machen es andere:
 
 ## Verworfen
 
-- **firewalld:** Python, ein Dienst, Zonen, die niemand pflegt; gebraucht wird eine Regel.
+- **firewalld:** Python, ein Dienst, Zonen, die niemand pflegt; gebraucht werden wenige feste Regeln.
 - **systemds `IPAddressDeny=` je Dienst:** gilt je Unit, nicht für den Rechner; Apps in `app.slice` träfe es auch bei
   Antworten, denn es kennt keine Verbindungen.
 - **Offen lassen wie Ubuntu:** Dann hängt die Sicherheit an jeder einzelnen App.

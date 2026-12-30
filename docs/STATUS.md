@@ -4,7 +4,7 @@ Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den
 Messwerte der Hardware-Tests in `~/hw-logs`, seit 27.12. alle gepackt: `archiv/results-….tar.zst`. Hier wird
 ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (29.12.2026)
+## Stand (30.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
   2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.166** (29.12.,
@@ -25,6 +25,27 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
   und ist mit Brave gekoppelt (Stufe 3, in der VM geprüft).
 
 ## Als Nächstes
+
+**Ziel (Besitzer 30.12.):** „Eine App, selbst wenn sie geheime Scripts hat, soll nie viel erreichen.“ Beize fragt wie Apple bei dem, was wichtig ist,
+und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
+- **Gebaut (30.12.):** Apps sehen keine Kennung des Rechners und haben ein eigenes Netz, nur Brave behält das des Rechners; eine Prüf-App belegt es in
+  jedem Lauf (ADR 0039 §3, mit dem, was sichtbar bleibt). Drei Leseagenten gingen darüber, ihre Funde sind behoben oder stehen hier.
+- **Nächster Chat, in dieser Reihenfolge:**
+  1. **Mikrofon vom Ton trennen** (heute gibt der Socket von `pipewire-pulse` beides und zeigt andere Programme mit Ton). Vermutlich ein zweiter Socket
+     für Apps mit `client.access` und Regeln in WirePlumber, im Quelltext angelegt, nicht probiert. Dann die Frage danach, dann Kamera. Knöpfe und
+     Dauer stehen in ADR 0039 §4; Wortlaut und Bild erst zeigen.
+  2. **Heimnetz fragen:** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall), fragen, dann öffnen.
+     Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
+  3. **Controller:** Apps haben heute kein `/dev/input`, auch Brave sieht keinen (gemessen). Nur Controller zeigen, nie Tastatur und Maus. Vor Prism.
+  4. WLANs in der Nähe, Standort, Bluetooth, USB: erst, wenn eine App es braucht.
+  5. Eine Stelle, die je App zeigt und zurücknimmt, was sie darf (Stufe 6).
+- **Zum Schluss, wenn die Apps fertig sind:** Ein Agent schreibt ein Programm, das in der VM alles versucht, auszulesen und anzugreifen. Ergebnis:
+  was unbemerkt durchkommt.
+- **Offen an den Sperren** (was Apps weiter sehen, steht in ADR 0039 §3):
+  - Die UUID des Dateisystems: ginge nur mit einem Kernel-Patch oder einem Vorschlag an den Kernel.
+  - In einem Netz ganz ohne IPv4 (NAT64) versuchen Apps zuerst IPv4 und verlieren je Verbindung Zeit; nicht gemessen.
+  - Manche Router zeigen ihre Oberfläche auch unter ihrer Adresse im Internet, dort erreicht sie eine App.
+  - Dass eine IPv6-Adresse im eigenen Netz gesperrt ist, prüft kein Test: Die VM hat kein zweites Gerät darin.
 
 **Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
 Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
@@ -130,7 +151,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    Taste, Eingabemethoden (`text-input-v3`), Bilder in der Zwischenablage behalten. Nur entworfen: der Schutz gegen ältere signierte
    Versionen (ADR 0020, „Epoche“).
 4. **Apps installieren** (C3, ADR 0039): **Stufe 1 (Bibliotheken) und 2 (Brave) sind gebaut**, am PC gemessen (0.5.161, 26.12.).
-   **Zuerst, vor Stufe 3: die Funde aus 0.5.161** (Logs `~/hw-logs/results-20261226-215524`; Installieren, Download, Ton, Video, Scrollen gut):
+   **Offen aus 0.5.161** (Logs `~/hw-logs/results-20261226-215524`; Installieren, Download, Ton, Video, Scrollen gut):
    1. **Am PC messen (nächster Messbau):**
       - Rauch ums Kontrollzentrum (ADR 0033 §6, in der VM geprüft): GPU-Zeit beim Öffnen und mit Video dahinter, und gewöhnliches Scrollen bei
         geschlossenem Kontrollzentrum, denn er steckt im Shader jeder Fläche.
@@ -188,8 +209,8 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    (`os/beize-files`, `bz smoke --only files`; Bilder in `build/gallery/files`). Offen daran: „Devices“ in der Seitenleiste, sobald Beize Sticks
    einhängt; nach einer Spalte sortieren; seine feste Größe (920 × 608, auf sehr kleinen oder stark vergrößerten Bildschirmen zu groß; mit dem
    Layout, das Sift oder die Einstellungen brauchen); ein Ort, der zeigt und zurücknimmt, welche Ordner eine App mit „Always“ hat (mit der App, Stufe 6).
-   **Als Nächstes, eigener Chat, der Messbau 0.5.166 ist gemessen (29.12.): Mitteilungen verfeinern, dann prüfen, ob bei den Apps alles
-   verbunden ist, was man erwartet**, jeweils im Vergleich mit macOS; Agenten sind dafür erlaubt, wenn nötig.
+   **Danach, nach dem Plan oben („Ziel“): Mitteilungen verfeinern, dann prüfen, ob bei den Apps alles verbunden ist, was man erwartet**, jeweils im
+   Vergleich mit macOS; Agenten sind dafür erlaubt, wenn nötig.
    - **Mitteilungen:** „Beize was updated“ kommt einmal nach dem Neustart mit der neuen Version (gebaut 29.12., `updates.rs`). „Update available“
      bleibt der Punkt am Beize-Zeichen. Geschwindigkeit: „alles schnell“ (0.5.166; vom Klick in Brave bis zum Bild etwa 15 ms). **Zuerst das Ruckeln beim
      Entsperren** (0.5.166, „Nächster Messbau“); der Besitzer will alles leicht, auch auf schwächeren Rechnern.
@@ -199,9 +220,9 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
    - **Dürfen Apps Mitteilungen schicken?** Heute jede ohne Frage; nur Brave fragt je Seite. macOS fragt je App. Entscheiden, mit dem Stummschalten.
    - **WhatsApp Web in Brave:** Die Mitteilung kommt mit Braves Symbol und ohne „Reply“. Das Symbol: Beize liest keine fremden Bilder (ADR 0040 §2), neu
      entscheiden. „Reply“: Die Testseite bekam es, also schickt WhatsApp es wohl nicht mit; am Aufruf belegen.
-   - **Apps, am Code belegt, was fehlt:** Das **Mikrofon** bekommt jede App mit dem Recht auf Ton, ohne dass Beize fragt (Brave fragt nur selbst je Seite).
-     Kamera, Bildschirm teilen und Standort gibt es für Apps nicht. Hell und dunkel nimmt Brave erst beim nächsten Start. Die Medien-Kachel sieht
-     Brave nicht (kein MPRIS durch den Vermittler). Dazu Schlüsselbund, SSH-Agent, Symbole in der Menüleiste und Öffnen beim Anmelden.
+   - **Apps, am Code belegt, was fehlt** (Mikrofon, Kamera, Standort: Plan oben): Bildschirm teilen. Hell und dunkel nimmt Brave erst beim nächsten
+     Start. Die Medien-Kachel sieht Brave nicht (kein MPRIS durch den Vermittler). Dazu Schlüsselbund, SSH-Agent, Symbole in der Menüleiste und
+     Öffnen beim Anmelden.
    - **Beize als Ganzes** (Besitzer 29.12.: „wie fühlt es sich an, spielt alles ineinander?“). Der neue Chat geht den Alltag durch wie ein Benutzer
      (anmelden, AirPods verbinden, Anruf, laden, sperren, Vollbild), vergleicht mit macOS, entscheidet und plant selbst; Sichtbares erst als Bild. Fragen:
      - **Pille oben in der Mitte der Leiste** (Idee des Besitzers, seit 12.12. in `docs/facelift.md`; nur, wenn sie gut ist und nicht zu viel): zeigt wie
@@ -212,7 +233,6 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      - **Wer benutzt gerade Mikrofon, Kamera oder Bildschirm?** Heute zeigt es nichts. Lohnt ein orangener Punkt, der nur aus Software kommt? Zu
        klären: Er gilt, wenn die App ihn weder unterdrücken noch umgehen kann, und muss auch im Vollbild da sein.
      - **Apps im Hintergrund:** wo man sie sieht und beendet (1Password läuft ohne Fenster weiter), und ob die Leiste sonst noch etwas braucht.
-   - **Danach der nächste große Schritt:** die Fragen nach Mikrofon, Kamera und Standort (Rest von Stufe 4), dann die Suche.
    - **Suche** (Wunsch 26.12.; Vorbild Spotlight, `docs/VISION.md`, Super-Taste, ADR 0028): nach Stufe 4, vor Stufe 5, damit nicht jede
      App ins Dock muss. Zuerst nur Apps öffnen; Dateien, Rechner und Einstellungen später.
    - **Maximierte Fenster und Titelleiste** (Wunsch 26.12.), nach oder zwischen den Apps, **vor Einstellungen und Sift:** Drückt man Grün, stört
@@ -319,6 +339,8 @@ Davor 0.5.160 (25.12.): Update mit „Update and Restart…“, Start ohne F8, Z
 Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14 s), Schlafen: alles gut.
 
 - **Am PC noch nicht gesehen:**
+  - **Apps mit den neuen Sperren** (nach 0.5.167): Grafik in Brave und 1Password auf der echten Karte (`brave://gpu`), Ton, Internet, Router-Seite in
+    Brave, Anmelden und Ausfüllen mit 1Password, nach dem Schlafen und nach einem WLAN-Wechsel; 1Password öffnen, während Brave etwas lädt.
   - Titelleiste fremder Apps folgt hell und dunkel.
   - Regler im Kontrollzentrum aus der Blase heraus ziehen: ruckte in 0.5.160 (Besitzer), behoben (`input::held_by_menu`), in der VM belegt.
   - „Forgot your password?“ am Greeter und neues Passwort mit dem Recovery-Key. Die Zeile kommt erst nach drei falschen Passwörtern; das

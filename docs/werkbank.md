@@ -77,7 +77,7 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: n
   Rezept); Einzelversuch mit `--only` ab ~12 s (nimmt die Installation des
   letzten Laufs, solange Abbild und Installationstest gleich sind; das Gate installiert immer neu); Smoke und `bz gate` ~6,5 min (unter WSL 6 VMs zugleich, sonst bis 11,
   so viele Speicher und CPUs tragen: `Room` in `machine.rs`; mit 15 am 24.12. nicht schneller, aber zwei Prüfungen
-  des Bildtakts und der Menüs fielen durch); am längsten `desktop-lock` ~155 s (`time:` je Teil); Bau von null ~10 min. Wer Zeiten misst, lässt nichts daneben laufen.
+  des Bildtakts und der Menüs fielen durch); am längsten `notifications` und `desktop-lock`, gut zwei Minuten (`time:` je Teil); Bau von null ~10 min. Wer Zeiten misst, lässt nichts daneben laufen.
 - **Das Gate fährt immer alles.** Eine Auswahl nach geänderten Pfaden ist zweimal durchgerechnet. 30.12.: gebaut und gemessen, voll 375 s, nur der
   Kern (Desktop, Anmeldung, Sperre, Rechte, Update) 133 s und Installation. Aber über die letzten 77 Pushes brauchten 79 % trotzdem alles, im Schnitt
   321 statt 354 s; dafür zeigten sich Zufallsfehler erst nachts. Zurückgebaut (Besitzer).
@@ -97,7 +97,7 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: n
   in `smoke/usual.txt`, läuft das langsame Szenario noch einmal allein. Ist es wieder so langsam, ist der Push trotz Grün gesperrt, bis jemand nachgesehen hat: `./bz gate --slower "URSACHE"` (gesammelt in
   `logs/slower.txt`). Die Zahlen dort höher nur mit Grund im Commit. Mehr Funktionen heißen mehr Szenarien; sie laufen nebeneinander, die längsten zuerst
   (nach den Zeiten des letzten ganzen Laufs, `smoke-times`; bis 24.12. fest gereiht, das längste lief 55 s allein: 291 statt 240 s). Die
-  Dauer ist die Summe aller Szenarien durch die 11 Plätze. Davon sind je Start 5 bis 13 s Firmware; wer kürzen will, spart Starts, und
+  Dauer ist die Summe aller Szenarien durch die Plätze. Davon sind je Start 5 bis 13 s Firmware; wer kürzen will, spart Starts, und
   was alle Desktop-Szenarien brauchen (`sign_in`), prüft nur eines (`sign_in_checked`).
 - **Messbau für den Test-PC:** `ci/measure.sh start 0.5.N` (eigener Ordner `~/beize-mess` mit eigenem Bau,
   darin ein Zweig von `main` mit `hw-test.sh` und `kernel/measure` des letzten; `~/beize` bleibt frei) → dort `hw-test.sh` auf das kürzen, was dieser Bau
