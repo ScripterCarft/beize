@@ -7,7 +7,7 @@ ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleib
 ## Stand (30.12.2026)
 
 - **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.166** (29.12.,
+  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.168** (30.12.,
   „Nächster Messbau“).
 - **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
   Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
@@ -31,6 +31,8 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 - **Gebaut (30.12.):** Apps sehen keine Kennung des Rechners und haben ein eigenes Netz, nur Brave behält das des Rechners; eine Prüf-App belegt es in
   jedem Lauf (ADR 0039 §3, mit dem, was sichtbar bleibt). Drei Leseagenten gingen darüber, ihre Funde sind behoben oder stehen hier.
 - **Nächster Chat, in dieser Reihenfolge:**
+  0. **Leistungsrunde** (Besitzer 30.12.: „auf jeden fall“), zuerst die Funde aus 0.5.168 („Nächster Messbau“): der Sprung der Liste, die unscharfe
+     Schrift, der Start der Apps. Dann messen, wo Beize sonst Zeit und Strom braucht, auch gebremst auf ein Notebook von 2018.
   1. **Mikrofon vom Ton trennen** (heute gibt der Socket von `pipewire-pulse` beides und zeigt andere Programme mit Ton). Vermutlich ein zweiter Socket
      für Apps mit `client.access` und Regeln in WirePlumber, im Quelltext angelegt, nicht probiert. Dann die Frage danach, dann Kamera. Knöpfe und
      Dauer stehen in ADR 0039 §4; Wortlaut und Bild erst zeigen.
@@ -280,11 +282,8 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.168 ist gebaut und in der VM geprüft** (30.12., `~/beize-mess`), signieren und veröffentlichen muss ihn der Besitzer. Er ersetzt 0.5.167, das nie gemessen wurde und
-dessen Release weg kann. Gemessen werden das Entsperren mit und ohne Liste, je Runde gezählt, Glas über einem laufenden Video, die bunten Flächen im
-Terminal und neu, als Teil 5, die Apps mit ihren Sperren (Grafik auf der Karte, Router-Seite, 1Password schnell zu und auf, Schlafen).
-Als Zusatz (`hw-test.sh intel`, Schritte in `docs/hardware.md`) dasselbe auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber
-steckt nur im Zweig des Messbaus.
+Der nächste ist noch nicht angelegt. Offen aus 0.5.168: `hw-test.sh intel` (Schritte in `docs/hardware.md`), das Entsperren auf der Intel-Grafik des i7, gebremst
+auf ein Notebook von 2018; deren Treiber steckt nur im Zweig des Messbaus.
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
@@ -293,13 +292,31 @@ Sagt der Besitzer „Hardware-Test fertig“:
 3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer). Ältere Messbauten auf dem Stick (`D:\beize-0.5.*`)
    löschen, ohne zu fragen (Besitzer 28.12.).
 
+**0.5.168 gemessen (30.12.)**, Logs in `~/hw-logs/results/results-20261230-150956`: alles grün bis auf das Entsperren (höchstens 3 späte Bilder je Mal). Router-Seite,
+Ausfüllen, Kopieren, Schlafen mit offenem Brave und 1Password gut; beide zeichnen mit der Karte. Offen:
+- **Die Liste springt beim Entsperren** (Besitzer: fast jede Runde „gewackelt, also gesprungen“; ohne Liste weich): spät sind nur noch 3 bis 9 von rund 300 Bildern
+  (0.5.166: 57 und 60), ohne Liste 3 bis 5, was er als weich sah. Die späten Bilder allein erklären den Sprung also wohl nicht: zuerst Bild für Bild nachsehen, ob sich
+  Lage oder Höhe der Liste ändert, während sie aufgeht (`sheet_opens`, `sheet_fits`, `sheet_changed` in `notes.rs`).
+- **Schrift in der Liste unscharf**, vor allem die Zwischenüberschriften („Chat“). Der Look gefällt ihm: nur die Schärfe, sonst nichts ändern. Ursache nicht untersucht.
+- **Apps öffnen langsam** (Klick bis Fenster, erster Start nach dem Einschalten, je eine Messung): Brave 2,0 s (davor 2,0 und 1,9), 1Password 2,4 s (davor 1,7). Rund
+  0,6 s davon ist das neue Netz je App (`beize-app-net@`), also Beizes eigener Teil; davor liegen bei beiden rund 0,1 bis 0,5 s für Dienste, der Rest (rund 1,5 s)
+  vergeht in der App. Läuft 1Password schon, sind es 0,6 s. Ziel: das Netz vorher bereithalten oder schneller anlegen, ohne eine Sperre zu lockern.
+- **„Quit“ schließt nur die Fenster** (`dock::Command::Quit`): 1Password lief weiter, darum ist „ganz zu und sofort wieder auf“ am PC **nicht** geprüft. Zu entscheiden:
+  „Quit“ beendet die App, wie auf dem Mac.
+- **Ein Klick neben Mitteilungen oder Kontrollzentrum** schließt sie und wirkt zugleich darunter (ADR 0028, so gebaut): Auf einem Video hält er es an. Der Besitzer
+  fragte, ob das so sein soll; seine Entscheidung steht aus.
+- **Tastatur und Zwischenablage** (Frage des Besitzers): Tasten bekommt nur das Fenster vorn, Apps haben kein `/dev/input`. Die Zwischenablage liest die App, die vorn
+  ist, auch ohne Einfügen; jederzeit nur 1Password (Recht `clipboard`). Ein kopiertes Passwort sieht also jede App, zu der man wechselt, bis 1Password es
+  wegnimmt. Prüfen, ob sich das enger fassen lässt (erst beim Einfügen), ohne Apps zu brechen. Die Prüf-App versucht beides noch nicht: eintragen.
+- **Terminal, bunte Flächen:** 24,5 ms CPU je Bild bei 318 × 66.
+
 **0.5.166 gemessen (29.12.)**, Logs in `~/hw-logs/results/results-20261229-173531`: 30 grün, 1 rot. Das Rote war wieder das Testskript (`systemd-run`
 schreibt den Text ins Journal): Im nächsten die Prüfung auf Zeilen von `beize-`-Programmen beschränken. Scrollen „ganz weich“, „Nicht stören“ gut,
 Antworten kamen in Brave an, oben rechts und aus der Liste.
 - **Entsperren ruckelt, wenn dabei die Liste aufgeht** (Besitzer: „es hat gewackelt“): 60 und 57 von rund 350 Bildern zu spät, fast alle wegen der GPU
   (Median 2 ms, bis 4,06 von 4,17 ms); ohne Liste waren es zuletzt 9 bis 13. Ursache (`docs/berichte/last-gpu.md`, „Entsperren“): Die Karte steht dabei im
   Ruhetakt, und jedes Bild malte den ganzen Schirm und rechnete 1,1 MP Glas neu, gut die Hälfte davon den Rauch um die Liste. In der VM rechnet ein Bild
-  jetzt höchstens halb so viel (GPU-Median 23,7 → 12,7 ms); ob am PC noch Bilder zu spät kommen, sagt 0.5.168. Reicht es nicht, der Reihe nach: das nächste Bild
+  jetzt höchstens halb so viel (GPU-Median 23,7 → 12,7 ms), am PC mit 0.5.168 kamen noch 3 bis 9 zu spät. Reicht es nicht, der Reihe nach: das nächste Bild
   schon zeichnen, während eines auf den Bildschirm wartet (heute verboten, `Output::busy`; rund 3,5 ms GPU passen in 4,17, mit der CPU davor nicht), zuletzt die
   Liste erst nach der Sperre öffnen.
 - **Liste unter der Uhr in Bewegung:** GPU 0,51 ms, Compositor 0,05 bis 0,09 ms CPU je Bild von 4,17 ms, 7 späte unter rund 3900 Bildern. Steht alles, zeichnet
@@ -341,7 +358,7 @@ Davor 0.5.160 (25.12.): Update mit „Update and Restart…“, Start ohne F8, Z
 Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14 s), Schlafen: alles gut.
 
 - **Am PC noch nicht gesehen:**
-  - **Apps mit den neuen Sperren:** Teil 5 von 0.5.168; dazu ein Wechsel zwischen Kabel und WLAN bei offenem 1Password.
+  - Wechsel zwischen Kabel und WLAN bei offenem 1Password; 1Password ganz beenden und sofort wieder öffnen.
   - Titelleiste fremder Apps folgt hell und dunkel.
   - Regler im Kontrollzentrum aus der Blase heraus ziehen: ruckte in 0.5.160 (Besitzer), behoben (`input::held_by_menu`), in der VM belegt.
   - „Forgot your password?“ am Greeter und neues Passwort mit dem Recovery-Key. Die Zeile kommt erst nach drei falschen Passwörtern; das
