@@ -1,9 +1,11 @@
--- What apps from their vendors may of sound (ADR 0039 §3, §4).
+-- What apps from their vendors may of sound and cameras (ADR 0039 §3, §4).
 --
--- Each speaks to a pipewire-pulse of its own (beize-appsd, sound.rs), which
+-- For sound each speaks to a pipewire-pulse of its own (beize-appsd, sound.rs), which
 -- reaches PipeWire at a socket that is only for apps, or at the one for those
 -- that may ask to record. PipeWire itself notes which: whoever is there is an app
--- and may no more than that, whatever it says.
+-- and may no more than that, whatever it says. For the camera it gets a connection
+-- from xdg-desktop-portal, which says whose it is; PipeWire knows the portal by its
+-- process, and lets nobody change afterwards what that said.
 --
 -- An app can make nothing but streams, no link either; WirePlumber links them,
 -- so here is where it is decided:
@@ -12,6 +14,8 @@
 --   * It plays to an output. It records from an input, once the person said
 --     so. What others play it never hears: an output can be recorded, too (its
 --     monitor).
+--   * By the connection for cameras it sees those and nothing else, and films once
+--     the person said so.
 --   * It is never an output or an input itself: with a high priority it would
 --     be the one that others play to.
 
@@ -25,9 +29,22 @@ SOCKET_MICROPHONE = "pipewire-apps-microphone"
 -- has one.
 silence_id = nil
 
+-- The app whose connection for cameras this is, by its own word: only the
+-- portal's counts.
+function saysItFilms (client)
+  local app_id = client:get_property ("pipewire.access.portal.app_id")
+  return app_id and string.match (app_id, "^io%.beize%.app%.(.+)$")
+end
+
+function filmingApp (client)
+  return client:get_property ("pipewire.access") == "portal"
+      and saysItFilms (client) or nil
+end
+
 function isApp (client)
   local socket = client:get_property ("pipewire.sec.socket")
   return socket == SOCKET or socket == SOCKET_MICROPHONE
+      or filmingApp (client) ~= nil
 end
 
 function mayAsk (client)
@@ -56,6 +73,11 @@ function isInput (media_class)
   return media_class == "Audio/Source" or media_class == "Audio/Source/Virtual"
 end
 
+function isCamera (node)
+  return node:get_property ("media.class") == "Video/Source"
+      and node:get_property ("media.role") == "Camera"
+end
+
 -- What it sees. Nothing is the default, so what a new version of PipeWire
 -- brings is not seen either.
 apps_pm = PermissionManager ()
@@ -67,13 +89,18 @@ apps_pm:add_interest_match_simple (Perm.RX, Interest {
   type = "factory",
   Constraint { "factory.name", "=", "client-node" },
 })
--- Which output is the one to play to.
-apps_pm:add_interest_match_simple (Perm.RX, Interest {
+-- Which output is the one to play to. For cameras nobody needs it, nor when
+-- others play.
+apps_pm:add_interest_match (function (_, client, _)
+  return filmingApp (client) and Perm.NONE or Perm.RX
+end, Interest {
   type = "metadata",
   Constraint { "metadata.name", "=", "default" },
 })
 -- The numbers of what is connected, without a name.
-apps_pm:add_interest_match_simple (Perm.R, Interest { type = "link" })
+apps_pm:add_interest_match (function (_, client, _)
+  return filmingApp (client) and Perm.NONE or Perm.R
+end, Interest { type = "link" })
 apps_pm:add_interest_match (function (_, client, other)
   return other ["bound-id"] == client ["bound-id"] and Perm.ALL or Perm.NONE
 end, Interest { type = "client" })
@@ -84,6 +111,9 @@ apps_pm:add_interest_match (function (_, client, node)
   end
   local media_class = node:get_property ("media.class")
   local app, known = appOf (node)
+  if filmingApp (client) then
+    return known and app == nil and isCamera (node) and Perm.RX or Perm.NONE
+  end
   if known and app == nil and (isOutput (media_class)
       or isInput (media_class) and mayAsk (client)) then
     return Perm.RX
@@ -107,12 +137,55 @@ SimpleEventHook {
   },
   execute = function (event)
     local client = event:get_subject ()
+    if not isApp (client) and saysItFilms (client) then
+      -- The portal's, before PipeWire knew that it is the portal: it would see
+      -- and may everything. The portal does not hand it over, and it ends here.
+      log:notice (client, "a connection for cameras that is not known as the portal's")
+      event:stop_processing ()
+      client:request_destroy ()
+      return
+    end
     if isApp (client) then
       -- Itself first, while PipeWire still lets it wait (until it may read the
       -- core). The manager may not have heard of it yet, and an app that does
       -- not find itself is told "Protocol error" by its sound server.
       client:update_permissions { [client ["bound-id"]] = Perm.ALL }
       event:set_data ("permission-manager", apps_pm)
+    end
+  end
+}:register ()
+
+-- Whoever has a connection for cameras is told once it may see them: until then
+-- the portal keeps it, for an app looks only once. WirePlumber itself would say
+-- it a moment before, and it can be said only once.
+SimpleEventHook {
+  name = "client/beize-app-may-not-look-yet",
+  after = { "client/find-portal-access", "client/find-default-access" },
+  before = "client/apply-access",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "select-access" },
+    },
+  },
+  execute = function (event)
+    if filmingApp (event:get_subject ()) then
+      event:set_data ("effective-access", nil)
+    end
+  end
+}:register ()
+
+SimpleEventHook {
+  name = "client/beize-app-may-look",
+  after = "client/apply-access",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "select-access" },
+    },
+  },
+  execute = function (event)
+    local client = event:get_subject ()
+    if filmingApp (client) then
+      client:update_properties { ["pipewire.access.effective"] = "beize-camera" }
     end
   end
 }:register ()
@@ -129,8 +202,18 @@ SimpleEventHook {
   execute = function (event)
     local node = event:get_subject ()
     local media_class = node:get_property ("media.class")
-    if appOf (node) and media_class ~= "Stream/Output/Audio"
-        and media_class ~= "Stream/Input/Audio" then
+    local app = appOf (node)
+    if app == nil then
+      return
+    end
+    local stream
+    if filmingApp (app) then
+      stream = media_class == "Stream/Input/Video"
+    else
+      stream = media_class == "Stream/Output/Audio"
+          or media_class == "Stream/Input/Audio"
+    end
+    if not stream then
       log:notice (node, "an app would be a device for others, and is not")
       event:stop_processing ()
       node:request_destroy ()
@@ -166,19 +249,22 @@ SimpleEventHook {
 
 -- The person is asked (ADR 0039 §4). In here only the shell looks; no app sees
 -- it. A stream that wants to record stands in it with `microphone.wish`, its
--- serial and the process of its app's sound server; the shell answers with
--- `microphone.answer`, the serial and `allow` or `deny`. The serial, for
+-- serial and the process of its app's sound server, one that wants to film with
+-- `camera.wish`, its serial and its app; the shell answers with `microphone.answer`
+-- or `camera.answer`, the serial and `allow` or `deny`. The serial, for
 -- PipeWire gives a stream's number to another once it is gone. It is
 -- WirePlumber's own: PipeWire's `object.serial` an app can write over, and
 -- then nobody could take back what the stream may.
 --
--- Until then the stream hears silence: one that is linked to nothing is given
+-- Until then a stream for the camera is linked to nothing: an app waits for the
+-- first image anyway. One for the microphone hears silence: one that is linked to nothing is given
 -- up by its server after half a minute, and an app may hang on it. Whatever
 -- goes wrong, it stays at that.
 wishes = ImplMetadata ("beize-apps")
 wishes_ready = false
--- By the stream's number: its serial, and whether it may; and that number by the
--- serial, which is what is left of it when it goes.
+-- By the stream's number: its serial, for which right it is, who wants it, and
+-- whether it may; and that number by the serial, which is what is left of it when
+-- it goes.
 asked = {}
 numbers = {}
 
@@ -211,23 +297,30 @@ function isSilence (si)
   return silence_id ~= nil and tonumber (si:get_property ("node.id")) == silence_id
 end
 
--- Whether the person let this stream of the app record; asks, if not yet.
-function mayRecord (node, client)
+-- Whether the person let this stream of the app record or film; asks, if not yet.
+function mayHave (node, client)
   local id = node ["bound-id"]
   local serial = node.id
   if asked [id] == nil or asked [id].serial ~= serial then
-    asked [id] = { serial = serial, may = false }
+    local app = filmingApp (client)
+    asked [id] = {
+      serial = serial,
+      right = app and "camera" or "microphone",
+      who = app or tostring (client:get_property ("pipewire.sec.pid")),
+      may = false,
+    }
     numbers [serial] = id
-    wish (id, serial, client)
+    if wishes_ready then
+      wish (id)
+    end
   end
   return asked [id].may
 end
 
-function wish (id, serial, client)
-  asked [id].pid = tostring (client:get_property ("pipewire.sec.pid"))
-  if wishes_ready then
-    wishes:set (id, "microphone.wish", "Spa:String", serial .. " " .. asked [id].pid)
-  end
+function wish (id)
+  local stream = asked [id]
+  wishes:set (id, stream.right .. ".wish", "Spa:String",
+      stream.serial .. " " .. stream.who)
 end
 
 SimpleEventHook {
@@ -236,7 +329,7 @@ SimpleEventHook {
     EventInterest {
       Constraint { "event.type", "=", "metadata-changed" },
       Constraint { "metadata.name", "=", "beize-apps" },
-      Constraint { "event.subject.key", "=", "microphone.answer" },
+      Constraint { "event.subject.key", "c", "microphone.answer", "camera.answer" },
       Constraint { "event.subject.value", "is-present" },
     },
   },
@@ -245,7 +338,8 @@ SimpleEventHook {
     local id = tonumber (props ["event.subject.id"])
     local serial, answer = string.match (props ["event.subject.value"], "^(%d+) (%a+)$")
     local stream = asked [id]
-    if stream == nil or stream.serial ~= tonumber (serial) then
+    if stream == nil or stream.serial ~= tonumber (serial)
+        or props ["event.subject.key"] ~= stream.right .. ".answer" then
       return
     end
     local si = cutils.get_object_manager ("session-item"):lookup {
@@ -289,9 +383,10 @@ SimpleEventHook {
       numbers [node.id] = nil
     end
     if id ~= nil and asked [id].serial == node.id then
+      local right = asked [id].right
       asked [id] = nil
-      wishes:set (id, "microphone.wish", nil, nil)
-      wishes:set (id, "microphone.answer", nil, nil)
+      wishes:set (id, right .. ".wish", nil, nil)
+      wishes:set (id, right .. ".answer", nil, nil)
     end
   end
 }:register ()
@@ -345,13 +440,21 @@ SimpleEventHook {
         appOf (target:get_associated_proxy ("node"))
     waits = waits or not (known and target_known)
     local allowed = known and target_known and target_app == nil
-    if allowed and app ~= nil then
+    if allowed and app ~= nil and filmingApp (app) then
+      allowed = si_props ["item.node.direction"] == "input"
+          and isCamera (target:get_associated_proxy ("node"))
+      if allowed and not mayHave (node, app) then
+        -- Not "no target": that it would be told, and end.
+        event:stop_processing ()
+        return
+      end
+    elseif allowed and app ~= nil then
       local media_class = target:get_property ("media.class")
       if si_props ["item.node.direction"] == "output" then
         allowed = isOutput (media_class)
       else
         allowed = isInput (media_class) and mayAsk (app)
-        if allowed and not mayRecord (node, app) then
+        if allowed and not mayHave (node, app) then
           local quiet = cutils.get_object_manager ("session-item"):lookup {
             type = "SiLinkable",
             Constraint { "node.id", "=", silence_id or -1 },
@@ -381,8 +484,8 @@ wishes:activate (Features.ALL, function (_, e)
     return
   end
   wishes_ready = true
-  for id, stream in pairs (asked) do
-    wishes:set (id, "microphone.wish", "Spa:String", stream.serial .. " " .. stream.pid)
+  for id in pairs (asked) do
+    wish (id)
   end
 end)
 
@@ -392,3 +495,28 @@ apps_pm:activate (Features.ALL, function (_, e)
     log:warning ("what apps may see is not known: " .. tostring (e))
   end
 end)
+
+-- A camera is called what its maker calls it, without the serial number that
+-- PipeWire takes from udev into its name: a browser tells pages apart by that.
+SimpleEventHook {
+  name = "monitor/beize-camera-name",
+  after = "monitor/v4l2/name-node",
+  before = "monitor/v4l2/create-node",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "create-v4l2-device-node" },
+    },
+  },
+  execute = function (event)
+    local properties = event:get_data ("node-properties")
+    local device = event:get_subject ().properties
+    local number = string.match (properties ["api.v4l2.path"] or "", "(%d+)$")
+    local model = (device ["device.vendor.id"] or "") .. "."
+        .. (device ["device.product.id"] or "")
+    properties ["node.name"] = "camera." .. model:gsub ("[^%w%.]", "")
+        .. "." .. (number or "0")
+    properties ["node.description"] = device ["device.product.name"]
+        or device ["api.v4l2.cap.card"] or "Camera"
+    event:set_data ("node-properties", properties)
+  end
+}:register ()

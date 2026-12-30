@@ -5,7 +5,7 @@ use std::io::{ErrorKind, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use beize_app_client::{self as answers, Answer};
+use beize_app_client::{self as answers, Answer, Right};
 use beize_apps::recipe::Recipe;
 use beize_apps::{Refused, error};
 use beize_systemd::login::desktop_session;
@@ -25,13 +25,16 @@ pub fn keep(
     answer: Answer,
     start: &str,
 ) -> Result<(), Refused> {
-    let asks = right == answers::MICROPHONE && app.rights.microphone.is_some();
-    if !asks {
+    let asked = Right::named(right).filter(|right| match right {
+        Right::Microphone => app.rights.microphone.is_some(),
+        Right::Camera => app.rights.camera.is_some(),
+    });
+    let Some(right) = asked else {
         return Err(Refused::failed(format!(
             "{} does not ask for {right:?}",
             app.name
         )));
-    }
+    };
     if desktop_session(uid).is_none() {
         return Err(Refused(
             error::NOT_ALLOWED,
@@ -70,7 +73,7 @@ pub fn keep(
     File::open(dir)
         .and_then(|dir| dir.sync_all())
         .map_err(|e| failed(dir, &e))?;
-    eprintln!("{}: {right} {} for {uid}", app.id, answer.name());
+    eprintln!("{}: {} {} for {uid}", app.id, right.name(), answer.name());
     Ok(())
 }
 

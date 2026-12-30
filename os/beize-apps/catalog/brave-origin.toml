@@ -8,7 +8,9 @@ files = "opt/brave.com/brave-origin"
 run = "brave"
 # Beize has no setting for a default app yet: the bar that asks for it on
 # every start had a button that did nothing.
-args = ["--no-default-browser-check"]
+# Cameras it opens itself unless told to ask the desktop, and in its sandbox
+# there are none (Chromium's own flag, off by default on Linux).
+args = ["--no-default-browser-check", "--enable-features=WebRtcPipeWireCamera"]
 icon = "product_logo_{}.png"
 categories = ["Network", "WebBrowser"]
 # Addresses only: a file outside Downloads is not in its sandbox.
@@ -27,6 +29,7 @@ key = "brave-origin.gpg"
 [rights]
 sound = "Videos and calls on web pages"
 microphone = "Calls on web pages; it asks you for each page"
+camera = "Video calls on web pages; it asks you for each page"
 downloads = "Files you download and upload"
 own-sandbox = "It locks every web page in a sandbox of its own"
 computer-network = "Pages of your router and devices at home, of this computer, and to sign in to a hotel's Wi-Fi"

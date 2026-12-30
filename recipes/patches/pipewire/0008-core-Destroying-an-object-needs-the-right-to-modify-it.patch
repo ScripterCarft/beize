@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Beize <beize@localhost>
+Date: Wed, 30 Dec 2026 22:33:59 +0100
+Subject: [PATCH] core: Destroying an object needs the right to modify it
+
+A client may destroy any global it has R and X on. X stands for calling
+methods; one that modifies the object needs W as well (permission.h), and
+nothing modifies an object more than destroying it. So a session manager
+cannot let a client use a node without letting it take the node from
+everybody else: with R and X on the client-node factory, a client can end
+all new streams of the session.
+
+Require W, too.
+---
+ src/pipewire/impl-core.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/pipewire/impl-core.c b/src/pipewire/impl-core.c
+index 3a43a8e..f001059 100644
+--- a/src/pipewire/impl-core.c
++++ b/src/pipewire/impl-core.c
+@@ -101,7 +101,7 @@ static int registry_destroy(void *object, uint32_t id)
+ 	if (!PW_PERM_IS_R(permissions))
+ 		goto error_no_id;
+ 
+-	if (id == PW_ID_CORE || !PW_PERM_IS_X(permissions))
++	if (id == PW_ID_CORE || !PW_PERM_IS_X(permissions) || !PW_PERM_IS_W(permissions))
+ 		goto error_not_allowed;
+ 
+ 	pw_log_debug("global %p: destroy global id %d", global, id);

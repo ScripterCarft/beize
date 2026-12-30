@@ -99,6 +99,9 @@ fn bus_unit(app: &Recipe, uid: u32) -> (String, String) {
 fn filtered_bus(app: &Recipe, uid: u32, session: &str) -> Unit {
     let (unit, dir) = bus_unit(app, uid);
     let mut command = vec![INIT.to_owned(), place::BE_THE_BUS.to_owned()];
+    if app.rights.camera.is_some() {
+        command.push(place::CAMERA.to_owned());
+    }
     command.extend(app.system_bus.iter().cloned());
     let scope = vec![format!("session-{session}.scope")];
     let properties = named([

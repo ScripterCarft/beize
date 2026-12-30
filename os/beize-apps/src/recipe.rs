@@ -36,6 +36,8 @@ pub struct Rights {
     /// Hearing the microphone, for an app with `sound`: the same server
     /// brings both.
     pub microphone: Option<String>,
+    /// Filming with a camera.
+    pub camera: Option<String>,
     /// The person's Downloads folder.
     pub downloads: Option<String>,
     /// It builds sandboxes of its own inside Beize's (user, PID and network
@@ -234,6 +236,7 @@ pub fn parse(id: &str, text: &str) -> Result<Recipe, String> {
         rights: Rights {
             sound: rights.maybe("sound")?,
             microphone: rights.maybe("microphone")?,
+            camera: rights.maybe("camera")?,
             downloads: rights.maybe("downloads")?,
             own_sandbox: rights.maybe("own-sandbox")?,
             computer_network: rights.maybe("computer-network")?,

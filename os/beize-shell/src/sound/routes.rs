@@ -33,7 +33,7 @@ use tracing::{info, warn};
 use super::pods::{
     Fields, ID, NONE, Pod, STRUCT, int, message, next_message, pod, pod_struct, string,
 };
-use super::wishes::{METADATA, Open, Wishes};
+use super::wishes::{METADATA, Open, Wish, Wishes};
 
 /// Where a route is: the device's global id and the route's device index
 /// in it – what a sink's `device.id` and `card.profile.device` say.
@@ -236,10 +236,10 @@ impl Routes {
         self.wishes.take()
     }
 
-    /// Lets the stream record, or ends it. If it cannot be said, the
+    /// Lets the stream have its `wish`, or ends it. If it cannot be said, the
     /// connection is going, and all that wait come again with the next.
-    pub fn answer(&mut self, stream: u32, serial: u64, allow: bool) {
-        if let Some(answer) = self.wishes.answer(stream, serial, allow)
+    pub fn answer(&mut self, stream: u32, wish: &Wish, allow: bool) {
+        if let Some(answer) = self.wishes.answer(stream, wish, allow)
             && let Some(to) = &mut self.stream
             && let Err(e) = to.write_all(&answer)
         {

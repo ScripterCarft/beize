@@ -66,8 +66,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// The session's bus with only the portal, and with `rules` the system's with
-/// only what they name, as Flatpak gives them to its apps, in a unit of its
+/// The session's bus with only the portal – its camera, too, if that is the first
+/// of `rules` –, and with the others the system's with only what they name, as Flatpak gives them to its apps, in a unit of its
 /// own beside the sandbox (`beize-app-bus.conf`): that is ready once the
 /// proxy listens. By that unit's name the portal knows the app.
 fn buses(rules: &[String]) -> Result<(), String> {
@@ -85,6 +85,13 @@ fn buses(rules: &[String]) -> Result<(), String> {
         .arg(own(place::BUS_OF_SESSION))
         .arg("--filter")
         .args(place::PORTAL);
+    let rules = match rules {
+        [first, rest @ ..] if first == place::CAMERA => {
+            proxy.arg(place::CAMERA);
+            rest
+        }
+        rules => rules,
+    };
     if !rules.is_empty() {
         proxy
             .arg(format!("unix:path={}", place::SYSTEM_BUS))

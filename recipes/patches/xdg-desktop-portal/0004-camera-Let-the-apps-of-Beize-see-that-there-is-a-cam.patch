@@ -1,0 +1,239 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Beize <beize@localhost>
+Date: Wed, 30 Dec 2026 22:01:48 +0100
+Subject: [PATCH] camera: Let the apps of Beize see that there is a camera
+
+An app opens the portal when it only looks whether there is a camera, a
+browser for every page that wants to know, so asking the user here means
+asking before anybody wants to film. Beize asks when a stream from the camera
+starts, and WirePlumber links it to the camera only after the answer. So its
+apps get their connection at once, and no access backend is needed for them.
+Without one, all others are refused, as before.
+
+What such an app sees WirePlumber decides, a moment after the connection was
+made. An app that has it before looks once, finds no camera and says so; the
+connection is handed over only when that is decided.
+---
+ src/camera.c   | 64 +++++++++++++++++++++++++++++++++++++-------------
+ src/pipewire.c | 57 ++++++++++++++++++++++++++++++++++++++++++++
+ src/pipewire.h |  3 +++
+ 3 files changed, 108 insertions(+), 16 deletions(-)
+
+diff --git a/src/camera.c b/src/camera.c
+index f16de89..821a4d4 100644
+--- a/src/camera.c
++++ b/src/camera.c
+@@ -73,6 +73,14 @@ static gboolean
+ create_pipewire_remote (Camera *camera,
+                         GError **error);
+ 
++/* The desktop asks the user itself, once the app starts to film and not when it
++ * only looks whether there is a camera: until then PipeWire gives it no image. */
++static gboolean
++is_asked_when_filming (XdpAppInfo *app_info)
++{
++  return g_strcmp0 (xdp_app_info_get_engine (app_info), "io.beize") == 0;
++}
++
+ static gboolean
+ query_permission_sync (Camera     *camera,
+                        XdpRequest *request)
+@@ -81,6 +89,13 @@ query_permission_sync (Camera     *camera,
+   XdpAppInfo *app_info = request->app_info;
+   gboolean allowed;
+ 
++  if (is_asked_when_filming (app_info))
++    return TRUE;
++
++  /* Nobody could ask the user. */
++  if (camera->access_impl == NULL)
++    return FALSE;
++
+   permission = xdp_get_permission_sync (app_info,
+                                         CAMERA_PERMISSION_TABLE,
+                                         CAMERA_PERMISSION_DEVICE_CAMERA);
+@@ -227,11 +242,14 @@ handle_access_camera (XdpDbusCamera *object,
+ }
+ 
+ static PipeWireRemote *
+-open_pipewire_camera_remote (const char *app_id,
++open_pipewire_camera_remote (XdpAppInfo *app_info,
+                              GError **error)
+ {
++  const char *app_id = xdp_app_info_get_id (app_info);
+   PipeWireRemote *remote;
+-  struct pw_permission permission_items[3];
++  struct pw_permission permission_items[4];
++  uint32_t n_items = 3;
++  struct pw_client *client;
+   struct pw_properties *pipewire_properties;
+ 
+   pipewire_properties =
+@@ -252,12 +270,27 @@ open_pipewire_camera_remote (const char *app_id,
+   permission_items[1] = PW_PERMISSION_INIT (remote->node_factory_id, PW_PERM_R);
+   permission_items[2] = PW_PERMISSION_INIT (PW_ID_ANY, 0);
+ 
+-  pw_client_update_permissions (pw_core_get_client(remote->core),
+-                                G_N_ELEMENTS (permission_items),
+-                                permission_items);
++  client = pw_core_get_client (remote->core);
++
++  /* Itself it has to see for the wait below. */
++  if (is_asked_when_filming (app_info))
++    permission_items[n_items++] =
++      PW_PERMISSION_INIT (pw_proxy_get_bound_id ((struct pw_proxy *) client), PW_PERM_RWX);
++
++  pw_client_update_permissions (client, n_items, permission_items);
+ 
+   pipewire_remote_roundtrip (remote);
+ 
++  /* Without it, this connection may be one that sees and may everything. */
++  if (is_asked_when_filming (app_info) &&
++      !pipewire_remote_wait_for_access (remote, "beize-camera"))
++    {
++      g_set_error (error, XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_FAILED,
++                   "Nobody said which cameras %s may see", app_id);
++      pipewire_remote_destroy (remote);
++      return NULL;
++    }
++
+   return remote;
+ }
+ 
+@@ -287,9 +320,12 @@ handle_open_pipewire_remote (XdpDbusCamera *object,
+     }
+ 
+   app_info = xdp_invocation_get_app_info (invocation);
+-  permission = xdp_get_permission_sync (app_info,
+-                                        CAMERA_PERMISSION_TABLE,
+-                                        CAMERA_PERMISSION_DEVICE_CAMERA);
++  if (is_asked_when_filming (app_info))
++    permission = XDP_PERMISSION_YES;
++  else
++    permission = xdp_get_permission_sync (app_info,
++                                          CAMERA_PERMISSION_TABLE,
++                                          CAMERA_PERMISSION_DEVICE_CAMERA);
+   if (permission != XDP_PERMISSION_YES)
+     {
+       g_dbus_method_invocation_return_error (invocation,
+@@ -299,7 +335,7 @@ handle_open_pipewire_remote (XdpDbusCamera *object,
+       return G_DBUS_METHOD_INVOCATION_HANDLED;
+     }
+ 
+-  remote = open_pipewire_camera_remote (xdp_app_info_get_id (app_info), &error);
++  remote = open_pipewire_camera_remote (app_info, &error);
+   if (!remote)
+     {
+       g_dbus_method_invocation_return_error (invocation,
+@@ -513,7 +549,8 @@ camera_new (XdpDbusImplAccess   *access_impl,
+   g_autoptr(GError) error = NULL;
+ 
+   camera = g_object_new (camera_get_type (), NULL);
+-  camera->access_impl = g_object_ref (access_impl);
++  if (access_impl != NULL)
++    camera->access_impl = g_object_ref (access_impl);
+   camera->lockdown_impl = g_object_ref (lockdown_impl);
+ 
+   xdp_dbus_camera_set_version (XDP_DBUS_CAMERA (camera), 1);
+@@ -550,13 +587,8 @@ init_camera (XdpContext *context)
+   XdpDbusImplAccess *access_impl;
+   XdpDbusImplLockdown *lockdown_impl;
+ 
++  /* Without one, only apps whose desktop asks when they film get a camera. */
+   access_impl = xdp_context_get_access_impl (context);
+-  if (access_impl == NULL)
+-    {
+-      g_warning ("The camera portal requires an access impl");
+-      return;
+-    }
+-
+   lockdown_impl = xdp_context_get_lockdown_impl (context);
+ 
+   camera = camera_new (access_impl, lockdown_impl);
+diff --git a/src/pipewire.c b/src/pipewire.c
+index a9f8edb..ce09166 100644
+--- a/src/pipewire.c
++++ b/src/pipewire.c
+@@ -29,6 +29,7 @@
+ #include <spa/utils/result.h>
+ 
+ #define ROUNDTRIP_TIMEOUT_SECS 10
++#define ACCESS_TIMEOUT_SECS 3
+ 
+ typedef struct _PipeWireSource
+ {
+@@ -125,6 +126,62 @@ pipewire_remote_roundtrip (PipeWireRemote *remote)
+                         FALSE);
+ }
+ 
++typedef struct {
++  PipeWireRemote *remote;
++  const char *access;
++  gboolean said;
++} AccessWait;
++
++static void
++client_event_info (void *user_data,
++                   const struct pw_client_info *info)
++{
++  AccessWait *wait = user_data;
++
++  if (info->props &&
++      g_strcmp0 (spa_dict_lookup (info->props, "pipewire.access.effective"), wait->access) == 0)
++    {
++      wait->said = TRUE;
++      pw_main_loop_quit (wait->remote->loop);
++    }
++}
++
++static const struct pw_client_events client_events = {
++  PW_VERSION_CLIENT_EVENTS,
++  .info = client_event_info,
++};
++
++/* Until the session manager has said that this client has that access. An app
++ * that gets the connection before looks for cameras once, and finds none; with
++ * another access, it might have more than it may. */
++gboolean
++pipewire_remote_wait_for_access (PipeWireRemote *remote,
++                                 const char     *access)
++{
++  struct timespec timeout_spec = { ACCESS_TIMEOUT_SECS, 0 };
++  struct pw_loop *loop = pw_main_loop_get_loop (remote->loop);
++  struct pw_client *client = pw_core_get_client (remote->core);
++  const struct spa_dict_item items[] = {
++    SPA_DICT_ITEM_INIT ("portal.waits", "true"),
++  };
++  struct spa_hook listener;
++  AccessWait wait = { remote, access, FALSE };
++  int64_t deadline = g_get_monotonic_time () + ACCESS_TIMEOUT_SECS * G_USEC_PER_SEC;
++
++  spa_zero (listener);
++  pw_client_add_listener (client, &listener, &client_events, &wait);
++  /* It may have been said already: a change brings all properties again. */
++  pw_client_update_properties (client, &SPA_DICT_INIT_ARRAY (items));
++
++  pw_loop_update_timer (loop, remote->roundtrip_timeout, &timeout_spec, NULL, FALSE);
++  while (!wait.said && !remote->error && g_get_monotonic_time () < deadline)
++    pw_main_loop_run (remote->loop);
++  pw_loop_update_timer (loop, remote->roundtrip_timeout, NULL, NULL, FALSE);
++
++  spa_hook_remove (&listener);
++  return wait.said;
++}
++
+ static void
+ core_event_error (void       *user_data,
+                   uint32_t    id,
+diff --git a/src/pipewire.h b/src/pipewire.h
+index 2e42379..92d2af6 100644
+--- a/src/pipewire.h
++++ b/src/pipewire.h
+@@ -79,4 +79,7 @@ void pipewire_remote_destroy (PipeWireRemote *remote);
+ 
+ void pipewire_remote_roundtrip (PipeWireRemote *remote);
+ 
++gboolean pipewire_remote_wait_for_access (PipeWireRemote *remote,
++                                          const char     *access);
++
+ GSource * pipewire_remote_create_source (PipeWireRemote *remote);

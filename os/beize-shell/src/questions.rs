@@ -1,10 +1,10 @@
-//! An app wants to hear the microphone, and the person is asked (ADR 0039
-//! §4). WirePlumber says which stream wants to (`sound::wishes`) and lets it
-//! hear silence until the answer; `beize-appsd` keeps the answers, which are
+//! An app wants to hear the microphone or to film, and the person is asked (ADR
+//! 0039 §4). WirePlumber says which stream wants to (`sound::wishes`) and gives it
+//! nothing until the answer; `beize-appsd` keeps the answers, which are
 //! read here from its files, so an app that may already waits for nothing.
 //!
-//! One question at a time, for an app and not for a stream: its answer is for
-//! all that wait. It goes when nobody waits any more, and while the screen is
+//! One question at a time, for an app and one right, not for a stream: its answer
+//! is for all that wait for that. It goes when nobody waits any more, and while the screen is
 //! locked: a click meant for something else is not to answer it. Escape is "not
 //! now": what waits ends, and the next time the app wants to it asks again –
 //! but an app that wears the person down with it, only once it was opened anew
@@ -14,20 +14,25 @@ use std::collections::{BTreeMap, HashMap};
 use std::os::fd::BorrowedFd;
 use std::path::PathBuf;
 
-use beize_app_client::{self as client, Answer};
+use beize_app_client::{self as client, Answer, Right};
 use beize_systemd::polkit;
 use beize_ui::dialog::{self, Badge, Dialog, Symbol};
 use beize_ui::{App, AppIcon, Appearance, Events, IconFiles, Overlay, WindowId};
 use tracing::{info, warn};
 
-use crate::answers::Answers;
+use crate::answers::{About, Answers};
 use crate::apps;
-use crate::sound::{Open, Sound, Wish};
+use crate::sound::{Open, Sound, Whose, Wish};
 
-const IMAGE: &str = "/usr/share/beize/images/microphone.png";
-/// How much of its square the microphone takes, in points.
-const IMAGE_WIDE: u32 = 36;
-/// An app is not asked about any more in this start once it has so much
+/// What it is about, and how much of its square that takes, in points.
+fn image(right: Right) -> (&'static str, u32) {
+    match right {
+        Right::Microphone => ("/usr/share/beize/images/microphone.png", 36),
+        Right::Camera => ("/usr/share/beize/images/camera.png", 56),
+    }
+}
+
+/// An app is not asked about a right any more in this start once it has so much
 /// against it: three times "not now", or six questions it took back itself.
 const ENOUGH: u32 = 6;
 const NOT_NOW: u32 = 2;
@@ -54,6 +59,13 @@ struct Asking {
     window: WindowId,
     dialog: Dialog,
     redraw: bool,
+    right: Right,
+}
+
+impl Asking {
+    fn is_about(&self, stream: &Stream) -> bool {
+        stream.wish.right == self.right && stream.app == self.app && stream.start == self.start
+    }
 }
 
 pub struct Questions {
@@ -61,8 +73,8 @@ pub struct Questions {
     /// By PipeWire's number.
     streams: BTreeMap<u32, Stream>,
     asking: Option<Asking>,
-    /// What each start of an app has against it (`ENOUGH`).
-    against: HashMap<String, u32>,
+    /// What each start of an app has against it, for a right (`ENOUGH`).
+    against: HashMap<(String, Right), u32>,
 }
 
 impl Questions {
@@ -84,8 +96,8 @@ impl Questions {
         self.answers.installed(apps);
     }
 
-    /// The apps whose answer holds only until the person signs out.
-    pub fn take_lost(&mut self) -> Vec<String> {
+    /// Whose answer holds only until the person signs out.
+    pub fn take_lost(&mut self) -> Vec<About> {
         self.answers.take_lost()
     }
 
@@ -93,7 +105,7 @@ impl Questions {
         self.asking.as_ref().map(|a| a.window)
     }
 
-    /// One turn: what wants to record now, and what the person did.
+    /// One turn: what wants to record or film now, and what the person did.
     pub fn handle(
         &mut self,
         app: &mut App,
@@ -109,13 +121,14 @@ impl Questions {
             self.input(app, sound, &events);
         }
         if let Some(asking) = &self.asking {
-            if !self.waits(&asking.app, asking.start.as_deref()) {
-                info!("microphone: {} waits no more", asking.app);
-                let start = asking.start.clone();
-                self.count(start, TAKEN_BACK);
+            let right = asking.right.name();
+            if !self.streams.values().any(|s| s.waits && asking.is_about(s)) {
+                info!("{right}: {} waits no more", asking.app);
+                let (start, right) = (asking.start.clone(), asking.right);
+                self.count(start, right, TAKEN_BACK);
                 self.close(app);
             } else if app.locked() {
-                info!("microphone: {} is asked about once unlocked", asking.app);
+                info!("{right}: {} is asked about once unlocked", asking.app);
                 self.close(app);
             }
         }
@@ -123,30 +136,24 @@ impl Questions {
             && !app.locked()
             && let Some(waits) = self.streams.values().find(|s| s.waits)
         {
-            let (id, start) = (waits.app.clone(), waits.start.clone());
-            if let Err(e) = self.ask(app, &id, start, names) {
+            let (id, start, right) = (waits.app.clone(), waits.start.clone(), waits.wish.right);
+            if let Err(e) = self.ask(app, &id, start, right, names) {
                 // It ends, and asks the next time.
-                warn!("microphone: asking for {id}: {e}");
-                self.answer_streams(sound, &id, false);
+                warn!("{}: asking for {id}: {e}", right.name());
+                self.answer_streams(sound, &id, right, false);
             }
         }
     }
 
-    fn waits(&self, id: &str, start: Option<&str>) -> bool {
-        self.streams
-            .values()
-            .any(|s| s.waits && s.app == id && s.start.as_deref() == start)
-    }
-
-    fn count(&mut self, start: Option<String>, points: u32) {
+    fn count(&mut self, start: Option<String>, right: Right, points: u32) {
         if let Some(start) = start {
-            *self.against.entry(start).or_default() += points;
+            *self.against.entry((start, right)).or_default() += points;
         }
     }
 
-    fn enough(&self, start: Option<&str>) -> bool {
+    fn enough(&self, start: Option<String>, right: Right) -> bool {
         start
-            .and_then(|start| self.against.get(start))
+            .and_then(|start| self.against.get(&(start, right)))
             .is_some_and(|points| *points >= ENOUGH)
     }
 
@@ -162,25 +169,31 @@ impl Questions {
         }
         let installed = installed();
         for (&number, wish) in new {
-            // Its server's unit, which only root makes, says which app it is.
-            let unit = polkit::unit(wish.pid);
-            let id = installed.iter().find(|id| {
-                let server = format!("{}.service", client::sound_unit(id, self.answers.uid()));
-                unit.as_ref() == Some(&server)
-            });
+            let right = wish.right;
+            let id = match &wish.whose {
+                Whose::App(app) => installed.iter().find(|id| *id == app),
+                // Its server's unit, which only root makes, says which app it is.
+                Whose::Server(pid) => {
+                    let unit = polkit::unit(*pid);
+                    installed.iter().find(|id| {
+                        let server = client::sound_unit(id, self.answers.uid());
+                        unit.as_ref() == Some(&format!("{server}.service"))
+                    })
+                }
+            };
             let Some(id) = id else {
-                warn!("microphone: {unit:?} is no app's sound");
-                sound.answer_wish(number, wish.serial, false);
+                warn!("{}: {:?} is no app", right.name(), wish.whose);
+                sound.answer_wish(number, wish, false);
                 continue;
             };
             let start = self.answers.start(id);
-            let may = match self.answers.of(id) {
+            let may = match self.answers.of(id, right) {
                 Some(answer) => Some(answer.allows()),
-                None => self.enough(start.as_deref()).then_some(false),
+                None => self.enough(start.clone(), right).then_some(false),
             };
-            info!("microphone: {id} wants to hear it: {may:?}");
+            info!("{}: {id} wants to have it: {may:?}", right.name());
             if let Some(may) = may {
-                sound.answer_wish(number, wish.serial, may);
+                sound.answer_wish(number, wish, may);
             }
             let stream = Stream {
                 wish: wish.clone(),
@@ -192,43 +205,51 @@ impl Questions {
         }
     }
 
-    /// Whether the app may hear it, for the dock's menu; none where the person
-    /// was never asked.
-    pub fn hears(&self, id: &str) -> Option<bool> {
-        match self.answers.of(id) {
+    /// What the app was asked about and whether it may, for the dock's menu.
+    pub fn rights(&self, id: &str) -> Vec<(Right, bool)> {
+        let may = |right| match self.answers.of(id, right) {
             Some(answer) => Some(answer.allows()),
-            None => self
-                .enough(self.answers.start(id).as_deref())
-                .then_some(false),
-        }
+            None => self.enough(self.answers.start(id), right).then_some(false),
+        };
+        let rights = Right::ALL.into_iter();
+        rights.filter_map(|r| Some((r, may(r)?))).collect()
     }
 
     /// The person says in the dock's menu whether the app may: at once for all
-    /// of it that records or wants to, and from then on.
-    pub fn set(&mut self, sound: &mut Sound, id: &str, may: bool) {
+    /// of it that has it or wants to, and from then on.
+    pub fn set(&mut self, sound: &mut Sound, id: &str, right: Right, may: bool) {
         let answer = if may { Answer::Allow } else { Answer::Deny };
-        self.answered(sound, id, answer, None);
+        self.answered(sound, id, right, answer, None);
     }
 
-    fn answered(&mut self, sound: &mut Sound, id: &str, answer: Answer, start: Option<&str>) {
-        info!("microphone: {id}: {}", answer.name());
+    fn answered(
+        &mut self,
+        sound: &mut Sound,
+        id: &str,
+        right: Right,
+        answer: Answer,
+        start: Option<&str>,
+    ) {
+        info!("{}: {id}: {}", right.name(), answer.name());
         // Another start of the app is none of this "once": it asks anew.
         let once = answer == Answer::Once;
         for (&number, stream) in self.streams.iter_mut() {
-            if stream.app == id && (!once || stream.start.as_deref() == start) {
+            let its = stream.app == id && stream.wish.right == right;
+            if its && (!once || stream.start.as_deref() == start) {
                 stream.waits = false;
-                sound.answer_wish(number, stream.wish.serial, answer.allows());
+                sound.answer_wish(number, &stream.wish, answer.allows());
             }
         }
         if !once || start.is_some() {
-            self.answers.say(id, answer, start.unwrap_or(""));
+            self.answers.say(id, right, answer, start.unwrap_or(""));
         }
     }
 
-    fn answer_streams(&mut self, sound: &mut Sound, id: &str, allow: bool) {
-        for (&number, stream) in self.streams.iter_mut().filter(|(_, s)| s.app == id) {
+    fn answer_streams(&mut self, sound: &mut Sound, id: &str, right: Right, allow: bool) {
+        let its = |s: &Stream| s.app == id && s.wish.right == right;
+        for (&number, stream) in self.streams.iter_mut().filter(|(_, s)| its(s)) {
             stream.waits = false;
-            sound.answer_wish(number, stream.wish.serial, allow);
+            sound.answer_wish(number, &stream.wish, allow);
         }
     }
 
@@ -237,6 +258,7 @@ impl Questions {
         app: &mut App,
         id: &str,
         start: Option<String>,
+        right: Right,
         names: &mut dyn FnMut(&str) -> apps::App,
     ) -> Result<(), String> {
         let known = names(id);
@@ -248,15 +270,16 @@ impl Questions {
         let badge = AppIcon::of(id)
             .map(Badge::Own)
             .or_else(|| known.icon.clone().map(Badge::File));
+        let (image, wide) = image(right);
         let dialog = Dialog::choice(
             name,
-            format!("{name} wants to use your microphone."),
+            format!("{name} wants to use your {}.", right.name()),
             ANSWERS.map(|(label, _)| label.to_owned()),
         )
         .with_small(format!("\u{201c}Once\u{201d} ends when you close {name}."))
         .with_symbol(Symbol {
-            image: IconFiles::one(PathBuf::from(IMAGE)),
-            wide: IMAGE_WIDE,
+            image: IconFiles::one(PathBuf::from(image)),
+            wide,
             badge,
         });
         let overlay = Overlay {
@@ -267,13 +290,14 @@ impl Questions {
         };
         let window = app.overlay(&overlay).map_err(|e| e.to_string())?;
         app.mark_dialog(window);
-        info!("microphone: asking for {id}");
+        info!("{}: asking for {id}", right.name());
         self.asking = Some(Asking {
             app: id.to_owned(),
             start,
             window,
             dialog,
             redraw: false,
+            right,
         });
         Ok(())
     }
@@ -299,14 +323,14 @@ impl Questions {
         let Some(answer) = answer else {
             return;
         };
-        let (id, start) = (asking.app.clone(), asking.start.clone());
+        let (id, start, right) = (asking.app.clone(), asking.start.clone(), asking.right);
         self.close(app);
         match answer {
-            Some(answer) => self.answered(sound, &id, answer, start.as_deref()),
+            Some(answer) => self.answered(sound, &id, right, answer, start.as_deref()),
             None => {
-                info!("microphone: {id}: not now");
-                self.answer_streams(sound, &id, false);
-                self.count(start, NOT_NOW);
+                info!("{}: {id}: not now", right.name());
+                self.answer_streams(sound, &id, right, false);
+                self.count(start, right, NOT_NOW);
             }
         }
     }

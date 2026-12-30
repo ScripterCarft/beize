@@ -83,6 +83,7 @@ enum Scenario {
     UpdateByItself,
     AppFromVendor,
     Files,
+    Camera,
     Notifications,
     Brave,
     OnePassword,
@@ -114,7 +115,7 @@ use Scenario::*;
 /// the CI and a first run; later runs go by the last one's times
 /// ([`longest_first`]). Those that start from a copy of the installation only
 /// if it passed, and only those that [`Scenario::applies`] to the variant.
-const AFTER_INSTALL: [Scenario; 34] = [
+const AFTER_INSTALL: [Scenario; 35] = [
     DesktopSession,
     Desktop,
     DesktopMenus,
@@ -123,6 +124,7 @@ const AFTER_INSTALL: [Scenario; 34] = [
     UpdateByItself,
     AppFromVendor,
     Files,
+    Camera,
     Notifications,
     Update,
     BrokenUpdate,
@@ -214,6 +216,7 @@ impl Scenario {
             AppFromVendor => {
                 "An app from its vendor is installed, runs in its sandbox, is updated and removed"
             }
+            Camera => "An app films only once the person said so, and no longer than they want",
             Files => "An app asks for files and has what the person chose, until it closes",
             Notifications => {
                 "An app's notifications come, go, are answered and listed, under its own name alone"
@@ -279,6 +282,7 @@ impl Scenario {
                 | UpdateByItself
                 | AppFromVendor
                 | Files
+                | Camera
                 | Notifications
                 | Brave
                 | OnePassword
@@ -363,6 +367,7 @@ impl Scenario {
             OnePasswordPair => desktop::one_password_pair(paths, smoke.installed()?),
             AppFromVendor => desktop::app_from_vendor(paths, smoke.installed()?),
             Files => desktop::files(paths, smoke.installed()?),
+            Camera => desktop::camera(paths, smoke.installed()?),
             Notifications => desktop::notifications(paths, smoke.installed()?),
             Desktop => desktop::desktop(paths, smoke.installed()?, smoke.part),
             DesktopSession => desktop::desktop_session(paths, smoke.installed()?),

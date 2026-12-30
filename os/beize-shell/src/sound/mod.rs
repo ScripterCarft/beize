@@ -48,7 +48,7 @@ use beize_varlink::retry::Retry;
 use tracing::{info, warn};
 
 pub use mainloop::Wait;
-pub use wishes::{Open, Wish};
+pub use wishes::{Open, Whose, Wish};
 
 /// A step of the volume keys: 1/16, as macOS' sixteen.
 const STEPS: f32 = 16.0;
@@ -344,14 +344,14 @@ impl Sound {
         plays
     }
 
-    /// The streams of apps that want to record, if that changed since asked.
+    /// The streams of apps that want to record or film, if that changed since asked.
     pub fn take_wishes(&mut self) -> Option<Open> {
         self.routes.take_wishes()
     }
 
-    /// Lets the stream record, or ends it.
-    pub fn answer_wish(&mut self, stream: u32, serial: u64, allow: bool) {
-        self.routes.answer(stream, serial, allow);
+    /// Lets the stream have its `wish`, or ends it.
+    pub fn answer_wish(&mut self, stream: u32, wish: &Wish, allow: bool) {
+        self.routes.answer(stream, wish, allow);
     }
 
     /// The sound now, once it changed since the last asked: `Some(None)`

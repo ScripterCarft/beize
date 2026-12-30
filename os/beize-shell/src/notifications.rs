@@ -4,6 +4,7 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use beize_app_client::Right;
 use beize_systemd::notify::Notice;
 use beize_ui::button::{self, Kind, Look};
 pub use beize_ui::card::{GAP, Icon, WIDTH};
@@ -60,11 +61,14 @@ pub fn full_memory(app: String, name: &str, icon: Icon, at: u64) -> Note {
     about(Own::Memory, app, icon, title, text, at)
 }
 
-/// What the person said about the microphone for `app`, called `name`, could
-/// not be kept.
-pub fn answer_lost(app: String, name: &str, icon: Icon, at: u64) -> Note {
+/// What the person said about `right` for `app`, called `name`, could not be
+/// kept.
+pub fn answer_lost(app: String, right: Right, name: &str, icon: Icon, at: u64) -> Note {
     let title = "Your choice was not saved".to_owned();
-    let text = format!("For the microphone and {name} it holds until you log out.");
+    let text = format!(
+        "For the {} and {name} it holds until you log out.",
+        right.name()
+    );
     about(Own::Answer, app, icon, title, text, at)
 }
 
@@ -78,6 +82,7 @@ fn about(
 ) -> Note {
     let mut which = DefaultHasher::new();
     app.hash(&mut which);
+    text.hash(&mut which);
     Note {
         id: Id::Own(own(which.finish())),
         app: Some(app),

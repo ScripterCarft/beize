@@ -24,6 +24,7 @@
 use std::collections::HashMap;
 
 use crate::apps::App;
+use beize_app_client::Right;
 use beize_ui::DesktopPlace;
 use beize_ui::measures::{MACOS_TO_BEIZE, scaled};
 use beize_ui::menu::{Entry, Mark};
@@ -108,8 +109,8 @@ pub enum Command {
     /// The dialog about the app of this name.
     About(String),
     Start(String),
-    /// Whether the app may hear the microphone, from now on.
-    Microphone(String, bool),
+    /// Whether the app may hear the microphone or film, from now on.
+    May(String, Right, bool),
     /// The app's windows close, as with their own close buttons, and then the
     /// app ends.
     Quit(String, Vec<DesktopWindowId>),
@@ -296,18 +297,21 @@ impl Dock {
     }
 
     /// The menu of the tile under the pointer: the app's windows, then a new
-    /// one and quitting it; of an app that does not run, opening it. For one
-    /// that asked for the microphone, `microphone` is what the person said,
-    /// and it is changed here.
-    pub fn menu(&self, microphone: impl Fn(&str) -> Option<bool>) -> Option<TileMenu> {
+    /// one and quitting it; of an app that does not run, opening it. What it
+    /// asked for and the person said (`rights`) is changed here.
+    pub fn menu(&self, rights: impl Fn(&str) -> Vec<(Right, bool)>) -> Option<TileMenu> {
         let i = self.pointer.and_then(|at| self.item_at(at))?;
         let item = &self.items[i];
         let mut entries = Vec::new();
         let mut commands = Vec::new();
-        let hears = microphone(&item.app_id).map(|may| {
+        let rights = rights(&item.app_id).into_iter().map(|(right, may)| {
             let mark = if may { Mark::Check } else { Mark::None };
-            let entry = Entry::item("Microphone").mark(mark);
-            (entry, Some(Command::Microphone(item.app_id.clone(), !may)))
+            let name = match right {
+                Right::Microphone => "Microphone",
+                Right::Camera => "Camera",
+            };
+            let command = Command::May(item.app_id.clone(), right, !may);
+            (Entry::item(name).mark(mark), Some(command))
         });
         for window in &item.windows {
             let title = if window.title.is_empty() {
@@ -329,7 +333,7 @@ impl Dock {
         if item.windows.is_empty() {
             entries.push(Entry::item("Open"));
             commands.push(Some(Command::Start(item.app_id.clone())));
-            if let Some((entry, command)) = hears {
+            for (entry, command) in rights {
                 entries.push(entry);
                 commands.push(command);
             }
@@ -338,7 +342,7 @@ impl Dock {
             commands.push(None);
             entries.push(Entry::item("New Window"));
             commands.push(Some(Command::Start(item.app_id.clone())));
-            if let Some((entry, command)) = hears {
+            for (entry, command) in rights {
                 entries.push(entry);
                 commands.push(command);
             }
@@ -657,7 +661,7 @@ mod tests {
         );
         let tile = Dock::tile(0);
         dock.hover(Some((f64::from(tile.x) + 1.0, f64::from(tile.y) + 1.0)));
-        let menu = dock.menu(|_| None).expect("a menu");
+        let menu = dock.menu(|_| Vec::new()).expect("a menu");
         let shortcut = |i: usize| match &menu.entries[i] {
             Entry::Item(item) => (item.mark, item.shortcut.clone()),
             Entry::Separator => panic!("a separator"),

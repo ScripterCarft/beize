@@ -58,6 +58,10 @@ pub const PORTAL: [&str; 11] = [
     "--call=org.freedesktop.Notifications=org.freedesktop.Notifications.GetServerInformation\
      @/org/freedesktop/Notifications",
 ];
+/// And that of an app that may ask for the camera: whether there is one, and the
+/// connection to PipeWire on which it sees it.
+pub const CAMERA: &str = "--call=org.freedesktop.portal.Desktop=\
+                          org.freedesktop.portal.Camera.*@/org/freedesktop/portal/desktop";
 /// The files the person chose for the app, in its runtime directory; outside
 /// those for all apps, in the person's, where `beize-app-documents` mounts
 /// them.

@@ -236,6 +236,9 @@ fn file_dialog(shell: &Shell, machine: &Machine, qmp: &Path, over: Window) -> Re
     Ok(())
 }
 
+/// The page that films ([`films`]).
+const FILMS: &str = "http://localhost:8125";
+
 /// A page may tell the person something: Beize shows it, as Brave's and with
 /// the page's address, and a click on it reaches the page – which then sends
 /// a second (ADR 0040). That the page may is written into Brave's
@@ -248,7 +251,7 @@ fn notifies(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usize)
         r#"timeout 30 sh -c 'while systemctl is-active -q "app-brave\\x2dorigin@1000.service"; do sleep 0.2; done'"#,
     )?;
     shell.capture(&format!(
-        r#"sed -i 's|"exceptions":{{|&"notifications":{{"{PAGE},*":{{"last_modified":"13400000000000000","setting":1}}}},|' {PREFERENCES}; grep -q '{PAGE},' {PREFERENCES}"#
+        r#"sed -i 's|"exceptions":{{|&"notifications":{{"{PAGE},*":{{"last_modified":"13400000000000000","setting":1}}}},"media_stream_camera":{{"{FILMS},*":{{"last_modified":"13400000000000000","setting":1}}}},|' {PREFERENCES}; grep -q '{PAGE},.*{FILMS},' {PREFERENCES}"#
     ))?;
     shell.capture(
         r#"echo '<!doctype html><title>Page</title><script>const n = new Notification("Mia", { body: "Are we still on for tonight?" }); n.onclick = () => new Notification("Opened", { body: "The page heard it." });</script>' > ~/page.html"#,
@@ -317,6 +320,95 @@ fn page_works(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usiz
     Ok(())
 }
 
+/// A page wants to film (ADR 0039 §4). Looking whether there is a camera asks
+/// nobody; filming does, and there is no image until the person said so. In the
+/// dock's menu they take it back, and no more images come (Chromium does not tell
+/// the page). That the page may is in Brave's settings since [`notifies`].
+fn films(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    const ASKS: &str = "camera: asking for brave-origin";
+    shell.capture("run0 modprobe vivid n_devs=1 node_types=0x1; udevadm settle")?;
+    shell.capture(
+        r#"echo '<!doctype html><title>Films</title><body style="background:#264"><video id=v autoplay muted></video><script>const say = (what, how) => fetch("/say/" + what + "/" + encodeURIComponent(how)); const media = navigator.mediaDevices; (async () => { for (let looks = 1; ; looks++) { const all = await media.enumerateDevices(); const cameras = all.filter(d => d.kind == "videoinput").length; if (cameras || looks == 40) return say("cameras", cameras + "-looks-" + looks); await new Promise(r => setTimeout(r, 250)); } })(); onclick = async () => { onclick = null; say("wants", 1); try { const stream = await media.getUserMedia({ video: true }); const track = stream.getVideoTracks()[0]; say("stream", track.label); let shown = 0; const count = () => { shown++; v.requestVideoFrameCallback(count); }; v.requestVideoFrameCallback(count); setInterval(() => say("shown", shown), 500); let frames = 0; const look = (_, f) => { frames++; const c = document.createElement("canvas"), d = c.getContext("2d"); c.width = f.width; c.height = f.height; d.drawImage(v, 0, 0); const seen = new Set(d.getImageData(0, 0, c.width, c.height).data); if (seen.size < 9 && frames < 60) return v.requestVideoFrameCallback(look); say("image", f.width + "x" + f.height + "-frame-" + frames + "-" + seen.size); }; v.requestVideoFrameCallback(look); v.srcObject = stream; } catch (e) { say("error", e); } }</script>' > ~/films.html"#,
+    )?;
+    shell.capture(
+        r#"printf '#!/bin/sh\nread -r line; echo "$line" >> ~/filmed\nwhile read -r line && [ ${#line} -gt 1 ]; do :; done\nprintf "HTTP/1.1 200 OK\\r\\nContent-Type: text/html\\r\\nConnection: close\\r\\n\\r\\n"\ncat ~/films.html\n' > ~/serve-films; chmod 755 ~/serve-films"#,
+    )?;
+    shell.capture(&format!(
+        "systemd-run --user -q --unit=films -p SyslogIdentifier=films \
+         systemd-socket-activate --accept --inetd -l 127.0.0.1:8125 ~/serve-films; \
+         systemd-run --user -q --collect -p SyslogIdentifier=beize-app \
+             --unit='app-brave\\x2dorigin@9.service' beize-app run {APP} {FILMS}/"
+    ))?;
+    let said = |what: &str| -> Result<String> {
+        let (_, lines) = shell.attempt(&format!(
+            "timeout 25 sh -c 'until grep -q \" /say/{what}/\" ~/filmed; do sleep 0.2; done'; \
+             sed -n 's|^GET /say/\\([^ ]*\\) .*|SAID \\1|p' ~/filmed"
+        ))?;
+        let start = format!("SAID {what}/");
+        let found = lines.iter().find_map(|l| l.strip_prefix(&start));
+        Ok(found
+            .with_context(|| format!("the page did not say {what:?}: {lines:?}"))?
+            .to_owned())
+    };
+    let before = shell_count(shell, ASKS)?;
+    let cameras = said("cameras")?;
+    if !cameras.starts_with("1-") {
+        let (_, lines) = shell.attempt(
+            "ls -la /dev/video*; getfacl /dev/video0; run0 sh -c 'cat /sys/class/video4linux/video0/name'; journalctl --user -b -u pipewire -u wireplumber -u xdg-desktop-portal -o cat | tail -20",
+        )?;
+        say!("  look: {lines:?}");
+    }
+    ensure!(
+        cameras.starts_with("1-"),
+        "the page finds {cameras} cameras"
+    );
+    ensure!(
+        shell_count(shell, ASKS)? == before,
+        "the person was asked though the page only looked whether there is a camera"
+    );
+    pause::on_purpose(Duration::from_millis(900), "the page is drawn");
+    let middle = (i32::try_from(screen.0 / 2)?, i32::try_from(screen.1 / 2)?);
+    until_shell_says(shell, ASKS, || click(qmp, screen, middle, 1))?;
+    pause::on_purpose(Duration::from_millis(1500), "an image would be there");
+    self::screen(machine, "brave-films")?.write_png(&machine.screens.join("brave-films.png"))?;
+    shell.capture("! grep -q ' /say/\\(image\\|error\\)/' ~/filmed")?;
+    let at = Instant::now();
+    keys(qmp, &["down", "up", "ret"])?;
+    let image = said("image")?;
+    let took = at.elapsed();
+    // Colours: a black one has two values in all, its own and what covers. The
+    // browser may show one before the camera's first.
+    let colours = image.rsplit_once('-').and_then(|(_, n)| n.parse().ok());
+    ensure!(
+        colours.is_some_and(|n: usize| n > 8),
+        "the page films nothing: {image}"
+    );
+    self::screen(machine, "brave-filmed")?.write_png(&machine.screens.join("brave-filmed.png"))?;
+    let tile = tile(shell, screen, APP)?;
+    let menu = shell_menu(shell, "DockMenu open", || right_click(qmp, screen, tile))?;
+    until_shell_says(shell, "DockMenu closed", || {
+        click(qmp, screen, menu.row("Camera")?, 1)
+    })?;
+    // Twice a second the page says how many images it has shown.
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let lines = shell.capture("grep -o '/say/shown/[0-9]*' ~/filmed | tail -5")?;
+        if lines.len() == 5 && lines.iter().all(|l| *l == lines[0]) {
+            break;
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "images still come though the person took it back: {lines:?}"
+        );
+        pause::look_again(Duration::from_millis(500));
+    }
+    say!(
+        "  ok: a page finds the camera without a question, films {image} once allowed ({} ms later at most), and sees nothing more when it is taken back",
+        took.as_millis()
+    );
+    Ok(())
+}
+
 pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Result<()> {
     let machine = desktop_machine(paths, installed, "smoke-brave")?;
     let shell = desktop_boot(&machine)?;
@@ -361,6 +453,7 @@ pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Resul
 
     notifies(&shell, &machine, &qmp, screen)?;
     page_works(&shell, &machine, &qmp, screen)?;
+    films(&shell, &machine, &qmp, screen)?;
 
     signed_out(&shell, &qmp, screen)?;
     let ended = shell.capture(&format!(

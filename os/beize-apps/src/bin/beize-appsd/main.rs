@@ -138,6 +138,7 @@ fn rights(id: &str, rights: &Rights) -> Vec<String> {
         ("Passwords", &pair),
         ("Sound", &rights.sound),
         ("Microphone", &rights.microphone),
+        ("Camera", &rights.camera),
         ("Downloads folder", &rights.downloads),
         ("Sandboxes of its own", &rights.own_sandbox),
         ("Home network and this computer", &rights.computer_network),

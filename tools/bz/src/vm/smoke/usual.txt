@@ -3,6 +3,7 @@ animations 134
 app-from-vendor 112
 bluetooth 72
 broken-update 79
+camera 42
 changed-boot 13
 corrupted-usr 15
 desktop 116

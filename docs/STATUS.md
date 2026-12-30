@@ -9,8 +9,8 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 - **Fertig und am PC abgenommen:** Fenster, Animationen, Glas, Skalierung, Kontrollzentrum, Ton, Bluetooth, WLAN, Anmeldung, Sperre, Schlafen,
   Updates übers Internet, Dateidialog, Mitteilungen. Der Start („sehr schnell, das wollen wir behalten“): Greeter 4,7 s nach dem Kernel,
   Passwort → Desktop 0,6 bis 0,9 s; jede Änderung misst sich daran.
-- **Apps** (ADR 0039): Brave Origin und 1Password laufen, jede in ihrer Sandbox mit eigenem Netz, und sind gekoppelt. Will eine das Mikrofon hören, fragt
-  Beize (§4); am PC noch nicht gesehen.
+- **Apps** (ADR 0039): Brave Origin und 1Password laufen, jede in ihrer Sandbox mit eigenem Netz, und sind gekoppelt. Will eine das Mikrofon hören oder
+  filmen, fragt Beize (§4); am PC noch nicht gesehen. Mit einer echten Kamera hat es noch niemand geprüft, der Besitzer hat keine (30.12.).
 - **Leistungsrunde: gebaut** (30.12.), am PC noch nicht gemessen. Mit 0.5.168 kamen 99,5 % der Bilder pünktlich.
 - **Der Hänger beim Schlafen und Neustart ist behoben** (Linux 7.3.11; `docs/berichte/haenger.md`, Nachtrag).
 - Bauen, Prüfen, CI: `docs/werkbank.md`. Upstream: `docs/upstream.md`. Eigenheiten des PCs: `docs/hardware.md`.
@@ -22,15 +22,17 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
 **Zuerst die CI des letzten Pushes ansehen**, dann mit 1 weitermachen.
 
-1. **Nach der Kamera fragen,** wie nach dem Mikrofon (ADR 0039 §4): Dialog, Antworten und das Menü im Dock gibt es, `questions.rs` kennt bisher nur ein Recht.
-   Danach die Zwischenablage (unten, „Offen an den Sperren“): Passwörter wiegen schwerer als das Heimnetz.
+1. **Die Zwischenablage** (unten, „Offen an den Sperren“): Passwörter wiegen schwerer als das Heimnetz.
 2. **Messbau:** nach 1, misst die Leistungsrunde und das Mikrofon (unten).
 3. **Heimnetz fragen:** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall), fragen, dann öffnen.
    Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
 4. **Controller:** Apps haben kein `/dev/input`, auch Brave sieht keinen (gemessen). Nur Controller zeigen, nie Tastatur und Maus. Vor Prism.
 5. Bluetooth, USB, ein Standortdienst: erst, wenn eine App es braucht (Umwege zum Standort: ADR 0039 §4). Zu entscheiden: ob der Dateidialog wie iOS
    anbietet, den Ort aus einem Foto zu lassen, das man einer App gibt.
-6. Eine Stelle, die je App zeigt und zurücknimmt, was sie darf (Stufe 6), auch die Ordner mit „Always“.
+6. Eine Stelle, die je App zeigt und zurücknimmt, was sie darf (Stufe 6), auch die Ordner mit „Always“. Darüber je ein Hauptschalter für Kamera,
+   Mikrofon und später den Standort (Besitzer 30.12.): Aus gilt sofort für alle, auch für Apps mit Erlaubnis; die bleibt gemerkt. Will eine App es dann
+   haben, sagt Beize einmal, dass es aus ist, mit „Turn On“ und „Not Now“: Keine App soll grundlos kaputt wirken.
+   Dasselbe fehlt nach einem „Don't Allow“: Brave sagt der Webseite nichts, ein Videoanruf bleibt schwarz, und wer das Nein vergessen hat, sucht lange.
 7. **Zum Schluss, wenn die Apps fertig sind:** Ein Agent schreibt ein Programm, das in der VM alles versucht, auszulesen und anzugreifen. Ergebnis:
    was unbemerkt durchkommt.
 
@@ -40,6 +42,7 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
   Funktionen. Idee, nicht geprüft: Was als Passwort markiert ist (`x-kde-passwordManagerHint`), bekommt eine App erst, wenn die Person einfügt; offen ist
   das Einfügen über ein Menü der App. Die Prüf-App versucht Tasten und Zwischenablage noch nicht: eintragen.
 - Die UUID des Dateisystems: ginge nur mit einem Kernel-Patch oder einem Vorschlag an den Kernel.
+- Vor der nächsten App mit Kamera: Ein Nein muss auch gelten, wenn ein anderes Programm mit derselben weiterfilmt (ADR 0039 §4, „Offen“).
 - Vor der nächsten App mit Mikrofon: PipeWire muss den Tonserver einer App sicher erkennen, nicht an der Prozessnummer (ADR 0039 §4, „Offen“).
 - Kein Test lässt eine App nach dem Ja die Eigenschaften ihres Stroms ändern (so ließ sich das Zurücknehmen umgehen, behoben, `apps.lua`): in die Prüf-App.
 - Tongeräte heißen für Apps mit Ton nach Seriennummer oder Bluetooth-Adresse (ADR 0039 §3). Vor der nächsten App mit Ton lösen.
@@ -137,7 +140,7 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 ## Nächster Messbau (Besitzer misst)
 
-Noch nicht angelegt; kommt nach dem Mikrofon. Ablauf in `docs/hardware.md`. Zu prüfen:
+Noch nicht angelegt; kommt nach der Zwischenablage. Ablauf in `docs/hardware.md`. Zu prüfen:
 - **Entsperren mit offener Liste:** springt oder ruckelt sie noch? Überschriften scharf? (Die Liste zoomte mit dem Desktop mit, jetzt steht sie.)
 - **Alt+Tab:** noch hakelig? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log). Gefällt der blaue Ring, auch
   im Dunklen? Mit 20 offenen Fenstern: noch flüssig? (In der VM geprüft ist nur das Bild, bis 45 Fenster.)

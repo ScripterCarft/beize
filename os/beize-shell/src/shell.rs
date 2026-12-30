@@ -229,7 +229,7 @@ pub(crate) struct Shell {
     redraw_switching: bool,
     // polkit's agent and its dialog (ADR 0031).
     auth: auth::Auth,
-    /// An app wants to hear the microphone (ADR 0039 §4).
+    /// An app wants to hear the microphone or to film (ADR 0039 §4).
     questions: questions::Questions,
     /// The notifications (ADR 0040).
     notes: notes::Notes,
@@ -578,8 +578,8 @@ impl Shell {
             turn.question.take(),
             &mut |id: &str| names(known, id),
         );
-        for id in self.questions.take_lost() {
-            self.answer_lost(id);
+        for (id, right) in self.questions.take_lost() {
+            self.answer_lost(id, right);
         }
         self.bar_input(&turn, was, &mut opening);
         // A press beside the control center or the notifications, which the
@@ -1080,8 +1080,8 @@ impl Shell {
                 app.activate_menu(window, command);
             }
             Some(dock::Command::Start(app_id)) => start(app, self.dock_panel, &app_id),
-            Some(dock::Command::Microphone(app_id, may)) => {
-                self.questions.set(&mut self.sound, &app_id, may);
+            Some(dock::Command::May(app_id, right, may)) => {
+                self.questions.set(&mut self.sound, &app_id, right, may);
             }
             Some(dock::Command::Quit(app_id, windows)) => {
                 info!("quit {app_id}");
@@ -1375,7 +1375,7 @@ impl Shell {
                     pressed: true,
                 } => {
                     let questions = &self.questions;
-                    let Some(tile) = self.dock.menu(|id| questions.hears(id)) else {
+                    let Some(tile) = self.dock.menu(|id| questions.rights(id)) else {
                         continue;
                     };
                     let menu = Menu::new(tile.entries);

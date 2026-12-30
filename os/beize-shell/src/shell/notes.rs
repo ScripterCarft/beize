@@ -12,6 +12,7 @@
 //!
 //! The journal: which app, never the title or the text.
 
+use beize_app_client::Right;
 use beize_systemd::notify::{News, Notice, REPLY, Reason, Server};
 use beize_ui::DOUBLE_CLICK;
 use beize_ui::field::{Edit, Field};
@@ -353,11 +354,13 @@ impl Notes {
 
 impl Shell {
     /// What the person said about the app could not be kept.
-    pub(super) fn answer_lost(&mut self, app: String) {
-        self.note_about(app, cards::answer_lost);
+    pub(super) fn answer_lost(&mut self, app: String, right: Right) {
+        self.note_about(app, |app, name, icon, at| {
+            cards::answer_lost(app, right, name, icon, at)
+        });
     }
 
-    fn note_about(&mut self, app: String, note: fn(String, &str, Icon, u64) -> Note) {
+    fn note_about(&mut self, app: String, note: impl FnOnce(String, &str, Icon, u64) -> Note) {
         let known = names(&mut self.known, &app);
         let icon = Icon::of(Some(&app), known.icon);
         self.note(note(app, &known.name, icon, clock::seconds()));

@@ -1,5 +1,5 @@
 //! What a person answered when an app asked for something (ADR 0039 §4): the
-//! microphone. The shell asks, `beize-appsd` keeps the answer, a file per
+//! microphone, the camera. The shell asks, `beize-appsd` keeps the answer, a file per
 //! person and app that only root writes; no sandbox has it. The shell reads it
 //! by itself, so an app that may already hears at once.
 //!
@@ -16,10 +16,31 @@ pub const INTERFACE: &str = "io.beize.Apps";
 
 /// A directory per person (its number), a file per app in it.
 pub const DIR: &str = "/var/lib/beize/app-answers";
-/// What an app may be asked about: the name its recipe has for it, too.
-pub const MICROPHONE: &str = "microphone";
 /// Where systemd says which start of a unit runs.
 const INVOCATIONS: &str = "/run/systemd/units";
+
+/// What the person is asked about, when an app wants it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Right {
+    Microphone,
+    Camera,
+}
+
+impl Right {
+    pub const ALL: [Right; 2] = [Right::Microphone, Right::Camera];
+
+    /// As the app's recipe has it, too.
+    pub fn name(self) -> &'static str {
+        match self {
+            Right::Microphone => "microphone",
+            Right::Camera => "camera",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Right> {
+        Right::ALL.into_iter().find(|r| r.name() == name)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
@@ -72,15 +93,15 @@ pub fn invocation(uid: u32, id: &str) -> Option<String> {
 }
 
 /// What `uid` answered about `right` of the app, if that still holds.
-pub fn read(uid: u32, id: &str, right: &str) -> Option<Answer> {
+pub fn read(uid: u32, id: &str, right: Right) -> Option<Answer> {
     let text = fs::read_to_string(file(uid, id)).ok()?;
     find(&text, right, invocation(uid, id).as_deref())
 }
 
-fn find(text: &str, right: &str, runs: Option<&str>) -> Option<Answer> {
+fn find(text: &str, right: Right, runs: Option<&str>) -> Option<Answer> {
     let rest = text
         .lines()
-        .find_map(|l| l.strip_prefix(right)?.strip_prefix(' '))?;
+        .find_map(|l| l.strip_prefix(right.name())?.strip_prefix(' '))?;
     let (name, start) = rest.split_once(' ').unwrap_or((rest, ""));
     match Answer::named(name)? {
         Answer::Once => (runs == Some(start)).then_some(Answer::Once),
@@ -90,7 +111,8 @@ fn find(text: &str, right: &str, runs: Option<&str>) -> Option<Answer> {
 
 /// The file's text with `answer` about `right` in it; `start` is the app's
 /// that runs, for one that holds until it ends.
-pub fn with(text: &str, right: &str, answer: Answer, start: &str) -> String {
+pub fn with(text: &str, right: Right, answer: Answer, start: &str) -> String {
+    let right = right.name();
     let others = text
         .lines()
         .filter(|l| l.split(' ').next() != Some(right) && !l.is_empty());
@@ -108,16 +130,19 @@ mod tests {
 
     #[test]
     fn an_answer_holds_as_long_as_it_says() {
-        let text = with("camera deny\n", MICROPHONE, Answer::Once, "a1");
+        let text = with("camera deny\n", Right::Microphone, Answer::Once, "a1");
         assert_eq!(text, "camera deny\nmicrophone once a1\n");
-        assert_eq!(find(&text, MICROPHONE, Some("a1")), Some(Answer::Once));
+        assert_eq!(
+            find(&text, Right::Microphone, Some("a1")),
+            Some(Answer::Once)
+        );
         // Another start of the app, or none.
-        assert_eq!(find(&text, MICROPHONE, Some("a2")), None);
-        assert_eq!(find(&text, MICROPHONE, None), None);
-        assert_eq!(find(&text, "camera", None), Some(Answer::Deny));
-        let text = with(&text, MICROPHONE, Answer::Allow, "");
+        assert_eq!(find(&text, Right::Microphone, Some("a2")), None);
+        assert_eq!(find(&text, Right::Microphone, None), None);
+        assert_eq!(find(&text, Right::Camera, None), Some(Answer::Deny));
+        let text = with(&text, Right::Microphone, Answer::Allow, "");
         assert_eq!(text, "camera deny\nmicrophone allow\n");
-        assert_eq!(find(&text, MICROPHONE, None), Some(Answer::Allow));
+        assert_eq!(find(&text, Right::Microphone, None), Some(Answer::Allow));
     }
 
     #[test]
@@ -132,9 +157,9 @@ mod tests {
             "microphone allowed",
             " microphone allow",
         ] {
-            assert_eq!(find(text, MICROPHONE, Some("a1")), None, "{text:?}");
+            assert_eq!(find(text, Right::Microphone, Some("a1")), None, "{text:?}");
         }
         // Nor one without a start for an app that does not run.
-        assert_eq!(find("microphone once ", MICROPHONE, None), None);
+        assert_eq!(find("microphone once ", Right::Microphone, None), None);
     }
 }

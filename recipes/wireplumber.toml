@@ -28,15 +28,15 @@ meson setup . "$SRC" --cross-file "$MESON_CROSS" --native-file "$MESON_NATIVE" \
   -Dsystemd-user-unit-dir=/usr/lib/systemd/user -Dtests=false -Ddbus-tests=false
 MAKEFLAGS="$JOBSERVER" meson compile
 DESTDIR="$PKG" meson install --no-rebuild --quiet
-# Cameras, which Beize has no PipeWire plugins for yet, switched off the way
-# WirePlumber's documentation shows (a profile drop-in): without it, every
-# start warns that the V4L2 and libcamera plugins are missing. Cameras come
-# with the portal; Bluetooth is on (PipeWire's BlueZ plugin, ADR 0035).
+# Cameras through libcamera, which Beize has no PipeWire plugin for yet,
+# switched off the way WirePlumber's documentation shows (a profile drop-in):
+# without it, every start warns that the plugin is missing. Those of USB are
+# on (V4L2), and Bluetooth is (PipeWire's BlueZ plugin, ADR 0035).
 install -d "$PKG/usr/share/wireplumber/wireplumber.conf.d"
 cat > "$PKG/usr/share/wireplumber/wireplumber.conf.d/50-beize.conf" <<EOF
 wireplumber.profiles = {
   main = {
-    hardware.video-capture = disabled
+    monitor.libcamera = disabled
   }
 }
 EOF
