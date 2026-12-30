@@ -181,6 +181,7 @@ pub(super) fn bluetooth(paths: &Paths, installed: &Installed, repeat: usize) -> 
         radios_come(&shell, &qmp)?;
         radio::bluetooth(&shell)?;
         pairing(&shell, &qmp)?;
+        comes_back(&shell)?;
         // Which of the two sides is faster is chance: one run shows one order.
         for _ in 0..repeat.max(1) {
             lost_key(&shell, &qmp)?;
@@ -989,6 +990,32 @@ fn supervision_timeout(shell: &Shell) -> Result<()> {
         "  ok: the link the shell leads gives up on a silent device after 5 s, not the \
          controller's 20 s"
     );
+    Ok(())
+}
+
+/// bluetoothd killed comes back by itself (`beize-restart.conf`), and the
+/// shell finds it. That systemd counts a restart is the point: a program that
+/// asks for BlueZ on the bus would start it as well. What `lost_key` leaves
+/// out of the check for warnings begins here.
+fn comes_back(shell: &Shell) -> Result<()> {
+    let there = shell_count(shell, "BlueZ there")?;
+    let (_, lines) = shell.attempt(&format!(
+        "[ -e {LOST_KEY_TIMES} ] || {JOURNAL_HERE} > {LOST_KEY_TIMES}; \
+         run0 systemctl kill --signal=KILL bluetooth.service; \
+         for i in $(seq 50); do \
+         [ $(systemctl show -P NRestarts bluetooth.service) = 0 ] || break; \
+         sleep 0.2; [ $i -lt 50 ]; done; \
+         echo BEIZE-RESTARTS $(systemctl show -P NRestarts bluetooth.service)"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-RESTARTS 1"),
+        "bluetoothd should come back after it was killed: {lines:?}"
+    );
+    wait_for_shell_line(shell, {
+        let before = std::cell::Cell::new(there);
+        move |l: &str| l == "BlueZ there" && before.replace(before.get().saturating_sub(1)) == 0
+    })?;
+    say!("  ok: bluetoothd, killed, came back by itself, and the shell found it");
     Ok(())
 }
 
