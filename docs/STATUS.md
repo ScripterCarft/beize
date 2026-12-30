@@ -19,7 +19,7 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 **Ziel (Besitzer 30.12.):** „Eine App, selbst wenn sie geheime Scripts hat, soll nie viel erreichen.“ Beize fragt wie Apple bei dem, was wichtig ist,
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
-**Der nächste Chat prüft zuerst diesen Plan** (Besitzer 30.12.): Passt die Reihenfolge noch, fehlt etwas, stimmt es mit ADR 0039 §3, §4 und dem Code
+**Der nächste Chat sieht zuerst die CI des letzten Pushes an** (Alt+Tab und STATUS, 30.12.; lokal war das Gate grün), **dann prüft er diesen Plan** (Besitzer 30.12.): Passt die Reihenfolge noch, fehlt etwas, stimmt es mit ADR 0039 §3, §4 und dem Code
 überein? Hier berichtigen, dem Besitzer in wenigen Sätzen sagen, was sich ändert, dann mit 1 anfangen.
 
 1. **Mikrofon vom Ton trennen, dann danach fragen.** Heute gibt der Socket von `pipewire-pulse` einer App beides und zeigt ihr andere Programme mit Ton.
