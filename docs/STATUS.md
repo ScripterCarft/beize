@@ -375,14 +375,15 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
 - **Bluetooth, neu koppeln bleibt stehen** (`bluetooth`, `lost_key`, einmal am 23.12. im Messbau, Logs
   `~/hw-logs/bluetooth-lost-key/`): Die Gegenseite verbindet sich mit dem alten Schlüssel, während Beize „found again, pairing“
   sagt; danach kam 60 s lang keine Antwort, die Ursache ist nicht belegt. Beize beendet ein solches Koppeln jetzt selbst mit „Couldn't Pair“.
-- **Bluetooth und WirePlumber beim Verbinden: gründlich, von einem Agenten in einem neuen Chat** (Besitzer 28.12.: „locker 5 mal gefixt, immer der
-  gleiche Fehler“). Kein weiterer einzelner Fix, sondern alle Abstürze und Hänger zusammen: die Punkte hier und unter „Fehler anderer“, unsere
-  acht BlueZ-Patches, und ob WirePlumber die Ursache ist, die BlueZ jedes Mal nur anders trifft.
-- **Bluetooth endet mit, wenn WirePlumber beim Koppeln abstürzt** (nächtliche CI 28.12., einmal, Journal in `~/hw-logs/bluetooth-wireplumber/`):
-  WirePlumber stürzt in libgobject ab, seine Endpunkte verschwinden, während BlueZ dort nach der Konfiguration fragt („Unable to select a
-  valid configuration“), und bluetoothd greift in `avdtp_unref` auf eine Sitzung zu, die es nicht mehr gibt. Danach gibt es kein Bluetooth
-  bis zum Neustart, `bluetooth.service` startet nicht von selbst neu. Wer sie freigab, ist offen, auch ob unser Patch 0007 beiträgt.
-  Nachstellen: WirePlumber anhalten (SIGSTOP), koppeln, dann beenden; einmal mit, einmal ohne 0007.
+- **Bluetooth und WirePlumber: Ursache gefunden** (30.12., Zweig `bluetooth`, nur in WSL). PipeWires BLE-MIDI-Teile laufen in WirePlumber und riefen
+  das `finalize` ihrer Elternklasse nicht auf: Geht BlueZ, schreibt GLib in freigegebenen Speicher, und WirePlumber stürzt sofort oder Sekunden später
+  irgendwo ab (28.12. in libgobject; 30.12. in der VM beim Neustart von bluetoothd, `~/hw-logs/bluetooth-wireplumber/`). Mit AddressSanitizer belegt,
+  mit Upstreams Commit `0269cc9f` weg; er steckt in keiner Version (nach 1.6.12, nicht im Zweig 1.6). Dazu startet bluetoothd nach einem Absturz neu.
+  **Wartet auf den Besitzer:** ein fremder Patch ist nach `recipes/patches/README.md` eine Ausnahme, die nur er macht. Sagt er ja: dort eintragen,
+  Zweig auf `main`, `./bz gate`, pushen. `g_closure_unref` (unten) ist wohl derselbe Fehler, nicht belegt.
+- **bluetoothd stürzt beim Aufräumen ab, wenn WirePlumber beim Verbinden endet** (einmal, 28.12., `avdtp_unref` aus `media_endpoint_cancel`): in 22 Versuchen
+  (WirePlumber angehalten, Musikprofil von einer und beiden Seiten verbunden, beendet) nicht wieder, die Zähler von `a2dp_setup` und `avdtp` stimmten
+  jedes Mal. Nicht nachgestellt: direkt nach dem Koppeln. Der Auslöser fällt mit dem Punkt darüber weg.
 - **Bluetooth, beide Seiten verbinden AVRCP gleichzeitig** (`bluetooth`, einmal am 29.12., Logs `~/hw-logs/bluetooth-avrcp/`): beim ersten Koppeln kam
   die Gegenseite 14 ms früher, und bluetoothd warnt „audio-avrcp-target profile connect failed … already in progress“. Das macht den Test rot;
   ob danach etwas fehlt, ist nicht geprüft. Zu den Punkten oben, kein einzelner Fix.
