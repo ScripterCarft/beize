@@ -12,35 +12,7 @@ RemainAfterExit=yes
 TimeoutStartSec=30
 StandardOutput=null
 StandardError=journal
-# Without the rules of the firewall an app would reach all there is.
-ExecStartPre=/usr/bin/nft list chain inet beize forward
-ExecStartPre=/usr/bin/mkdir -p /run/netns
-ExecStartPre=/usr/bin/touch /run/netns/beize-app-%i
-# Not `ip netns add`: into a network of the system's own users the kernel
-# calls every event of a device, with serial numbers in it, for all to hear.
-# This one belongs to a user namespace in which there is nobody.
-ExecStart=/usr/bin/unshare --user --net=/run/netns/beize-app-%i true
-# The same on every computer. This end has no address: it would come and go
-# with the app, and every program here would take that for another network. The
-# addresses the app sends to are always there (80-beize-lo.network), and each
-# side is told where the other is.
-ExecStart=/usr/bin/ip link add app%i address 02:be:12:e0:00:01 type veth peer name net0 address 02:be:12:e0:00:02 netns beize-app-%i
-ExecStart=/usr/bin/ip link set app%i addrgenmode none
-ExecStart=/usr/bin/ip link set app%i up
-ExecStart=/usr/bin/ip neighbour replace 198.18.%i.2 lladdr 02:be:12:e0:00:02 dev app%i nud permanent
-ExecStart=/usr/bin/ip route replace 198.18.%i.2/32 dev app%i
-ExecStart=/usr/bin/ip -n beize-app-%i link set lo up
-ExecStart=/usr/bin/ip -n beize-app-%i link set net0 addrgenmode none
-ExecStart=/usr/bin/ip -n beize-app-%i link set net0 up
-ExecStart=/usr/bin/ip -n beize-app-%i address add 198.18.%i.2/32 dev net0
-ExecStart=/usr/bin/ip -n beize-app-%i neighbour add 198.18.0.53 lladdr 02:be:12:e0:00:01 dev net0 nud permanent
-ExecStart=/usr/bin/ip -n beize-app-%i route add default via 198.18.0.53 dev net0 onlink
-# Not on a computer whose owner turned IPv6 off.
-ExecStart=-/usr/bin/ip neighbour replace fd62:6569:7a65:%i::2 lladdr 02:be:12:e0:00:02 dev app%i nud permanent
-ExecStart=-/usr/bin/ip -6 route replace fd62:6569:7a65:%i::2/128 dev app%i
-ExecStart=-/usr/bin/ip -n beize-app-%i address add fd62:6569:7a65:%i::2/128 dev net0 nodad
-ExecStart=-/usr/bin/ip -n beize-app-%i neighbour add fd62:6569:7a65::53 lladdr 02:be:12:e0:00:01 dev net0 nud permanent
-ExecStart=-/usr/bin/ip -n beize-app-%i -6 route add default via fd62:6569:7a65::53 dev net0 onlink
+ExecStart=/usr/lib/beize/beize-app-net %i
 # However it ends. The cable by itself: a namespace goes only with its last
 # connection, which waits for the other side.
 ExecStopPost=-/usr/bin/ip link delete app%i

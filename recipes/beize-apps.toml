@@ -23,6 +23,7 @@ ln -s beize-app "$PKG/usr/bin/xdg-open"
 for bin in beize-appsd beize-app-fetch beize-app-unpack beize-app-init beize-app-documents beize-app-watch beize-app-names; do
   install -D -m 755 "$release/$bin" "$PKG/usr/lib/beize/$bin"
 done
+install -D -m 755 "$apps/beize-app-net" "$PKG/usr/lib/beize/beize-app-net"
 install -D -m 755 "$release/beize-app-snoop" "$PKG/usr/lib/beize/test/beize-app-snoop"
 for unit in "$apps"/*.socket "$apps"/*.service "$apps"/*.timer "$apps"/*.mount; do
   install -D -m 644 "$unit" "$PKG/usr/lib/systemd/system/${unit##*/}"

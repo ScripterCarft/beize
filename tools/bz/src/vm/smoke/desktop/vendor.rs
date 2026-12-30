@@ -455,6 +455,13 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
         still == ["active"],
         "a start that failed ended the app that was open: {still:?}"
     );
+    let took = shell.capture(
+        "for t in InactiveExit ActiveEnter; do \
+             systemctl show -P ${t}TimestampMonotonic beize-app-net@1.service; done",
+    )?;
+    if let [Ok(from), Ok(to)] = took.iter().map(|t| t.parse::<u64>()).collect::<Vec<_>>()[..] {
+        say!("  time: the app's network {} ms", (to - from) / 1000);
+    }
     say!("  ok: two starts share one sandbox, which shows the app its own and Downloads only");
     portal(&shell)?;
     phases.done("sandbox");
