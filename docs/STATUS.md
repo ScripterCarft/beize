@@ -145,14 +145,18 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 ## Nächster Messbau (Besitzer misst)
 
-0.5.169: gebaut, signiert, auf dem Stick (30.12.); der Besitzer veröffentlicht und misst ab dem 31.12. Ablauf in `docs/hardware.md`. Zu prüfen:
-- **Entsperren mit offener Liste:** springt oder ruckelt sie noch? Überschriften scharf? (Die Liste zoomte mit dem Desktop mit, jetzt steht sie.)
-- **Alt+Tab:** noch hakelig? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log). Gefällt der blaue Ring, auch
-  im Dunklen? Mit 20 offenen Fenstern: noch flüssig? (In der VM geprüft ist nur das Bild, bis 45 Fenster.)
-- **Ton von Apps** (jede hat jetzt ihren eigenen Server): YouTube in Brave, passen Bild und Ton zusammen, knackt es unter Last?
-- **Die Frage nach dem Mikrofon:** ein Anruf in Brave. Kommt sie sofort, und geht der Anruf nach „Allow“ ohne neuen Versuch? Dann im Dock zurücknehmen.
-  Dazu das Mikrofon der AirPods.
-- **Start der Apps:** 1Password 1,7 s oder darunter? Das Netz je App braucht in der VM 30 statt 240 ms (am PC waren es 580).
+0.5.169 gemessen am 30.12. (`~/hw-logs/results/results-20261230-231201`): kein Absturz, nichts rot außer späten Bildern. Gut: Ton und Bild in Brave, Mikrofon
+(Ton 0,07 s nach „Allow“, im Dock zurückgenommen sofort still), blauer Ring, Brave öffnet in 0,95 s, 1Password in 0,93 s (das erste Mal 1,7 s). Zu beheben:
+- **Dock halb weiß** (dunkel, weißes Fenster endet darüber): Das Glas liest 64 px um sich (`LIVE_MARGIN`, `backdrop.rs`) und mischt hinein, was nicht hinter ihm
+  liegt. Nur lesen, was dahinter liegt. Zusammen mit dem Maximieren (Stufe „Maximierte Fenster und Titelleiste“): Entwurf mit drei Varianten liegt beim Besitzer.
+- **Alt+Tab:** gehalten läuft es nicht von selbst weiter; bei zwei Fenstern sind die Bilder zu klein (höchstens 160 hoch); mit 20 Fenstern 1329 von 4143 Bildern
+  spät, die CPU braucht im Median 1,3 ms allein für den Schaden (sonst 0,05), 99 % 3,4 ms.
+- **AirPods:** Standen als „Connected“ da, ohne verbunden zu sein: Die Verbindung kam von ihnen (617 s), BlueZ' Profile scheiterten (`Connection refused`), und
+  `shown` in `bluetooth.rs` kennt nur einen eigenen gescheiterten Versuch. „Connected“ darf erst da stehen, wenn ein Profil steht. Danach
+  `br-connection-key-missing`, neu gekoppelt.
+- **Entsperren mit offener Liste:** Die Liste steht ohne Animation da, dann fliegt die Leiste herein. Sie sollen zusammen kommen. Spät: 4 bis 10 Bilder je Mal, ohne Liste 1 bis 3.
+
+Beim nächsten Messbau zu prüfen (Ablauf in `docs/hardware.md`):
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
 - **Nicht in 0.5.169, `hw-test.sh intel`:** das Entsperren auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber und der Teil im Skript stecken nur in `measure/desktop-0.5.168`.
 - **Braves Grafikabsturz** (0.5.161: `gsp: mmu fault`, Karte verloren): wohl unser Mesa-Patch 0001, der einen Adressbereich zu früh zurückgab
