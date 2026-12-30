@@ -36,7 +36,7 @@ const PADDING: f32 = tokens::INSET;
 const GAP: f32 = tokens::GRID;
 /// A tile's widths to try, largest first; its picture has 2:3 of its own.
 const WIDTHS: [f32; 4] = [260.0, 208.0, 164.0, 124.0];
-/// The picture in its tile (the compositor rounds it as a detail).
+/// The picture in its tile (the compositor rounds it as its window).
 const INSET: f32 = tokens::INSET;
 /// The strip of the icon and the title below it, with the space above them.
 const LABEL: f32 = 32.0;

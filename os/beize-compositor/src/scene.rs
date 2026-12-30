@@ -357,12 +357,9 @@ pub struct PanelFrame {
     pub elements: Vec<Element>,
 }
 
-/// The corners of a window's picture (`thumbnail`): a detail's, in Alt+Tab
-/// concentric in its tile (ADR 0033 §3).
-const THUMBNAIL_RADIUS: f32 = beize_draw::tokens::RADIUS_DETAIL;
-
 /// `window`'s live picture, its title bar with it, scaled down to fit `place`
-/// and centred, added to `elements`. By its geometry, so the shadow a GTK
+/// and centred, added to `elements`. Its corners shrink with it: rounder ones
+/// would cut off more than the window's own do. By its geometry, so the shadow a GTK
 /// surface reaches past it for stays out. Its surfaces keep their ids: the
 /// damage tracker takes several instances of one, and they count as shown,
 /// which keeps a buffer read here held (`hold_read`) and its app's frames
@@ -404,6 +401,7 @@ fn thumbnail(
     let content_at = frame.loc + Point::from((0, (f64::from(bar) * shrink).round() as i32));
     let origin = crate::scale::point(content_at, scale);
     let rounded = Some(crate::scale::rect(frame, scale));
+    let radius = crate::corners::RADIUS as f32 * shrink as f32;
     let surfaces: Vec<WaylandSurfaceRenderElement<VkRenderer>> = render_elements_from_surface_tree(
         renderer,
         toplevel.wl_surface(),
@@ -419,7 +417,7 @@ fn thumbnail(
                 rounded,
                 scale,
             )
-            .with_radius(THUMBNAIL_RADIUS),
+            .with_radius(radius),
         )
     }));
     let at = Rectangle::new(content_at, geometry.size);
@@ -430,7 +428,7 @@ fn thumbnail(
                 rounded,
                 scale,
             )
-            .with_radius(THUMBNAIL_RADIUS),
+            .with_radius(radius),
         ));
     }
 }

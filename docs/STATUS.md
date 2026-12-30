@@ -138,7 +138,7 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 Noch nicht angelegt; kommt nach dem Mikrofon. Ablauf in `docs/hardware.md`. Zu prüfen:
 - **Entsperren mit offener Liste:** springt oder ruckelt sie noch? Überschriften scharf? (Die Liste zoomte mit dem Desktop mit, jetzt steht sie.)
-- **Alt+Tab:** noch hakelig, gefällt das neue Aussehen? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log).
+- **Alt+Tab:** noch hakelig, gefällt das neue Aussehen, ist neben schmalen Fenstern zu viel Platz (`switcher.rs`, Bild 3:2)? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log).
 - **Start der Apps:** 1Password 1,7 s oder darunter? Das Netz je App braucht in der VM 30 statt 240 ms (am PC waren es 580).
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
 - **`hw-test.sh intel`:** das Entsperren auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber steckt nur im Zweig des Messbaus.

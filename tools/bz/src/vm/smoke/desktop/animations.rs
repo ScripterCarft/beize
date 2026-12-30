@@ -490,6 +490,21 @@ fn pictures_of_the_switcher(
         !whole(comes),
         "a window's picture is whole while Alt+Tab still fades in around it"
     );
+    // Its lower left corner is cut as the window's own, some five pixels round
+    // at this size: at twelve, until 30.12., this one was gone.
+    let (mut left, mut low) = quadrants[2];
+    let lower = |x, y| same(there.pixel(x, y), QUADRANTS[2]);
+    while left > 0 && lower(left - 1, low) {
+        left -= 1;
+    }
+    while low + 1 < screen.1 && lower(quadrants[2].0, low + 1) {
+        low += 1;
+    }
+    ensure!(
+        lower(left + 2, low - 2),
+        "a window's picture is rounder than its window: {:?} at its corner {left},{low}",
+        there.pixel(left + 2, low - 2)
+    );
     // Its middle, clear of the title bar and the corners.
     let pixels =
         (y + h / 3..y + 2 * h / 3).flat_map(|y| (x + w / 4..x + 3 * w / 4).map(move |x| (x, y)));
