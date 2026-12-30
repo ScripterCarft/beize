@@ -280,7 +280,9 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.167 ist veröffentlicht und auf dem Stick** (30.12., `~/beize-mess`). Der Besitzer misst das Entsperren mit und ohne Liste, je Runde gezählt, Glas über einem laufenden Video und die bunten Flächen im Terminal.
+**0.5.168 ist gebaut und in der VM geprüft** (30.12., `~/beize-mess`), signieren und veröffentlichen muss ihn der Besitzer. Er ersetzt 0.5.167, das nie gemessen wurde und
+dessen Release weg kann. Gemessen werden das Entsperren mit und ohne Liste, je Runde gezählt, Glas über einem laufenden Video, die bunten Flächen im
+Terminal und neu, als Teil 5, die Apps mit ihren Sperren (Grafik auf der Karte, Router-Seite, 1Password schnell zu und auf, Schlafen).
 Als Zusatz (`hw-test.sh intel`, Schritte in `docs/hardware.md`) dasselbe auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber
 steckt nur im Zweig des Messbaus.
 
@@ -297,7 +299,7 @@ Antworten kamen in Brave an, oben rechts und aus der Liste.
 - **Entsperren ruckelt, wenn dabei die Liste aufgeht** (Besitzer: „es hat gewackelt“): 60 und 57 von rund 350 Bildern zu spät, fast alle wegen der GPU
   (Median 2 ms, bis 4,06 von 4,17 ms); ohne Liste waren es zuletzt 9 bis 13. Ursache (`docs/berichte/last-gpu.md`, „Entsperren“): Die Karte steht dabei im
   Ruhetakt, und jedes Bild malte den ganzen Schirm und rechnete 1,1 MP Glas neu, gut die Hälfte davon den Rauch um die Liste. In der VM rechnet ein Bild
-  jetzt höchstens halb so viel (GPU-Median 23,7 → 12,7 ms); ob am PC noch Bilder zu spät kommen, sagt 0.5.167. Reicht es nicht, der Reihe nach: das nächste Bild
+  jetzt höchstens halb so viel (GPU-Median 23,7 → 12,7 ms); ob am PC noch Bilder zu spät kommen, sagt 0.5.168. Reicht es nicht, der Reihe nach: das nächste Bild
   schon zeichnen, während eines auf den Bildschirm wartet (heute verboten, `Output::busy`; rund 3,5 ms GPU passen in 4,17, mit der CPU davor nicht), zuletzt die
   Liste erst nach der Sperre öffnen.
 - **Liste unter der Uhr in Bewegung:** GPU 0,51 ms, Compositor 0,05 bis 0,09 ms CPU je Bild von 4,17 ms, 7 späte unter rund 3900 Bildern. Steht alles, zeichnet
@@ -339,8 +341,7 @@ Davor 0.5.160 (25.12.): Update mit „Update and Restart…“, Start ohne F8, Z
 Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14 s), Schlafen: alles gut.
 
 - **Am PC noch nicht gesehen:**
-  - **Apps mit den neuen Sperren** (nach 0.5.167): Grafik in Brave und 1Password auf der echten Karte (`brave://gpu`), Ton, Internet, Router-Seite in
-    Brave, Anmelden und Ausfüllen mit 1Password, nach dem Schlafen und nach einem WLAN-Wechsel; 1Password öffnen, während Brave etwas lädt.
+  - **Apps mit den neuen Sperren:** Teil 5 von 0.5.168; dazu ein Wechsel zwischen Kabel und WLAN bei offenem 1Password.
   - Titelleiste fremder Apps folgt hell und dunkel.
   - Regler im Kontrollzentrum aus der Blase heraus ziehen: ruckte in 0.5.160 (Besitzer), behoben (`input::held_by_menu`), in der VM belegt.
   - „Forgot your password?“ am Greeter und neues Passwort mit dem Recovery-Key. Die Zeile kommt erst nach drei falschen Passwörtern; das
