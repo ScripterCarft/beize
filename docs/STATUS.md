@@ -1,304 +1,159 @@
 # Stand und offene Punkte
 
-Was gerade gilt. Verlauf steht in den Commits (`git log`), Entscheidungen in den ADRs,
-Messwerte der Hardware-Tests in `~/hw-logs`, seit 27.12. alle gepackt: `archiv/results-….tar.zst`. Hier wird
-ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
+Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p docs/STATUS.md`), Entscheidungen in den ADRs, Messwerte in
+`~/hw-logs` (ältere gepackt in `archiv/`). Hier wird ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
 ## Stand (30.12.2026)
 
-- **M3 Compositor:** Der Desktop mit Shell läuft auf dem PC des Besitzers (RTX 3070 Ti, NVK,
-  2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.168** (30.12.,
-  „Nächster Messbau“).
-- **Auf Hardware abgenommen:** Animationen (ADR 0032), Anmeldedialog (0031), Fokus (0030),
-  Einrasten, Glas, Skalierung je Bildschirm (0034), Kontrollzentrum, Ton, Bluetooth und WLAN
-  (0035, Stufen 1–4), Anmeldung mit „erst vorbereiten, dann umschalten“ (0036 §1), der neue Greeter
-  und die Sperre mit echtem Schlafen (0036 §1.5, 0.5.146: 11 grün, gesperrt 35 ms vor dem Schlaf), Updates
-  von selbst (0020, 0.5.158 → 0.5.159).
-- **Gemessen mit 0.5.157 und 0.5.159** (24.12.): Greeter 4,7 s nach dem Kernel (0.5.155: 6,6), Sitzung → Desktop 0,6 s. Davor die
-  Firmware mit 16 bis 27 s. Der Besitzer: „startete sehr schnell, das wollen wir behalten“ – jede Änderung am Start misst sich daran.
-- **Vor den Apps: fertig** (Besitzer 24./25.12.): alles Offene an Sicherheit, CI, Unterbau und Hängern ist gebaut oder unten eingeordnet,
-  dazu die Funde von zwölf Leseagenten über ganz Beize; am PC mit 0.5.160 gemessen.
-- **Bauen, Prüfen, CI:** Zahlen, Regeln und was bewusst nicht gebaut
-  ist, in `docs/werkbank.md`.
-- **Upstream:** nur in `docs/upstream.md`.
-- **Brave Origin** lässt sich installieren (`beize-app install brave-origin`, ADR 0039, Stufe 2) und lief am PC (26.12.); offen sind vier Funde (Punkt 4). **1Password** läuft
-  und ist mit Brave gekoppelt (Stufe 3, in der VM geprüft).
+- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.168**.
+- **Fertig und am PC abgenommen:** Fenster, Animationen, Glas, Skalierung, Kontrollzentrum, Ton, Bluetooth, WLAN, Anmeldung, Sperre, Schlafen,
+  Updates übers Internet, Dateidialog, Mitteilungen. Der Start („sehr schnell, das wollen wir behalten“): Greeter 4,7 s nach dem Kernel,
+  Passwort → Desktop 0,6 bis 0,9 s; jede Änderung misst sich daran.
+- **Apps** (ADR 0039): Brave Origin und 1Password laufen, jede in ihrer Sandbox mit eigenem Netz, und sind gekoppelt.
+- **Leistungsrunde: gebaut** (30.12.), am PC noch nicht gemessen. Mit 0.5.168 kamen 99,5 % der Bilder pünktlich.
+- **Der Hänger beim Schlafen und Neustart ist behoben** (Linux 7.3.11; `docs/berichte/haenger.md`, Nachtrag).
+- Bauen, Prüfen, CI: `docs/werkbank.md`. Upstream: `docs/upstream.md`. Eigenheiten des PCs: `docs/hardware.md`.
 
 ## Als Nächstes
 
 **Ziel (Besitzer 30.12.):** „Eine App, selbst wenn sie geheime Scripts hat, soll nie viel erreichen.“ Beize fragt wie Apple bei dem, was wichtig ist,
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
-- **Gebaut (30.12.):** Apps sehen keine Kennung des Rechners und haben ein eigenes Netz, nur Brave behält das des Rechners; eine Prüf-App belegt es in
-  jedem Lauf (ADR 0039 §3, mit dem, was sichtbar bleibt). Drei Leseagenten gingen darüber, ihre Funde sind behoben oder stehen hier.
-- **Nächster Chat, in dieser Reihenfolge:**
-  0. **Leistungsrunde** (Besitzer 30.12.: „alles butterweich bei 240 Hz, auch im Gefühl“; die Reihenfolge überlässt er Claude). Einzelheiten unter
-     „Nächster Messbau“, 0.5.168:
-     a) bis c) sind gebaut (30.12.), gemessen nur in der VM; was am PC zu prüfen ist, steht unter „Nächster Messbau“. Offen:
-     b) **Alt+Tab, das Aussehen:** Drei Entwürfe liegen dem Besitzer vor (A ruhig: die Auswahl als sanfte Fläche statt Vollblau; B frei: nur die Fenster ohne Kasten;
-        C Symbole, das gewählte Fenster groß darüber). Er wählt, dann bauen;
-     d) **Zeit und Strom:** Am PC (0.5.168) kamen 198 von 39 276 Bildern zu spät, 0,5 %. 107 der 130 einzeln gemeldeten, die an der GPU lagen, wären ohne eine
-        Pause der Karte pünktlich gewesen: Sie begann rund 2,4 ms zu spät, nicht Beize. Ein guter Teil ist der Stau der GSP alle 100 ms (ADR 0027 §6: 32 von
-        69 Abständen liegen in diesem Raster, Zufall wären 14), der Rest ist nicht erklärt. Abhilfe
-        wäre, das nächste Bild schon zu zeichnen, während eines wartet (`Output::busy`); kostet ein Bild Verzug, also erst, wenn der Besitzer noch
-        etwas ruckeln sieht. Offen: gebremst auf ein Notebook von 2018 (`hw-test.sh intel`).
-     Vom Aussehen kommt hier nur Alt+Tab dran. Das große Facelift bleibt Phase D: Es fasst jede Fläche an, und die Fragen aus 1 und 2 sind neue Flächen dafür.
-     Der nächste Messbau kommt nach 0 und 1 und misst beides.
-  1. **Mikrofon vom Ton trennen** (heute gibt der Socket von `pipewire-pulse` beides und zeigt andere Programme mit Ton). Vermutlich ein zweiter Socket
-     für Apps mit `client.access` und Regeln in WirePlumber, im Quelltext angelegt, nicht probiert. Dann die Frage danach, dann Kamera. Knöpfe und
-     Dauer stehen in ADR 0039 §4; Wortlaut und Bild erst zeigen.
-  2. **Heimnetz fragen:** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall), fragen, dann öffnen.
-     Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
-  3. **Controller:** Apps haben heute kein `/dev/input`, auch Brave sieht keinen (gemessen). Nur Controller zeigen, nie Tastatur und Maus. Vor Prism.
-  4. WLANs in der Nähe, Standort, Bluetooth, USB: erst, wenn eine App es braucht.
-  5. Eine Stelle, die je App zeigt und zurücknimmt, was sie darf (Stufe 6).
-- **Zum Schluss, wenn die Apps fertig sind:** Ein Agent schreibt ein Programm, das in der VM alles versucht, auszulesen und anzugreifen. Ergebnis:
-  was unbemerkt durchkommt.
-- **Offen an den Sperren** (was Apps weiter sehen, steht in ADR 0039 §3):
-  - Die UUID des Dateisystems: ginge nur mit einem Kernel-Patch oder einem Vorschlag an den Kernel.
-  - In einem Netz ganz ohne IPv4 (NAT64) versuchen Apps zuerst IPv4 und verlieren je Verbindung Zeit; nicht gemessen.
-  - Manche Router zeigen ihre Oberfläche auch unter ihrer Adresse im Internet, dort erreicht sie eine App.
-  - Dass eine IPv6-Adresse im eigenen Netz gesperrt ist, prüft kein Test: Die VM hat kein zweites Gerät darin.
 
-**Reihenfolge:** erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder
-Stufe läuft Beize (`bz gate` grün). Erst fertig bauen, dann einmal von Grund auf gestalten (Phase D).
+**Der nächste Chat prüft zuerst diesen Plan** (Besitzer 30.12.): Passt die Reihenfolge noch, fehlt etwas, stimmt es mit ADR 0039 §3, §4 und dem Code
+überein? Hier berichtigen, dem Besitzer in wenigen Sätzen sagen, was sich ändert, dann mit 1 anfangen.
 
-**Der Hänger beim Schlafen, Neustart und Ausschalten ist behoben** (Linux 7.3.11, gemessen am 23.12. mit 0.5.152, Logs
-`~/hw-logs/results-20261223-195705-loop`): 270 Schlafrunden und 40 Neustarts mit nouveau ohne Hänger und ohne `type:45`. Mit 7.3.8
-waren es 11 von 476 Runden; bei dieser Rate wäre null in 270 ein Zufall von 0,2 %.
-- **Echter Schlaf (S3), 0.5.153:** 10 von 12 gut; beide anderen kamen vom Funkempfänger der Tastatur (unten), nicht von der Grafik.
-- **Ursache:** Seit 7.3.8 (`0ff40b22`) ist BAR2 wirklich write-combining. Beim Sichern des Grafikspeichers (`r570_fbsr_suspend`) konnte
-  die CPU über ein Objekt hinaus lesen; der GSP bricht dann alle Kanäle ab (`type:45`) und lehnt alles ab (`0x62`). Behoben durch
-  `5a2bbd67`. Derselbe Fehler auf einer GA107:
-  [lore](https://lore.kernel.org/nouveau/CAN-h+BK7BQqChriPBuq4dwcYq3wiSLLRTTcyuvnLZZT4LjT=Sw@mail.gmail.com/).
-- **NVIDIAs Treiber** (620.85.02, 132 Runden): kein Fehler, aber kein gleicher Vergleich. Der Compositor lief dort nicht: Beim Setzen von
-  2560×1440 @ 240 Hz kam `EINVAL` (Atomic Test), der Greeter gab auf; geschlafen hat eine fast leere Karte. Nicht wiederholen, die
-  Frage ist beantwortet. Für später: Beize kann auf NVIDIAs Treiber rechnen, aber kein Bild zeigen.
+1. **Mikrofon vom Ton trennen, dann danach fragen.** Heute gibt der Socket von `pipewire-pulse` einer App beides und zeigt ihr andere Programme mit Ton.
+   - Vermutet, nicht probiert: ein zweiter Socket für Apps mit `client.access` und Regeln in WirePlumber. Anfangen bei `pipewire-pulse.conf.d/beize.conf`,
+     WirePlumbers `scripts/client/*.lua` und `beize-apps` `start.rs` (hängt `pulse/native` ein).
+   - Erst die Sperre, belegt mit der Prüf-App, dann die Frage. Knöpfe und Dauer stehen in ADR 0039 §4; **Wortlaut und Bild dem Besitzer erst zeigen.**
+   - Danach die Kamera auf demselben Weg.
+2. **Messbau:** nach 1, misst die Leistungsrunde und das Mikrofon (unten).
+3. **Heimnetz fragen:** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall), fragen, dann öffnen.
+   Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
+4. **Controller:** Apps haben kein `/dev/input`, auch Brave sieht keinen (gemessen). Nur Controller zeigen, nie Tastatur und Maus. Vor Prism.
+5. WLANs in der Nähe, Standort, Bluetooth, USB: erst, wenn eine App es braucht.
+6. Eine Stelle, die je App zeigt und zurücknimmt, was sie darf (Stufe 6), auch die Ordner mit „Always“.
+7. **Zum Schluss, wenn die Apps fertig sind:** Ein Agent schreibt ein Programm, das in der VM alles versucht, auszulesen und anzugreifen. Ergebnis:
+   was unbemerkt durchkommt.
 
-**Start und Anmeldung sind fertig** (ADR 0036 §1.1; 0.5.157 am PC, 24.12., Logs `~/hw-logs/results-20261224-152315`: 11 von 11 der festen
-Prüfungen grün). Der Besitzer: Schlafen „super smooth“, Aufwachen „direkt da“, Maus und Tastatur an der Anmeldung „direkt“. Offen bleibt:
-- **Start: grau → schwarz → Anmeldung, bleibt so.** Das zweite Schwarz ist die Umstellung auf 2560×1440 @ 240 Hz, 0,13 s nach dem GSP. Der
-  Monitor meldet nach 12 bis 17 ms ein gültiges Signal und bleibt trotzdem rund 1 s dunkel: Das ist seine eigene Zeit. Ihn wach zu halten
-  (nouveau ohne D3) änderte für den Besitzer nichts, Schaden am Bild der Firmware (`consoleMemSize`) war keiner zu sehen: kein Patch.
-- **Panik vom 24.12. 11:12 (Pinguin) erklärt:** `hung_task` beim Herunterfahren des Baus davor, der tote Tastatur-Empfänger hielt den Hub;
-  `kernel/patches/0012` behebt es und war erst in 0.5.156.
-- **Danach, klein und getrennt:** Beim Neustart sichert nouveau den Grafikspeicher, obwohl ihn niemand zurückholt; `NVKM_POWEROFF`
-  statt `NVKM_SUSPEND` spart das und die 200 ms Pause, wie bei NVIDIA. Erst upstream klären.
-- **Korrekturen an nouveau** (`~/upstream/vorgaenge/nouveau-stop`) nicht nach `main`: Sie beheben Folgen,
-  eine führt zum Absturz.
-- **Falscher Speicherzugriff der GPU nach dem Schlafen: behoben, auf der Karte belegt** (0.5.153, Logs `~/hw-logs/results-20261223-231010-loop`):
-  mit den Patches 0 Fehler in rund 80 Durchgängen, mit der alten Reihenfolge 12 in 48. Zeichnen nach dem Schlaf 0,05 ms je MP wie davor, ohne
-  das Zurückholen 0,47. Ursache: `nouveau_bo_move` zeigte die Seitentabellen auf den neuen Platz und wartete erst danach auf die GPU.
-- **Die Tastatur kommt 1,9 bis 2,2 s nach dem Greeter** (0.5.157, zwei Starts; der Besitzer merkt es nicht):
-  - Der Tonchip des Mainboards (ALC4080, `0b05:1a52`) brauchte 5,2 s nach dem Erkennen, weil `snd-usb-audio` jede Einstellung einmal schaltet;
-    jetzt 0,7. Dabei hält der Treiber eine Sperre für alle (`card.c:985`, `register_mutex`): Das Mikrofon wartete darauf, und mit ihm der Hub,
-    an dem auch die Tastatur hängt.
-  - Was bleibt: 1,9 s, bis der Chip sich beschrieben hat (erster am Hub, alle anderen warten), dann ein Gerät nach dem anderen; die Tastatur
-    hängt drei Hubs tief und ist die letzte.
-  - Offen: das Format der Rückmeldung am Chip; der Kernel nannte in 0.5.157 keines. Mehr als 2,5 s vom Greeter bis zur Tastatur
-    macht das Testskript am PC rot (`ci/hw-verdict.sh`).
-- **Der Funkempfänger der Tastatur stürzt ab** (`36b0:3002`, „Neo Code 75 2.4G“), beim Aufwachen aus S3 (etwa 1 von 7) und schon vorher (7 Starts
-  am 23.12. mittags); am ST100 wie direkt am PC, also nicht der ST100. Er bleibt über Neustarts tot, nur Abziehen hilft: Der Controller des
-  Mainboards kann einem Anschluss den Strom nicht nehmen (HCCPARAMS1, PPC = 0). Warum er abstürzt, ist offen. Beize fängt die Folgen ab:
-  - Schlafen und Aufwachen: `kernel/patches/0010` und `0011`, auf dem PC belegt (0.5.155). systemd beendet keinen Desktop mehr, nur weil ein
-    Schlaf lange dauerte (belegt mit 0.5.154: 91 s Stillstand überlebt).
-  - Neustart und Ausschalten: `kernel/patches/0012`, in der VM belegt (2,6 statt 83 s). Bisher wartete `device_shutdown` auf die Sperre des
-    Hubs, nach 60 s machte `beize-hang-ends` daraus eine Panik. Am PC mit dem nächsten toten Empfänger zu bestätigen.
-  - Offen: dem Nutzer sagen, dass ein Gerät nicht antwortet und abgezogen werden muss. Kein Vorbild gefunden; der Kernel sucht nach dem
-    Aufwachen mehrere Sekunden weiter, ein sofortiger Hinweis wäre oft falsch.
-  - Besitzer 24.12.: Nach einem Neustart aus Windows reagierte die Firmware nicht. Ungeklärt; vielleicht derselbe tote Empfänger (die Firmware
-    brauchte mit ihm 30,7 statt 16 bis 20 s).
-- **exFAT-Sticks prüft niemand** (kein `fsck.exfat`): mit dem Einhängen von Sticks bauen.
+**Offen an den Sperren** (was Apps weiter sehen: ADR 0039 §3):
+- **Zwischenablage:** Eine App liest sie, sobald sie vorn ist, auch ohne Einfügen; jederzeit nur 1Password (Recht `clipboard`). Ein kopiertes Passwort sieht
+  also jede App, zu der man wechselt, bis 1Password es wegnimmt. Ziel (Besitzer): Eine Mail-App findet dort nie ein Passwort, 1Password behält alle
+  Funktionen. Idee, nicht geprüft: Was als Passwort markiert ist (`x-kde-passwordManagerHint`), bekommt eine App erst, wenn die Person einfügt; offen ist
+  das Einfügen über ein Menü der App. Die Prüf-App versucht Tasten und Zwischenablage noch nicht: eintragen.
+- Die UUID des Dateisystems: ginge nur mit einem Kernel-Patch oder einem Vorschlag an den Kernel.
+- In einem Netz ganz ohne IPv4 (NAT64) versuchen Apps zuerst IPv4 und verlieren je Verbindung Zeit; nicht gemessen.
+- Manche Router zeigen ihre Oberfläche auch unter ihrer Adresse im Internet, dort erreicht sie eine App.
+- Dass eine IPv6-Adresse im eigenen Netz gesperrt ist, prüft kein Test: Die VM hat kein zweites Gerät darin.
 
-0. **Offen aus dem Überblick** (die Prüfung von ganz Beize ist gemacht: `docs/berichte/last-ganz.md`):
-   - **Tests:** Entscheidungen prüft man ohne VM, in jeder Reihenfolge (belegt an `beize-login`, 1.6). Offen: ob das
-     auch Menüs und Animationen trägt, mit künstlicher Uhr, und eine feste Schnittstelle (was liegt wo, auch für
-     Screenreader) statt Logtexten.
-   - **Gestaltung:** Der Greeter wurde nach Funktion gebaut, die Gestaltung auf Phase D verschoben; der Besitzer
-     findet ihn hässlich. Vorschlag: Sichtbares wird gestaltet, wenn es gebaut wird: Vorbild, Entwurf als Bild,
-     Freigabe, erst dann Code; am Ende Galerie und Gutachten. Passt das zu Phase D, oder ersetzt es sie?
-   - **Regeln:** Was sich prüfen lässt, wird eine Prüfung; was niemand prüft und niemand braucht, geht.
+## Danach, in dieser Reihenfolge
 
-**Maßstab für Last (Besitzer 21.12.):** nicht „so gut wie andere“, sondern das physikalische Minimum; flüssig auch auf
-UHD-Grafik von 2018. Eine Animation kostet nur ihre bewegte Fläche (GPU-ms je MP nahe der Bandbreite der Karte;
-Dialog 600×400 auf UHD 620 ≈ 0,1 ms); was auf eine Hardware-Ebene passt, kommt dorthin und kostet keine GPU (wie der
-Zeiger; Vorbild Core Animation, ChromeOS). Aussehen bleibt Pixel für Pixel gleich, jeder Schritt mit Messung vorher und
-nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
-   - F1 bis F4 sind gebaut und auf Hardware gemessen (`docs/berichte/last-gpu.md`). Offen: F5, Hardware-Ebenen (kein
-     Direct Scanout). F0: Intel und AMD laufen noch nicht auf der GPU; Absicht des Besitzers: die Treiber kommen mit dem
-     Release (#17), bis dahin misst die NVIDIA mit niedrigem Takt die schwache GPU.
-   - Start, Anmeldung und Speicher (`docs/berichte/last-ganz.md`): gebaut nach 0.5.147, auf Hardware misst es Messbau 2.
-     Später: ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
+Erst, worauf alles Spätere steht, dann die Formensprache, dann die Systeme. Nach jeder Stufe läuft Beize. Erst fertig bauen, dann einmal von Grund auf
+gestalten (Phase D). Was der Besitzer will, steht mit Datum dabei.
 
-1. **Anmeldung und Sperre fertig** (ADR 0036, Reihenfolge mit dem Besitzer 17.12.):
-   0. **Start und Anmeldung: fertig** (oben).
-   1. Entschieden (21.12.): Das Passwort der Anmeldung öffnet den Schlüsselbund, gesperrt bleibt er offen
-      (ADR 0036 §1.5). Gebaut wird er mit den Apps (4); bis dahin erreicht das Passwort kein PAM-Sitzungsmodul.
-   2. Design-Agent für Greeter und Sperre, der Besitzer gibt frei. **Wünsche (17. und 19.12.):** Es
-      fehlt Gewicht; eine echte Komposition statt „alles steht überall“. Oben die Leiste des Desktops,
-      nur Anzeige: Netz, Tastatur-Kürzel mit Symbol (nur hier), später Akku. Uhr und Datum groß, Tage
-      abgekürzt. Unten zuerst das Profil; das Passwortfeld kommt mit Klick, Leertaste oder Tippen.
-      Ausschalten und Neustarten auffindbar, ohne zu stören; Platz für Mitteilungen. An- und Abmelden
-      mit einem Übergang, der Gewicht hat, und beim Abmelden ein Zeichen, dass der Klick ankam.
-      Vorbilder `~/hw-logs/stick-20261223/beize-ref/` (`Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg`).
-   3. Greeter und Sperre stehen, vom Besitzer auf Hardware abgenommen (21.12.; Uhr danach von 196 auf
-      168 pt bei 1440). Offen:
-      - Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck
-      wartet auf einen Sensor (der Besitzer hat keinen; vor dem Kauf gegen die Liste von libfprint prüfen). Keine automatische
-      Anmeldung.
-   4. **Startbild und Bild beim Herunterfahren: gebaut** (ADR 0036 §1.1). Auf dem PC ansehen.
-   5. Schneller Start, offen: gemeinsamer Pipeline-Cache. Der Greeter-Manager startet vorab. Verworfen: Wayland-Socket per systemd
-      (bis 0,18 s); es bräche die Erkennung einer Shell, die nicht startet, und eine Shell ohne Bildschirm liefe in ihre Frist.
-   6. **`beize-login` arbeitet auf ein Ziel hin** (22.12., ADR 0036 §1.2). Vorher entschied jede Meldung für sich;
-      der neue Test fand darin fünf Abläufe mit totem Bildschirm oder einer Anmeldung ohne Ende, alle mit einem
-      Neustart des Aufsehers im falschen Moment. Derselbe Weg (Entscheidungen ohne Rechner, jede Reihenfolge
-      durchgehen) steht seit dem 22.12. auch hinter der Sperre
-      (`os/beize-compositor/src/lock/logic.rs`; Bildschirm-aus war schon so); als Nächstes die Fenster.
-2. **Updates übers Internet** (C4, #15; ADR 0020): **gebaut und auf dem PC abgenommen** (24.12., Logs
-   `~/hw-logs/results-20261224-230929`). 0.5.159 kam mit dem neuen Updater: 11 von 249 MiB geholt, in 3,1 s installiert, Neustart aus dem Menü
-   ohne F8. „Check Now“ fragte GitHub und sagte „up to date“. Der blaue Punkt im Menü kam danach, auf dem PC noch nicht gesehen. Offen:
-   - Messbauten kommen über GitHub als ganzes Release (0.5.165: „Check Now“, 31 von 314 MB, 10 s; eine Vorabversion findet es nicht). Den Stick
-     brauchen nur Testskript und Logs.
-   - Ein schlankeres Image (Größe je Paket).
-3. **Vor den Apps: erledigt** (25.12.). Mit den Apps zu entscheiden: Einfügen mit der mittleren
-   Taste, Eingabemethoden (`text-input-v3`), Bilder in der Zwischenablage behalten. Nur entworfen: der Schutz gegen ältere signierte
-   Versionen (ADR 0020, „Epoche“).
-4. **Apps installieren** (C3, ADR 0039): **Stufe 1 (Bibliotheken) und 2 (Brave) sind gebaut**, am PC gemessen (0.5.161, 26.12.).
-   **Offen aus 0.5.161** (Logs `~/hw-logs/results-20261226-215524`; Installieren, Download, Ton, Video, Scrollen gut):
-   1. **Am PC messen (nächster Messbau):**
-      - Rauch ums Kontrollzentrum (ADR 0033 §6, in der VM geprüft): GPU-Zeit beim Öffnen und mit Video dahinter, und gewöhnliches Scrollen bei
-        geschlossenem Kontrollzentrum, denn er steckt im Shader jeder Fläche.
-      - **Braves Grafikabsturz** (487,8 s: `gsp: mmu fault`, `rc … type:31`, Kanal 6 beendet, `VK_ERROR_DEVICE_LOST`): sehr wahrscheinlich
-        unser Mesa-Patch 0001, am PC noch nicht belegt. Er gab einen Adressbereich zurück, bevor der Kernel ihn gelöst hatte; nouveaus eigener
-        Code, herausgelöst und in dieser Reihenfolge ausgeführt, macht daraus genau diesen Seitenfehler (`~/upstream/vorgaenge/nouveau-vmm-unref`). Der Patch gibt den
-        Bereich jetzt erst zurück, wenn das Lösen gelaufen ist. Prüfen: kein `mmu fault` nach einer Stunde Brave mit Minimieren und Video, und
-        `freed N GPU objects` weiter unter 1 ms.
-   2. **Nach dem Absturz hing Brave 20 s.** Nicht die Sandbox: Alle Starts liefen in der alten, und dort wartet Chromium selbst 20 s auf seinen
-      hängenden Hauptprozess, bevor es ihn beendet. Offen: warum er nach dem Verlust der Karte hängt.
-   3. **Start zu langsam** (Besitzer: „1,5 s, eher lahm“): am PC Klick → Fenster 1,1 s beim ersten, 0,8 s bei den nächsten Malen; davon 0,1 s
-      bis zur Sandbox, der Rest ist Brave selbst. In der VM (26.12., je 5 Starts, warm) 290 ms mit Sandbox, 240 ms ohne: Sie kostet 50 ms und ist
-      nicht der Grund. Vermutet, nicht belegt: das Einrichten der Karte (NVK), rund 0,3 s vor dem ersten Bild. Im nächsten Messbau
-      `~/hw-logs/start.sh` mitlaufen lassen (Sandbox, ohne, ohne Bus, ohne GPU), dazu ein `--trace-startup`; dann entscheiden.
-   - Zu entscheiden: Nach dem Aufwachen lief das Video schon hinter der Sperre weiter. Vorbilder nachsehen, evtl. beim Schlafen anhalten (MPRIS).
-   - Der Messwert „Brave zeichnet nicht mit dem Prozessor“ ist kein Beleg: Der Vulkan-Loader lädt lavapipe immer mit. Besser prüfen,
-     welches Gerät zink nimmt.
-   **Stufe 3 (1Password), Stand 27.12.:** installiert sich aus der Quelle des Herstellers, öffnet mit Beizes Titelleiste, und Braves Erweiterung
-   erreicht es, beide in eigener Sandbox (ADR 0039 §5, §7; `bz smoke --only one-password --only one-password-pair`). Es entsperrt mit dem
-   Passwort von Beize, sperrt mit dem Desktop und bei Untätigkeit, kopiert, und seine Links gehen in Brave auf. Offen: Schlüsselbund,
-   SSH-Agent, CLI. Mit einem Konto prüft es der Besitzer am PC: ausfüllen, Quick Access (Strg+Shift+Leertaste), entsperren, dass es mit dem
-   Desktop und nach der Zeit sperrt, und dass ein kopiertes Passwort wieder aus der Zwischenablage geht.
-   **Review vor der Anmeldung des Besitzers** (27.12.; er hat nur sein echtes Konto): Ein Agent ging jeden Zugriff und Ablauf durch. Zwei Funde
-   sperrten die Anmeldung, beide behoben und geprüft: Brave konnte in 1Passwords Ordner schreiben, Chromiums Absturzmelder Speicher auf die
-   Platte. Ebenso: Sperren ohne Bestätigung, `onepassword://`, gespeicherte Dateien im versteckten Ordner. Nachgeprüft: **Er darf sich
-   anmelden.** Bekannte Grenzen:
-   - Was 1Password speichert, liegt in „Downloads“, auch für Brave lesbar: einen unverschlüsselten Export nach Gebrauch löschen.
-   - Friert 1Password ein, sperrt es erst, wenn es weiterläuft; der Sperrbildschirm von Beize gilt trotzdem.
-   - polkit: Ein gekapertes 1Password könnte nach einer fremden Aktion fragen; der Dialog nennt den Prozess, um den es geht, nicht den Fragenden.
-   - Kopiert eine App ohne Fenster davor, hält der Compositor die App mit der Tastatur für die Besitzerin (betrifft nur nicht geheimen Text).
-   - Brave hat seinen Absturzmelder noch, der offene Grafikabsturz braucht ihn. Bis dahin kann ein Absturz von Brave ein gerade ausgefülltes
-     Passwort auf die verschlüsselte Platte schreiben. Danach `closed-memory` auch für Brave.
-   **Keine Funktion scheitert leise** (Besitzer 27.12.): Jede geht, fragt oder sagt sichtbar, dass es sie noch nicht gibt; für jede App. Bei
-   1Password zeigt `beize-app info 1password`, was fehlt. Eine Adresse, die keine App öffnet
-   („Im Ordner zeigen“, `mailto:`), meldet Beize seit dem 28.12. (ADR 0040 §4).
-   **Stufe 3 (1Password).** Seine Apps: Brave Origin, JetBrains Toolbox, Prism Launcher, Bruno, 1Password. Thunderbird ganz hinten, nur zum Testen und als Rückfall: Er möchte
-   irgendwann ein eigenes Mailprogramm von Beize (28.12.). Docker
-   (Systemdienst) danach, mit eigenem ADR.
-   **Auftrag (Besitzer 25.12.):** Alle Stufen selbst entscheiden, bauen und im Bild prüfen; ihm bleibt der Messbau. Schnelle Apps,
-   wenig Logik, nichts Gebasteltes, je App ein eigener Test von etwa einer Minute.
-   - **Bilder messen, nicht nur ansehen:** Zu weite Knöpfe (38 statt 23 px) sah erst der Besitzer. `bz smoke --only brave` misst sie jetzt,
-     läuft aber nur auf Wunsch; zu entscheiden, ob einmal in der Woche in der CI.
-   - Mit einem Theme aus dem Web Store hat Brave eigene Knöpfe; Beizes gibt es dann über Braves Schalter (§6; der Besitzer weiß es, 26.12.).
-     **Versuch danach:** „Schwarz“ als dritte Fassung von Beizes GTK-Thema (Farben wie Just Black), so bleiben Beizes Knöpfe in der Tableiste.
-     Erst als Bild zeigen, der Besitzer entscheidet.
-   - **Knöpfe in GTK 4 und libadwaita:** mit der ersten solchen App über `~/.config/gtk-4.0/gtk.css` (GTK lädt sie über jedem Thema; COSMIC
-     schreibt dort seine Farben). Firefox und wohl Thunderbird nehmen von GTK nur Seite und Reihenfolge, die Knöpfe malen sie selbst.
-   - Aus dem Design-Gutachten offen: helle Haarlinie innen an dunklen Fenstern, Titelzusatz „ - Brave Origin“ kürzen, wenn er
-     dem App-Namen gleicht. App-Menü in Beizes Menüleiste: später, eigenes ADR.
-   - Gebaut, aber ohne Test im echten Bild: gezogene Symbole (Drag-and-drop), Dialoge über ihrem Fenster (nur die Rechnung ist getestet).
-   - **Installiert wird im Terminal** (Besitzer 26.12.: „effizient und schnell“, braucht eine gute CLI). Die App dafür (Stufe 6) hat
-     keine Eile. Die CLI vervollständigt mit Tab, nimmt kurze Namen (`brave`) und nennt bei Tippfehlern den nächsten.
-   **Jetzt: Stufe 4: der Dateidialog und die Mitteilungen (Punkt 5) sind gebaut** (Besitzer 28.12.). Die Bilder sind abgenommen
-   („mega“, Symbol A), was gilt, steht in ADR 0039 §4. Er will vorhandene Bausteine benutzt sehen, keine neuen Knöpfe. **Gebaut:** der Dateidialog
-   (`os/beize-files`, `bz smoke --only files`; Bilder in `build/gallery/files`). Offen daran: „Devices“ in der Seitenleiste, sobald Beize Sticks
-   einhängt; nach einer Spalte sortieren; seine feste Größe (920 × 608, auf sehr kleinen oder stark vergrößerten Bildschirmen zu groß; mit dem
-   Layout, das Sift oder die Einstellungen brauchen); ein Ort, der zeigt und zurücknimmt, welche Ordner eine App mit „Always“ hat (mit der App, Stufe 6).
-   **Danach, nach dem Plan oben („Ziel“): Mitteilungen verfeinern, dann prüfen, ob bei den Apps alles verbunden ist, was man erwartet**, jeweils im
-   Vergleich mit macOS; Agenten sind dafür erlaubt, wenn nötig.
-   - **Mitteilungen:** „Beize was updated“ kommt einmal nach dem Neustart mit der neuen Version (gebaut 29.12., `updates.rs`). „Update available“
-     bleibt der Punkt am Beize-Zeichen. Geschwindigkeit: „alles schnell“ (0.5.166; vom Klick in Brave bis zum Bild etwa 15 ms). **Zuerst das Ruckeln beim
-     Entsperren** (0.5.166, „Nächster Messbau“); der Besitzer will alles leicht, auch auf schwächeren Rechnern.
-   - **Offener Stapel wie bei Apple** (Besitzer 29.12., auf seinem Mac gesehen; ersetzt „kein Show Less“ in ADR 0040): Über den offenen Mitteilungen steht der Name
-     der App, rechts „Show Less“ und ein Kreuz; unter dem Zeiger wird aus dem Kreuz „Clear All“ und von „Show Less“ bleibt der Pfeil. Er sah es nur
-     oberhalb von „Notification Center“; warum, steht bei Apple nirgends. Gebaut und vom Besitzer gutgeheißen (30.12.).
-   - **Dürfen Apps Mitteilungen schicken?** Heute jede ohne Frage; nur Brave fragt je Seite. macOS fragt je App. Entscheiden, mit dem Stummschalten.
-   - **WhatsApp Web in Brave:** Die Mitteilung kommt mit Braves Symbol und ohne „Reply“. Das Symbol: Beize liest keine fremden Bilder (ADR 0040 §2), neu
-     entscheiden. „Reply“: Die Testseite bekam es, also schickt WhatsApp es wohl nicht mit; am Aufruf belegen.
-   - **Apps, am Code belegt, was fehlt** (Mikrofon, Kamera, Standort: Plan oben): Bildschirm teilen. Hell und dunkel nimmt Brave erst beim nächsten
-     Start. Die Medien-Kachel sieht Brave nicht (kein MPRIS durch den Vermittler). Dazu Schlüsselbund, SSH-Agent, Symbole in der Menüleiste und
-     Öffnen beim Anmelden.
-   - **Beize als Ganzes** (Besitzer 29.12.: „wie fühlt es sich an, spielt alles ineinander?“). Der neue Chat geht den Alltag durch wie ein Benutzer
-     (anmelden, AirPods verbinden, Anruf, laden, sperren, Vollbild), vergleicht mit macOS, entscheidet und plant selbst; Sichtbares erst als Bild. Fragen:
-     - **Pille oben in der Mitte der Leiste** (Idee des Besitzers, seit 12.12. in `docs/facelift.md`; nur, wenn sie gut ist und nicht zu viel): zeigt wie
-       die Dynamic Island kurz einen Zustand, mit schönen Bewegungen, etwa AirPods verbunden oder dass etwas lädt. Nichts Dauerhaftes, sonst weg;
-       im Vollbild allein, ohne die Leiste. Kein Browser-Download. Sie soll nicht stören. Abzugrenzen von Mitteilungen und Lautstärke-Anzeige (`hud.rs`).
-     - **AirPods verbunden:** Heute wechselt nur der Ton (`sound/mod.rs`), auf dem Schirm sagt es nichts; man sieht es erst im Kontrollzentrum.
-       Beim Test (0.5.166) die einzige Stelle, an der der Besitzer nicht wusste, ob es geklappt hat: „irgendwo wüsste ich das gerne“, für alle Benutzer.
-     - **Wer benutzt gerade Mikrofon, Kamera oder Bildschirm?** Heute zeigt es nichts. Lohnt ein orangener Punkt, der nur aus Software kommt? Zu
-       klären: Er gilt, wenn die App ihn weder unterdrücken noch umgehen kann, und muss auch im Vollbild da sein.
-     - **Apps im Hintergrund:** wo man sie sieht und beendet (1Password läuft ohne Fenster weiter), und ob die Leiste sonst noch etwas braucht.
-   - **Suche** (Wunsch 26.12.; Vorbild Spotlight, `docs/VISION.md`, Super-Taste, ADR 0028): nach Stufe 4, vor Stufe 5, damit nicht jede
-     App ins Dock muss. Zuerst nur Apps öffnen; Dateien, Rechner und Einstellungen später.
-   - **Maximierte Fenster und Titelleiste** (Wunsch 26.12.), nach oder zwischen den Apps, **vor Einstellungen und Sift:** Drückt man Grün, stört
-     oben der Streifen Hintergrund hinter der Menüleiste und unten der um das Dock; macOS löst das anders. Vollbild ist keine Antwort, man will
-     die Uhr sehen. Dazu: was an unserer Titelleiste besser geht. Vorbilder ansehen, erst als Bild zeigen (heute: ADR 0028, „Snap“).
-   - **Sift, danach Dateien auf dem Schreibtisch** (Wunsch 26.12.: ziehen und ablegen): nach den Apps, eigenes ADR. Der Dateidialog aus
-     Stufe 4 wird so gebaut, dass Sift seine Liste übernimmt.
-   - Mit Stufe 4 (Bus): xdg-activation für Links, Medien-Kachel holt die App, echte Spieler ansehen.
-   - Fehler in Chromium (Rand nach Start im maximierten Zustand, §Folgen): nach `docs/upstream.md`, wenn der Besitzer ihn melden will.
-   **„Reset“** (Wunsch 27.12.), nicht jetzt: Erst kommen die Apps, der Besitzer sagt, wann (28.12.). Beize schlank, sauber und für den Besitzer
-   offensichtlich machen. Je Teil fragen: Wird das gebraucht? Liegt es dort, wo man es sucht? Erst eine Seite zeigen (was es gibt, wozu,
-   wie groß, was weg oder zusammen kann), er entscheidet, dann umbauen. Kein Umbau nebenbei. Fehler, die nur
-   manchmal kommen: Ursache belegen, beheben und mit einem Test absichern, der sie erzwingt (Besitzer 27.12.: „soll nie wieder kommen“).
-   **Beize baut Beize** (Wunsch 27.12., mit dem Reset): bauen, testen und Claude Code direkt auf Beize, auf der vorhandenen Samsung, statt in WSL.
-   Es fehlt: KVM im Kernel (`# CONFIG_KVM is not set`), eine Umgebung zum Bauen getrennt vom System, Claude Code dort geprüft, der Git-Schlüssel
-   aus 1Password. **Messbauten per Klick:** ein Schalter „Testversionen“; heute findet „Check Now“ nur ganze Releases, keine Vorabversion.
-5. **Mitteilungen** (C1, **ADR 0040**): **gebaut** (29.12., `os/beize-systemd/src/notify.rs`, `os/beize-shell/src/{notifications,sheet}.rs`,
-   `shell/notes.rs`; `bz smoke --only notifications`, Bilder in `build/gallery/notifications`): Deckblätter, „Nicht stören“, Knöpfe und Antworten in der Liste.
-   Offen: ein Dienst, der sich nicht heilt, und „Gerät antwortet nicht“ als Meldung. Mit den Einstellungen: eine App stumm schalten, „Nicht stören“ auf Zeit
-   und mit Ausnahmen. Ohne Test im echten Bild: Update wartet, Update startete nicht, Firewall aus, von oomd beendet; Antworten aus Brave
-   (nur nach Chromiums Quelle und mit einer Test-App); das Touchpad (nur die Rechnung ist getestet, die VM hat keins).
-   **Für später, zusammen damit** (Besitzer 26.12., „für späte Zukunft“): aus dem Demo-Glas echtes Glas machen. Die Effekte von heute
-   wirken unrealistisch; besser aussehen, dabei etwa gleich schnell oder schneller, dann alles überarbeiten (`docs/facelift.md`).
-6. **AirDrop und AirPlay nativ** (Besitzer 2.12.): nach 4 und 2, vor dem Facelift, eigenes ADR mit
-   Belegen. Ohne App, eigene Dienste, Hardware bis ~20 € erlaubt. Erst AirDrop, dann AirPlay senden,
-   zuletzt empfangen. **Null Last ohne Nutzung.** Nichts als „geht nicht“ abhaken: selbst belegen
-   (Vorbild: Pixel 9/10).
-   - AirDrop: BLE, AWDL, mDNS auf `awdl0`, HTTPS (`/Discover`, `/Ask`, `/Upload`). Zu belegen: was das
-     iPhone bei „Jeder für 10 Minuten“ prüft; ob der AX211 AWDL neben der Verbindung kann (sonst
-     USB-Stick, mt76) und ob iOS 26 Wi-Fi Aware nutzt; BLE-Filter im Controller (`AdvertisementMonitor1`).
-   - AirPlay senden: Suche nur bei offenem Ausgabe-Menü, Ziel als PipeWire-Ausgabe. Empfangen:
-     Socket-Aktivierung, HomeKit-Pairing, PTP; Spiegeln braucht „fp-setup“ (rechtlich prüfen,
-     Entscheidung des Besitzers).
-7. **Phase D, Facelift:** Auftrag und gesammelte Wünsche in `docs/facelift.md`, eigener Chat.
+1. **Apps fertig machen** (ADR 0039). Alle Stufen selbst entscheiden, bauen und im Bild prüfen; schnelle Apps, wenig Logik, je App ein Test von etwa einer
+   Minute (25.12.). Seine Apps: Brave Origin, 1Password, JetBrains Toolbox, Prism Launcher, Bruno; Docker danach mit eigenem ADR; Thunderbird ganz hinten,
+   nur zum Testen und als Rückfall, denn er möchte irgendwann ein eigenes Mailprogramm von Beize (28.12.). Vorhandene Bausteine benutzen, keine neuen Knöpfe.
+   **Keine Funktion scheitert leise** (27.12.): Jede geht, fragt oder sagt sichtbar, dass es sie noch nicht gibt.
+   - **Fehlt noch:** Bildschirm teilen; hell und dunkel nimmt Brave erst beim nächsten Start; die Medien-Kachel sieht Brave nicht (kein MPRIS durch den
+     Vermittler) und holt die App nicht nach vorn; xdg-activation für Links; Schlüsselbund, SSH-Agent, 1Passwords CLI; Symbole in der Menüleiste; Öffnen
+     beim Anmelden; Einfügen mit der mittleren Taste; Eingabemethoden (`text-input-v3`); Bilder in der Zwischenablage behalten.
+   - **Dürfen Apps Mitteilungen schicken?** Heute jede ohne Frage; macOS fragt je App. Entscheiden, mit dem Stummschalten.
+   - **WhatsApp Web in Brave:** Die Mitteilung kommt mit Braves Symbol (Beize liest keine fremden Bilder, ADR 0040 §2: neu entscheiden) und ohne „Reply“
+     (die Testseite bekam es, also schickt WhatsApp es wohl nicht mit; am Aufruf belegen).
+   - **Brave:** Start 0,8 bis 1,1 s, dem Besitzer „eher lahm“; die Sandbox kostet nur 50 ms, vermutet ist das Einrichten der Karte (NVK, rund 0,3 s). Mit
+     `~/hw-logs/start.sh` und `--trace-startup` am PC messen, dann entscheiden. Nach dem Verlust der Karte hing es 20 s (Chromium wartet auf seinen
+     Hauptprozess), warum, ist offen. Es hat seinen Absturzmelder noch, weil der Grafikabsturz (unten, Messbau) ihn braucht: Bis dahin kann ein Absturz
+     ein gerade ausgefülltes Passwort auf die verschlüsselte Platte schreiben. Danach `closed-memory` auch für Brave. Welches Gerät zink nimmt,
+     prüft kein Test richtig (der Loader lädt lavapipe immer mit).
+   - **Bekannte Grenzen von 1Password:** Was es speichert, liegt in „Downloads“, auch für Brave lesbar (einen unverschlüsselten Export nach Gebrauch
+     löschen). Friert es ein, sperrt es erst, wenn es weiterläuft. Gekapert könnte es über polkit nach einer fremden Aktion fragen; der Dialog nennt nicht den
+     Fragenden. Kopiert eine App ohne Fenster davor, hält der Compositor die App mit der Tastatur für die Besitzerin (nur nicht geheimer Text).
+     Quick Access ist immer 412 px hoch, das setzt 1Password.
+   - **Aussehen fremder Apps:** Mit einem Theme aus dem Web Store hat Brave eigene Knöpfe. Versuch: „Schwarz“ als dritte Fassung von Beizes GTK-Thema (Farben wie
+     Just Black), erst als Bild. Knöpfe in GTK 4 und libadwaita über `~/.config/gtk-4.0/gtk.css`, mit der ersten solchen App. Offen: helle
+     Haarlinie innen an dunklen Fenstern; Titelzusatz „ - Brave Origin“ kürzen; App-Menü in Beizes Menüleiste (später, eigenes ADR).
+   - **Schrift in Menüs von Brave und 1Password bleibt 13 px** (28.12.: „100% same mit windows“). Ab Chromium 161 fällt ein Pixel weg; dann wird
+     `bz smoke --only brave` rot, und Beize geht einen Schritt hoch (messen), sobald Brave **und** 1Password so weit sind.
+   - **Unbekannte Schriftnamen** werden in GTK zu Noto Sans CJK statt Inter: Ein `59-beize.conf` mit sans-serif → Inter behebt es (probiert; „Segoe UI“
+     braucht es über system-ui).
+   - **Dateidialog, offen:** „Devices“ in der Seitenleiste, sobald Beize Sticks einhängt (dann auch `fsck.exfat`, heute prüft exFAT niemand); nach einer
+     Spalte sortieren; seine feste Größe (920 × 608).
+   - Ohne Test im echten Bild: gezogene Symbole (Drag-and-drop), Dialoge über ihrem Fenster. Zu entscheiden: `bz smoke --only brave` einmal in der Woche in der CI.
+   - Fehler in Chromium (Rand nach Start im maximierten Zustand): nach `docs/upstream.md`, wenn der Besitzer ihn melden will.
+   - Installiert wird im Terminal (26.12.); die App dafür (Stufe 6) hat keine Eile.
+2. **Mitteilungen, der Rest** (ADR 0040): ein Dienst, der sich nicht heilt, „Gerät antwortet nicht“ und „Firewall lädt nicht“ als Meldung. Mit den Einstellungen:
+   eine App stumm schalten, „Nicht stören“ auf Zeit und mit Ausnahmen. Ohne Test im echten Bild: Update wartet, Update startete nicht, Firewall aus, von
+   oomd beendet; Antworten aus Brave; das Touchpad.
+3. **Beize als Ganzes** (29.12.: „wie fühlt es sich an, spielt alles ineinander?“): den Alltag durchgehen wie ein Benutzer (anmelden, AirPods verbinden, Anruf,
+   laden, sperren, Vollbild), mit macOS vergleichen, selbst entscheiden und planen; Sichtbares erst als Bild.
+   - **AirPods verbunden:** Auf dem Schirm sagt es nichts. Die einzige Stelle, an der der Besitzer nicht wusste, ob es geklappt hat.
+   - **Pille oben in der Mitte der Leiste** (`docs/facelift.md`; nur, wenn sie gut ist und nicht zu viel): zeigt wie die Dynamic Island kurz einen
+     Zustand. Nichts Dauerhaftes, im Vollbild allein, kein Browser-Download. Abzugrenzen von Mitteilungen und Lautstärke-Anzeige (`hud.rs`).
+   - **Wer benutzt gerade Mikrofon, Kamera oder Bildschirm?** Ein Punkt gilt nur, wenn die App ihn weder unterdrücken noch umgehen kann, auch im Vollbild.
+   - **Apps im Hintergrund:** wo man sie sieht und beendet (1Password läuft ohne Fenster weiter).
+4. **Suche** (26.12.; Vorbild Spotlight, Super-Taste, ADR 0028): vor Stufe 5, damit nicht jede App ins Dock muss. Zuerst nur Apps öffnen.
+5. **Maximierte Fenster und Titelleiste** (26.12.), vor Einstellungen und Sift: Drückt man Grün, stört oben der Streifen Hintergrund hinter der
+   Menüleiste und unten der um das Dock. Vollbild ist keine Antwort, man will die Uhr sehen. Vorbilder ansehen, erst als Bild.
+6. **Sift, danach Dateien auf dem Schreibtisch** (26.12.), eigenes ADR; Sift übernimmt die Liste des Dateidialogs.
+7. **AirDrop und AirPlay nativ** (2.12.), eigenes ADR mit Belegen: ohne App, eigene Dienste, Hardware bis ~20 € erlaubt, null Last ohne Nutzung. Erst AirDrop,
+   dann AirPlay senden, zuletzt empfangen. Nichts als „geht nicht“ abhaken: selbst belegen (Vorbild: Pixel 9/10).
+   - AirDrop: BLE, AWDL, mDNS auf `awdl0`, HTTPS (`/Discover`, `/Ask`, `/Upload`). Zu belegen: was das iPhone bei „Jeder für 10 Minuten“ prüft; ob der AX211
+     AWDL neben der Verbindung kann (sonst USB-Stick, mt76) und ob iOS 26 Wi-Fi Aware nutzt; BLE-Filter im Controller (`AdvertisementMonitor1`).
+   - AirPlay senden: Suche nur bei offenem Ausgabe-Menü, Ziel als PipeWire-Ausgabe. Empfangen: Socket-Aktivierung, HomeKit-Pairing, PTP; Spiegeln braucht
+     „fp-setup“ (rechtlich prüfen, Entscheidung des Besitzers).
+8. **Phase D, Facelift:** Auftrag und Wünsche in `docs/facelift.md`, eigener Chat; auch das Demo-Glas wird dort echtes Glas.
+   - **Greeter und Sperre:** Fassung A ist gebaut und am PC abgenommen (21.12.). Aus den Wünschen vom 17. und 19.12. offen oder dort zu prüfen: beim Abmelden ein
+     Zeichen, dass der Klick ankam; mehr Gewicht im Übergang; später der Akku. Dazu: Kontrast von Weiß auf hellem Hintergrund; der Greeter
+     kennt das Erscheinungsbild des Kontos nicht und ist hell; nach zu vielen Versuchen bleibt das Feld bedienbar und zählt nicht herunter. Vorbilder
+     `~/hw-logs/stick-20261223/beize-ref/` (`Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg`).
+   - Frage dazu: Sichtbares gleich gestalten, wenn es gebaut wird (Vorbild, Entwurf, Freigabe, Code). Ersetzt das Phase D?
+9. **„Reset“** (27.12.), der Besitzer sagt, wann: Beize schlank, sauber und offensichtlich machen. Erst eine Seite zeigen (was es gibt, wozu, wie groß, was weg oder
+   zusammen kann), er entscheidet, dann umbauen. Kein Umbau nebenbei. Dazu: ein Eintrag im F8-Menü statt drei (UEFI OS, Beize, Fallback Beize), ohne den
+   Rückfall zu verlieren; ein schlankeres Image; ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
+   **Beize baut Beize:** bauen, testen und Claude Code direkt auf Beize statt in WSL. Es fehlt: KVM im Kernel, eine Umgebung zum Bauen getrennt vom System,
+   Claude Code dort geprüft, der Git-Schlüssel aus 1Password. **Messbauten per Klick:** ein Schalter „Testversionen“; „Check Now“ findet nur ganze Releases.
 
-**Basis:** Hardware-Unterstützung (#17); BTF im Kernel (#14) nicht jetzt (Besitzer 25.12.). Für M4/M5: #19, #36, #38. WPA2/WPA3-Enterprise vor
-dem Release für Firmen (heute tut ein Klick nichts, `wifi.rs` `press`).
+**Vor dem ersten Release, das stehen bleibt:**
+- **Lizenztexte im Image fehlen** (keine einzige Datei). Nach `/usr/share/licenses`, wie Fedora und Arch, und eine Prüfung in `bz`. Auch die SBOM fehlte auf
+  GitHub, obwohl sie im Ordner liegt; Ursache offen.
+- Hardware anderer Rechner (#17): Intel und AMD auf der GPU, Ton von Notebooks (SOF) und WLAN anderer Hersteller mit ihrer Firmware, Tethering mit dem iPhone (`usbmuxd`).
+  WPA2/WPA3-Enterprise (heute tut ein Klick nichts, `wifi.rs` `press`). Schutz gegen ältere signierte Versionen (ADR 0020, „Epoche“, nur entworfen).
+- Für M4/M5: #19, #36, #38. BTF im Kernel (#14) nicht jetzt (25.12.).
 
-**Eintrag „Beize“ im BIOS:** gebaut (`beize-boot-update.service`), steht zuletzt in der Reihenfolge und verdrängt nichts; `BOOTX64.EFI`
-bleibt als Rückfall. Nach dem ersten neuen Bootloader kommt „Fallback Beize“ dazu, der vorige (systemd hält ihn). Auf dem ASUS-Board da (0.5.160), der PC startete ohne F8 zu Beize.
+## Leistung
 
-**Treiber (Besitzer 25.12.):** Webcams, Gamepads, Netz- und Seriell-Adapter, MIDI, Kartenleser, eMMC, dazu Netzwerkkarten, Touchpads und
-AMD-Chipsätze fremder Rechner (`kernel/config/85-more-hardware.config`, 2,0 MB). Bewusst nicht dabei, mit #17: Ton von Notebooks (SOF) und
-WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit dem iPhone (braucht `usbmuxd`).
+**Maßstab (Besitzer 21. und 30.12.):** nicht „so gut wie andere“, sondern das physikalische Minimum; „butterweich bei 240 Hz, auch im Gefühl“, flüssig auch auf
+UHD-Grafik von 2018. Eine Animation kostet nur ihre bewegte Fläche; was auf eine Hardware-Ebene passt, kommt dorthin. Aussehen bleibt Pixel für Pixel gleich,
+jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.md`, `last-ganz.md`.
+
+- **Späte Bilder am PC** (0.5.168): 198 von 39 276. 107 der 130 einzeln gemeldeten, die an der GPU lagen, wären pünktlich gewesen, hätte die Karte nicht rund 2,4 ms zu
+  spät begonnen. Ein guter Teil ist der Stau der GSP alle 100 ms (ADR 0027 §6), der Rest ist nicht erklärt. Abhilfe wäre, das nächste Bild schon zu
+  zeichnen, während eines wartet (`Output::busy`); kostet ein Bild Verzug, also erst, wenn der Besitzer noch Ruckeln sieht.
+- **Schwache Karte:** nicht gemessen, bis `hw-test.sh intel` lief.
+- **Terminal, bunte Flächen:** 24,5 ms CPU je Bild bei 318 × 66 (alle Threads), 5,6 ms bei 80 × 24: zu viel, als Nächstes an der Last.
+- Offen: Hardware-Ebenen (F5, kein Direct Scanout); gemeinsamer Pipeline-Cache für den Start.
 
 ## Nächster Messbau (Besitzer misst)
 
-Der nächste ist noch nicht angelegt. Offen aus 0.5.168: `hw-test.sh intel` (Schritte in `docs/hardware.md`), das Entsperren auf der Intel-Grafik des i7, gebremst
-auf ein Notebook von 2018; deren Treiber steckt nur im Zweig des Messbaus. Neu zu prüfen:
-- **Entsperren mit offener Liste:** springt sie noch? Sie zoomte mit dem hereinkommenden Desktop mit und kroch dann zurück; jetzt steht sie. Und ihre Überschriften: scharf?
-- **Alt+Tab:** noch hakelig? Es kommt nach 90 statt 150 ms, die Vorschaubilder blenden mit ein und sind sauber verkleinert (6 × 6 Stellen je Bildpunkt; GPU-Zeit
-  im Pacing-Log ansehen, auch auf der Intel-Grafik).
+Noch nicht angelegt; kommt nach dem Mikrofon. Ablauf in `docs/hardware.md`. Zu prüfen:
+- **Entsperren mit offener Liste:** springt oder ruckelt sie noch? Überschriften scharf? (Die Liste zoomte mit dem Desktop mit, jetzt steht sie.)
+- **Alt+Tab:** noch hakelig, gefällt das neue Aussehen? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log).
 - **Start der Apps:** 1Password 1,7 s oder darunter? Das Netz je App braucht in der VM 30 statt 240 ms (am PC waren es 580).
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
+- **`hw-test.sh intel`:** das Entsperren auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber steckt nur im Zweig des Messbaus.
+- **Braves Grafikabsturz** (0.5.161: `gsp: mmu fault`, Karte verloren): wohl unser Mesa-Patch 0001, der einen Adressbereich zu früh zurückgab
+  (`~/upstream/vorgaenge/nouveau-vmm-unref`), behoben, am PC nicht belegt. Kein `mmu fault` nach einer Stunde Brave mit Minimieren und Video, und
+  `freed N GPU objects` unter 1 ms.
+- **GPU-Zeit:** Rauch ums Kontrollzentrum beim Öffnen und mit Video dahinter, Scrollen bei geschlossenem, Glas der Liste über einem Video, Maus bewegen, Greeter und Sperre.
+- **Noch nie am PC gesehen:** Wechsel zwischen Kabel und WLAN bei offenem 1Password; Titelleiste fremder Apps folgt hell und dunkel; Regler im
+  Kontrollzentrum aus der Blase heraus ziehen; „Forgot your password?“ am Greeter (kommt nach drei falschen Passwörtern) mit dem Recovery-Key; Webcam und Gamepad;
+  Auswahl des Admins im Anmeldedialog; der blaue Punkt am Beize-Zeichen; Startbild und Bild beim Herunterfahren; Ton über das Mikrofon der AirPods.
+- **Später zu messen:** die echte Wächterfrist (iTCO startet evtl. erst beim zweiten Ablauf neu) und ob der Timer nach einem guten Neustart weiterläuft (er träfe
+  Windows); Wirkung von RAM-Löschen parallel, iwd ohne feste Sekunde, `udevd`-Stopp ohne `usb_id`; AirPods: Lautstärke im Ruhezustand und
+  neu koppeln mit verlorenem Schlüssel (Kernel-Patches 0006, 0007), Weggehen; Helligkeit über DDC/CI.
+- **Im Testskript:** Fehlersuche im Journal auf Zeilen von `beize-`-Programmen beschränken (`systemd-run` schreibt seine Befehlszeile mit, zweimal falsch rot);
+  Fenstergröße mit `stty size`; Passwort → Desktop mindestens fünfmal je Bau am selben Tag.
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
@@ -307,204 +162,73 @@ Sagt der Besitzer „Hardware-Test fertig“:
 3. Prüfen, ob das Release auf GitHub weg ist (löschen darf es nur der Besitzer). Ältere Messbauten auf dem Stick (`D:\beize-0.5.*`)
    löschen, ohne zu fragen (Besitzer 28.12.).
 
-**0.5.168 gemessen (30.12.)**, Logs in `~/hw-logs/results/results-20261230-150956`: alles grün bis auf das Entsperren (höchstens 3 späte Bilder je Mal). Router-Seite,
-Ausfüllen, Kopieren, Schlafen mit offenem Brave und 1Password gut; beide zeichnen mit der Karte. Offen:
-- **Tastatur und Zwischenablage** (Frage des Besitzers): Tasten bekommt nur das Fenster vorn, Apps haben kein `/dev/input`. Die Zwischenablage liest die App, die vorn
-  ist, auch ohne Einfügen; jederzeit nur 1Password (Recht `clipboard`). Ein kopiertes Passwort sieht also jede App, zu der man wechselt, bis 1Password es
-  wegnimmt. Ziel (Besitzer): Eine Mail-App findet dort nie ein Passwort, 1Password behält
-  alle Funktionen. Idee, nicht geprüft: Was als Passwort markiert ist (`x-kde-passwordManagerHint`), bekommt eine App erst, wenn die Person einfügt; offen ist das
-  Einfügen über ein Menü der App, das der Compositor nicht sieht. Die Prüf-App versucht beides noch nicht: eintragen.
-- **Terminal, bunte Flächen:** 24,5 ms CPU je Bild bei 318 × 66.
-
-**0.5.166 gemessen (29.12.)**, Logs in `~/hw-logs/results/results-20261229-173531`: 30 grün, 1 rot. Das Rote war wieder das Testskript (`systemd-run`
-schreibt den Text ins Journal): Im nächsten die Prüfung auf Zeilen von `beize-`-Programmen beschränken. Scrollen „ganz weich“, „Nicht stören“ gut,
-Antworten kamen in Brave an, oben rechts und aus der Liste.
-- **Entsperren ruckelt, wenn dabei die Liste aufgeht** (Besitzer: „es hat gewackelt“): 60 und 57 von rund 350 Bildern zu spät, fast alle wegen der GPU
-  (Median 2 ms, bis 4,06 von 4,17 ms); ohne Liste waren es zuletzt 9 bis 13. Ursache (`docs/berichte/last-gpu.md`, „Entsperren“): Die Karte steht dabei im
-  Ruhetakt, und jedes Bild malte den ganzen Schirm und rechnete 1,1 MP Glas neu, gut die Hälfte davon den Rauch um die Liste. In der VM rechnet ein Bild
-  jetzt höchstens halb so viel (GPU-Median 23,7 → 12,7 ms), am PC mit 0.5.168 kamen noch 3 bis 9 zu spät. Reicht es nicht, der Reihe nach: das nächste Bild
-  schon zeichnen, während eines auf den Bildschirm wartet (heute verboten, `Output::busy`; rund 3,5 ms GPU passen in 4,17, mit der CPU davor nicht), zuletzt die
-  Liste erst nach der Sperre öffnen.
-- **Liste unter der Uhr in Bewegung:** GPU 0,51 ms, Compositor 0,05 bis 0,09 ms CPU je Bild von 4,17 ms, 7 späte unter rund 3900 Bildern. Steht alles, zeichnet
-  sie nichts. Nicht gemessen: Glas über einem laufenden Video und eine schwache GPU.
-- **Terminal, bunte Flächen:** 5,6 ms CPU je Bild bei 80 × 24 (alle Threads, mit dem Lesen der 18 KB). Ohne Wert davor, die Größe des Fensters fehlt
-  (`tput` las sie nicht): nächstes Mal mit `stty size`.
-
-**0.5.165 gemessen (29.12.)**, Logs in `~/hw-logs/results/results-20261229-114516`: 24 grün, 1 rot. Der Besitzer: Wechsel vom Kontrollzentrum zur Uhr,
-Liste, Schrift im Terminal, Karten und Scrollen an der Sperre alle gut. Das Rote war das Testskript, nicht Beize: `systemd-run` schreibt seine
-Befehlszeile samt Text ins Journal (alle 13 Zeilen). Im nächsten Skript die Prüfung auf `beize-`-Programme beschränken.
-Unklar waren ihm die Kapsel „2 more“ und das Scrollen in Sprüngen: beide sind weg.
-
-**0.5.164 gemessen (28.12.)**, Logs in `~/hw-logs/results/results-20261228-201722`: 37 grün, 0 rot. 1Password geht mit dem Beize-Passwort auf,
-auch nach zweimal Schlafen; Mitteilungen aus Brave, Dateidialog und Update gut. Der Besitzer fand: das Kontrollzentrum kam halb wieder, der
-Schatten der Liste zu stark, gesperrt will er Karten sehen (alle drei behoben), die Schrift im Terminal zu dünn (wieder so kräftig wie bis 0.5.163, ADR 0027 §9; am Bild abgenommen).
-
-**0.5.163 gemessen (28.12.)**, das Release ist gelöscht, Logs in `~/hw-logs/results/results-20261228-100022`: 12 grün, 0 rot. 1Password blieb beim
-Sperren und Schlafen offen und war danach gesperrt, nichts von ihm im Journal, kein neuer Absturz. Spät 0,29 % der Bilder (0.5.162: 0,46 %).
-
-- **Update:** 29 MB in etwa 5 s; 0.5.162 brauchte 29 s für 50 MB, mit demselben Abholer. Beizes Netz ist schnell (12 MB in 0,2 bis 0,75 s), und
-  frische Dateien gibt GitHub sonst in 0,2 s her. Der eine langsame Abend lag also wohl außerhalb; bewiesen ist es nicht. Für den Besitzer erledigt.
-- **Schrift in Menüs von Brave und 1Password bleibt, wie sie ist** (Besitzer: „100% same mit windows“, kleiner soll sie nicht werden). Heute 13 px:
-  Beizes 12 und einer von Chromium. Ab Chromium 161 fällt der eine weg; dann wird `bz smoke --only brave` rot, und Beize muss einen Schritt
-  hochgehen (10 pt sind 13,3 px; messen), sobald Brave **und** 1Password so weit sind.
-- **Unbekannte Schriftnamen** werden in GTK zu Noto Sans CJK statt Inter (ADR 0039 §7 will Inter): `99-beize.conf` kommt nach Fontconfigs Liste
-  für andere Schriften. Ein `59-beize.conf` mit sans-serif → Inter behebt es (probiert; „Segoe UI“ braucht es über system-ui). Mit dem nächsten Umbau an den Schriften.
-
-Offen davon:
-
-- **F8-Menü zeigt drei Einträge** (UEFI OS, Beize, Fallback Beize), das verwirrt. Alle starten dasselbe Beize:
-  „UEFI OS“ legt die Firmware für `\EFI\BOOT\BOOTX64.EFI` selbst an, „Beize“ `beize-boot-update.service`, „Fallback Beize“ ist der vorige
-  Bootloader (bootctl). Beim Reset prüfen, ob einer genügt, ohne den Rückfall zu verlieren.
-- Video läuft nach dem Aufwachen hinter der Sperre weiter: so gelassen (Besitzer 27.12.).
-- Quick Access ist immer 412 px hoch: 1Passwords Linux-Fassung setzt Mindest- und Höchsthöhe darauf, Beize kann daran nichts ändern.
-
-0.5.161 (26.12., Brave): Funde in Punkt 4. Schlafen mit offenem Brave gut, kein Dienst gescheitert.
-
-Davor 0.5.160 (25.12.): Update mit „Update and Restart…“, Start ohne F8, Zeiger bleibt in der Ecke, kein Flackern bei Menüs und
-Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14 s), Schlafen: alles gut.
-
-- **Am PC noch nicht gesehen:**
-  - Wechsel zwischen Kabel und WLAN bei offenem 1Password; 1Password ganz beenden und sofort wieder öffnen.
-  - Titelleiste fremder Apps folgt hell und dunkel.
-  - Regler im Kontrollzentrum aus der Blase heraus ziehen: ruckte in 0.5.160 (Besitzer), behoben (`input::held_by_menu`), in der VM belegt.
-  - „Forgot your password?“ am Greeter und neues Passwort mit dem Recovery-Key. Die Zeile kommt erst nach drei falschen Passwörtern; das
-    Testskript sagte das nicht.
-  - Ton nach der Härtung von PipeWire und rtkit, auch über Bluetooth und mit dessen Mikrofon: erst mit einer App, die Ton spielt.
-  - Webcam und Gamepad; Auswahl des Admins im Anmeldedialog (nur bei mehreren Admins).
-- **Neu, zu messen:** GPU-Zeit beim Bewegen der Maus und von Greeter und Sperre (die Abdeckung wird nur gemischt, wo etwas steht).
-
-- **Grafik nach dem Schlafen:** zwei Fehler, zwei Patches, umschaltbar im Messbau (oben, „Als Nächstes“). Dreimal langsamer bis zum
-  Neustart ist belegt: ein Buchstabe im Terminal 0,09 ms GPU vor dem Schlaf, 0,30 ms danach (0.5.146).
-- Mit 0.5.148 gemessen: Passwort → Desktop 0,63 bis 0,89 s (fünfmal), Greeter nach 6,6 s.
-- **Vom Besitzer gesehen (0.5.148):**
-  - Der Zeiger beginnt im Desktop oben links. Ursache belegt: `input::start` steht nur in `first_screen`; ein im
-    Hintergrund vorbereiteter Desktop kommt dort nicht vorbei (im Journal nennt nur der Greeter seinen Platz). Die VM
-    bereitet nie vor, darum war der Test grün. Behoben; geprüft bei der zweiten Anmeldung
-    (`screen_goes_off`), die auch die VM vorbereitet.
-  - Beim Anmelden fror das zoomende Hintergrundbild kurz ein und sprang. Belegt: Der Greeter ließ es in 1,2 s zurück, der
-    Desktop übernahm schon nach 0,6 bis 0,75 s, stand 110 bis 170 ms und begann ohne Zoom. Behoben (Besitzer 22.12.: Der
-    Zoom darf mit dem Desktop beginnen): Es bleibt nah stehen, bis das erste Bild des Desktops da ist. Am PC ansehen.
-- **Messbau 2** misst die Funde aus „Last und Größe von ganz Beize“. Passwort → Desktop mindestens fünfmal je Bau
-  am selben Tag, sonst verdeckt die Schwankung den Gewinn.
-
-- **Netze gegen Hänger** (ADR 0020), noch zu messen: echte Wächterfrist (iTCO startet evtl. erst beim zweiten Ablauf neu), ob der
-  Timer nach einem guten Neustart weiterläuft (er träfe Windows).
-- Wirkung von: RAM-Löschen parallel (0,66 s), iwd ohne feste Sekunde, `udevd`-Stopp ohne `usb_id`
-  (Vorschlag an udev nach Beleg).
-- AirPods: Lautstärke im Ruhezustand (PipeWire hält sie bis zum Abspielen zurück; nehmen die AirPods
-  `Volume` am ruhenden Transport an?), mit verlorenem Schlüssel neu koppeln (Kernel-Patches 0006 und 0007).
-  Weggehen (Ton zurück auf den EDIFIER) erst vor dem Release.
-- Kontrollzentrum: Raster und Glas beim Öffnen ansehen, GPU-Zeit mit 0.5.139 vergleichen (Median
-  0,15 ms, Blur 0,35 ms); Helligkeit über DDC/CI (QEMU kann es nicht).
-- NVK: 9 späte Bilder je Sitzung „GPU“ (Zeit bis zum ersten Zeitstempel je Bild, in Mesa).
-
 ## Offen, mit Ort
 
-- **Lizenztexte im Image fehlen** (27.12. am Image 0.5.162 geprüft: keine einzige Datei mit Lizenztext). Wer es weitergibt, muss sie bei vielen
-  Paketen beilegen (GPL, BSD, Firmware, Intel-Microcode). Vor dem ersten Release, das stehen bleibt: Texte nach `/usr/share/licenses`, wie
-  Fedora und Arch, und eine Prüfung in `bz`. Das Release braucht auch die SBOM (bei 0.5.162 bis 0.5.165 fehlte sie auf GitHub, obwohl sie im Ordner liegt; Ursache offen).
-- **Anmeldedialog:** Der Cursor blinkt nicht. Nicht im
-  Smoke: `CancelAuthentication` und die Warteschlange.
-- **Ton:** gehaltene Lautstärketasten wiederholen nicht; pipewire-alsa ungeprüft (keine ALSA-App im
-  Image); gehärtet sind die Tondienste (`images/*/security.toml`).
-- **Lautstärke-Anzeige bleibt selten aus**, wenn eine App die Lautstärke ändert (Gate 20.12., `sound`,
-  einmal; Ursache offen). Rund 230 Versuche fanden es nicht: dazwischen fragendes Programm, frisches
-  Gerät, frischer Server, Last. Die Shell nennt jetzt den Grund (`sound routes: …` im Journal); steht
-  dort nichts, hat PipeWire die Route nicht gemeldet. Seit dem 25.12. behält die
-  Anzeige den gewünschten Wert, bis PipeWire ihn hat. Beim nächsten Rot zuerst dort lesen.
-- **Bluetooth:** „Gerät vergessen“ mit den Einstellungen; eingehendes Koppeln prüft der Smoke nicht;
-  kein Akkustand (kein UPower). In BlueZ vergisst `device_bonding_complete` (`device.c:7571`) die
-  Anfrage, wenn das Gerät schon gekoppelt ist: nach einem Beleg upstream.
-- **Bluetooth, beide Seiten richten den Musikkanal gleichzeitig ein: behoben** (23.12., `recipes/patches/bluez/0007`). BlueZ hatte je
-  Verbindung ein `a2dp_setup` für beide Richtungen; eine Seite bekam keine Antwort, oder bluetoothd stürzte ab. Vorher rot in 4 von
-  etwa 8 ganzen Läufen, danach 9 von 9 Verbindungen unter Last gut (ohne Gegenprobe im selben Lauf). Offen: Review-Agent, dann upstream.
-- **Bluetooth, neu koppeln bleibt stehen** (`bluetooth`, `lost_key`, einmal am 23.12. im Messbau, Logs
-  `~/hw-logs/bluetooth-lost-key/`): Die Gegenseite verbindet sich mit dem alten Schlüssel, während Beize „found again, pairing“
-  sagt; danach kam 60 s lang keine Antwort, die Ursache ist nicht belegt. Beize beendet ein solches Koppeln jetzt selbst mit „Couldn't Pair“.
-- **Bluetooth und WirePlumber: Ursache gefunden und behoben** (30.12.). PipeWires BLE-MIDI-Teile laufen in WirePlumber und riefen
-  das `finalize` ihrer Elternklasse nicht auf: Geht BlueZ, schreibt GLib in freigegebenen Speicher, und WirePlumber stürzt sofort oder Sekunden später
-  irgendwo ab (28.12. in libgobject; 30.12. in der VM beim Neustart von bluetoothd, `~/hw-logs/bluetooth-wireplumber/`). Mit AddressSanitizer belegt,
-  mit Upstreams Commit `0269cc9f` weg; er steckt in keiner Version (nach 1.6.12, nicht im Zweig 1.6). Dazu startet bluetoothd nach einem Absturz neu.
-  Der fremde Patch ist eine Ausnahme des Besitzers (30.12.). `g_closure_unref` (unten) ist wohl derselbe Fehler, nicht belegt.
-- **bluetoothd stürzt beim Aufräumen ab, wenn WirePlumber beim Verbinden endet** (einmal, 28.12., `avdtp_unref` aus `media_endpoint_cancel`): in 22 Versuchen
-  (WirePlumber angehalten, Musikprofil von einer und beiden Seiten verbunden, beendet) nicht wieder, die Zähler von `a2dp_setup` und `avdtp` stimmten
-  jedes Mal. Nicht nachgestellt: direkt nach dem Koppeln. Der Auslöser fällt mit dem Punkt darüber weg.
-- **Bluetooth, beide Seiten verbinden AVRCP gleichzeitig** (`bluetooth`, einmal am 29.12., Logs `~/hw-logs/bluetooth-avrcp/`): beim ersten Koppeln kam
-  die Gegenseite 14 ms früher, und bluetoothd warnt „audio-avrcp-target profile connect failed … already in progress“. Das macht den Test rot;
-  ob danach etwas fehlt, ist nicht geprüft. Zu den Punkten oben, kein einzelner Fix.
-- **WLAN:** Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den
-  Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart binnen 5 s geht verloren
-  (systemd-rfkill speichert nach 5 s Ruhe, wie GNOME).
-- **Medien:** kein Cover (braucht einen abgeschotteten Bild-Dienst, ADR 0035 §5).
-- **Skalierung:** kein Gate-Szenario bei Faktor ≠ 1 (1,5 nur in der Galerie), bis das Facelift Fehler
-  zeigt. NVIDIA über HDMI hat kein DDC/CI (nouveau mit GSP).
-- **Eine VM startete nicht** (`desktop-lock`, einmal am 27.12., 120 s nichts): QEMU ab 10.2 verpasst mit `io_uring` manchmal einen Befehl an das
-  TPM (qemu-Meldung 4581, auch in 11.1.1 offen) und schläft, bis es jemand anstößt. Erzwungen ohne jede Last: 6 von 40 Starts, ohne `io_uring`
-  0 von 80. `bz` verbietet es QEMU (`machine::without_io_uring`); fällt weg, wenn QEMU es behebt. In der Fehlerzeile steht jetzt auch, was
-  die Prozessoren der VM tun (`console::cpus`).
-- **NVK:** eine Tabelle im Shader las Unsinn (Treiberfehler erschlossen, Reproduzierer fehlt; Kommentare
-  in `quad.frag`, `backdrop.frag`, `quad.vert`).
-- **Fehler anderer, nach einem Beleg upstream:** WirePlumber `g_closure_unref` und „Stale file handle“,
-  wenn bluetoothd endet (der Smoke nimmt ihn nur im Zeitfenster von `lost_key` aus); `unexpected call,
-  connected_profiles` in `bluez5-dbus.c` (13.12., zweimal); PipeWires 200 ms bei AVRCP
-  (`TRANSPORT_VOLUME_TIMEOUT_MSEC`); logind speichert nach `session_stop()` das neue Display nicht;
-  systemd-growfs `crypt_resize` EPERM bei jedem Start (harmlos, #22).
-- **Absturzbilder:** Greeter und Sperre schreiben im Release keine (Passwort, Recovery-Key); ein Hänger dort steht nur im Journal. Im Messbau
-  schreiben sie welche (`ci/measure.sh start`). Die
-  Shell schreibt weiter welche, in ihnen kann ein gerade getipptes Passwort stehen: Der Puffer von `beize-ui/src/field.rs` bräuchte
-  `MADV_DONTDUMP`.
-- **Firewall lädt nicht:** Der Start gilt dann nicht als gut; eine schon bewährte Version läuft aber offen weiter, ohne es zu sagen. Mit den
-  Mitteilungen (5).
-- **rustup im Buildroot** (`ci/buildroot/create.sh`) prüft die Toolchain nur gegen die Liste, die es selbst lädt. Eine eigene Prüfsumme
-  ändert den Namen des Buildroots: mit seiner nächsten Erneuerung.
-- **Testlücken:** `hanging-restart` ruft `beize-hang-ends` von Hand auf; `lost_key` erzwingt die
-  Wettläufe nicht (Antwort auf `RemoveDevice` zu früh, `AlreadyExists`, bluetoothd endet beim Koppeln).
-- **Startlicht fand keinen Bildschirm** (`install`, einmal am 30.12., Logs `~/hw-logs/splash-no-screen/`): `beize-splash: no light: no screen`, der Dienst scheitert,
-  und der Start gilt nicht als gut. Ursache offen; im selben Lauf war nur der App-Teil auf einem älteren Stand. Vermutlich war der Anschluss noch nicht gemeldet.
-- **Seltenes, nur verfolgen, wenn es wiederkommt** (das Log bleibt in `build/work/logs/failed`): der
-  Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.);
-  das Startlicht hart beendet, danach 10 s ein schwarzer Schirm statt seines letzten Bildes (`greeter-start`, einmal am 25.12.). Nicht
-  wiedergekommen in 200 Beendigungen mit SIGKILL (100 unter Last) und 24-mal derselben Folge; Beize beendet es mit SIGTERM. Vielleicht der
-  Kernel-Fehler aus `kernel/patches/0014` (Konsolentext schwarz auf schwarz), nicht belegt. Beim nächsten Mal zuerst
-  `logs/boot/smoke-greeter-start/light-left-screen.ppm` sichern: Der nächste Lauf überschreibt es.
-- **Alle Test-VMs standen zugleich** (25. bis 27.12., bis 9 s, rot wurde jedes Mal ein anderes Szenario): zwei Ursachen, beide gemessen.
-  (1) `mkfs.erofs` packte für die Update-Szenarien auf allen 24 Kernen: läuft jetzt als SCHED_IDLE (`behind_the_machines`). (2) VMs in WSL sind
-  Maschinen in der Maschine: Hyper-V hat für den Speicher aller eine Tabelle (40960 Seiten). Wechselt eine virtuelle CPU den Kern, leert KVM
-  sie für alle; ist sie voll, räumt Hyper-V nur noch um (5 Mio. Einträge je Sekunde, jede VM unter Volllast ohne Fortschritt). Darum
-  verschachtelt je virtueller CPU ein fester Kern (`machine::Seat`) und höchstens 8000 MiB VMs zugleich (`NESTED_MEMORY_MIB`): längstes Bild
-  1,0 bis 2,2 s (vier Läufe) statt bis 9,4 s, der Smoke 350 statt 250 s. Ohne WSL, also auf Beize selbst, gilt beides nicht. Nachmessen: Windows-Leistungsindikatoren
-  „Hyper-V Hypervisor: virtueller Prozessor“, „Verschachtelte SLAT-Softpage-Fehler/Sek“ über 3 Mio. ist ein Stillstand.
-- **Später am Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf). Bis dahin wird am
-  Testsystem nur geändert, was einen Fehler verdeckt oder falsch Alarm schlägt:
-  - Ein frischer Agent baut Fehler ein und sucht Fallen: altes Abbild, falscher Stand im Bericht, Reste nach einem
-    Abbruch, Tests, die grün sind, ohne etwas geprüft zu haben (so einer am 22.12.: ein Programm, das nicht lief,
-    galt als ruhig). Ohne Gegenprobe: der Stand im roten Bericht, der Hinweis von `bz debug --machine smoke-…`.
-  - Leistenmenüs (`menu bar menus:` hat keine Namen) und Fensterknöpfe nach Namen; Rot sagt immer „Beize“
-    oder „Testsystem“; Fristen an einer Stelle; eine Regel für `sleep` in Gastbefehlen und für Schritte
-    vor `&&` oder einer Pipe. Am besten, wenn die Stellen ohnehin angefasst werden.
-  - Echte Grafikkarte in der VM: In WSL ist `renderD128` nur ein Ersatzgerät (`faux_driver`), und dem QEMU
-    des Buildroots fehlen die GL-Module. Es bleibt beim Prozessor.
-  - #5 (derselbe Bau aus der CI): Es bleiben `libdevmapper.so.1.02` und `libncursesw.so.6.6`; #12, #13, #20, #21 gehören zu Upstream.
-- **Anmeldung:** `beize-login` fragt systemd synchron (bis 25 s je Aufruf): Antwortet PID 1 nicht, startet ohnehin keine Sitzung.
-  Ein hängendes PAM-Modul endet nach 120 s mit seinem Gespräch (`pam::STEP_LIMIT`, nur als Unit-Test geprüft).
-- **Issues:** `gh issue list`. xkeyboard-config bleibt 2.48, bis es ein signiertes Archiv gibt (#20).
+**Anmeldung und Rechte**
+- Sicherheitsschlüssel (FIDO2) prüfen. Fingerabdruck wartet auf einen Sensor (vor dem Kauf gegen die Liste von libfprint). Keine automatische Anmeldung.
+- Der Schlüsselbund öffnet mit dem Passwort der Anmeldung und bleibt gesperrt offen (ADR 0036 §1.5): mit den Apps bauen.
+- Anmeldedialog: Der Cursor blinkt nicht. Nicht im Smoke: `CancelAuthentication` und die Warteschlange.
+- `beize-login` fragt systemd synchron (bis 25 s je Aufruf). Ein hängendes PAM-Modul endet nach 120 s (`pam::STEP_LIMIT`, nur als Unit-Test geprüft).
+- Absturzbilder: Greeter und Sperre schreiben im Release keine. Die Shell schreibt welche, in ihnen kann ein gerade getipptes Passwort stehen: Der Puffer von
+  `beize-ui/src/field.rs` bräuchte `MADV_DONTDUMP`.
+- Firewall lädt nicht: Eine schon bewährte Version läuft offen weiter, ohne es zu sagen.
+
+**Ton, Bluetooth, WLAN**
+- Ton: gehaltene Lautstärketasten wiederholen nicht; pipewire-alsa ungeprüft. Die Lautstärke-Anzeige blieb einmal aus, wenn eine App die Lautstärke
+  änderte (Gate 20.12.; rund 230 Versuche fanden es nicht): beim nächsten Rot zuerst `sound routes: …` im Journal lesen; steht dort nichts, hat
+  PipeWire die Route nicht gemeldet.
+- Bluetooth: „Gerät vergessen“ mit den Einstellungen; eingehendes Koppeln prüft der Smoke nicht; kein Akkustand (kein UPower).
+- Bluetooth, selten rot im Test, Ursache nicht belegt:
+  - Neu koppeln blieb 60 s ohne Antwort (`lost_key`, 23.12., `~/hw-logs/bluetooth-lost-key/`); Beize beendet es jetzt selbst mit „Couldn't Pair“.
+  - Beide Seiten verbinden AVRCP zugleich, „already in progress“ (29.12., `~/hw-logs/bluetooth-avrcp/`); ob danach etwas fehlt, ist nicht geprüft.
+  - bluetoothd stürzte einmal beim Aufräumen ab (28.12., `avdtp_unref` aus `media_endpoint_cancel`), in 22 Versuchen nicht wieder. Der Auslöser, das Ende von
+    WirePlumber, ist behoben (PipeWire-Patch 0006, eine Ausnahme des Besitzers für einen fremden Patch).
+- WLAN: Einfügen und Caps Lock im Dialog; Schloss, Vergessen, Passwort ansehen mit den Einstellungen; der Smoke prüft nur den Admin. Aus und Neustart
+  binnen 5 s geht verloren (systemd-rfkill, wie GNOME).
+- Medien: kein Cover (braucht einen abgeschotteten Bild-Dienst, ADR 0035 §5).
+
+**Grafik und Start**
+- Skalierung: kein Gate-Szenario bei Faktor ≠ 1 (1,5 nur in der Galerie). NVIDIA über HDMI hat kein DDC/CI.
+- NVK: eine Tabelle im Shader las Unsinn (Reproduzierer fehlt; Kommentare in `quad.frag`, `backdrop.frag`, `quad.vert`); 9 späte Bilder je Sitzung bis
+  zum ersten Zeitstempel (in Mesa).
+- Platzhalter in Feldern halten im dunkelsten Fall nur 2 : 1 (`tokens.rs`): mit dem Facelift.
+- Verschlüsselte TPM-Sitzungen des Kernels sind aus, bis sie beim Start keine Zeit kosten (`kernel/config/30-security.config`).
+- Startlicht fand einmal keinen Bildschirm (`install`, 30.12., `~/hw-logs/splash-no-screen/`): Der Dienst scheitert, und der Start gilt nicht als gut. Vermutlich
+  war der Anschluss noch nicht gemeldet.
+
+**Fehler anderer, nach einem Beleg upstream:** WirePlumber `g_closure_unref` (wohl mit PipeWire-Patch 0006 weg) und „Stale file handle“, wenn bluetoothd endet;
+`unexpected call, connected_profiles` in `bluez5-dbus.c`; PipeWires 200 ms bei AVRCP (`TRANSPORT_VOLUME_TIMEOUT_MSEC`); logind speichert nach
+`session_stop()` das neue Display nicht; systemd-growfs `crypt_resize` EPERM bei jedem Start (harmlos, #22); `device_bonding_complete` in BlueZ; nouveau sichert
+beim Neustart den Grafikspeicher, obwohl ihn niemand zurückholt (`NVKM_POWEROFF` statt `NVKM_SUSPEND`, spart auch 200 ms).
+
+**Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf; bis dahin nur, was einen Fehler verdeckt oder falsch Alarm schlägt)
+- Ein frischer Agent baut Fehler ein und sucht Fallen: altes Abbild, falscher Stand im Bericht, Reste nach einem Abbruch, Tests, die nichts geprüft haben.
+- Entscheidungen prüft man ohne VM, in jeder Reihenfolge (so `beize-login` und `lock/logic.rs`); als Nächstes die Fenster. Offen, ob das auch Menüs und
+  Animationen trägt, und eine feste Schnittstelle (was liegt wo, auch für Screenreader) statt Logtexten.
+- Leistenmenüs und Fensterknöpfe nach Namen; Rot sagt immer „Beize“ oder „Testsystem“; Fristen an einer Stelle; eine Regel für `sleep` und für Schritte vor `&&`
+  oder einer Pipe in Gastbefehlen. Was sich prüfen lässt, wird eine Prüfung; Regeln, die niemand braucht, gehen.
+- Lücken: `hanging-restart` ruft `beize-hang-ends` von Hand auf; `lost_key` erzwingt die Wettläufe nicht. Eine echte Grafikkarte gibt es in der VM nicht.
+- `ci/buildroot/create.sh` prüft rustup nur gegen die Liste, die es selbst lädt: eigene Prüfsumme mit der nächsten Erneuerung des Buildroots.
+- #5 (derselbe Bau aus der CI): Es bleiben `libdevmapper.so.1.02` und `libncursesw.so.6.6`. xkeyboard-config bleibt 2.48, bis es ein signiertes Archiv gibt (#20).
+- **Seltenes, nur verfolgen, wenn es wiederkommt** (Logs in `build/work/logs/failed`): der Greeter kam 60 s nicht; erster Start wartete auf
+  `/dev/gpt-auto-root-luks` (17.11.); das Startlicht hart beendet, danach 10 s schwarz (`greeter-start`, 25.12.; in 200 Versuchen nicht wieder; vielleicht
+  `kernel/patches/0014`): zuerst `logs/boot/smoke-greeter-start/light-left-screen.ppm` sichern.
 
 ## Beim Besitzer
 
 - **Upstream senden:** Stand je Patch und Bericht in `docs/upstream.md`.
-- **Messbau** am PC, wenn er ansteht (oben). **Windows:** `nvlddmkm` 153 nach Messbauten zählen
-  (`docs/hardware.md`); 0 seit 30.10. 22:23.
+- **Messbau** am PC, wenn er ansteht. **Windows:** `nvlddmkm` 153 nach Messbauten zählen (`docs/hardware.md`); 0 seit 30.10. 22:23.
+- **1Password am PC mit seinem Konto:** Quick Access (Strg+Shift+Leertaste); sperrt es nach der Zeit; geht ein kopiertes Passwort wieder aus der Zwischenablage?
 - Bilder, die ihm gefallen, in `D:\beize-ref\` sammeln.
 
 ## Entscheidungen, die nur hier stehen
 
-- **Beizes eigene Apps ohne KI-Assistenten** (11.12., für Mail, Übersetzer usw.): klassische Werkzeuge,
-  die der Nutzer selbst beherrscht und deren Bedienung man sieht. Stille, kleine, örtliche Helfer wie
-  Code-Vervollständigung sind gut, KI-Agenten im Terminal auch. Nichts, was gegen den Nutzer arbeitet:
-  keine Werbung, keine Popups (Vorbild Brave, nicht Chrome).
-- Maßstab für alles (19.12.): sauber, modern, schnell, effizient, wenige Fehlerquellen, ausgewogen. Für den
-  Endnutzer muss es sich immens schnell und fortschrittlich anfühlen (20.12.). Erst Beize einsatzbereit
-  machen, dann gesammelt die Fehler; sofort nur, was Daten, Sicherheit oder die Arbeit trifft.
-- Menüleiste über Vollbild darf dunkel satter/hell blasser wirken; fremde App-Symbole behalten ihre
-  Form; Apples Icons und „macOS-Look“-Sets tabu (VISION); Kontrollzentrum-Pille grau 34 %, Menüleiste
-  weiß 12 %, Menü-Glas 80 %; Animationswerte von 0.5.131, Alt+Tab-Ring 0,1 s, Schließen 0,2 s.
+- **Beizes eigene Apps ohne KI-Assistenten** (11.12., für Mail, Übersetzer usw.): klassische Werkzeuge, die der Nutzer selbst beherrscht und deren Bedienung man
+  sieht. Stille, kleine, örtliche Helfer wie Code-Vervollständigung sind gut, KI-Agenten im Terminal auch. Nichts, was gegen den Nutzer arbeitet: keine
+  Werbung, keine Popups (Vorbild Brave, nicht Chrome).
+- Maßstab für alles (19.12.): sauber, modern, schnell, effizient, wenige Fehlerquellen, ausgewogen. Für den Endnutzer muss es sich immens schnell und
+  fortschrittlich anfühlen (20.12.). Erst Beize einsatzbereit machen, dann gesammelt die Fehler; sofort nur, was Daten, Sicherheit oder die Arbeit trifft.
+- Fehler, die nur manchmal kommen: Ursache belegen, beheben und mit einem Test absichern, der sie erzwingt (27.12.: „soll nie wieder kommen“).
+- Menüleiste über Vollbild darf dunkel satter/hell blasser wirken; fremde App-Symbole behalten ihre Form; Apples Icons und „macOS-Look“-Sets tabu (VISION);
+  Kontrollzentrum-Pille grau 34 %, Menüleiste weiß 12 %, Menü-Glas 80 %; Animationswerte von 0.5.131, Alt+Tab-Ring 0,1 s, Schließen 0,2 s.
+- Ein Video läuft nach dem Aufwachen hinter der Sperre weiter: so gelassen (27.12.).

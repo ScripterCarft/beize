@@ -4,7 +4,12 @@ Stand 19.12.2026. Nur gelesen: kein Build, keine VM, keine Änderung im Repo, ke
 
 Pfade: `K/` = `/home/joe/beize/build/work/src/linux-7.3.8/`, `N/` = `K/drivers/gpu/drm/nouveau/`, `S/` = `/home/joe/upstream/quellen/systemd/`. Journal = `/home/joe/hw-logs/results-20261219-112647/journal`.
 
-> **Nachtrag 23.12.:** H1 ist genauer bekannt: BAR2 seit 7.3.8 write-combining, Fix in 7.3.11, auf der Karte gemessen (0 von 270 Runden; `docs/STATUS.md`).
+> **Nachtrag 23.12.: behoben mit Linux 7.3.11.** Seit 7.3.8 (`0ff40b22`) ist BAR2 wirklich write-combining. Beim Sichern des Grafikspeichers
+> (`r570_fbsr_suspend`) konnte die CPU über ein Objekt hinaus lesen; der GSP bricht dann alle Kanäle ab (`type:45`) und lehnt alles ab (`0x62`). Fix:
+> `5a2bbd67`; derselbe Fehler auf einer GA107: [lore](https://lore.kernel.org/nouveau/CAN-h+BK7BQqChriPBuq4dwcYq3wiSLLRTTcyuvnLZZT4LjT=Sw@mail.gmail.com/).
+> Gemessen mit 0.5.152 (`~/hw-logs/results-20261223-195705-loop`): 270 Schlafrunden und 40 Neustarts ohne Hänger; mit 7.3.8 waren es 11 von 476.
+> Die eigenen Korrekturen an nouveau (`~/upstream/vorgaenge/nouveau-stop`) kommen nicht nach `main`: Sie beheben Folgen, eine führt zum Absturz.
+> NVIDIAs Treiber (620.85.02) lief 132 Runden ohne Fehler, aber ohne Bild (2560×1440 @ 240 Hz: `EINVAL`): kein gleicher Vergleich, nicht wiederholen.
 > Der Vorschlag für H1 unten (Suspend nur bei kexec) ist überholt.
 
 ## Ergebnis in Kürze

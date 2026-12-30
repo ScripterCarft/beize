@@ -12,6 +12,22 @@ Treiber im Image (`bz hw-check`, Stand 2026-10-15): alle PCI-Geräte außer WLAN
 (HDA) und der NVIDIA-GPU – sie kommen mit ihren Phasen; SPI-Flash (BIOS) und Shared
 SRAM brauchen keinen.
 
+### Eigenheiten dieses PCs
+
+- **Der Funkempfänger der Tastatur stürzt ab** (`36b0:3002`, „Neo Code 75 2.4G“), beim Aufwachen aus S3 (etwa 1 von 7) und auch sonst, am ST100 wie
+  direkt am PC. Er bleibt über Neustarts tot, nur Abziehen hilft: Der Controller des Mainboards kann einem Anschluss den Strom nicht nehmen (HCCPARAMS1,
+  PPC = 0). Warum er abstürzt, ist offen. Beize fängt die Folgen ab: Schlafen und Aufwachen mit `kernel/patches/0010` und `0011` (am PC belegt), Neustart
+  und Ausschalten mit `0012` (in der VM belegt, 2,6 statt 83 s; am PC mit dem nächsten toten Empfänger zu bestätigen; ohne ihn kam am 24.12. die
+  Panik mit dem Pinguin). Offen: dem Nutzer sagen, dass ein Gerät abgezogen werden muss; ein sofortiger Hinweis wäre oft falsch, der Kernel sucht nach dem
+  Aufwachen mehrere Sekunden weiter. Vielleicht auch der Grund, warum die Firmware am 24.12. nach einem Neustart aus Windows nicht reagierte.
+- **Die Tastatur kommt 1,9 bis 2,2 s nach dem Greeter**, mehr als 2,5 s macht das Testskript rot. Der Tonchip (ALC4080, `0b05:1a52`) hält den Hub auf, bis er
+  sich beschrieben hat; `kernel/patches/0013` spart 4,5 von 5,2 s. Die Tastatur hängt drei Hubs tief und ist die letzte. Offen: das Format der
+  Rückmeldung am Chip.
+- **Start: grau → schwarz → Anmeldung, bleibt so.** Das zweite Schwarz ist der Monitor selbst: Er meldet nach 12 bis 17 ms ein gültiges Signal und bleibt bei der
+  Umstellung auf 240 Hz trotzdem rund 1 s dunkel. Ihn wach zu halten (nouveau ohne D3) änderte nichts.
+- **F8 zeigt drei Einträge**, alle starten dasselbe Beize: „UEFI OS“ legt die Firmware für `BOOTX64.EFI` an, „Beize“ `beize-boot-update.service`, „Fallback Beize“
+  ist der vorige Bootloader.
+
 ## Eine Version veröffentlichen (ADR 0020)
 
 Alle `bz`-Befehle im eigenen WSL-Terminal (1Password); `<neu>`/`<alt>` = neue/installierte Version.
