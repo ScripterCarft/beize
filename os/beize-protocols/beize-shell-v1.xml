@@ -89,9 +89,12 @@
     <event name="switcher_entry">
       <description summary="a window of the switcher (Alt+Tab)">
         The windows of a switcher about to show, in its order. A window closed
-        meanwhile leaves it with its closed event.
+        meanwhile leaves it with its closed event. Its size, with its title
+        bar, is that of its picture's shape (beize_window_v1.show_thumbnail).
       </description>
       <arg name="window" type="object" interface="beize_window_v1"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
     </event>
 
     <event name="switcher_add">
@@ -100,6 +103,8 @@
         window.
       </description>
       <arg name="window" type="object" interface="beize_window_v1"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
     </event>
 
     <event name="switcher_show">

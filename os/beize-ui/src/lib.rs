@@ -32,7 +32,7 @@ pub use beize_draw::{
 };
 pub use desktop::{
     Density, DesktopPlace, DesktopWindow, DesktopWindowId, Glass, GlassShape, MediaKey, Shadow,
-    SwitcherNews, VolumeKey,
+    SwitcherEntry, SwitcherNews, VolumeKey,
 };
 pub use input::{Input, Key, KeyState, Keysym, Modifiers};
 pub use minutes::Minutes;

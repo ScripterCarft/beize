@@ -151,10 +151,18 @@ pub enum MediaKey {
     Previous,
 }
 
+/// A window in the switcher.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SwitcherEntry {
+    pub id: DesktopWindowId,
+    /// Its size with its title bar, when the switcher came.
+    pub size: (u32, u32),
+}
+
 /// The switcher (Alt+Tab) as the compositor last said (`App::desktop_switcher`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SwitcherNews {
-    pub entries: Vec<DesktopWindowId>,
+    pub entries: Vec<SwitcherEntry>,
     pub selected: Option<DesktopWindowId>,
     /// The room it may take.
     pub room: (u32, u32),
@@ -163,7 +171,7 @@ pub struct SwitcherNews {
 pub(crate) struct Desktop {
     shell: BeizeShellV1,
     /// The switcher's entries before it shows, and it while it does.
-    switcher_entries: Vec<DesktopWindowId>,
+    switcher_entries: Vec<SwitcherEntry>,
     pub(crate) switcher: Option<SwitcherNews>,
     entries: Vec<Entry>,
     next: u64,
@@ -490,6 +498,7 @@ impl Dispatch<BeizeShellV1, ()> for State {
         let Some(desktop) = &mut state.desktop else {
             return;
         };
+        let size = |n: i32| u32::try_from(n).unwrap_or(0);
         let window = match event {
             beize_shell_v1::Event::Window { window } => window,
             beize_shell_v1::Event::Appearance { appearance } => {
@@ -503,24 +512,37 @@ impl Dispatch<BeizeShellV1, ()> for State {
                 }
                 return;
             }
-            beize_shell_v1::Event::SwitcherEntry { window } => {
+            beize_shell_v1::Event::SwitcherEntry {
+                window,
+                width,
+                height,
+            } => {
                 if let Some(entry) = desktop.entries.iter().find(|e| e.proxy == window) {
-                    desktop.switcher_entries.push(entry.pending.id);
+                    desktop.switcher_entries.push(SwitcherEntry {
+                        id: entry.pending.id,
+                        size: (size(width), size(height)),
+                    });
                 }
                 return;
             }
-            beize_shell_v1::Event::SwitcherAdd { window } => {
+            beize_shell_v1::Event::SwitcherAdd {
+                window,
+                width,
+                height,
+            } => {
                 if let (Some(entry), Some(switcher)) = (
                     desktop.entries.iter().find(|e| e.proxy == window),
                     &mut desktop.switcher,
                 ) {
-                    switcher.entries.push(entry.pending.id);
+                    switcher.entries.push(SwitcherEntry {
+                        id: entry.pending.id,
+                        size: (size(width), size(height)),
+                    });
                     desktop.changed = true;
                 }
                 return;
             }
             beize_shell_v1::Event::SwitcherShow { width, height } => {
-                let size = |n: i32| u32::try_from(n).unwrap_or(0);
                 desktop.switcher = Some(SwitcherNews {
                     entries: std::mem::take(&mut desktop.switcher_entries),
                     selected: None,
@@ -729,9 +751,9 @@ impl Dispatch<BeizeWindowV1, ()> for State {
                 let id = entry.pending.id;
                 entry.proxy.destroy();
                 desktop.entries.remove(i);
-                desktop.switcher_entries.retain(|e| *e != id);
+                desktop.switcher_entries.retain(|e| e.id != id);
                 if let Some(switcher) = &mut desktop.switcher {
-                    switcher.entries.retain(|e| *e != id);
+                    switcher.entries.retain(|e| e.id != id);
                 }
                 desktop.changed = true;
             }

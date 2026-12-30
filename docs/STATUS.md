@@ -26,9 +26,6 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
    - Idee, nicht probiert: Ein Aufnahmestrom ohne Antwort bleibt unverbunden, die Shell fragt, bei „Allow“ verbindet ihn WirePlumber. PipeWires Server
      gibt so einen Strom nach 35 s auf, libpulse nach 30 s.
    - Danach die Kamera auf demselben Weg, dann die Zwischenablage (unten, „Offen an den Sperren“): Passwörter wiegen schwerer als das Heimnetz.
-   - **Vor dem nächsten Messbau: Alt+Tab neu entwerfen** (Besitzer 30.12.). Das Grau der Auswahl ist ihm zu schwach. Blau war nie das Problem, sondern
-     Komposition und Form: nicht einheitlich und modern genug; neben schmalen Fenstern ist zu viel Platz (`switcher.rs`, Bild 3:2). Entwürfe als echte
-     Bilder neben Kontrollzentrum und Menüs zeigen, die ihm sehr gefallen, dann bauen.
 2. **Messbau:** nach 1, misst die Leistungsrunde und das Mikrofon (unten).
 3. **Heimnetz fragen:** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall), fragen, dann öffnen.
    Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
@@ -141,7 +138,8 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 Noch nicht angelegt; kommt nach dem Mikrofon. Ablauf in `docs/hardware.md`. Zu prüfen:
 - **Entsperren mit offener Liste:** springt oder ruckelt sie noch? Überschriften scharf? (Die Liste zoomte mit dem Desktop mit, jetzt steht sie.)
-- **Alt+Tab:** noch hakelig? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log).
+- **Alt+Tab:** noch hakelig? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log). Gefällt der blaue Ring, auch
+  im Dunklen? Mit 20 offenen Fenstern: noch flüssig? (In der VM geprüft ist nur das Bild, bis 45 Fenster.)
 - **Ton von Apps** (jede hat jetzt ihren eigenen Server): YouTube in Brave, passen Bild und Ton zusammen, knackt es unter Last, geht ein Anruf mit
   Mikrofon? Dazu das Mikrofon der AirPods.
 - **Start der Apps:** 1Password 1,7 s oder darunter? Das Netz je App braucht in der VM 30 statt 240 ms (am PC waren es 580).

@@ -358,7 +358,8 @@ impl State {
         for instance in &self.shell_windows.instances {
             for window in entries {
                 if let Some(handle) = Self::handle_on(window, instance) {
-                    instance.switcher_entry(&handle);
+                    let size = crate::decorations::frame(window, window.geometry()).size;
+                    instance.switcher_entry(&handle, size.w, size.h);
                 }
             }
             instance.switcher_show(room.w, room.h);
@@ -372,7 +373,8 @@ impl State {
     pub fn tell_switcher_add(&mut self, window: &Window) {
         for instance in &self.shell_windows.instances {
             if let Some(handle) = Self::handle_on(window, instance) {
-                instance.switcher_add(&handle);
+                let size = crate::decorations::frame(window, window.geometry()).size;
+                instance.switcher_add(&handle, size.w, size.h);
             }
         }
     }

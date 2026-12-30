@@ -210,7 +210,7 @@ der Besitzer nimmt sie auf Hardware ab:
 1. **Material:** `tokens`, Beize-Glas in drei Dichten, Dock und Kontrollzentrum darauf; flüssiges
    Glas und Rauch werden entfernt (der Rauch kam am 26.12. neu zurück, §6).
 2. **Menüs, Dialoge, Feld, Alt+Tab, Pillen:** Radien, Abstände, Farben; Gefahr mit 4,5 : 1;
-   die Auswahl in Alt+Tab als „Fläche gewählt“ statt Vollblau.
+   die Auswahl in Alt+Tab als Ring in Akzentblau statt als blaue Fläche (ADR 0028 §7).
 3. **Fenster, Titelleiste, Menüleiste.**
 4. **Schrift:** parley 0.13 (Dependabot #45) mit den zwei Größen und drei Gewichten.
 

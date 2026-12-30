@@ -447,15 +447,20 @@ minimierte zuerst; es startet auf dem ersten nicht aktiven Fenster; gehoben wird
 Wahl. Ein Fenster, das währenddessen aufgeht, kommt ans Ende, die Auswahl bleibt (KWin
 `TabBox::handleWindowAdded`). Tab, Shift+Tab, Pfeile, Return, Escape; Modifikatoren bleiben für das Fenster ganz, damit
 keiner hängen bleibt. Zu sehen ist es erst nach 90 ms (KWin `DelayTime`; mit den 150 ms der gnome-shell
-und dem Einblenden danach fand der Besitzer es hakelig, 30.12.), ein schnelles Alt+Tab blitzt nicht. Ohne Shell wechselt es trotzdem. Die Shell zeichnet Kacheln auf
-Menü-Glas (schrumpfen, bis alle passen; die gewählte als gewählte Fläche statt in Akzentblau,
-Symbol und Titel mittig unter dem Bild, Besitzer 30.12.), der Compositor das lebende Bild des
-Fensters hinein (`show_thumbnail`, Vorbild `DwmRegisterThumbnail`): nach der Fenstergeometrie
+und dem Einblenden danach fand der Besitzer es hakelig, 30.12.), ein schnelles Alt+Tab blitzt nicht. Ohne Shell wechselt es trotzdem. Die Shell legt die Fenster in Reihen auf
+Menü-Glas, der Compositor zeichnet das lebende Bild des Fensters hinein (`show_thumbnail`, Vorbild `DwmRegisterThumbnail`): nach der Fenstergeometrie
 skaliert, mit Titelleiste. Die Flächen behalten ihre Ids (Smithays Damage-Tracker erlaubt mehrere
 Instanzen), gelten damit als gezeigt: Ihr Puffer bleibt gehalten, die App bekommt Bilder.
 Sie blenden mit dem Fenster ein, nicht davor. Mehr als halb so klein ist jeder Bildpunkt das Mittel dessen,
 was unter ihm liegt (`SHRUNK`, bis 6 × 6 gelesene Stellen): Eine einzige ließ Schrift flimmern und zerfallen. Ein bewegter Zeiger wählt eine
 Kachel, ein nur daliegender nicht (GNOME); ein Klick nimmt sie.
+
+**Aussehen** (Besitzer 30.12., aus drei [Entwürfen](https://claude.ai/artifact/K3uZci8Y2sWMH9dMn4AZy6)): ein Ring in Akzentblau um das
+gewählte Bild, dazwischen Glas; Symbol und Titel mittig darunter. Alle Bilder einer Reihe sind gleich hoch, gleich weit auseinander und so breit
+wie ihr Fenster. Verworfen: gleich breite Kacheln (Löcher neben schmalen Fenstern), Grau als Auswahl (zu schwach), eine blaue Fläche (drängt
+sich vor die Fenster). **Viele Fenster:** höchstens vier Fünftel der Breite, dann so wenige und so gleichmäßige Reihen wie möglich, dann
+kleinere Bilder. Mehr, als auch so passen (auf 1280 × 800 mehr als etwa 26), wandern reihenweise mit der Auswahl, ein Pfeil zeigt, wo es weitergeht.
+Keine Seiten: Wer durchtippt, sähe sonst alles auf einmal wechseln.
 
 ### 8. Symbole
 

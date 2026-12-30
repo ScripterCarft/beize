@@ -1680,14 +1680,15 @@ impl Shell {
         // Once at rest, not each frame of the ring's move.
         if !switcher.moving() {
             info!(
-                "switcher: {}x{} with {} windows, the first picture at {:?}",
+                "switcher: {}x{} with {} windows, their pictures at {:?}",
                 size.0,
                 size.1,
                 switcher.pictures().len(),
                 switcher
                     .pictures()
-                    .first()
-                    .map(|(_, r)| (r.x, r.y, r.w, r.h))
+                    .iter()
+                    .map(|(_, r)| [r.x, r.y, r.w, r.h])
+                    .collect::<Vec<_>>()
             );
         }
         self.app.draw(id, &scene).map_err(|e| e.to_string())?;

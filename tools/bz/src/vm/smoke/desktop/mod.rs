@@ -136,6 +136,9 @@ const VIEWPORT_SEAM: usize = 1;
 /// os/beize-testclient: red, green above; blue, white below.
 const QUADRANTS: [[u8; 3]; 4] = [[208, 48, 48], [48, 176, 64], [48, 80, 208], [255, 255, 255]];
 
+/// The accent (`beize_draw::tokens`).
+const ACCENT: [u8; 3] = [0x00, 0x64, 0xd2];
+
 /// How far a channel may be off: the pattern goes through unchanged
 /// (XRGB8888 to the screen), so only rounding.
 const CHANNEL_TOLERANCE: u8 = 2;
@@ -787,6 +790,8 @@ pub(super) fn desktop(
     phases.done("snap");
     switcher(&shell, &machine, &qmp, screen)?;
     phases.done("switcher");
+    switcher_with_many(&shell, &machine, &qmp, screen)?;
+    phases.done("switcher with many");
     fullscreen(&shell, &machine, &qmp, screen, moved, grown)?;
     phases.done("fullscreen");
     dock_glass(&shell, &machine, &qmp, screen, moved, grown)?;

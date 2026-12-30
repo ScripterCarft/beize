@@ -3,37 +3,96 @@
 
 use super::*;
 
-/// Where Alt+Tab, open with `count` windows in one row, shows the picture of the
-/// first – x, y, width, height –, and how far right of it the next one's is.
-pub(super) fn first_picture(
+/// A window's picture in Alt+Tab: x, y, width, height.
+type Picture = (usize, usize, usize, usize);
+
+/// Where Alt+Tab, open with `count` windows, shows their pictures.
+pub(super) fn pictures(
     shell: &Shell,
     screen: (usize, usize),
     count: usize,
-) -> Result<((usize, usize, usize, usize), usize)> {
+) -> Result<Vec<Picture>> {
     let line = wait_for_shell_line(shell, |l| {
-        l.starts_with("switcher: ") && l.contains(" the first picture at ")
+        l.starts_with("switcher: ") && l.contains(" their pictures at ")
     })?;
-    // "switcher: WxH with N windows, the first picture at Some((x, y, w, h))"
+    let shows = pictures_said(&line, screen)?;
+    ensure!(
+        shows.len() == count,
+        "the switcher has not {count} windows: {line:?}"
+    );
+    Ok(shows)
+}
+
+/// "switcher: WxH with N windows, their pictures at [[x, y, w, h], …]"
+fn pictures_said(line: &str, screen: (usize, usize)) -> Result<Vec<Picture>> {
     let numbers: Vec<f64> = line
         .split(|c: char| !(c.is_ascii_digit() || c == '.'))
         .filter_map(|n| n.parse().ok())
         .collect();
-    ensure!(numbers.len() == 7, "the switcher said {line:?}");
-    let [w, h, windows, x, y, width, height] = [0, 1, 2, 3, 4, 5, 6].map(|i| numbers[i] as usize);
+    let numbers: Vec<usize> = numbers.into_iter().map(|n| n as usize).collect();
     ensure!(
-        windows == count,
-        "the switcher has not {count} windows: {line:?}"
+        numbers.len() > 3 && numbers.len() == 3 + 4 * numbers[2],
+        "the switcher said {line:?}"
     );
     let area_h = screen.1 - MENU_BAR - DOCK_ZONE;
-    let (left, top) = ((screen.0 - w) / 2, MENU_BAR + (area_h - h) / 2);
-    let step = (w - 2 * x - width) / (count - 1).max(1);
-    Ok(((left + x, top + y, width, height), step))
+    ensure!(
+        numbers[0] < screen.0 && numbers[1] < area_h,
+        "the switcher has no room on {screen:?}: {line:?}"
+    );
+    let (left, top) = (
+        (screen.0 - numbers[0]) / 2,
+        MENU_BAR + (area_h - numbers[1]) / 2,
+    );
+    let each = numbers[3..].as_chunks::<4>().0.iter();
+    Ok(each
+        .map(|r| (left + r[0], top + r[1], r[2], r[3]))
+        .collect())
+}
+
+/// The test client's window fills its picture's place to the edges, whether it
+/// has a title bar or not: else there is a hole between it and the ring.
+fn filled(shown: &Image, (x, y, w, h): Picture) -> Result<()> {
+    for (at, colour) in [
+        ((x + 1, y + 3 * h / 4), QUADRANTS[2]),
+        ((x + w - 2, y + 3 * h / 4), QUADRANTS[3]),
+        ((x + w / 4, y + h - 2), QUADRANTS[2]),
+    ] {
+        let p = shown.pixel(at.0, at.1);
+        ensure!(
+            same(p, colour),
+            "a window's picture does not fill its place: {p:?} at {at:?}, not {colour:?}"
+        );
+    }
+    Ok(())
+}
+
+/// Which of the pictures have the accent around them: on all four sides, six
+/// off the edge, in the middle of the ring. On some sides only is a fault.
+fn ringed(shown: &Image, shows: &[Picture]) -> Result<Vec<usize>> {
+    let mut found = Vec::new();
+    for (i, (x, y, w, h)) in shows.iter().enumerate() {
+        let around = [
+            (x - 6, y + h / 2),
+            (x + w + 5, y + h / 2),
+            (x + w / 2, y - 6),
+            (x + w / 2, y + h + 5),
+        ];
+        let accent = around
+            .iter()
+            .filter(|at| same(shown.pixel(at.0, at.1), ACCENT));
+        match accent.count() {
+            0 => {}
+            4 => found.push(i),
+            some => bail!("the ring is on {some} sides of picture {i}, {:?}", shows[i]),
+        }
+    }
+    Ok(found)
 }
 
 /// Alt+Tab (ADR 0028 §7), with the client's window in front of the two
 /// terminals: a tap goes to the window before and back, whatever shows. Held,
-/// the switcher shows the client's live picture in its first tile; Escape
-/// changes nothing; Tab, Tab, Shift+Tab selects, the release of Alt chooses; a
+/// the switcher shows the client's live picture first, and the accent around the
+/// selected one alone; Escape changes nothing; Tab, Tab, Shift+Tab selects, the release of Alt chooses; a
 /// click on a tile chooses.
 pub(super) fn switcher(
     shell: &Shell,
@@ -58,7 +117,8 @@ pub(super) fn switcher(
 
     // Held: shown, the client's picture in the first tile.
     show()?;
-    let (picture, _) = first_picture(shell, screen, 3)?;
+    let shows = pictures(shell, screen, 3)?;
+    let picture = shows[0];
     let (cx, cy) = (picture.0 + picture.2 / 2, picture.1 + picture.3 / 2);
     // Two thirds out from the middle of the picture lie the client's four
     // colours; the window's own height keeps them inside however it fits.
@@ -76,6 +136,12 @@ pub(super) fn switcher(
                 "the switcher's first tile does not show the client: {p:?} at {at:?}, not {colour:?}"
             );
         }
+        filled(shown, picture)?;
+        let ringed = ringed(shown, &shows)?;
+        ensure!(
+            ringed == [1],
+            "the second is selected, and the ring is around {ringed:?}"
+        );
         Ok(())
     })?;
     self::screen(machine, "switcher-open")?.write_png(&machine.screens.join("switcher.png"))?;
@@ -117,8 +183,8 @@ pub(super) fn switcher(
     // switcher is on the screen (its first picture), not when the compositor
     // asked for it.
     until_compositor_says(shell, "panel shown switcher .*", show)?;
-    let step = picture.2 + 16 + 10;
-    let tile = (i32::try_from(cx + 2 * step)?, i32::try_from(cy)?);
+    let (x, y, w, h) = shows[2];
+    let tile = (i32::try_from(x + w / 2)?, i32::try_from(y + h / 2)?);
     until_compositor_says(shell, &chose("beize-terminal"), || {
         click(qmp, screen, tile, 1)
     })?;
@@ -126,9 +192,94 @@ pub(super) fn switcher(
     park(qmp, screen)?;
     tap("beize-testclient")?;
     say!(
-        "  ok: held, the switcher showed the client's live picture in its first tile; Escape \
+        "  ok: held, the switcher showed the client's live picture first, the accent around the \
+         selected one alone; Escape \
          chose nothing, a window opening meanwhile joined it, the release of Alt chose the \
          selected window, a click its tile"
+    );
+    Ok(())
+}
+
+/// The windows there are before `switcher_with_many`, and the most with it.
+const BEFORE: usize = 3;
+const MANY: usize = 45;
+
+/// Alt+Tab with more windows than anybody has: 8 and 20 show all at once, 45 as
+/// many as there is room for, and the rows go along to the last one and back to
+/// the first. The ring is around the selected one and no other.
+pub(super) fn switcher_with_many(
+    shell: &Shell,
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+) -> Result<()> {
+    let newest = || -> Result<Vec<Picture>> {
+        let lines = shell.capture(&format!(
+            "{SHELL_SAID} | grep '^switcher: .* their pictures at ' | tail -n 1"
+        ))?;
+        pictures_said(lines.last().context("no switcher")?, screen)
+    };
+    // The client and the two terminals of the checks before are there.
+    let mut there = BEFORE;
+    let mut said = Vec::new();
+    for count in [8, 20, MANY] {
+        let opened = compositor_mark(shell, "window beize-many .*")?;
+        // Of different shapes: every third one maximized.
+        shell.capture(&format!(
+            "for i in $(seq {there} {}); do more=; [ $((i % 3)) = 0 ] && more=--maximized; \
+             systemd-run --user -q --unit=beize-many-$i -p SyslogIdentifier=beize-many-$i /run/t/beize-testclient --many --server-side $more; done",
+            count - 1
+        ))?;
+        opened.times(count - there)?;
+        there = count;
+        until_compositor_says(shell, "switcher shown", || {
+            hold(qmp, "alt", true)?;
+            keys(qmp, &["tab"])
+        })?;
+        let mut show = 0;
+        for (step, name) in [
+            (None, "second"),
+            (Some(["shift+tab", "shift+tab"]), "last"),
+            (Some(["tab", "tab"]), "second-again"),
+        ] {
+            if let Some(step) = step {
+                keys(qmp, &step)?;
+            }
+            wait_until_screen(machine, &format!("switcher-{count}-{name}"), |shown| {
+                let shows = newest()?;
+                ensure!(
+                    if count <= 20 {
+                        shows.len() == count
+                    } else {
+                        (20..count).contains(&shows.len())
+                    },
+                    "of {count} windows Alt+Tab shows {}",
+                    shows.len()
+                );
+                filled(shown, shows[0])?;
+                let selected = if name == "last" { shows.len() - 1 } else { 1 };
+                let ringed = ringed(shown, &shows)?;
+                ensure!(
+                    ringed == [selected],
+                    "the {name} of {count} is selected, and the ring is around {ringed:?}"
+                );
+                Ok(())
+            })?;
+            show = newest()?.len();
+            self::screen(machine, "switcher-many")?
+                .write_png(&machine.screens.join(format!("switcher-{count}-{name}.png")))?;
+        }
+        said.push(format!("{show} of {count}"));
+        until_compositor_says(shell, "switcher hidden", || keys(qmp, &["esc"]))?;
+        hold(qmp, "alt", false)?;
+    }
+    let gone = compositor_mark(shell, "destroyed beize-many")?;
+    shell.capture("systemctl --user stop 'beize-many-*' || true")?;
+    gone.times(MANY - BEFORE)?;
+    say!(
+        "  ok: Alt+Tab showed {}; its rows went along to the last window and back, the ring \
+         around the selected one alone",
+        said.join(", ")
     );
     Ok(())
 }

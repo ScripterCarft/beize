@@ -468,9 +468,9 @@ fn pictures_of_the_switcher(
     comes: &Image,
     there: &Image,
 ) -> Result<()> {
-    let (first, step) = super::windows::first_picture(shell, screen, 2)?;
-    let (x, y, w, h) = first;
-    let (cx, cy) = (x + step + w / 2, y + h / 2);
+    let shows = super::windows::pictures(shell, screen, 2)?;
+    let (x, y, w, h) = shows[1];
+    let (cx, cy) = (x + w / 2, y + h / 2);
     let (dx, dy) = (w / 8, h / 8);
     let quadrants = [
         (cx - dx, cy - dy),
@@ -505,7 +505,8 @@ fn pictures_of_the_switcher(
         "a window's picture is rounder than its window: {:?} at its corner {left},{low}",
         there.pixel(left + 2, low - 2)
     );
-    // Its middle, clear of the title bar and the corners.
+    // The first one's middle, clear of the title bar and the corners.
+    let (x, y, w, h) = shows[0];
     let pixels =
         (y + h / 3..y + 2 * h / 3).flat_map(|y| (x + w / 4..x + 3 * w / 4).map(move |x| (x, y)));
     let pixels: Vec<u8> = pixels.map(|(x, y)| there.pixel(x, y)[1]).collect();

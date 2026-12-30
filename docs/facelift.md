@@ -84,7 +84,7 @@ Apple Design Resources. „Sift“ heißt Beizes Dateimanager.
 ## Gesammelte Wünsche und Funde
 
 - Gutachten-Werte: Dialog-Ränder 20 statt 12, Knopf 35 statt 32, Text bei 28 (dann konzentrisch);
-  Menüzeilen 30 statt 28; Alt+Tab-Auswahl und Pillen der Leiste „Fläche gewählt“ (ADR 0033 §6).
+  Menüzeilen 30 statt 28; Pillen der Leiste „Fläche gewählt“ (ADR 0033 §6).
 - Platzhalter im dunklen Feld: Tinte 2 hält im schwersten Fall nur 2 : 1 (`tokens.rs`, Test).
 - Ampelfarben der Titelleiste stehen in `titlebar.rs`, nicht in `tokens`.
 - Kontrollzentrum-Module: das Raster blendet beim Öffnen bis zur Hälfte des Wachsens aus, beim

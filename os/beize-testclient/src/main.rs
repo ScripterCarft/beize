@@ -57,6 +57,9 @@
 //! configure that names a size prints `named` then. The G key gives the window
 //! another size of its app's own choice.
 //!
+//! `--many` is one of many windows, of an app of its own: whoever counts the
+//! test client's does not count them.
+//!
 //! `--lock-pointer` holds the pointer where it is, as a game does
 //! (pointer-constraints), and prints when it has it and when not.
 //!
@@ -227,6 +230,7 @@ struct Options {
     grabs: bool,
     move_twice: bool,
     protocol_errors: bool,
+    many: bool,
 }
 
 /// What the next of the frames waits for.
@@ -260,6 +264,7 @@ fn options() -> Result<Options> {
         grabs: false,
         move_twice: false,
         protocol_errors: false,
+        many: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -291,6 +296,7 @@ fn options() -> Result<Options> {
             "--inhibit" => options.inhibit = true,
             "--syncobj" => options.syncobj = true,
             "--move-twice" => options.move_twice = true,
+            "--many" => options.many = true,
             "--grabs" => options.grabs = true,
             "--protocol-errors" => options.protocol_errors = true,
             other => return Err(format!("unknown argument {other}")),
@@ -584,7 +590,12 @@ fn run() -> Result<()> {
     let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, ());
     let toplevel = xdg_surface.get_toplevel(&qh, ());
     toplevel.set_title("beize-testclient".into());
-    toplevel.set_app_id("beize-testclient".into());
+    let app_id = if options.many {
+        "beize-many"
+    } else {
+        "beize-testclient"
+    };
+    toplevel.set_app_id(app_id.into());
     if options.maximized {
         toplevel.set_maximized();
     }
