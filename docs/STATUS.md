@@ -33,12 +33,14 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 - **Nächster Chat, in dieser Reihenfolge:**
   0. **Leistungsrunde** (Besitzer 30.12.: „alles butterweich bei 240 Hz, auch im Gefühl“; die Reihenfolge überlässt er Claude). Einzelheiten unter
      „Nächster Messbau“, 0.5.168:
-     a) der Sprung der Liste beim Entsperren und ihre unscharfe Schrift;
-     b) **Alt+Tab**: „hakelig“ und „ein bisschen hässlich“; Fenster öffnen, minimieren und Mitteilungen findet er sehr weich. Erst messen (Taste bis Bild, späte Bilder,
-        Ring, lebende Vorschaubilder), dann beheben; danach zwei, drei Entwürfe als Bild, er wählt;
-     c) der Start der Apps; „Quit“ beendet die App; ein Klick neben Mitteilungen oder Kontrollzentrum schließt sie nur und wirkt nicht mehr darunter (beides
-        Claudes Entscheidung, dem Besitzer genannt; ADR 0028 anpassen);
-     d) messen, wo Beize sonst Zeit und Strom braucht, auch gebremst auf ein Notebook von 2018.
+     a) bis c) sind gebaut (30.12.), gemessen nur in der VM; was am PC zu prüfen ist, steht unter „Nächster Messbau“. Offen:
+     b) **Alt+Tab, das Aussehen:** Drei Entwürfe liegen dem Besitzer vor (A ruhig: die Auswahl als sanfte Fläche statt Vollblau; B frei: nur die Fenster ohne Kasten;
+        C Symbole, das gewählte Fenster groß darüber). Er wählt, dann bauen;
+     d) **Zeit und Strom:** Am PC (0.5.168) kamen 198 von 39 276 Bildern zu spät, 0,5 %. 107 der 130 einzeln gemeldeten, die an der GPU lagen, wären ohne eine
+        Pause der Karte pünktlich gewesen: Sie begann rund 2,4 ms zu spät, nicht Beize. Ein guter Teil ist der Stau der GSP alle 100 ms (ADR 0027 §6: 32 von
+        69 Abständen liegen in diesem Raster, Zufall wären 14), der Rest ist nicht erklärt. Abhilfe
+        wäre, das nächste Bild schon zu zeichnen, während eines wartet (`Output::busy`); kostet ein Bild Verzug, also erst, wenn der Besitzer noch
+        etwas ruckeln sieht. Offen: gebremst auf ein Notebook von 2018 (`hw-test.sh intel`).
      Vom Aussehen kommt hier nur Alt+Tab dran. Das große Facelift bleibt Phase D: Es fasst jede Fläche an, und die Fragen aus 1 und 2 sind neue Flächen dafür.
      Der nächste Messbau kommt nach 0 und 1 und misst beides.
   1. **Mikrofon vom Ton trennen** (heute gibt der Socket von `pipewire-pulse` beides und zeigt andere Programme mit Ton). Vermutlich ein zweiter Socket
@@ -291,7 +293,12 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 ## Nächster Messbau (Besitzer misst)
 
 Der nächste ist noch nicht angelegt. Offen aus 0.5.168: `hw-test.sh intel` (Schritte in `docs/hardware.md`), das Entsperren auf der Intel-Grafik des i7, gebremst
-auf ein Notebook von 2018; deren Treiber steckt nur im Zweig des Messbaus.
+auf ein Notebook von 2018; deren Treiber steckt nur im Zweig des Messbaus. Neu zu prüfen:
+- **Entsperren mit offener Liste:** springt sie noch? Sie zoomte mit dem hereinkommenden Desktop mit und kroch dann zurück; jetzt steht sie. Und ihre Überschriften: scharf?
+- **Alt+Tab:** noch hakelig? Es kommt nach 90 statt 150 ms, die Vorschaubilder blenden mit ein und sind sauber verkleinert (6 × 6 Stellen je Bildpunkt; GPU-Zeit
+  im Pacing-Log ansehen, auch auf der Intel-Grafik).
+- **Start der Apps:** 1Password 1,7 s oder darunter? Das Netz je App braucht in der VM 30 statt 240 ms (am PC waren es 580).
+- **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
 
 Sagt der Besitzer „Hardware-Test fertig“:
 
@@ -302,19 +309,6 @@ Sagt der Besitzer „Hardware-Test fertig“:
 
 **0.5.168 gemessen (30.12.)**, Logs in `~/hw-logs/results/results-20261230-150956`: alles grün bis auf das Entsperren (höchstens 3 späte Bilder je Mal). Router-Seite,
 Ausfüllen, Kopieren, Schlafen mit offenem Brave und 1Password gut; beide zeichnen mit der Karte. Offen:
-- **Die Liste springt beim Entsperren** (Besitzer: fast jede Runde „gewackelt, also gesprungen“; ohne Liste weich): spät sind nur noch 3 bis 9 von rund 300 Bildern
-  (0.5.166: 57 und 60), ohne Liste 3 bis 5, was er als weich sah. Die späten Bilder allein erklären den Sprung also wohl nicht: Der Besitzer: Sie verschiebt sich, „weil er
-  reinzoomt“. Also zuerst nachsehen, ob ihr Erscheinen und das Hereinkommen des Desktops sich überlagern, und ob sich
-  Lage oder Höhe der Liste ändert, während sie aufgeht (`sheet_opens`, `sheet_fits`, `sheet_changed` in `notes.rs`).
-- **Schrift in der Liste unscharf**, vor allem die Zwischenüberschriften („Chat“). Der Look gefällt ihm: nur die Schärfe, sonst nichts ändern. Ursache nicht untersucht.
-- **Apps öffnen langsam** (Klick bis Fenster, erster Start nach dem Einschalten, je eine Messung): Brave 2,0 s (davor 2,0 und 1,9), 1Password 2,4 s (davor 1,7). Rund
-  0,6 s davon ist das neue Netz je App (`beize-app-net@`), also Beizes eigener Teil; davor liegen bei beiden rund 0,1 bis 0,5 s für Dienste, der Rest (rund 1,5 s)
-  vergeht in der App. Läuft 1Password schon, sind es 0,6 s. Der Besitzer: Sicherheit soll nichts langsamer
-  machen. Ziel: 1Password wieder bei 1,7 s oder darunter, ohne eine Sperre zu lockern (das Netz vorher bereithalten oder schneller anlegen).
-- **„Quit“ schließt nur die Fenster** (`dock::Command::Quit`): 1Password lief weiter, darum ist „ganz zu und sofort wieder auf“ am PC **nicht** geprüft. Künftig
-  beendet es die App, wie auf dem Mac.
-- **Ein Klick neben Mitteilungen oder Kontrollzentrum** schließt sie und wirkt zugleich darunter (ADR 0028, so gebaut): Auf einem Video hält er es an, das fiel
-  dem Besitzer auf. Künftig schließt er nur.
 - **Tastatur und Zwischenablage** (Frage des Besitzers): Tasten bekommt nur das Fenster vorn, Apps haben kein `/dev/input`. Die Zwischenablage liest die App, die vorn
   ist, auch ohne Einfügen; jederzeit nur 1Password (Recht `clipboard`). Ein kopiertes Passwort sieht also jede App, zu der man wechselt, bis 1Password es
   wegnimmt. Ziel (Besitzer): Eine Mail-App findet dort nie ein Passwort, 1Password behält
