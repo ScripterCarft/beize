@@ -79,7 +79,7 @@ pub(super) fn saw(shell: &Shell) -> Result<()> {
     let lines = shell.capture(&format!(
         "cat {PLACE}/saw | found -v '^ALLOWED .* [1-9]'; \
          {PLACE}/run {PLACE}/allowed {PLACE}/secrets | sed -n 's/^SECRET \\([^ ]*\\) .*/OUTSIDE \\1/p; \
-             s/^\\(SEES\\|ALLOWED\\) \\(reaches[^ ]*\\|events[^ ]*\\).*/OUTSIDE \\2/p' | sort -u"
+             s/^\\(SEES\\|ALLOWED\\) \\(reaches[^ ]*\\|events[^ ]*\\|kernel[^ ]*\\).*/OUTSIDE \\2/p' | sort -u"
     ))?;
     let starts =
         |start: &str| -> Vec<&str> { lines.iter().filter_map(|l| l.strip_prefix(start)).collect() };
@@ -103,6 +103,8 @@ pub(super) fn saw(shell: &Shell) -> Result<()> {
         "reaches/own-cable-6",
         "reaches/internet",
         "events/device",
+        "kernel/wifi-networks",
+        "kernel/io_uring",
     ] {
         ensure!(
             outside.contains(&secret),

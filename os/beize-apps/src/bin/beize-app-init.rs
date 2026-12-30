@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use beize_apps::place::{self, BE_THE_BUS, Launch, QUIET_VARIABLE, START, START_VARIABLE};
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, StatxAttributes, StatxFlags, openat, statx};
+use rustix::thread::{self, CapabilitySet, CapabilitySets};
 
 /// Who starts the sandbox says at once what to start in it.
 const FIRST_WITHIN: c_int = 30_000;
@@ -108,6 +109,7 @@ fn run(files: &str, given: &[String], program: &str, args: &[String]) -> Result<
     for path in given {
         is_the_persons(path)?;
     }
+    where_it_stands_is_not_said().map_err(|e| format!("the filter: {e}"))?;
     let signals = Signals::block()?;
     adopt()?;
     let socket = std::env::var_os(START_VARIABLE).ok_or("nobody said where to listen")?;
@@ -170,6 +172,82 @@ fn run(files: &str, given: &[String], program: &str, args: &[String]) -> Result<
             end_children(asked)?;
         }
     }
+}
+
+/// Closes generic netlink to all that comes after: by it the kernel tells
+/// every program which Wi-Fi networks are near and which one the computer is
+/// in, and from that anybody finds the home on a map (ADR 0039 §4). An app in
+/// a network of its own sees none, but a browser is in the computer's. The
+/// rest of netlink stays: programs look there whether they are online.
+///
+/// systemd's filters know calls and address families, not protocols. And
+/// `io_uring`, which makes sockets past a filter, `beize-sandbox.conf` closes.
+///
+/// Where the app may still gain rights (`pair`), the kernel takes a filter only
+/// from somebody with `CAP_SYS_ADMIN`: beize-appsd gives that to this process,
+/// for the user namespace of the pair, and here it ends.
+fn where_it_stands_is_not_said() -> std::io::Result<()> {
+    const LOAD: u32 = libc::BPF_LD | libc::BPF_W | libc::BPF_ABS;
+    const IS: u32 = libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K;
+    const ANSWER: u32 = libc::BPF_RET | libc::BPF_K;
+    // In `struct seccomp_data`: the call, and its first and third argument.
+    // Of those the kernel, too, takes only the lower half.
+    const CALL: u32 = 0;
+    const FAMILY: u32 = 16;
+    const PROTOCOL: u32 = 32;
+    let step = |code: u32, k: u32, otherwise: u8| libc::sock_filter {
+        code: code as u16,
+        jt: 0,
+        jf: otherwise,
+        k,
+    };
+    let mut steps = [
+        step(LOAD, CALL, 0),
+        step(IS, libc::SYS_socket as u32, 5),
+        step(LOAD, FAMILY, 0),
+        step(IS, libc::AF_NETLINK.cast_unsigned(), 3),
+        step(LOAD, PROTOCOL, 0),
+        step(IS, libc::NETLINK_GENERIC.cast_unsigned(), 1),
+        // As a kernel without it says.
+        step(
+            ANSWER,
+            libc::SECCOMP_RET_ERRNO | libc::EPROTONOSUPPORT.cast_unsigned(),
+            0,
+        ),
+        step(ANSWER, libc::SECCOMP_RET_ALLOW, 0),
+    ];
+    let filter = libc::sock_fprog {
+        len: steps.len() as u16,
+        filter: steps.as_mut_ptr(),
+    };
+    // SAFETY: the kernel copies the steps, which live until after the call.
+    let done = unsafe {
+        libc::syscall(
+            libc::SYS_seccomp,
+            libc::SECCOMP_SET_MODE_FILTER,
+            0,
+            &raw const filter,
+        )
+    };
+    if done != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    for right in [CapabilitySet::SYS_ADMIN, CapabilitySet::SETPCAP] {
+        if thread::capability_is_in_bounding_set(right)? {
+            thread::remove_capability_from_bounding_set(right)?;
+        }
+    }
+    thread::clear_ambient_capability_set()?;
+    let none = CapabilitySet::empty();
+    thread::set_capabilities(
+        None,
+        CapabilitySets {
+            effective: none,
+            permitted: none,
+            inheritable: none,
+        },
+    )?;
+    Ok(())
 }
 
 /// What loses its parent becomes ours, also where the sandbox has no list of

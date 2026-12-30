@@ -21,7 +21,7 @@ toml = { version = "1.1.6", default-features = false, features = ["parse", "std"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # The app's process as a pidfd; the documents' mount.
-rustix = { version = "1.1", default-features = false, features = ["fs", "mount", "net", "process", "std"] }
+rustix = { version = "1.1", default-features = false, features = ["fs", "mount", "net", "process", "std", "thread"] }
 # The first process of the sandbox: its children and signals.
 libc = "0.2"
 

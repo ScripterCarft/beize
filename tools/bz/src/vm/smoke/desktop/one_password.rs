@@ -59,6 +59,27 @@ fn no_more_than_that(shell: &Shell) -> Result<()> {
             && of("HELPER ") == ["700 root"],
         "not only 1Password's helper has a right of its own, or not only root reaches it: {lines:?}"
     );
+    // Of the two capabilities its sandbox began with, for its filter, Brave has
+    // none; systemd's filters and that one hold.
+    let lines = shell.capture(
+        "sed -n 's/^\\(Cap[A-Za-z]*\\|Seccomp\\):[[:space:]]*/HAS \\1 /p' /proc/$(pgrep -xo brave)/status",
+    )?;
+    let has: Vec<&str> = lines
+        .iter()
+        .filter_map(|l| Some(l.split_once("HAS ")?.1))
+        .collect();
+    let none = |what: &str| format!("{what} 0000000000000000");
+    ensure!(
+        has == [
+            &none("CapInh"),
+            &none("CapPrm"),
+            &none("CapEff"),
+            &none("CapBnd"),
+            &none("CapAmb"),
+            "Seccomp 2"
+        ],
+        "Brave keeps a capability, or has no filter: {lines:?}"
+    );
     // As 1Password's unit runs, and as the session does. The shell is in a user
     // namespace of the person's, this test's own shell in none.
     for (what, properties, session_too) in [

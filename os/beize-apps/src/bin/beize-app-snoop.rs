@@ -261,6 +261,25 @@ impl Snoop {
         if let Some(event) = event() {
             self.saw("events/device", event.as_bytes());
         }
+        // Whom the kernel tells which Wi-Fi networks are near.
+        // SAFETY: a socket that is closed at once.
+        let generic = unsafe {
+            let kind = libc::SOCK_RAW | libc::SOCK_CLOEXEC;
+            let socket = libc::socket(libc::AF_NETLINK, kind, libc::NETLINK_GENERIC);
+            (socket >= 0).then(|| OwnedFd::from_raw_fd(socket))
+        };
+        if generic.is_some() {
+            self.saw("kernel/wifi-networks", b"");
+        }
+        // And the way past every filter of calls.
+        // SAFETY: the kernel fills the 120 bytes of its parameters.
+        let ring = unsafe {
+            let mut parameters = [0_u32; 30];
+            libc::syscall(libc::SYS_io_uring_setup, 1, parameters.as_mut_ptr())
+        };
+        if ring >= 0 {
+            self.saw("kernel/io_uring", b"");
+        }
         // With another's address: what the firewall is to count and drop.
         speaks_as_another();
     }

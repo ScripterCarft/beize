@@ -28,7 +28,8 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 3. **Heimnetz fragen:** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall), fragen, dann öffnen.
    Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
 4. **Controller:** Apps haben kein `/dev/input`, auch Brave sieht keinen (gemessen). Nur Controller zeigen, nie Tastatur und Maus. Vor Prism.
-5. WLANs in der Nähe, Standort, Bluetooth, USB: erst, wenn eine App es braucht.
+5. Bluetooth, USB, ein Standortdienst: erst, wenn eine App es braucht (Umwege zum Standort: ADR 0039 §4). Zu entscheiden: ob der Dateidialog wie iOS
+   anbietet, den Ort aus einem Foto zu lassen, das man einer App gibt.
 6. Eine Stelle, die je App zeigt und zurücknimmt, was sie darf (Stufe 6), auch die Ordner mit „Always“.
 7. **Zum Schluss, wenn die Apps fertig sind:** Ein Agent schreibt ein Programm, das in der VM alles versucht, auszulesen und anzugreifen. Ergebnis:
    was unbemerkt durchkommt.

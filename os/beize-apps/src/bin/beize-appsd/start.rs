@@ -38,6 +38,9 @@ pub struct Unit(pub String, pub Vec<Value>);
 const USER_NAMESPACE: u64 = 0x1000_0000;
 const PID_NAMESPACE: u64 = 0x2000_0000;
 const NETWORK_NAMESPACE: u64 = 0x4000_0000;
+/// linux/capability.h
+const SETPCAP: u64 = 1 << 8;
+const SYS_ADMIN: u64 = 1 << 21;
 /// A bind mount with what is mounted below.
 const MS_REC: u64 = 16384;
 
@@ -434,6 +437,7 @@ fn properties(
     } else {
         0
     };
+    let for_the_filter = if filled_in { SETPCAP | SYS_ADMIN } else { 0 };
     let yes_no = |yes: bool| Value::str(if yes { "yes" } else { "no" });
     let mut properties = vec![
         // Its own list of processes: its first is beize-app-init, and with
@@ -441,6 +445,10 @@ fn properties(
         ("PrivatePIDs", yes_no(!(asks || fills_in))),
         // The helper is setgid: the one file in this sandbox that is.
         ("NoNewPrivileges", Value::Bool(!filled_in)),
+        // No capability; `beize-app-init` alone needs two of the pair's user
+        // namespace for its filter, and gives them up before the app starts.
+        ("CapabilityBoundingSet", Value::U64(for_the_filter)),
+        ("AmbientCapabilities", Value::U64(for_the_filter)),
     ];
     if let Some(network) = network {
         after.push(network.unit.clone());
