@@ -436,6 +436,8 @@ Dialogen, WLAN-Liste ruhig, Speicher voll (nur das Testprogramm beendet, nach 14
   ändert den Namen des Buildroots: mit seiner nächsten Erneuerung.
 - **Testlücken:** `hanging-restart` ruft `beize-hang-ends` von Hand auf; `lost_key` erzwingt die
   Wettläufe nicht (Antwort auf `RemoveDevice` zu früh, `AlreadyExists`, bluetoothd endet beim Koppeln).
+- **Startlicht fand keinen Bildschirm** (`install`, einmal am 30.12., Logs `~/hw-logs/splash-no-screen/`): `beize-splash: no light: no screen`, der Dienst scheitert,
+  und der Start gilt nicht als gut. Ursache offen; im selben Lauf war nur der App-Teil auf einem älteren Stand. Vermutlich war der Anschluss noch nicht gemeldet.
 - **Seltenes, nur verfolgen, wenn es wiederkommt** (das Log bleibt in `build/work/logs/failed`): der
   Greeter kam 60 s nicht; erster Start wartete auf `/dev/gpt-auto-root-luks` (17.11.);
   das Startlicht hart beendet, danach 10 s ein schwarzer Schirm statt seines letzten Bildes (`greeter-start`, einmal am 25.12.). Nicht
