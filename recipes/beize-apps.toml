@@ -9,7 +9,7 @@ stage = "target"
 # libgcc_s for Rust's unwinding; libsystemd asks the service manager and
 # polkit; libcurl fetches. sqv checks a vendor's signature, bsdtar unpacks.
 deps = ["gcc", "glibc", "gcc-runtime", "systemd", "curl", "sequoia-sqv", "libarchive", "gtk3"]
-repo = ["os/beize-apps", "os/beize-service", "os/beize-systemd", "os/beize-varlink", "os/beize-draw/gtk", "Cargo.toml", "Cargo.lock"]
+repo = ["os/beize-apps", "os/beize-app-client", "os/beize-service", "os/beize-systemd", "os/beize-varlink", "os/beize-draw/gtk", "Cargo.toml", "Cargo.lock"]
 
 [build]
 script = '''

@@ -28,6 +28,7 @@
 //! The shell is polkit's agent for the user's session: an action that needs
 //! the password asks in its dialog (`auth`, ADR 0031).
 
+mod answers;
 mod apps;
 mod auth;
 mod bar;
@@ -41,6 +42,7 @@ mod media;
 mod menus;
 mod notifications;
 mod paste;
+mod questions;
 mod sheet;
 mod shell;
 mod sound;

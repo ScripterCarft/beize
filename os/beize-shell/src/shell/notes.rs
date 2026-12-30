@@ -352,6 +352,17 @@ impl Notes {
 }
 
 impl Shell {
+    /// What the person said about the app could not be kept.
+    pub(super) fn answer_lost(&mut self, app: String) {
+        self.note_about(app, cards::answer_lost);
+    }
+
+    fn note_about(&mut self, app: String, note: fn(String, &str, Icon, u64) -> Note) {
+        let known = names(&mut self.known, &app);
+        let icon = Icon::of(Some(&app), known.icon);
+        self.note(note(app, &known.name, icon, clock::seconds()));
+    }
+
     /// What came, what the pointer does on those on the screen, and whose
     /// time is over.
     pub(super) fn notes_turn(&mut self, turn: &Turn) {
@@ -365,12 +376,7 @@ impl Shell {
                     self.sheet_changed();
                 }
                 News::NoFirewall => self.note(Own::Firewall.note("", clock::seconds())),
-                News::Full(app) => {
-                    let known = names(&mut self.known, &app);
-                    let icon = Icon::of(Some(&app), known.icon);
-                    let now = clock::seconds();
-                    self.note(cards::full_memory(app, &known.name, icon, now));
-                }
+                News::Full(app) => self.note_about(app, cards::full_memory),
                 // Pressed, but its app is gone: started, or brought forward.
                 News::Gone(id) => {
                     if let Some(at) = self.notes.pressed.iter().position(|p| p.id == id)
@@ -932,7 +938,7 @@ impl Shell {
                 );
                 match key.as_deref() {
                     Some(cards::RESTART) => self.confirm(Command::Power(Power::Restart), false),
-                    None if matches!(own, Own::Memory(_)) => {
+                    None if matches!(own, Own::Memory(_) | Own::Answer(_)) => {
                         if let Some(app) = &note.app {
                             self.bring(app);
                         }

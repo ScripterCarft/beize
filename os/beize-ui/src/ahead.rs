@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 const PAUSE: Duration = Duration::from_millis(500);
 
 /// Until when it takes nothing; none: it does not show yet.
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Ahead(Option<Instant>);
 
 impl Ahead {

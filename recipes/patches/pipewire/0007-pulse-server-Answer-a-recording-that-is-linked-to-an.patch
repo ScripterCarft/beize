@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Beize <beize@localhost>
+Date: Wed, 30 Dec 2026 20:52:01 +0100
+Subject: [PATCH] pulse-server: Answer a recording that is linked to an
+ internal device
+
+A stream is only told that it was created once it is linked to something the
+server knows as recordable. A device of the class Audio/Sink/Internal or
+Audio/Source/Internal is not, so a stream the session manager links to one
+waits for its answer until it is given up after half a minute.
+
+Beize links what an app records to such a device, a silent one, until the
+person said whether the app may hear the microphone. It is of that class so
+that no program lists it.
+---
+ src/modules/module-protocol-pulse/manager.c      | 15 ++++++++++++++-
+ src/modules/module-protocol-pulse/pulse-server.c |  2 +-
+ 2 files changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/src/modules/module-protocol-pulse/manager.c b/src/modules/module-protocol-pulse/manager.c
+index 72d51b0..0050256 100644
+--- a/src/modules/module-protocol-pulse/manager.c
++++ b/src/modules/module-protocol-pulse/manager.c
+@@ -1023,9 +1023,22 @@ bool pw_manager_object_is_source_output(struct pw_manager_object *o)
+ 		spa_streq(str, "Stream/Input/Audio");
+ }
+ 
++/* A device that no client lists, but that the session manager may link a
++ * stream to. */
++static bool pw_manager_object_is_internal(struct pw_manager_object *o)
++{
++	const char *str;
++	return spa_streq(o->type, PW_TYPE_INTERFACE_Node) &&
++		o->props != NULL &&
++		(str = pw_properties_get(o->props, PW_KEY_MEDIA_CLASS)) != NULL &&
++		(spa_streq(str, "Audio/Source/Internal") ||
++		 spa_streq(str, "Audio/Sink/Internal"));
++}
++
+ bool pw_manager_object_is_recordable(struct pw_manager_object *o)
+ {
+-	return pw_manager_object_is_source(o) || pw_manager_object_is_sink(o) || pw_manager_object_is_sink_input(o);
++	return pw_manager_object_is_source(o) || pw_manager_object_is_sink(o) ||
++		pw_manager_object_is_sink_input(o) || pw_manager_object_is_internal(o);
+ }
+ 
+ bool pw_manager_object_is_link(struct pw_manager_object *o)
+diff --git a/src/modules/module-protocol-pulse/pulse-server.c b/src/modules/module-protocol-pulse/pulse-server.c
+index 6754614..fb4129b 100644
+--- a/src/modules/module-protocol-pulse/pulse-server.c
++++ b/src/modules/module-protocol-pulse/pulse-server.c
+@@ -746,7 +746,7 @@ static int reply_create_record_stream(struct stream *stream, struct pw_manager_o
+ 
+ 	if (peer && pw_manager_object_is_sink_input(peer))
+ 		peer = find_linked(manager, peer->id, PW_DIRECTION_OUTPUT);
+-	if (peer && pw_manager_object_is_source_or_monitor(peer)) {
++	if (peer) {
+ 		name = pw_properties_get(peer->props, PW_KEY_NODE_NAME);
+ 		if (name == NULL)
+ 			name = "unknown";
+-- 
+2.53.0
+

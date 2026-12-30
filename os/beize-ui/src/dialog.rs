@@ -19,6 +19,11 @@
 //! one of several may answer, a row above the field names who does; a click on
 //! it, or Down, asks for the others (`Outcome::Choose`).
 //!
+//! A dialog that asks what an app may (ADR 0039 §4) has its answers one below
+//! the other (`Dialog::choice`), all alike: no colour and no key pushes to a
+//! yes. Return and Space answer only with a button that was picked, and it
+//! takes nothing that was typed or clicked for something else (`ahead`).
+//!
 //! The layout is macOS 26's alert, measured in the Human Interface Guidelines'
 //! image of it (alert-macos@2x.png, 350 px across, in Beize's 325): text left
 //! and all on one edge, the same space below the buttons as beside them. The
@@ -37,6 +42,7 @@ use beize_draw::{AppIcon, Color, Family, IconFiles, Rect, Scene, Style, Text};
 use zeroize::Zeroizing;
 
 use crate::Appearance;
+use crate::ahead::Ahead;
 use crate::button::{self, Kind, Look};
 use crate::desktop::{Density, Glass, GlassShape, Shadow};
 use crate::field::{self, Edit, Field};
@@ -59,6 +65,8 @@ const RADIUS: f32 = tokens::RADIUS_SURFACE;
 const IMAGE: u32 = 56;
 const BADGE: u32 = 30;
 const BADGE_BEYOND: f32 = 10.0;
+/// Over an image narrower than that it moves in with it.
+const BADGE_OVER: f32 = 12.0;
 const SYMBOL_TO_TITLE: f32 = 12.0;
 /// The text to the field, the field to its note, the note's inset.
 const TEXT_TO_FIELD: f32 = 16.0;
@@ -79,6 +87,8 @@ pub enum Outcome {
     /// It looks different: draw again.
     Changed,
     Confirmed,
+    /// This one of the answers of a `Dialog::choice`.
+    Chosen(usize),
     Cancelled,
     /// Ctrl+V in its field: the app asks for the clipboard and hands the
     /// text to `paste`.
@@ -91,6 +101,7 @@ pub enum Outcome {
 enum Choice {
     Cancel,
     Confirm,
+    Of(usize),
 }
 
 /// The symbol above a dialog's title: an image, with a badge on its lower
@@ -98,6 +109,8 @@ enum Choice {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Symbol {
     pub image: IconFiles,
+    /// How much of its square the image takes from the left, in points.
+    pub wide: u32,
     pub badge: Option<Badge>,
 }
 
@@ -132,6 +145,8 @@ pub struct Dialog {
     symbol: Option<Symbol>,
     title: String,
     lines: Vec<String>,
+    /// A smaller line below them.
+    small: Option<String>,
     /// Who answers, of several who may.
     who: Option<String>,
     field: Option<Field>,
@@ -141,6 +156,9 @@ pub struct Dialog {
     /// message on each failure).
     note_stale: bool,
     action: String,
+    /// The answers one below the other, in place of Cancel and the action.
+    choices: Vec<String>,
+    ahead: Cell<Ahead>,
     /// It offers a choice: Cancel beside the action. An alert that only tells
     /// has its one button (`Dialog::info`).
     cancel: bool,
@@ -176,11 +194,14 @@ impl Dialog {
             symbol: None,
             title: title.into(),
             lines: vec![line.into()],
+            small: None,
             who: None,
             field: None,
             note: None,
             note_stale: false,
             action: action.into(),
+            choices: Vec::new(),
+            ahead: Cell::default(),
             cancel: true,
             cancel_label: "Cancel".to_owned(),
             busy: false,
@@ -212,6 +233,24 @@ impl Dialog {
             cancel: false,
             ..Dialog::new(title, line, button)
         }
+    }
+
+    /// A question with `choices` as its answers, one below the other.
+    pub fn choice(
+        title: impl Into<String>,
+        line: impl Into<String>,
+        choices: impl IntoIterator<Item = String>,
+    ) -> Dialog {
+        Dialog {
+            choices: choices.into_iter().collect(),
+            ..Dialog::single(title, line, "")
+        }
+    }
+
+    /// With a smaller line below the others.
+    pub fn with_small(mut self, line: impl Into<String>) -> Dialog {
+        self.small = Some(line.into());
+        self
     }
 
     /// With `symbol` above the title.
@@ -351,7 +390,7 @@ impl Dialog {
     }
 
     /// Where its parts lie from the top, as its text wraps.
-    fn layout(&self, text: &mut Text, ink: Color, red: Color) -> Layout {
+    fn layout(&self, text: &mut Text, ink: Color, soft: Color, red: Color) -> Layout {
         let room = Some(Self::text_width());
         let mut y = TITLE_TOP;
         let symbol = self.symbol.as_ref().map(|_| {
@@ -372,6 +411,14 @@ impl Dialog {
             let layout = text.layout(line, &Self::style(tokens::TEXT, tokens::REGULAR, ink), room);
             lines.push((layout, y.round()));
             y += lines.last().map_or(0.0, |(l, _)| l.height());
+        }
+        if let Some(small) = &self.small {
+            y += TITLE_TO_LINE;
+            let style = Self::style(tokens::TEXT_SMALL, tokens::REGULAR, soft);
+            let layout = text.layout(small, &style, room);
+            let at = y.round();
+            y += layout.height();
+            lines.push((layout, at));
         }
         let mut row = |space: f32| {
             y += space;
@@ -408,7 +455,9 @@ impl Dialog {
             }
             _ => None,
         };
+        let more = self.choices.len().saturating_sub(1) as f32;
         y += TEXT_TO_BUTTONS + BUTTON_HEIGHT + BUTTON_INSET;
+        y += more * (BUTTON_HEIGHT + BUTTON_SPACE);
         Layout {
             symbol,
             title: (title, title_y.round()),
@@ -421,7 +470,12 @@ impl Dialog {
     }
 
     pub fn size(&self, text: &mut Text) -> (u32, u32) {
-        let layout = self.layout(text, tokens::LIGHT.ink, tokens::LIGHT.danger);
+        let layout = self.layout(
+            text,
+            tokens::LIGHT.ink,
+            tokens::LIGHT.ink_secondary,
+            tokens::LIGHT.danger,
+        );
         (WIDTH as u32, layout.height as u32)
     }
 
@@ -445,36 +499,36 @@ impl Dialog {
         }
     }
 
-    /// Where the buttons lie in a dialog of `(w, h)`, along its bottom: Cancel,
-    /// if it has one, on the left, the action on the right, each half the
-    /// width in whole points; an alert's one button across it.
-    fn buttons(&self, (w, h): (f32, f32)) -> (Option<Rect>, Rect) {
+    /// Where the buttons lie in a dialog of `(w, h)`, along its bottom: Cancel
+    /// on the left and the action on the right, each half the width in whole
+    /// points; one alone, or several answers one below the other, across it.
+    fn buttons(&self, (w, h): (f32, f32)) -> Vec<(Choice, Rect)> {
         let y = h - BUTTON_INSET - BUTTON_HEIGHT;
         let across = w - 2.0 * BUTTON_INSET;
-        if !self.cancel {
-            let button = Rect {
-                x: BUTTON_INSET,
-                y,
-                w: across,
-                h: BUTTON_HEIGHT,
-            };
-            return (None, button);
-        }
-        let half = ((across - BUTTON_SPACE) / 2.0).floor();
-        let cancel = Rect {
-            x: BUTTON_INSET,
-            y,
-            w: half,
-            h: BUTTON_HEIGHT,
-        };
-        let x = BUTTON_INSET + half + BUTTON_SPACE;
-        let confirm = Rect {
+        let button = |x: f32, y: f32, w: f32| Rect {
             x,
             y,
-            w: w - BUTTON_INSET - x,
+            w,
             h: BUTTON_HEIGHT,
         };
-        (Some(cancel), confirm)
+        if !self.choices.is_empty() {
+            let last = self.choices.len() - 1;
+            return (0..=last)
+                .map(|i| {
+                    let above = (last - i) as f32 * (BUTTON_HEIGHT + BUTTON_SPACE);
+                    (Choice::Of(i), button(BUTTON_INSET, y - above, across))
+                })
+                .collect();
+        }
+        if !self.cancel {
+            return vec![(Choice::Confirm, button(BUTTON_INSET, y, across))];
+        }
+        let half = ((across - BUTTON_SPACE) / 2.0).floor();
+        let x = BUTTON_INSET + half + BUTTON_SPACE;
+        vec![
+            (Choice::Cancel, button(BUTTON_INSET, y, half)),
+            (Choice::Confirm, button(x, y, w - BUTTON_INSET - x)),
+        ]
     }
 
     fn pointer_in(&self, r: Rect) -> bool {
@@ -482,18 +536,24 @@ impl Dialog {
     }
 
     fn choice_at(&self, size: (f32, f32)) -> Option<Choice> {
-        let (cancel, confirm) = self.buttons(size);
-        if cancel.is_some_and(|r| self.pointer_in(r)) {
-            Some(Choice::Cancel)
-        } else if self.pointer_in(confirm) {
-            Some(Choice::Confirm)
-        } else {
-            None
-        }
+        self.buttons(size)
+            .into_iter()
+            .find_map(|(choice, r)| self.pointer_in(r).then_some(choice))
     }
 
-    /// The button an arrow goes to: the other, or the only one.
-    fn next(&self) -> Choice {
+    /// The button an arrow goes to: the other, or the only one; of several
+    /// answers the next, or `back`, the one before. The first goes to the last
+    /// of them, the no: Down and Return are also how one picks from a list, and
+    /// a question may come in the middle of that.
+    fn next(&self, back: bool) -> Choice {
+        let n = self.choices.len();
+        if n > 0 {
+            return Choice::Of(match self.picked {
+                Some(Choice::Of(i)) if back => (i + n - 1) % n,
+                Some(Choice::Of(i)) => (i + 1) % n,
+                _ => n - 1,
+            });
+        }
         match (self.cancel, self.picked) {
             (false, _) | (true, Some(Choice::Cancel)) => Choice::Confirm,
             (true, _) => Choice::Cancel,
@@ -504,7 +564,7 @@ impl Dialog {
     /// backwards with Shift; without one as an arrow.
     fn tab(&self, back: bool) -> Option<Choice> {
         if self.field.is_none() {
-            return Some(self.next());
+            return Some(self.next(back));
         }
         let order = if self.cancel {
             &[None, Some(Choice::Cancel), Some(Choice::Confirm)][..]
@@ -519,7 +579,8 @@ impl Dialog {
     fn answer(&self, choice: Choice) -> Outcome {
         match choice {
             Choice::Cancel => Outcome::Cancelled,
-            Choice::Confirm if self.busy || self.unread() => Outcome::None,
+            Choice::Confirm | Choice::Of(_) if self.busy || self.unread() => Outcome::None,
+            Choice::Of(i) => Outcome::Chosen(i),
             Choice::Confirm => Outcome::Confirmed,
         }
     }
@@ -537,9 +598,11 @@ impl Dialog {
         let pressed = key.state == KeyState::Pressed;
         match key.sym {
             Keysym::Escape if pressed => Outcome::Cancelled,
-            Keysym::Return | Keysym::KP_Enter if pressed => {
-                self.answer(self.picked.unwrap_or(Choice::Confirm))
-            }
+            Keysym::Return | Keysym::KP_Enter if pressed => match self.picked {
+                Some(choice) => self.answer(choice),
+                None if self.choices.is_empty() => self.answer(Choice::Confirm),
+                None => Outcome::None,
+            },
             Keysym::Tab | Keysym::ISO_Left_Tab if pressed => {
                 let back = key.sym == Keysym::ISO_Left_Tab || key.mods.shift;
                 self.picked = self.tab(back);
@@ -548,7 +611,8 @@ impl Dialog {
             Keysym::Up | Keysym::Down | Keysym::Left | Keysym::Right
                 if pressed && !self.typing() =>
             {
-                self.picked = Some(self.next());
+                let back = matches!(key.sym, Keysym::Up | Keysym::Left);
+                self.picked = Some(self.next(back));
                 Outcome::Changed
             }
             Keysym::Down if pressed && self.may_choose() => Outcome::Choose,
@@ -564,9 +628,31 @@ impl Dialog {
         }
     }
 
+    /// Typed or clicked before anyone can have read the question. Escape gives
+    /// nothing away, so it counts at once.
+    fn for_something_else(&self, input: &Input) -> bool {
+        if self.choices.is_empty() {
+            return false;
+        }
+        let now = Instant::now();
+        match input {
+            Input::Key(key) if key.sym != Keysym::Escape && key.state != KeyState::Released => {
+                let mut ahead = self.ahead.get();
+                let is = ahead.key(now);
+                self.ahead.set(ahead);
+                is
+            }
+            Input::Pointer(Pointer::Button { pressed: true, .. }) => self.ahead.get().click(now),
+            _ => false,
+        }
+    }
+
     /// What `input`, to the dialog of `size`, does.
     pub fn input(&mut self, input: &Input, (w, h): (u32, u32)) -> Outcome {
         let size = (w as f32, h as f32);
+        if self.for_something_else(input) {
+            return Outcome::None;
+        }
         match input {
             Input::Key(key) if key.state != KeyState::Released => self.key(key),
             Input::Focus(focused) => {
@@ -631,6 +717,9 @@ impl Dialog {
     /// Its content in `(w, h)` for `appearance`; the rest shows the glass.
     pub fn draw(&self, text: &mut Text, (w, h): (u32, u32), appearance: Appearance) -> Scene {
         let (w, h) = (w as f32, h as f32);
+        let mut ahead = self.ahead.get();
+        ahead.shows(Instant::now());
+        self.ahead.set(ahead);
         let mut scene = Scene::new();
         scene.clear(Rect {
             x: 0.0,
@@ -640,12 +729,13 @@ impl Dialog {
         });
         let palette = tokens::palette(appearance);
         let ink = palette.ink;
-        let layout = self.layout(text, ink, palette.danger);
+        let layout = self.layout(text, ink, palette.ink_secondary, palette.danger);
         if let (Some(symbol), Some(y)) = (&self.symbol, layout.symbol) {
             scene.image(&symbol.image, TEXT_INSET, y, IMAGE);
             let at = IMAGE as f32 + BADGE_BEYOND - BADGE as f32;
+            let left = at.min(symbol.wide as f32 - BADGE_OVER);
             if let Some(badge) = &symbol.badge {
-                badge.draw(&mut scene, TEXT_INSET + at, y + at, BADGE);
+                badge.draw(&mut scene, TEXT_INSET + left, y + at, BADGE);
             }
         }
         let (title, title_y) = &layout.title;
@@ -698,7 +788,6 @@ impl Dialog {
             scene.text(note, rect.x + NOTE_INSET, *y);
         }
 
-        let (cancel, confirm) = self.buttons((w, h));
         let look = |choice: Choice| {
             if self.busy && choice == Choice::Confirm {
                 Look::Waiting
@@ -722,10 +811,14 @@ impl Dialog {
                 button::focus(&mut scene, rect, rect.h / 2.0);
             }
         };
-        if let Some(cancel) = cancel {
-            button(cancel, &self.cancel_label, Kind::Neutral, Choice::Cancel);
+        for (choice, rect) in self.buttons((w, h)) {
+            let (label, kind) = match choice {
+                Choice::Cancel => (&self.cancel_label, Kind::Neutral),
+                Choice::Confirm => (&self.action, Kind::Action),
+                Choice::Of(i) => (&self.choices[i], Kind::Neutral),
+            };
+            button(rect, label, kind, choice);
         }
-        button(confirm, &self.action, Kind::Action, Choice::Confirm);
         scene
     }
 }
@@ -753,6 +846,75 @@ mod tests {
         (SIZE.0 as f32, SIZE.1 as f32)
     }
 
+    fn buttons(dialog: &Dialog) -> (Option<Rect>, Rect) {
+        let find = |wanted| {
+            let mut buttons = dialog.buttons(size()).into_iter();
+            buttons.find_map(|(choice, r)| (choice == wanted).then_some(r))
+        };
+        (find(Choice::Cancel), find(Choice::Confirm).unwrap())
+    }
+
+    fn question() -> Dialog {
+        Dialog::choice(
+            "t",
+            "l",
+            ["Allow", "Allow Once", "Don't"].map(str::to_owned),
+        )
+    }
+
+    /// As if it had shown for a while.
+    fn read(dialog: &Dialog) {
+        let mut ahead = Ahead::default();
+        ahead.shows(Instant::now() - std::time::Duration::from_secs(5));
+        dialog.ahead.set(ahead);
+    }
+
+    #[test]
+    fn a_question_is_answered_only_by_a_button_that_was_picked() {
+        let mut dialog = question();
+        read(&dialog);
+        assert_eq!(key(&mut dialog, Keysym::Return), Outcome::None);
+        assert_eq!(key(&mut dialog, Keysym::space), Outcome::None);
+        // The first key goes to the no, whichever it is.
+        for first in [Keysym::Down, Keysym::Up, Keysym::Tab] {
+            dialog.picked = None;
+            key(&mut dialog, first);
+            assert_eq!(key(&mut dialog, Keysym::Return), Outcome::Chosen(2));
+        }
+        key(&mut dialog, Keysym::Up);
+        assert_eq!(key(&mut dialog, Keysym::Return), Outcome::Chosen(1));
+        key(&mut dialog, Keysym::Up);
+        assert_eq!(key(&mut dialog, Keysym::space), Outcome::Chosen(0));
+        key(&mut dialog, Keysym::Up);
+        assert_eq!(key(&mut dialog, Keysym::space), Outcome::Chosen(2));
+        let places = dialog.buttons(size());
+        for (i, (choice, r)) in places.iter().enumerate() {
+            assert_eq!(*choice, Choice::Of(i));
+            at(&mut dialog, middle(*r));
+            press(&mut dialog, true);
+            assert_eq!(press(&mut dialog, false), Outcome::Chosen(i));
+        }
+        assert!(places.is_sorted_by(|a, b| a.1.y + a.1.h < b.1.y));
+        assert_eq!(places[2].1.y + places[2].1.h, size().1 - BUTTON_INSET);
+        assert_eq!(key(&mut dialog, Keysym::Escape), Outcome::Cancelled);
+    }
+
+    #[test]
+    fn a_question_takes_nothing_meant_for_something_else() {
+        let mut dialog = question();
+        let first = dialog.buttons(size())[0].1;
+        let mut ahead = Ahead::default();
+        ahead.shows(Instant::now());
+        dialog.ahead.set(ahead);
+        key(&mut dialog, Keysym::Tab);
+        assert_eq!(dialog.picked, None);
+        assert_eq!(key(&mut dialog, Keysym::Return), Outcome::None);
+        at(&mut dialog, middle(first));
+        press(&mut dialog, true);
+        assert_eq!(press(&mut dialog, false), Outcome::None);
+        assert_eq!(key(&mut dialog, Keysym::Escape), Outcome::Cancelled);
+    }
+
     fn at(dialog: &mut Dialog, (x, y): (f32, f32)) {
         dialog.input(
             &Input::Pointer(Pointer::Motion(f64::from(x), f64::from(y))),
@@ -777,7 +939,7 @@ mod tests {
     #[test]
     fn a_press_and_release_on_a_button_is_that_button() {
         let mut dialog = Dialog::new("t", "l", "a");
-        let (cancel, confirm) = dialog.buttons(size());
+        let (cancel, confirm) = buttons(&dialog);
         at(&mut dialog, middle(cancel.unwrap()));
         assert_eq!(press(&mut dialog, true), Outcome::Changed);
         assert_eq!(press(&mut dialog, false), Outcome::Cancelled);
@@ -809,7 +971,7 @@ mod tests {
     #[test]
     fn a_second_click_does_not_answer_what_nobody_read() {
         let mut dialog = Dialog::new("t", "l", "a").after_another();
-        let (cancel, confirm) = dialog.buttons(size());
+        let (cancel, confirm) = buttons(&dialog);
         at(&mut dialog, middle(confirm));
         assert_eq!(press(&mut dialog, true), Outcome::None);
         // Released later, it is still that click.
@@ -831,7 +993,7 @@ mod tests {
     #[test]
     fn moved_off_a_button_a_release_chooses_nothing() {
         let mut dialog = Dialog::new("t", "l", "a");
-        let (cancel, confirm) = dialog.buttons(size());
+        let (cancel, confirm) = buttons(&dialog);
         at(&mut dialog, middle(confirm));
         press(&mut dialog, true);
         at(&mut dialog, middle(cancel.unwrap()));
@@ -845,7 +1007,7 @@ mod tests {
     #[test]
     fn the_buttons_lie_side_by_side_with_cancel_on_the_left() {
         let dialog = Dialog::new("t", "l", "a");
-        let (cancel, confirm) = dialog.buttons(size());
+        let (cancel, confirm) = buttons(&dialog);
         let cancel = cancel.unwrap();
         assert_eq!(cancel.y, confirm.y);
         assert_eq!(cancel.x + cancel.w + BUTTON_SPACE, confirm.x);
@@ -908,7 +1070,7 @@ mod tests {
     #[test]
     fn an_info_dialog_has_its_one_button_across() {
         let mut dialog = Dialog::info("t", "l");
-        let (cancel, confirm) = dialog.buttons(size());
+        let (cancel, confirm) = buttons(&dialog);
         assert!(cancel.is_none());
         assert_eq!(confirm.w, size().0 - 2.0 * BUTTON_INSET);
         at(&mut dialog, middle(confirm));

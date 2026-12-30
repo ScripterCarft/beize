@@ -499,12 +499,19 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
         "opened again it should be the new version"
     );
     offered_as_an_app(&shell)?;
+    let pictures = paths.root.join("build/gallery/questions");
+    crate::tree::remove(&pictures)?;
+    fs::create_dir_all(&pictures)?;
+    questions::asked(&shell, &machine, &pictures)?;
+    phases.done("asked for the microphone");
     app_sound::tried(&shell, true)?;
     app_sound::goes_on(&shell)?;
     phases.done("sound with a microphone");
     crashes(&shell)?;
     links(&shell)?;
     phases.done("links");
+    questions::asked_again(&shell, &machine)?;
+    phases.done("asked again");
 
     let whole = "stat -c %i /var/lib/beize/apps/test-app/1.1";
     let before = shell.capture(whole)?;
@@ -543,7 +550,7 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
     works(&shell, "remove test-app", "test-app is removed")?;
     wait_for_dock(&shell, |apps| apps == ["beize-terminal"])?;
     let lines = shell.capture(
-        "ls /var/lib/beize/apps; find /var/lib/beize/app-share -type f; \
+        "ls /var/lib/beize/apps; ls /var/lib/beize/app-answers/1000; find /var/lib/beize/app-share -type f; \
          cat ~/private; ls -1 ~/.local/share/beize-apps/test-app",
     )?;
     ensure!(

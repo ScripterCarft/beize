@@ -49,21 +49,44 @@ pub enum Own {
     Firewall,
     /// This app was ended, the memory was full (`full_memory`).
     Memory(u64),
+    /// What the person let this app do could not be kept (`answer_lost`).
+    Answer(u64),
 }
 
 /// `app`, called `name`, was ended because the memory was full.
 pub fn full_memory(app: String, name: &str, icon: Icon, at: u64) -> Note {
+    let title = format!("{name} was closed");
+    let text = "It needed more memory than this computer has.".to_owned();
+    about(Own::Memory, app, icon, title, text, at)
+}
+
+/// What the person said about the microphone for `app`, called `name`, could
+/// not be kept.
+pub fn answer_lost(app: String, name: &str, icon: Icon, at: u64) -> Note {
+    let title = "Your choice was not saved".to_owned();
+    let text = format!("For the microphone and {name} it holds until you log out.");
+    about(Own::Answer, app, icon, title, text, at)
+}
+
+fn about(
+    own: impl Fn(u64) -> Own,
+    app: String,
+    icon: Icon,
+    title: String,
+    text: String,
+    at: u64,
+) -> Note {
     let mut which = DefaultHasher::new();
     app.hash(&mut which);
     Note {
-        id: Id::Own(Own::Memory(which.finish())),
+        id: Id::Own(own(which.finish())),
         app: Some(app),
         name: OWN.to_owned(),
         icon,
         quiet: false,
         notice: Notice {
-            title: format!("{name} was closed"),
-            text: "It needed more memory than this computer has.".to_owned(),
+            title,
+            text,
             ..Notice::default()
         },
         at,
@@ -79,7 +102,7 @@ pub const RESTART: &str = "restart";
 
 impl Own {
     /// It, about `version` where that has one, come at `at`; an app's end
-    /// has more to say (`full_memory`).
+    /// has more to say (`about`).
     pub fn note(self, version: &str, at: u64) -> Note {
         let restart = (RESTART, "Restart…");
         let (symbol, title, text, buttons, stays) = match self {
@@ -104,7 +127,7 @@ impl Own {
                 vec![],
                 true,
             ),
-            Own::Firewall | Own::Memory(_) => (
+            Own::Firewall | Own::Memory(_) | Own::Answer(_) => (
                 "shield-warning-fill",
                 "The firewall is off",
                 "It did not start. A restart usually brings it back.".to_owned(),

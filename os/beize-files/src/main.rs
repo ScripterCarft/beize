@@ -8,7 +8,6 @@
 //! reads the person's files and changes none: the file an app saves, the app
 //! writes, through the portal.
 
-mod ahead;
 mod app;
 mod chooser;
 mod dates;

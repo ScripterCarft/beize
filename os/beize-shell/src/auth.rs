@@ -31,6 +31,8 @@ use crate::paste::Paste;
 
 /// The lock above the dialog's title (recipes/fluent-emoji.toml).
 const LOCK: &str = "/usr/share/beize/images/locked.png";
+/// All of its square, in points.
+const LOCK_WIDE: u32 = 56;
 const TRY_AGAIN: &str = "Sorry, that didn't work. Please try again.";
 
 /// The request on screen.
@@ -466,7 +468,7 @@ impl Auth {
                 drop(Zeroizing::new(text));
             }
             match outcome {
-                dialog::Outcome::None => {}
+                dialog::Outcome::None | dialog::Outcome::Chosen(_) => {}
                 dialog::Outcome::Changed => asking.redraw = true,
                 dialog::Outcome::Paste => asking.paste = Paste::ask(app),
                 dialog::Outcome::Choose => choose(app, asking),
@@ -603,6 +605,7 @@ fn open(
         .with_line(how)
         .with_symbol(Symbol {
             image: IconFiles::one(PathBuf::from(LOCK)),
+            wide: LOCK_WIDE,
             badge,
         })
         .with_field(Field::password());

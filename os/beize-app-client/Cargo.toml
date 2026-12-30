@@ -1,0 +1,15 @@
+[package]
+name = "beize-app-client"
+description = "What a person answered when an app asked for something: where beize-appsd keeps it, for the shell to read (ADR 0039)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# How a unit names its app.
+beize-systemd = { path = "../beize-systemd" }
+
+[lints]
+workspace = true

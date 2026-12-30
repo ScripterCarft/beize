@@ -50,6 +50,7 @@ struct Turn {
     hud: Option<beize_ui::Events>,
     notes: Option<beize_ui::Events>,
     auth: Option<beize_ui::Events>,
+    question: Option<beize_ui::Events>,
     /// The authentication dialog's menu of who may answer.
     auth_menu: Option<beize_ui::Events>,
     bluetooth: Option<beize_ui::Events>,
@@ -228,6 +229,8 @@ pub(crate) struct Shell {
     redraw_switching: bool,
     // polkit's agent and its dialog (ADR 0031).
     auth: auth::Auth,
+    /// An app wants to hear the microphone (ADR 0039 §4).
+    questions: questions::Questions,
     /// The notifications (ADR 0040).
     notes: notes::Notes,
     /// Tells systemd that this loop runs.
@@ -362,6 +365,7 @@ impl Shell {
             switching: None,
             redraw_switching: false,
             auth: auth::Auth::new(),
+            questions: questions::Questions::new(),
             notes: notes::Notes::new(),
             watchdog: beize_ui::watchdog::Watchdog::new(),
         })
@@ -440,6 +444,9 @@ impl Shell {
             watches.push(Watch::Read(fd));
             watches.len() - 1
         });
+        if let Some(fd) = self.questions.fd() {
+            watches.push(Watch::Read(fd));
+        }
         let (auth_fds, auth_watched) = self.auth.watches(watches.len());
         watches.extend(auth_fds);
         watches.push(Watch::Read(self.refused.fd()));
@@ -482,6 +489,7 @@ impl Shell {
             hud: self.hud.map(|id| dispatched.take(id)),
             notes: self.notes.window().map(|id| dispatched.take(id)),
             auth: self.auth.window().map(|id| dispatched.take(id)),
+            question: self.questions.window().map(|id| dispatched.take(id)),
             auth_menu: self.auth.menu().map(|id| dispatched.take(id)),
             bluetooth: self.bluetooth.window().map(|id| dispatched.take(id)),
             wifi: self.wifi.window().map(|id| dispatched.take(id)),
@@ -533,6 +541,7 @@ impl Shell {
             || pressed(&turn.dock)
             || turn.asking.as_ref().is_some_and(pressed)
             || turn.auth.as_ref().is_some_and(pressed)
+            || turn.question.as_ref().is_some_and(pressed)
         {
             self.close_menu();
         }
@@ -561,6 +570,17 @@ impl Shell {
             turn.auth.take(),
             &mut |id: &str| names(known, id),
         );
+        let installed = &self.installed;
+        self.questions.handle(
+            &mut self.app,
+            &mut self.sound,
+            || installed.apps(),
+            turn.question.take(),
+            &mut |id: &str| names(known, id),
+        );
+        for id in self.questions.take_lost() {
+            self.answer_lost(id);
+        }
         self.bar_input(&turn, was, &mut opening);
         // A press beside the control center or the notifications, which the
         // compositor took: it does nothing below them. From an open module
@@ -733,6 +753,7 @@ impl Shell {
             self.redraw_dock = true;
             self.redraw_open = self.open.is_some();
             self.auth.appearance_changed();
+            self.questions.appearance_changed();
             self.notes.appearance_changed();
             self.bluetooth.appearance_changed();
             self.wifi.appearance_changed();
@@ -751,6 +772,7 @@ impl Shell {
             && self.installed.changed();
         if installed {
             self.dock.installed = self.installed.apps();
+            self.questions.installed(&self.dock.installed);
             // Names and icons may be others now.
             self.known.clear();
         }
@@ -1058,6 +1080,9 @@ impl Shell {
                 app.activate_menu(window, command);
             }
             Some(dock::Command::Start(app_id)) => start(app, self.dock_panel, &app_id),
+            Some(dock::Command::Microphone(app_id, may)) => {
+                self.questions.set(&mut self.sound, &app_id, may);
+            }
             Some(dock::Command::Quit(app_id, windows)) => {
                 info!("quit {app_id}");
                 for &window in &windows {
@@ -1117,7 +1142,10 @@ impl Shell {
         for input in &events.input {
             match dialog.input(input, size) {
                 // No field in these.
-                dialog::Outcome::None | dialog::Outcome::Paste | dialog::Outcome::Choose => {}
+                dialog::Outcome::None
+                | dialog::Outcome::Paste
+                | dialog::Outcome::Choose
+                | dialog::Outcome::Chosen(_) => {}
                 dialog::Outcome::Changed => self.redraw_asking = true,
                 dialog::Outcome::Confirmed => answer = Some(true),
                 dialog::Outcome::Cancelled => answer = Some(false),
@@ -1346,7 +1374,8 @@ impl Shell {
                     button: Button::Right,
                     pressed: true,
                 } => {
-                    let Some(tile) = self.dock.menu() else {
+                    let questions = &self.questions;
+                    let Some(tile) = self.dock.menu(|id| questions.hears(id)) else {
                         continue;
                     };
                     let menu = Menu::new(tile.entries);
@@ -1550,6 +1579,7 @@ impl Shell {
             self.app.draw(id, &scene).map_err(|e| e.to_string())?;
         }
         self.auth.draw(&mut self.app, self.appearance)?;
+        self.questions.draw(&mut self.app, self.appearance)?;
         self.bluetooth.draw(&mut self.app, self.appearance)?;
         self.wifi.draw(&mut self.app, self.appearance)?;
         self.draw_switcher()?;

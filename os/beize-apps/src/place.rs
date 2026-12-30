@@ -75,7 +75,7 @@ pub const SOUND: &str = "beize/sound";
 /// Where PipeWire listens to these servers, in the person's runtime directory:
 /// who speaks there is an app (system/usr/share/pipewire/pipewire.conf.d).
 pub const PIPEWIRE: &str = "pipewire-apps";
-/// The same for one that may hear the microphone. By the socket and not by
+/// The same for one that may ask for the microphone. By the socket and not by
 /// what the server says: that would be up to whoever takes it over.
 pub const PIPEWIRE_MICROPHONE: &str = "pipewire-apps-microphone";
 /// What `beize-app-init` is called with to be such buses instead of an app's

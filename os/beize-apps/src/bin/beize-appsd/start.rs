@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use crate::hidden::hidden;
 use crate::net::{self, network};
 use crate::sound::{Sound, sound};
+use beize_app_client::app_unit;
 use beize_apps::recipe::{self, Recipe};
 use beize_apps::{Refused, error, pair, place};
 use beize_systemd::apps::escape;
@@ -39,10 +40,6 @@ const PID_NAMESPACE: u64 = 0x2000_0000;
 const NETWORK_NAMESPACE: u64 = 0x4000_0000;
 /// A bind mount with what is mounted below.
 const MS_REC: u64 = 16384;
-
-pub fn app_unit(app: &Recipe, uid: u32) -> String {
-    format!("app-{}@{uid}.service", escape(&app.id))
-}
 
 /// Whether anyone's sandbox of the app is there.
 pub fn runs(app: &Recipe) -> Result<bool, Refused> {
@@ -71,7 +68,7 @@ pub fn start(app: &Recipe, uid: u32) -> Result<(), Refused> {
     let session = desktop_session(uid)
         .ok_or_else(|| Refused(error::NOT_ALLOWED, "apps start only on the desktop".into()))?;
     let home = home(uid).ok_or_else(|| Refused::failed("this user has no home"))?;
-    let unit = app_unit(app, uid);
+    let unit = app_unit(&app.id, uid);
     let sound = sound(app, uid, &format!("session-{session}.scope"));
     let properties = properties(app, uid, &session, &home, &files, sound.as_ref())?;
     let mut needed = vec![filtered_bus(app, uid, &session)];
@@ -422,7 +419,7 @@ fn properties(
     let network = match app.rights.computer_network {
         Some(_) => None,
         None => Some(
-            network(&app_unit(app, uid))
+            network(&app_unit(&app.id, uid))
                 .map_err(|e| Refused::failed(format!("a network for the app: {e}")))?,
         ),
     };

@@ -13,7 +13,10 @@
 //! - `Remove` id: the app goes, a person's data stays.
 //! - `Start` id: the app's sandbox for whoever asks, who must be at the
 //!   desktop here.
+//! - `Answer` id, right, answer, start: what whoever asks lets the app do,
+//!   once it asked the person (`beize_app_client`).
 
+mod answers;
 mod hidden;
 mod net;
 mod sound;
@@ -24,6 +27,7 @@ mod take;
 use std::fs::File;
 use std::process::ExitCode;
 
+use beize_app_client::Answer;
 use beize_apps::pair;
 use beize_apps::recipe::{self, Recipe, Rights};
 use beize_apps::{
@@ -51,6 +55,16 @@ fn main() -> ExitCode {
             start::start(&app, caller.uid)?;
             return Ok(String::new());
         }
+        if method == "Answer" {
+            let answer = params
+                .str("answer")
+                .and_then(Answer::named)
+                .ok_or_else(|| Refused::failed("no such answer"))?;
+            let right = params.str("right").unwrap_or("");
+            let start = params.str("start").unwrap_or("");
+            answers::keep(&app, caller.uid, right, answer, start)?;
+            return Ok(String::new());
+        }
         if !matches!(method, "Install" | "Update" | "Rollback" | "Remove") {
             return Err(Refused::failed(format!("no method {method:?}")));
         }
@@ -69,6 +83,7 @@ fn main() -> ExitCode {
                     ));
                 }
                 store.remove()?;
+                answers::forget(&app)?;
                 return Ok(String::new());
             }
         };

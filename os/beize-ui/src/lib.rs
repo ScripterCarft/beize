@@ -5,6 +5,7 @@
 //! the pointer. Its building blocks: `button`, `field`, `menu`, `dialog`,
 //! and what shows files, `browse`.
 
+pub mod ahead;
 mod app;
 pub mod browse;
 pub mod button;

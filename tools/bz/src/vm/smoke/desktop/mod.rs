@@ -105,6 +105,7 @@ mod login;
 mod menus;
 mod notes;
 mod one_password;
+mod questions;
 mod session;
 mod snoops;
 mod start;

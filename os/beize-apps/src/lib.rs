@@ -22,8 +22,7 @@ pub mod version;
 
 pub use beize_varlink::client::{Refused, error};
 
-pub const SOCKET: &str = "/run/beize-apps/io.beize.Apps";
-pub const INTERFACE: &str = "io.beize.Apps";
+pub use beize_app_client::{INTERFACE, SOCKET};
 
 /// The two workers, only for `beize-appsd`.
 pub const FETCH_SOCKET: &str = "/run/beize-app-fetch/io.beize.AppFetch";

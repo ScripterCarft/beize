@@ -5,7 +5,8 @@
 //! Bluetooth device's own buttons over AVRCP; WirePlumber restoring them
 //! leaves it unset, and saves only what carries it. The pulse protocol
 //! does not show it, so the shell reads the devices' routes directly from
-//! PipeWire, only reading – one connection beside libpulse's, for this bit.
+//! PipeWire – one connection beside libpulse's. The same one says which apps
+//! want to hear the microphone, and takes the answers (`wishes`).
 //!
 //! Its own client of PipeWire's native protocol, no libpipewire: what it
 //! takes – a hello, the registry, binding the devices and subscribing to
@@ -28,6 +29,11 @@ use std::time::Duration;
 
 use beize_varlink::retry::Retry;
 use tracing::{info, warn};
+
+use super::pods::{
+    Fields, ID, NONE, Pod, STRUCT, int, message, next_message, pod, pod_struct, string,
+};
+use super::wishes::{METADATA, Open, Wishes};
 
 /// Where a route is: the device's global id and the route's device index
 /// in it – what a sink's `device.id` and `card.profile.device` say.
@@ -69,29 +75,6 @@ const PROP_CHANNEL_VOLUMES: u32 = 0x10008;
 /// `spa_direction`: a route that plays.
 const OUTPUT: u32 = 1;
 
-/// spa/utils/type.h: the POD types read and written.
-const NONE: u32 = 1;
-const BOOL: u32 = 2;
-const ID: u32 = 3;
-const INT: u32 = 4;
-const FLOAT: u32 = 6;
-const STRING: u32 = 8;
-const ARRAY: u32 = 13;
-const STRUCT: u32 = 14;
-const OBJECT: u32 = 15;
-
-/// A message's header: object id, opcode and size, sequence, descriptors.
-const HEADER: usize = 16;
-
-/// A message as read: the object it is for, its opcode, its body, and its
-/// size with the header.
-type Message<'a> = (u32, u8, &'a [u8], usize);
-
-/// The 32-bit word at `at` in `bytes`, if they reach so far.
-fn word(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_ne_bytes(*bytes.get(at..)?.first_chunk::<4>()?))
-}
-
 /// The level of a route, and which of the device's ports it plays on.
 #[derive(Clone, Debug, PartialEq)]
 struct Level {
@@ -116,6 +99,8 @@ pub struct Routes {
     levels: HashMap<Place, Level>,
     /// The places whose level the user changed since asked.
     wanted: HashSet<Place>,
+    /// The apps that want to hear the microphone.
+    wishes: Wishes,
     /// PipeWire said something on this connection.
     heard: bool,
 }
@@ -131,6 +116,7 @@ impl Routes {
             serials: HashMap::new(),
             levels: HashMap::new(),
             wanted: HashSet::new(),
+            wishes: Wishes::default(),
             heard: false,
         };
         routes.connect();
@@ -222,6 +208,7 @@ impl Routes {
                 self.stream = None;
                 self.levels.clear();
                 self.wanted.clear();
+                self.wishes.gone();
                 match self.retry.ended(self.heard) {
                     Ok(()) => warn!("sound routes: {e}; asked again"),
                     Err(pause) => warn!("sound routes: {e}{pause}"),
@@ -242,6 +229,22 @@ impl Routes {
     /// given again.
     pub fn keep_wanted(&mut self, wanted: HashSet<Place>) {
         self.wanted.extend(wanted);
+    }
+
+    /// The streams of apps that want to record, if that changed since asked.
+    pub fn take_wishes(&mut self) -> Option<Open> {
+        self.wishes.take()
+    }
+
+    /// Lets the stream record, or ends it. If it cannot be said, the
+    /// connection is going, and all that wait come again with the next.
+    pub fn answer(&mut self, stream: u32, serial: u64, allow: bool) {
+        if let Some(answer) = self.wishes.answer(stream, serial, allow)
+            && let Some(to) = &mut self.stream
+            && let Err(e) = to.write_all(&answer)
+        {
+            warn!("sound routes: answering an app's wish: {e}");
+        }
     }
 
     /// The messages read whole.
@@ -293,8 +296,22 @@ impl Routes {
             }
             (REGISTRY, REGISTRY_EVENT_GLOBAL) => {
                 let (global, _, kind) = (fields.int(), fields.int(), fields.string());
-                if let (Some(global), Some(DEVICE)) = (global, kind.as_deref()) {
-                    self.bind(global as u32, out);
+                let Some(global) = global.map(|g| g as u32) else {
+                    return;
+                };
+                match kind.as_deref() {
+                    Some(DEVICE) => {
+                        let object = self.bind(global, DEVICE, VERSION_DEVICE, out);
+                        self.devices.insert(object, global);
+                    }
+                    Some(METADATA) => {
+                        let _version = fields.int();
+                        if Wishes::is(&fields.dictionary()) {
+                            let object = self.bind(global, METADATA, Wishes::version(), out);
+                            self.wishes.bind(object, global);
+                        }
+                    }
+                    _ => {}
                 }
             }
             (REGISTRY, REGISTRY_EVENT_GLOBAL_REMOVE) => {
@@ -305,6 +322,7 @@ impl Routes {
                     self.serials
                         .retain(|object, _| devices.contains_key(object));
                     self.levels.retain(|(g, _), _| *g != global);
+                    self.wishes.removed(global);
                 }
             }
             (object, DEVICE_EVENT_INFO) if self.devices.contains_key(&object) => {
@@ -343,7 +361,7 @@ impl Routes {
                     }
                 }
             }
-            (object, DEVICE_EVENT_PARAM) => {
+            (object, DEVICE_EVENT_PARAM) if self.devices.contains_key(&object) => {
                 if let Some(&global) = self.devices.get(&object) {
                     let (_, kind, _, _) = (fields.int(), fields.id(), fields.int(), fields.int());
                     if kind == Some(PARAM_ROUTE)
@@ -353,26 +371,28 @@ impl Routes {
                     }
                 }
             }
-            _ => {}
+            _ => {
+                self.wishes.event(id, opcode, &mut fields);
+            }
         }
     }
 
-    /// Binds the device `global`; its info follows (`DEVICE_EVENT_INFO`).
-    fn bind(&mut self, global: u32, out: &mut Vec<u8>) {
+    /// Binds `global`, whose events then come to the object it returns.
+    fn bind(&mut self, global: u32, kind: &str, version: i32, out: &mut Vec<u8>) -> u32 {
         let object = self.next;
         self.next += 1;
-        self.devices.insert(object, global);
         message(
             out,
             REGISTRY,
             REGISTRY_BIND,
             &pod_struct(|b| {
                 int(b, global as i32);
-                string(b, DEVICE);
-                int(b, VERSION_DEVICE);
+                string(b, kind);
+                int(b, version);
                 int(b, object as i32);
             }),
         );
+        object
     }
 
     /// A route of the device `global` as it is now: the user's change if
@@ -456,181 +476,10 @@ impl Route {
     }
 }
 
-/// The next whole message in `bytes`: its object, opcode, body and size
-/// with its header. None until all of it came.
-fn next_message(bytes: &[u8]) -> io::Result<Option<Message<'_>>> {
-    let (Some(id), Some(sized), Some(fds)) = (word(bytes, 0), word(bytes, 4), word(bytes, 12))
-    else {
-        return Ok(None);
-    };
-    let (opcode, size) = ((sized >> 24) as u8, (sized & 0xff_ffff) as usize);
-    if fds != 0 {
-        // Descriptors (shared memory) are for clients that play: none
-        // asked for here.
-        return Err(io::Error::other("PipeWire sent descriptors"));
-    }
-    if bytes.len() < HEADER + size {
-        return Ok(None);
-    }
-    Ok(Some((
-        id,
-        opcode,
-        &bytes[HEADER..HEADER + size],
-        HEADER + size,
-    )))
-}
-
-/// Appends a message to the object `id`.
-fn message(out: &mut Vec<u8>, id: u32, opcode: u8, body: &[u8]) {
-    out.extend(id.to_ne_bytes());
-    out.extend(((u32::from(opcode) << 24) | body.len() as u32).to_ne_bytes());
-    out.extend(0u32.to_ne_bytes());
-    out.extend(0u32.to_ne_bytes());
-    out.extend(body);
-}
-
-/// A POD: its type and body.
-#[derive(Clone, Copy, Debug)]
-struct Pod<'a> {
-    kind: u32,
-    body: &'a [u8],
-}
-
-impl<'a> Pod<'a> {
-    /// The POD at the start of `bytes`, and the bytes after it (padded to 8).
-    fn read(bytes: &'a [u8]) -> Option<(Pod<'a>, &'a [u8])> {
-        let size = u32::from_ne_bytes(bytes.get(0..4)?.try_into().ok()?) as usize;
-        let kind = u32::from_ne_bytes(bytes.get(4..8)?.try_into().ok()?);
-        let body = bytes.get(8..8 + size)?;
-        let rest = bytes.get((8 + size).next_multiple_of(8)..).unwrap_or(&[]);
-        Some((Pod { kind, body }, rest))
-    }
-
-    fn word(&self, kind: u32) -> Option<u32> {
-        (self.kind == kind)
-            .then(|| Some(u32::from_ne_bytes(self.body.get(0..4)?.try_into().ok()?)))
-            .flatten()
-    }
-
-    fn int(&self) -> Option<i32> {
-        self.word(INT).map(|w| w as i32)
-    }
-
-    fn id(&self) -> Option<u32> {
-        self.word(ID)
-    }
-
-    fn bool(&self) -> Option<bool> {
-        self.word(BOOL).map(|w| w != 0)
-    }
-
-    fn string(&self) -> Option<String> {
-        if self.kind != STRING {
-            return None;
-        }
-        let text = self.body.split(|&b| b == 0).next()?;
-        Some(String::from_utf8_lossy(text).into_owned())
-    }
-
-    /// An array of floats.
-    fn floats(&self) -> Option<Vec<f32>> {
-        if self.kind != ARRAY {
-            return None;
-        }
-        let size = u32::from_ne_bytes(self.body.get(0..4)?.try_into().ok()?) as usize;
-        let kind = u32::from_ne_bytes(self.body.get(4..8)?.try_into().ok()?);
-        if kind != FLOAT || size != 4 {
-            return None;
-        }
-        Some(
-            self.body[8..]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|c| f32::from_ne_bytes(*c))
-                .collect(),
-        )
-    }
-
-    /// An object's properties: key and value.
-    fn properties(&self) -> Option<Vec<(u32, Pod<'a>)>> {
-        if self.kind != OBJECT {
-            return None;
-        }
-        let mut rest = self.body.get(8..)?;
-        let mut properties = Vec::new();
-        while rest.len() >= 8 {
-            let key = u32::from_ne_bytes(rest[0..4].try_into().ok()?);
-            let (value, after) = Pod::read(&rest[8..])?;
-            properties.push((key, value));
-            rest = after;
-        }
-        Some(properties)
-    }
-}
-
-/// The fields of a struct, read in order; none once one does not fit.
-struct Fields<'a> {
-    rest: &'a [u8],
-}
-
-impl<'a> Fields<'a> {
-    fn of_struct(bytes: &'a [u8]) -> Fields<'a> {
-        let rest = match Pod::read(bytes) {
-            Some((pod, _)) if pod.kind == STRUCT => pod.body,
-            _ => &[],
-        };
-        Fields { rest }
-    }
-
-    fn pod(&mut self) -> Option<Pod<'a>> {
-        let (pod, rest) = Pod::read(self.rest)?;
-        self.rest = rest;
-        Some(pod)
-    }
-
-    fn int(&mut self) -> Option<i32> {
-        self.pod()?.int()
-    }
-
-    fn id(&mut self) -> Option<u32> {
-        self.pod()?.id()
-    }
-
-    fn string(&mut self) -> Option<String> {
-        self.pod()?.string()
-    }
-}
-
-/// Writes a POD of `kind` with `body`, padded to 8.
-fn pod(out: &mut Vec<u8>, kind: u32, body: &[u8]) {
-    out.extend((body.len() as u32).to_ne_bytes());
-    out.extend(kind.to_ne_bytes());
-    out.extend(body);
-    out.resize(out.len().next_multiple_of(8), 0);
-}
-
-fn pod_struct(fill: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
-    let mut body = Vec::new();
-    fill(&mut body);
-    let mut out = Vec::new();
-    pod(&mut out, STRUCT, &body);
-    out
-}
-
-fn int(out: &mut Vec<u8>, value: i32) {
-    pod(out, INT, &value.to_ne_bytes());
-}
-
-fn string(out: &mut Vec<u8>, value: &str) {
-    let mut body = value.as_bytes().to_vec();
-    body.push(0);
-    pod(out, STRING, &body);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sound::pods::{ARRAY, BOOL, FLOAT, OBJECT};
 
     fn object(kind: u32, id: u32, properties: &[(u32, Vec<u8>)]) -> Vec<u8> {
         let mut body = Vec::new();
@@ -721,6 +570,7 @@ mod tests {
             serials: HashMap::new(),
             levels: HashMap::new(),
             wanted: HashSet::new(),
+            wishes: Wishes::default(),
             heard: false,
         }
     }

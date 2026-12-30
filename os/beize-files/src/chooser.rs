@@ -22,13 +22,13 @@ use beize_ui::{
 };
 use tracing::info;
 
-use crate::ahead::Ahead;
 use crate::app::Asker;
 use crate::folder::{self, Entry, Home, PLACES};
 use crate::popup::{Open as Popup, Said};
 use crate::request::Filter;
 use crate::work::{Done, Ticket, Tickets, Work};
 use crate::{dates, pictures};
+use beize_ui::ahead::Ahead;
 
 pub const SIZE: (u32, u32) = (920, 608);
 const EDGE: f32 = 20.0;

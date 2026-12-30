@@ -34,7 +34,9 @@
 
 mod ffi;
 mod mainloop;
+mod pods;
 mod routes;
+mod wishes;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
@@ -46,6 +48,7 @@ use beize_varlink::retry::Retry;
 use tracing::{info, warn};
 
 pub use mainloop::Wait;
+pub use wishes::{Open, Wish};
 
 /// A step of the volume keys: 1/16, as macOS' sixteen.
 const STEPS: f32 = 16.0;
@@ -339,6 +342,16 @@ impl Sound {
             info!("sound routes: changed by the user, but not the output that plays");
         }
         plays
+    }
+
+    /// The streams of apps that want to record, if that changed since asked.
+    pub fn take_wishes(&mut self) -> Option<Open> {
+        self.routes.take_wishes()
+    }
+
+    /// Lets the stream record, or ends it.
+    pub fn answer_wish(&mut self, stream: u32, serial: u64, allow: bool) {
+        self.routes.answer(stream, serial, allow);
     }
 
     /// The sound now, once it changed since the last asked: `Some(None)`

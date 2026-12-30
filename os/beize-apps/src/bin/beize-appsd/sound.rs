@@ -7,12 +7,12 @@
 //! stands in `beize-app-sound.conf`; what it may, in WirePlumber's
 //! `scripts/beize/apps.lua`.
 
+use beize_app_client::{app_unit, sound_unit};
 use beize_apps::place;
 use beize_apps::recipe::Recipe;
-use beize_systemd::apps::escape;
 use beize_systemd::bus::Value;
 
-use crate::start::{Unit, app_unit, bind, exec, mount, named, slice};
+use crate::start::{Unit, bind, exec, mount, named, slice};
 
 const SERVER: &str = "/usr/bin/pipewire-pulse";
 /// Below /usr/share/pipewire: what an app may do with it.
@@ -30,7 +30,7 @@ pub struct Sound {
 /// `None`: the app has no sound.
 pub fn sound(app: &Recipe, uid: u32, scope: &str) -> Option<Sound> {
     app.rights.sound.as_ref()?;
-    let unit = format!("beize-app-sound-{}@{uid}", escape(&app.id));
+    let unit = sound_unit(&app.id, uid);
     // Not the unit's name: systemd reads the backslashes in it once more.
     let dir = format!("/run/{}/{}@{uid}", place::SOUND, app.id);
     // The name the server gives its socket; by it, it knows the one systemd
@@ -67,7 +67,7 @@ pub fn sound(app: &Recipe, uid: u32, scope: &str) -> Option<Sound> {
     let needs = [format!("{unit}.socket")];
     // Not only the session: it needs its socket, which would stay with it, and
     // the app could not start again.
-    let binds = [app_unit(app, uid), scope[0].clone()];
+    let binds = [app_unit(&app.id, uid), scope[0].clone()];
     let after: Vec<String> = needs.iter().chain(&binds).cloned().collect();
     let server = named([
         (

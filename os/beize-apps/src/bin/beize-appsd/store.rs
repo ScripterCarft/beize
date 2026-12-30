@@ -32,12 +32,12 @@ pub struct Store {
     dir: PathBuf,
 }
 
-fn failed(path: &Path, e: &io::Error) -> Refused {
+pub fn failed(path: &Path, e: &io::Error) -> Refused {
     Refused::failed(format!("{}: {e}", path.display()))
 }
 
 /// Gone, also if it was not there.
-fn gone(path: &Path) -> Result<(), Refused> {
+pub fn gone(path: &Path) -> Result<(), Refused> {
     let result = if path.symlink_metadata().is_ok_and(|m| m.is_dir()) {
         fs::remove_dir_all(path)
     } else {
@@ -50,7 +50,7 @@ fn gone(path: &Path) -> Result<(), Refused> {
 }
 
 /// `make` fills a new file or link beside `path`, which then takes its place.
-fn replace(path: &Path, make: impl FnOnce(&Path) -> io::Result<()>) -> Result<(), Refused> {
+pub fn replace(path: &Path, make: impl FnOnce(&Path) -> io::Result<()>) -> Result<(), Refused> {
     let new = path.with_extension("new");
     gone(&new)?;
     make(&new)

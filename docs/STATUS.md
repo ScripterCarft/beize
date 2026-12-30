@@ -9,7 +9,8 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 - **Fertig und am PC abgenommen:** Fenster, Animationen, Glas, Skalierung, Kontrollzentrum, Ton, Bluetooth, WLAN, Anmeldung, Sperre, Schlafen,
   Updates übers Internet, Dateidialog, Mitteilungen. Der Start („sehr schnell, das wollen wir behalten“): Greeter 4,7 s nach dem Kernel,
   Passwort → Desktop 0,6 bis 0,9 s; jede Änderung misst sich daran.
-- **Apps** (ADR 0039): Brave Origin und 1Password laufen, jede in ihrer Sandbox mit eigenem Netz, und sind gekoppelt.
+- **Apps** (ADR 0039): Brave Origin und 1Password laufen, jede in ihrer Sandbox mit eigenem Netz, und sind gekoppelt. Will eine das Mikrofon hören, fragt
+  Beize (§4); am PC noch nicht gesehen.
 - **Leistungsrunde: gebaut** (30.12.), am PC noch nicht gemessen. Mit 0.5.168 kamen 99,5 % der Bilder pünktlich.
 - **Der Hänger beim Schlafen und Neustart ist behoben** (Linux 7.3.11; `docs/berichte/haenger.md`, Nachtrag).
 - Bauen, Prüfen, CI: `docs/werkbank.md`. Upstream: `docs/upstream.md`. Eigenheiten des PCs: `docs/hardware.md`.
@@ -21,11 +22,8 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
 **Zuerst die CI des letzten Pushes ansehen**, dann mit 1 weitermachen.
 
-1. **Nach dem Mikrofon fragen.** Die Sperre steht (ADR 0039 §3, Ton); bis zur Frage steht das Recht im Rezept, nur Brave hat es.
-   - Knöpfe und Dauer stehen in ADR 0039 §4; **Wortlaut und Bild dem Besitzer erst zeigen.**
-   - Idee, nicht probiert: Ein Aufnahmestrom ohne Antwort bleibt unverbunden, die Shell fragt, bei „Allow“ verbindet ihn WirePlumber. PipeWires Server
-     gibt so einen Strom nach 35 s auf, libpulse nach 30 s.
-   - Danach die Kamera auf demselben Weg, dann die Zwischenablage (unten, „Offen an den Sperren“): Passwörter wiegen schwerer als das Heimnetz.
+1. **Nach der Kamera fragen,** wie nach dem Mikrofon (ADR 0039 §4): Dialog, Antworten und das Menü im Dock gibt es, `questions.rs` kennt bisher nur ein Recht.
+   Danach die Zwischenablage (unten, „Offen an den Sperren“): Passwörter wiegen schwerer als das Heimnetz.
 2. **Messbau:** nach 1, misst die Leistungsrunde und das Mikrofon (unten).
 3. **Heimnetz fragen:** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall), fragen, dann öffnen.
    Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
@@ -41,6 +39,8 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
   Funktionen. Idee, nicht geprüft: Was als Passwort markiert ist (`x-kde-passwordManagerHint`), bekommt eine App erst, wenn die Person einfügt; offen ist
   das Einfügen über ein Menü der App. Die Prüf-App versucht Tasten und Zwischenablage noch nicht: eintragen.
 - Die UUID des Dateisystems: ginge nur mit einem Kernel-Patch oder einem Vorschlag an den Kernel.
+- Vor der nächsten App mit Mikrofon: PipeWire muss den Tonserver einer App sicher erkennen, nicht an der Prozessnummer (ADR 0039 §4, „Offen“).
+- Kein Test lässt eine App nach dem Ja die Eigenschaften ihres Stroms ändern (so ließ sich das Zurücknehmen umgehen, behoben, `apps.lua`): in die Prüf-App.
 - Tongeräte heißen für Apps mit Ton nach Seriennummer oder Bluetooth-Adresse (ADR 0039 §3). Vor der nächsten App mit Ton lösen.
 - In einem Netz ganz ohne IPv4 (NAT64) versuchen Apps zuerst IPv4 und verlieren je Verbindung Zeit; nicht gemessen.
 - Manche Router zeigen ihre Oberfläche auch unter ihrer Adresse im Internet, dort erreicht sie eine App.
@@ -140,8 +140,9 @@ Noch nicht angelegt; kommt nach dem Mikrofon. Ablauf in `docs/hardware.md`. Zu p
 - **Entsperren mit offener Liste:** springt oder ruckelt sie noch? Überschriften scharf? (Die Liste zoomte mit dem Desktop mit, jetzt steht sie.)
 - **Alt+Tab:** noch hakelig? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log). Gefällt der blaue Ring, auch
   im Dunklen? Mit 20 offenen Fenstern: noch flüssig? (In der VM geprüft ist nur das Bild, bis 45 Fenster.)
-- **Ton von Apps** (jede hat jetzt ihren eigenen Server): YouTube in Brave, passen Bild und Ton zusammen, knackt es unter Last, geht ein Anruf mit
-  Mikrofon? Dazu das Mikrofon der AirPods.
+- **Ton von Apps** (jede hat jetzt ihren eigenen Server): YouTube in Brave, passen Bild und Ton zusammen, knackt es unter Last?
+- **Die Frage nach dem Mikrofon:** ein Anruf in Brave. Kommt sie sofort, und geht der Anruf nach „Allow“ ohne neuen Versuch? Dann im Dock zurücknehmen.
+  Dazu das Mikrofon der AirPods.
 - **Start der Apps:** 1Password 1,7 s oder darunter? Das Netz je App braucht in der VM 30 statt 240 ms (am PC waren es 580).
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
 - **`hw-test.sh intel`:** das Entsperren auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber steckt nur im Zweig des Messbaus.
@@ -204,6 +205,9 @@ Sagt der Besitzer „Hardware-Test fertig“:
 `session_stop()` das neue Display nicht; systemd-growfs `crypt_resize` EPERM bei jedem Start (harmlos, #22); `device_bonding_complete` in BlueZ; nouveau sichert
 beim Neustart den Grafikspeicher, obwohl ihn niemand zurückholt (`NVKM_POWEROFF` statt `NVKM_SUSPEND`, spart auch 200 ms).
 
+**Grenzen für die Leistung fehlen noch:** Größen hält `sizes.toml` fest, Startzeit von Apps, erster Ton, Speicher und Arbeit im Leerlauf misst der Smoke nur
+und schreibt sie hin. Wird etwas davon schlechter, sagt es niemand: je eine Ratsche, soweit die VM es ruhig genug misst.
+
 **Testsystem** (Besitzer 20.12.: muss sein, hält Beize aber nicht auf; bis dahin nur, was einen Fehler verdeckt oder falsch Alarm schlägt)
 - Ein frischer Agent baut Fehler ein und sucht Fallen: altes Abbild, falscher Stand im Bericht, Reste nach einem Abbruch, Tests, die nichts geprüft haben.
 - Entscheidungen prüft man ohne VM, in jeder Reihenfolge (so `beize-login` und `lock/logic.rs`); als Nächstes die Fenster. Offen, ob das auch Menüs und
@@ -229,9 +233,7 @@ beim Neustart den Grafikspeicher, obwohl ihn niemand zurückholt (`NVKM_POWEROFF
 - **Beizes eigene Apps ohne KI-Assistenten** (11.12., für Mail, Übersetzer usw.): klassische Werkzeuge, die der Nutzer selbst beherrscht und deren Bedienung man
   sieht. Stille, kleine, örtliche Helfer wie Code-Vervollständigung sind gut, KI-Agenten im Terminal auch. Nichts, was gegen den Nutzer arbeitet: keine
   Werbung, keine Popups (Vorbild Brave, nicht Chrome).
-- Maßstab für alles (19.12.): sauber, modern, schnell, effizient, wenige Fehlerquellen, ausgewogen. Für den Endnutzer muss es sich immens schnell und
-  fortschrittlich anfühlen (20.12.). **Nicht nur, dass es geht:** klein, wenig läuft, sofort da, wie früher, als Speicher knapp war; Eingaben wirken immer
-  sofort (30.12.). Was dazukommt, wird darum gemessen: Startzeit, Speicher, Größe, und was im Leerlauf weiterläuft. Erst Beize einsatzbereit machen, dann gesammelt die Fehler; sofort nur, was Daten, Sicherheit oder die Arbeit trifft.
+- Maßstab: `CLAUDE.md`, „Wofür“. Erst Beize einsatzbereit machen, dann gesammelt die Fehler; sofort nur, was Daten, Sicherheit oder die Arbeit trifft.
 - Fehler, die nur manchmal kommen: Ursache belegen, beheben und mit einem Test absichern, der sie erzwingt (27.12.: „soll nie wieder kommen“).
 - Menüleiste über Vollbild darf dunkel satter/hell blasser wirken; fremde App-Symbole behalten ihre Form; Apples Icons und „macOS-Look“-Sets tabu (VISION);
   Kontrollzentrum-Pille grau 34 %, Menüleiste weiß 12 %, Menü-Glas 80 %; Animationswerte von 0.5.131, Alt+Tab-Ring 0,1 s, Schließen 0,2 s.

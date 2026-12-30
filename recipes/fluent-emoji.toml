@@ -7,7 +7,7 @@
 # project has no releases or tags: the files at the commit that last changed
 # them; `bz outdated` compares them with those on main. The folder of the file
 # dialog (ADR 0039 §4) is "File folder", yellow there and blue here (the
-# owner, 28.12.).
+# owner, 28.12.); that of the question for the microphone, "Studio microphone".
 name = "fluent-emoji"
 version = "2022-08-06"
 stage = "target"
@@ -24,6 +24,13 @@ latest = { file = "https://raw.githubusercontent.com/microsoft/fluentui-emoji/ma
 url = "https://raw.githubusercontent.com/microsoft/fluentui-emoji/e8a613a0baedbca8f144fa70950714f2583318a8/assets/File%20folder/3D/file_folder_3d.png"
 sha256 = "d07ff91df2a4ad9f08e281e9b99ad66924b6db0c0afd2a938feca4dd6b7a9039"
 unsigned = "Microsoft signs neither the repository's commits nor its files and publishes no releases (checked 2026-12-28); pinned by commit and SHA-256"
+
+[[extra]]
+dest = "microphone"
+latest = { file = "https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Studio%20microphone/3D/studio_microphone_3d.png" }
+url = "https://raw.githubusercontent.com/microsoft/fluentui-emoji/e8a613a0baedbca8f144fa70950714f2583318a8/assets/Studio%20microphone/3D/studio_microphone_3d.png"
+sha256 = "7a0c685baf47e2d2d7107ff5c01433a19553bea1115d19332e5b865e2f323a61"
+unsigned = "Microsoft signs neither the repository's commits nor its files and publishes no releases (checked 2026-12-30); pinned by commit and SHA-256"
 
 [build]
 # The smallest square around the emoji's opaque pixels, centred on them:
@@ -67,13 +74,18 @@ def read(path):
         prev = row
     return rows
 
-def cropped(rows):
+# With `from_left`, what is narrower than the square begins at its left edge, as
+# the text below it in the dialog does.
+def cropped(rows, from_left=False):
     width, height = len(rows[0]) // 4, len(rows)
     opaque = [(x, y) for y in range(height) for x in range(width) if rows[y][4 * x + 3]]
     x0, x1 = min(x for x, _ in opaque), max(x for x, _ in opaque) + 1
     y0, y1 = min(y for _, y in opaque), max(y for _, y in opaque) + 1
     side = max(x1 - x0, y1 - y0)
-    left, top = x0 - (side - (x1 - x0)) // 2, y0 - (side - (y1 - y0)) // 2
+    left, top = x0 if from_left else x0 - (side - (x1 - x0)) // 2, y0 - (side - (y1 - y0)) // 2
+    if from_left:
+        rows = [row + bytes(4 * side) for row in rows]
+        width += side
     assert 0 <= left and left + side <= width and 0 <= top and top + side <= height, (left, top, side)
     return [rows[y][4 * left:4 * (left + side)] for y in range(top, top + side)]
 
@@ -101,6 +113,8 @@ source, images = sys.argv[1:]
 os.makedirs(images, exist_ok=True)
 write(f"{images}/locked.png", cropped(read(f"{source}/locked_3d.png")))
 write(f"{images}/folder.png", blue(cropped(read(f"{source}/folder/file_folder_3d.png"))))
+microphone = cropped(read(f"{source}/microphone/studio_microphone_3d.png"), from_left=True)
+write(f"{images}/microphone.png", microphone)
 PY
 '''
 
@@ -114,4 +128,5 @@ cpe = []
 image = [
   "usr/share/beize/images/folder.png",
   "usr/share/beize/images/locked.png",
+  "usr/share/beize/images/microphone.png",
 ]

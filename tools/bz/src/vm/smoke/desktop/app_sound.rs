@@ -28,7 +28,39 @@ pub(super) fn prepared(shell: &Shell) -> Result<()> {
         node("Audio/Sink", "beize-others"),
         node("Audio/Source/Virtual", "beize-microphone"),
     ))?;
-    Ok(())
+    speaks(shell)
+}
+
+/// Somebody speaks into the microphone: silence would not say whether it is
+/// heard. Before each time it is to be: the link does not outlive a device that
+/// was at rest or a new start of WirePlumber. With the names of the ports:
+/// without them PipeWire takes only one that nothing is linked to.
+pub(super) fn speaks(shell: &Shell) -> Result<()> {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        shell.attempt(
+            "/run/t/pw-cli create-link outsider-stream output_FL beize-microphone input_FL \
+                 '{ object.linger=true }' > /dev/null 2>&1",
+        )?;
+        if loud(shell)? > 0 {
+            return Ok(());
+        }
+        ensure!(Instant::now() < deadline, "the test's microphone is silent");
+        pause::look_again(Duration::from_millis(200));
+    }
+}
+
+/// How much of a second of the microphone is sound, out here.
+pub(super) fn loud(shell: &Shell) -> Result<u64> {
+    // The end after a second is no failure.
+    let lines = shell.capture(
+        "{ timeout 1 /run/t/pacat --raw --latency-msec=50 --record --device=beize-microphone \
+             2> /dev/null || true; } | tr -d '\\0' | wc -c",
+    )?;
+    lines
+        .last()
+        .and_then(|l| l.parse().ok())
+        .with_context(|| format!("what the microphone hears: {lines:?}"))
 }
 
 /// Tries all of it from the app that runs now; the first time out here, too.

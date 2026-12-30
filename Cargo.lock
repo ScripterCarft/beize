@@ -165,9 +165,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "beize-app-client"
+version = "0.1.0"
+dependencies = [
+ "beize-systemd",
+]
+
+[[package]]
 name = "beize-apps"
 version = "0.1.0"
 dependencies = [
+ "beize-app-client",
  "beize-service",
  "beize-systemd",
  "beize-varlink",
@@ -321,6 +329,7 @@ dependencies = [
 name = "beize-shell"
 version = "0.1.0"
 dependencies = [
+ "beize-app-client",
  "beize-brightness",
  "beize-devices",
  "beize-systemd",

@@ -9,6 +9,8 @@ license.workspace = true
 
 [dependencies]
 beize-ui = { path = "../beize-ui" }
+# What the person answered when an app asked (ADR 0039 §4).
+beize-app-client = { path = "../beize-app-client" }
 # The dock starts apps in the user's service manager; the Beize menu asks
 # logind.
 beize-systemd = { path = "../beize-systemd" }

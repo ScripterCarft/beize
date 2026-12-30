@@ -8,6 +8,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+# What people answered, for the shell to read without all of this.
+beize-app-client = { path = "../beize-app-client" }
 beize-service = { path = "../beize-service" }
 # The unit an app runs in, on the system bus; the caller's session.
 beize-systemd = { path = "../beize-systemd" }
