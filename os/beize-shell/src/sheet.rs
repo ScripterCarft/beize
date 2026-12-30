@@ -31,8 +31,11 @@ const HEAD_TEXT: f32 = 18.0;
 /// its own, and what lies behind is a little darker where it is light
 /// (`Glass::smoke`). That alone was a grey box at 0.5 (hardware test 28.12.).
 const SHADE: f32 = 0.1;
-/// How far out the heading's shadow falls, and how dark each step of it is.
-const HEAD_SHADOW: [(f32, u8); 3] = [(1.0, 16), (2.5, 15), (5.0, 10)];
+/// The heading's shadow: how far out each ring of it lies, how dark one copy of
+/// the words is, and how many go around, so many that they run into each other.
+/// None nearer than 2: at 1 it drew a dark line along the letters where their
+/// own edge is soft, and they looked blurred (hardware test 30.12.).
+const HEAD_SHADOW: [(f32, u8, u8); 3] = [(2.0, 9, 8), (3.5, 7, 12), (5.0, 4, 20)];
 /// As the list opens, each card comes down to its place, out of the clock, a
 /// little after the one above it; from the `TOGETHER`th on together.
 const DROP: f32 = 20.0;
@@ -1006,14 +1009,15 @@ fn heading(scene: &mut Scene, text: &mut Text, words: &str, size: f32, top: f32)
     let mut look = style(size, tokens::SEMIBOLD, Color::rgb(0xffffff));
     let head = text.layout(words, &look, None);
     let y = top + ((HEAD - head.height()) / 2.0).round();
-    for (out, dark) in HEAD_SHADOW {
+    for (out, dark, copies) in HEAD_SHADOW {
         look.color = Color {
             a: dark,
             ..Color::rgb(0)
         };
         let shadow = text.layout(words, &look, None);
-        for i in 0..8 {
-            let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+        for i in 0..copies {
+            let turn = f32::from(i) / f32::from(copies);
+            let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
             scene.text(&shadow, OUT + out * cos, y + out * sin);
         }
     }

@@ -35,7 +35,7 @@ volle Speicher beendet (ADR 0038), verschwindet wortlos.
   den Fingern, läuft danach aus, ruht mit einer ganzen Karte oben und gibt am Ende etwas nach. Mit 200 langen Mitteilungen kostet ein Bild im
   Mittel 0,35 ms CPU; der Text wird gekürzt, wenn eine kommt, nicht wenn die Liste aufgeht (sonst 58 ms).
 - **Über der Liste** steht „Notifications“, weiß, 18 und halbfett, bündig mit dem Rand der Karten, rechts ein kleines rundes Kreuz, das alle entfernt (Besitzer, nach macOS 26).
-  Damit Weiß auch vor einem weißen Fenster hält, hat sie einen eigenen weichen Schatten; dahinter ist es kaum dunkler (ADR 0033 §6). Die Karten
+  Damit Weiß auch vor einem weißen Fenster hält, hat sie einen eigenen weichen Schatten, der erst 2 px neben den Buchstaben beginnt (näher wirkten sie unscharf, 0.5.168); dahinter ist es kaum dunkler (ADR 0033 §6). Die Karten
   kommen beim Öffnen nacheinander von der Uhr herunter. Verworfen (Besitzer): eine
   Glasfläche um alles, eine große Überschrift, ein heller Schein, eine Kapsel aus Glas um das Wort, eine Überschrift als Karte (sah aus wie eine Mitteilung), keine Überschrift.
 - **Nicht stören** ist ein Schalter im Kontrollzentrum; Alt und ein Klick auf die Uhr schalten es auch (macOS). Alles geht still in die Liste, hinter ein
