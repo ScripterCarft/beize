@@ -14,6 +14,18 @@ bleibt beim Maintainer. Vor einem Bericht prüfen, ob unser eigener Bau die Ursa
 Kernel: kein `Assisted-by` mehr, checkpatch lehnt es ab (seit v7.4-rc1, `1e035297ffd`); ins Anschreiben, wie die Werkzeuge benutzt
 wurden. In `kernel/patches` 0007 bis 0009 steht es noch: vor dem Senden heraus.
 
+**Was wir selbst tragen** (Besitzer 15.12., wie Fedora und Debian): Ein wichtiger Fix wartet nicht auf Upstream. Er kommt nach
+`recipes/patches/` oder `kernel/patches/` und wird zugleich angeboten, wenn er klein und örtlich ist, die Ursache belegt, ein Test ihn
+abdeckt und er nichts entfernt, wofür es einen Grund gibt. Ein schwerer Patch (Sperren, Speicher, Sicherheit, Datenformate, Verhalten
+anderer Geräte) wartet auf die Meinung eines Maintainers, außer der Fehler wiegt schwerer als das Risiko; dann mit Begründung im Patch.
+Keine Patches Dritter.
+
+**Vor dem Besitzer sieht ihn ein Review-Agent** (13.12.): Er prüft wie ein Maintainer nur die geänderten Funktionen und ihre direkten Aufrufer:
+jeden Fehlerweg (auch -ENOMEM), Lebensdauer und Freigabe, Grenzfälle, den Stil des Projekts, ob ein Test den neuen Weg abdeckt und ob
+dieselbe Regel woanders fehlt. Jeden Fund prüft Claude am Quelltext nach und behebt ihn; was bewusst bleibt, steht mit Grund in der Vorlage.
+
+**Der Besitzer sendet.** Bei systemd auch keine fertigen Kommentare und keinen KI-Co-Autor (deren Regel), nur Fakten.
+
 Antworten geprüft am **13.12.2026**; Quelltext-Stand vom 27.11. (Linux 7.3.6, Mainline v7.4-rc4,
 systemd main 39c2bf5, Smithay master 46643d2).
 
@@ -76,6 +88,7 @@ Quelltext (usb-next 90d6263e867) dazu sagt:
 | PipeWire bluez5 MIDI: „AlreadyExists“ heißt registriert (`midi-enum.c`, `midi-server.c`) | `pipewire-midi-registered/0001-…patch` (Zweig `midi-already-registered` auf master b7779e8; wir tragen ihn: `recipes/patches/pipewire/0003`) | Als Merge Request; belegt im Smoke `sound` (ohne Patch je Adapter ein Fehler) |
 | PipeWire: `pipewire-pulse.socket` mit `DirectoryMode=0700` | `pipewire-pulse-socket/0001-…patch` (Zweig `pulse-socket-private` auf master b7779e8; wir tragen ihn: `recipes/patches/pipewire/0004`) | Als Merge Request; belegt im Smoke `sound` (ohne Patch erreicht die Shell in ihrer Sandbox den Server nicht) |
 | PipeWire pulse-server: keine Warnung für ein Gerät, das noch nicht bereit ist (`fill_sink_info`, `fill_source_info`; auf master 5eda524 noch `pw_log_warn`) | `pipewire-pulse-not-ready/0001-…patch` (Zweig `pulse-not-ready-debug` auf 1.6.12; wir tragen ihn: `recipes/patches/pipewire/0005`) | Als Merge Request (pipewire/pipewire). Belegt am Quelltext: ein Pulse-Client, der alle Senken listet, während ein neuer Bluetooth-Knoten aushandelt, trifft ihn (Smoke `sound` unter Last, 2.12.); eine Gegenprobe gibt es nur unter Last, das Rennen ist nicht steuerbar |
+| PipeWire pulse-server: Antwort für einen Aufnahmestrom an einem internen Gerät (`Audio/Sink/Internal`) | noch nicht vorbereitet; wir tragen ihn für 1.6.12: `recipes/patches/pipewire/0007` | Master (3181412) hat die Stelle umgebaut (`pw_manager_object_is_recordable`): dort zuerst nachstellen, ob der Strom noch ohne Antwort bleibt, dann ein eigener Patch |
 | BlueZ adapter: kein Fehler beim Ausschalten ohne Adv Monitor Manager (`adapter.c`) | `bluez-power-off/0001-…patch` (Zweig `power-off-quiet` auf master eecfd95; wir tragen ihn: `recipes/patches/bluez/0001`) | An linux-bluetooth@vger.kernel.org (`git send-email`); belegt im Smoke `sound` (ohne Patch der Fehler beim Ausschalten) |
 | BlueZ profile: kein Fehler, wenn die Verbindung eines externen Profils auflegt (`profile.c`) | `bluez-power-off/0002-…patch` (selber Zweig; wir tragen ihn: `recipes/patches/bluez/0002`) | Mit 0001 als Serie an linux-bluetooth; belegt im Smoke `sound` (ohne Patch je Freisprech-Verbindung ein Fehler) |
 | Kernel Bluetooth/MGMT: Add Device bei ausgeschaltetem Controller gelingt (`add_device` mit `hci_cmd_sync_submit` wie Add UUID; Fixes d883a4669a1d) – sonst je gekoppeltem LE-Gerät „Failed to add device … (0x03)“, wenn Bluetooth aus startet (BlueZ-Issue [#2879](https://github.com/bluez/bluez/issues/2879), dort als BlueZ-Fehler gemeldet) | `kernel-mgmt-add-device/0001-…patch` (Zweig `mgmt-add-device-powered-off` in `~/upstream/quellen/linux` auf v7.3-rc7, checkpatch sauber; wir tragen ihn: `kernel/patches/0003`) | An linux-bluetooth@vger.kernel.org (Luiz von Dentz, Marcel Holtmann), Cc stable; im Issue #2879 auf den Patch verweisen. Belegt im Smoke `sound` nach dem Neustart mit Bluetooth aus (ohne Patch die Zeile je Gerät) |

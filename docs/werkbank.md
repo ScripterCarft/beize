@@ -50,7 +50,8 @@
 ci/counter-check.sh -w 'TEXT' -e 's/a/b/' DATEI -- ./bz smoke --only privileges
 #   Gegenprobe: baut den Fehler in einem Overlay ein und verlangt Rot mit TEXT; mehrere zugleich gehen
 #   Quellen werden beim Start kopiert, Bearbeiten daneben stört nicht. Baut `./bz` daneben neu, sagt sie
-#   "PROVES NOTHING" und gilt nicht. Ihr eigener Test: ci/counter-check-test.sh (15 s)
+#   "PROVES NOTHING" und gilt nicht. Höchstens drei zugleich: Jede fährt zwei VMs (mit und ohne Fehler).
+#   TEXT ist wörtlich, kein Muster. "NOT FOUND" heißt: Der Test prüft nicht, was er sagt. Ihr eigener Test: ci/counter-check-test.sh (15 s)
 ci/self-check.sh                          # das Testsystem prüft sich selbst: neun eingebaute Fehler, alle müssen gefunden werden (~4 min)
 #   --only TEXT nur einer · --fits nur, ob sie noch zum Code passen (in `bz check`)
 ./bz smoke --only gallery                 # jeder Zustand hell/dunkel als PNG, je Bildschirm: build/gallery/{hd,1440p,4k}/ (~5 min)

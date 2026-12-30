@@ -28,6 +28,13 @@ SRAM brauchen keinen.
 - **F8 zeigt drei Einträge**, alle starten dasselbe Beize: „UEFI OS“ legt die Firmware für `BOOTX64.EFI` an, „Beize“ `beize-boot-update.service`, „Fallback Beize“
   ist der vorige Bootloader.
 
+## Messen am PC
+
+- **Ein Messbau kommt über GitHub, nicht vom Stick** (Besitzer 29.12.: „jeder Chat missversteht es“): Er signiert, legt das Release auf GitHub an,
+  in Beize „Check Now“, danach löscht er es. Ihm dafür den fertigen Befehl geben (unten). Der Stick ist nur für das Testskript und seine
+  Logs; `beize-update install` vom Stick nur, wenn GitHub nicht geht.
+- Schritte für ihn nummeriert: wo, was zu sehen ist, was ein Fehlschlag bedeutet. Der Test misst nur und bleibt kurz; Aussehen prüft er selbst.
+
 ## Eine Version veröffentlichen (ADR 0020)
 
 Alle `bz`-Befehle im eigenen WSL-Terminal (1Password); `<neu>`/`<alt>` = neue/installierte Version.

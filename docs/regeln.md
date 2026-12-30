@@ -40,6 +40,12 @@ gut ist ein Start, wenn `beize-boot-health` alle Units aus `running-units.txt` o
 
 ## Regeln
 
+- **Rechte:** Die Shell ist nur Oberfläche; Kernel und Hardware fasst ein eng abgeschotteter Dienst an (ADR 0035 §6.3). Jede Funktion
+  mit Rechten bekommt eine Tabelle: Aktion, wer, Nachfrage?
+- **Sichtbares** ohne Flackern und auf jedem Mainboard gleich (Besitzer 15.12.), aus wenigen Grundwerten (ADR 0033), keine Apple-Icons. Jede
+  sichtbare Änderung mit Zahlen aus dem Pacing-Log (CPU, GPU, Anteil der Bildzeit); nichts Teures für das letzte Prozent, alte PCs zählen.
+- **Kernel:** immer der neueste stabile. Nie einen Treiber abschalten, um einen Fehler loszuwerden.
+- Was nur Entwickler brauchen, kommt nicht ins Image.
 - Nur `/usr` ausliefern; `bz` bricht bei Dateien außerhalb ab.
 - **`[files]`** (ADR 0005): jede Datei eines Pakets in `image` oder `build` mit `why`; Neues
   ohne Einordnung lässt den Bau scheitern.
