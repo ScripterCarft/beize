@@ -303,19 +303,23 @@ Sagt der Besitzer „Hardware-Test fertig“:
 **0.5.168 gemessen (30.12.)**, Logs in `~/hw-logs/results/results-20261230-150956`: alles grün bis auf das Entsperren (höchstens 3 späte Bilder je Mal). Router-Seite,
 Ausfüllen, Kopieren, Schlafen mit offenem Brave und 1Password gut; beide zeichnen mit der Karte. Offen:
 - **Die Liste springt beim Entsperren** (Besitzer: fast jede Runde „gewackelt, also gesprungen“; ohne Liste weich): spät sind nur noch 3 bis 9 von rund 300 Bildern
-  (0.5.166: 57 und 60), ohne Liste 3 bis 5, was er als weich sah. Die späten Bilder allein erklären den Sprung also wohl nicht: zuerst Bild für Bild nachsehen, ob sich
+  (0.5.166: 57 und 60), ohne Liste 3 bis 5, was er als weich sah. Die späten Bilder allein erklären den Sprung also wohl nicht: Der Besitzer: Sie verschiebt sich, „weil er
+  reinzoomt“. Also zuerst nachsehen, ob ihr Erscheinen und das Hereinkommen des Desktops sich überlagern, und ob sich
   Lage oder Höhe der Liste ändert, während sie aufgeht (`sheet_opens`, `sheet_fits`, `sheet_changed` in `notes.rs`).
 - **Schrift in der Liste unscharf**, vor allem die Zwischenüberschriften („Chat“). Der Look gefällt ihm: nur die Schärfe, sonst nichts ändern. Ursache nicht untersucht.
 - **Apps öffnen langsam** (Klick bis Fenster, erster Start nach dem Einschalten, je eine Messung): Brave 2,0 s (davor 2,0 und 1,9), 1Password 2,4 s (davor 1,7). Rund
   0,6 s davon ist das neue Netz je App (`beize-app-net@`), also Beizes eigener Teil; davor liegen bei beiden rund 0,1 bis 0,5 s für Dienste, der Rest (rund 1,5 s)
-  vergeht in der App. Läuft 1Password schon, sind es 0,6 s. Ziel: das Netz vorher bereithalten oder schneller anlegen, ohne eine Sperre zu lockern.
+  vergeht in der App. Läuft 1Password schon, sind es 0,6 s. Der Besitzer: Sicherheit soll nichts langsamer
+  machen. Ziel: 1Password wieder bei 1,7 s oder darunter, ohne eine Sperre zu lockern (das Netz vorher bereithalten oder schneller anlegen).
 - **„Quit“ schließt nur die Fenster** (`dock::Command::Quit`): 1Password lief weiter, darum ist „ganz zu und sofort wieder auf“ am PC **nicht** geprüft. Künftig
   beendet es die App, wie auf dem Mac.
 - **Ein Klick neben Mitteilungen oder Kontrollzentrum** schließt sie und wirkt zugleich darunter (ADR 0028, so gebaut): Auf einem Video hält er es an, das fiel
   dem Besitzer auf. Künftig schließt er nur.
 - **Tastatur und Zwischenablage** (Frage des Besitzers): Tasten bekommt nur das Fenster vorn, Apps haben kein `/dev/input`. Die Zwischenablage liest die App, die vorn
   ist, auch ohne Einfügen; jederzeit nur 1Password (Recht `clipboard`). Ein kopiertes Passwort sieht also jede App, zu der man wechselt, bis 1Password es
-  wegnimmt. Prüfen, ob sich das enger fassen lässt (erst beim Einfügen), ohne Apps zu brechen. Die Prüf-App versucht beides noch nicht: eintragen.
+  wegnimmt. Ziel (Besitzer): Eine Mail-App findet dort nie ein Passwort, 1Password behält
+  alle Funktionen. Idee, nicht geprüft: Was als Passwort markiert ist (`x-kde-passwordManagerHint`), bekommt eine App erst, wenn die Person einfügt; offen ist das
+  Einfügen über ein Menü der App, das der Compositor nicht sieht. Die Prüf-App versucht beides noch nicht: eintragen.
 - **Terminal, bunte Flächen:** 24,5 ms CPU je Bild bei 318 × 66.
 
 **0.5.166 gemessen (29.12.)**, Logs in `~/hw-logs/results/results-20261229-173531`: 30 grün, 1 rot. Das Rote war wieder das Testskript (`systemd-run`
