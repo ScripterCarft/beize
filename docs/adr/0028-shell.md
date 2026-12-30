@@ -448,8 +448,8 @@ Wahl. Ein Fenster, das währenddessen aufgeht, kommt ans Ende, die Auswahl bleib
 `TabBox::handleWindowAdded`). Tab, Shift+Tab, Pfeile, Return, Escape; Modifikatoren bleiben für das Fenster ganz, damit
 keiner hängen bleibt. Zu sehen ist es erst nach 90 ms (KWin `DelayTime`; mit den 150 ms der gnome-shell
 und dem Einblenden danach fand der Besitzer es hakelig, 30.12.), ein schnelles Alt+Tab blitzt nicht. Ohne Shell wechselt es trotzdem. Die Shell zeichnet Kacheln auf
-Menü-Glas (schrumpfen, bis alle passen; Maße geschätzt; die gewählte in vollem Akzentblau wie eine
-Menüzeile, Besitzer 31.10.), der Compositor das lebende Bild des
+Menü-Glas (schrumpfen, bis alle passen; die gewählte als gewählte Fläche statt in Akzentblau,
+Symbol und Titel mittig unter dem Bild, Besitzer 30.12.), der Compositor das lebende Bild des
 Fensters hinein (`show_thumbnail`, Vorbild `DwmRegisterThumbnail`): nach der Fenstergeometrie
 skaliert, mit Titelleiste. Die Flächen behalten ihre Ids (Smithays Damage-Tracker erlaubt mehrere
 Instanzen), gelten damit als gezeigt: Ihr Puffer bleibt gehalten, die App bekommt Bilder.

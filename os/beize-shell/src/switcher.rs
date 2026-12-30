@@ -6,13 +6,13 @@
 //! tile chooses it; a pointer moved onto one selects it, a pointer that only
 //! lies there does not, as GNOME's.
 //!
-//! The tiles' widths are estimated from Windows 11's and KWin's switchers;
-//! the selected tile is the menus' selected row: the accent, white on it
-//! (the owner's, on mock-ups, 31.10.). Corners and spaces are `tokens`'
-//! (ADR 0033 §3), concentric: the panel a surface, a tile an element a
-//! surface's inset in, its picture a detail.
+//! The look is the owner's choice among drafts (30.12.): the selected tile a
+//! chosen surface (ADR 0033 §2), not the accent, and the app's icon with the
+//! title in the middle below the picture. Icons large across the pictures'
+//! edges were left out: the pictures lie over this window, and they would have
+//! needed a second one in front.
 //!
-//! The selection's ring – that accent – springs from tile to tile as the
+//! The selection's ring – that surface – springs from tile to tile as the
 //! selection moves (ADR 0032 §5: macOS' ⌘⇥, SwiftUI's `interactiveSpring`),
 //! drawn anew each time the switcher's surface is ready (its frame
 //! callbacks); it comes at once with the switcher and with tiles that move.
@@ -23,7 +23,7 @@
 use std::time::Instant;
 
 use beize_ui::menu::fitted;
-use beize_ui::tokens::{self, ON_ACCENT};
+use beize_ui::tokens;
 use beize_ui::{
     AppIcon, Appearance, Density, DesktopWindow, DesktopWindowId, Family, Glass, Motion, Rect,
     Scene, Shadow, Spring, Style, Text,
@@ -33,11 +33,12 @@ use tracing::info;
 use crate::apps::App;
 
 const PADDING: f32 = tokens::INSET;
-const GAP: f32 = tokens::INSET;
-/// A tile's widths to try, largest first; its picture is 3:4 of that.
-const WIDTHS: [f32; 4] = [240.0, 190.0, 150.0, 110.0];
+const GAP: f32 = tokens::GRID;
+/// A tile's widths to try, largest first; its picture has 2:3 of its own.
+const WIDTHS: [f32; 4] = [260.0, 208.0, 164.0, 124.0];
 /// The picture in its tile (the compositor rounds it as a detail).
-const INSET: f32 = TILE_RADIUS - tokens::RADIUS_DETAIL;
+const INSET: f32 = tokens::INSET;
+/// The strip of the icon and the title below it, with the space above them.
 const LABEL: f32 = 32.0;
 const ICON: u32 = 20;
 const TILE_RADIUS: f32 = tokens::RADIUS_ELEMENT;
@@ -74,7 +75,7 @@ fn grid(count: usize, (w, h): (u32, u32)) -> (f32, usize, usize) {
 }
 
 fn tile_height(tile: f32) -> f32 {
-    ((tile - 2.0 * INSET) * 0.75).round() + 2.0 * INSET + LABEL
+    ((tile - 2.0 * INSET) / 1.5).round() + 2.0 * INSET + LABEL
 }
 
 /// The switcher's windows as the compositor last said.
@@ -279,56 +280,58 @@ impl Switcher {
             info!("switcher: ring rests");
         }
         if let Some(ring) = ring {
-            scene.rounded(ring, TILE_RADIUS, tokens::palette(appearance).accent);
+            scene.rounded(ring, TILE_RADIUS, tokens::palette(appearance).fill_chosen);
         }
-        // White on the tile the ring's middle is over.
+        // Strong on the tile the ring's middle is over.
         let centre = ring.map(|r| (r.x + r.w / 2.0, r.y + r.h / 2.0));
         for (i, id) in self.entries.iter().enumerate() {
             let tile = self.tile(i);
             let selected = centre.is_some_and(|(x, y)| {
                 x >= tile.x && x < tile.x + tile.w && y >= tile.y && y < tile.y + tile.h
             });
+            let palette = tokens::palette(appearance);
+            let (weight, color) = if selected {
+                (tokens::SEMIBOLD, palette.ink)
+            } else {
+                (tokens::MEDIUM, palette.ink_secondary)
+            };
             let style = Style {
                 family: Family::Sans,
                 size: tokens::TEXT_SMALL,
-                weight: tokens::MEDIUM,
-                color: if selected {
-                    ON_ACCENT
-                } else {
-                    tokens::palette(appearance).ink
-                },
+                weight,
+                color,
             };
             let Some(window) = window(*id) else {
                 continue;
             };
             let app = names(&window.app_id);
-            let picture = Self::picture(tile);
-            let label_y = picture.y + picture.h;
-            let icon_x = tile.x + INSET;
-            let icon_y = (label_y + (LABEL - ICON as f32) / 2.0).round();
+            let title = if window.title.is_empty() {
+                app.name.as_str()
+            } else {
+                window.title.as_str()
+            };
+            // The icon and the title, together in the middle; the strip's
+            // height reaches to the picture, so they stand in its lower part.
+            let beside = ICON as f32 + 6.0;
+            let shown = fitted(text, title, &style, tile.w - 2.0 * INSET - beside);
+            let layout = text.layout(&shown, &style, None);
+            let x = (tile.x + (tile.w - beside - layout.width()) / 2.0).round();
+            let middle = tile.y + tile.h - INSET - ICON as f32 / 2.0;
             let icon = Rect {
-                x: icon_x,
-                y: icon_y,
+                x,
+                y: middle - ICON as f32 / 2.0,
                 w: ICON as f32,
                 h: ICON as f32,
             };
             if let Some(symbol) = AppIcon::of(&window.app_id) {
                 symbol.draw(&mut scene, icon);
             } else if let Some(file) = &app.icon {
-                scene.image(file, icon_x, icon_y, ICON);
+                scene.image(file, icon.x, icon.y, ICON);
             }
-            let title = if window.title.is_empty() {
-                app.name.as_str()
-            } else {
-                window.title.as_str()
-            };
-            let room = tile.w - 2.0 * INSET - ICON as f32 - 6.0;
-            let shown = fitted(text, title, &style, room);
-            let layout = text.layout(&shown, &style, None);
             scene.text(
                 &layout,
-                (icon_x + ICON as f32 + 6.0).round(),
-                (label_y + (LABEL - layout.height()) / 2.0).round(),
+                x + beside,
+                (middle - layout.height() / 2.0).round(),
             );
         }
         scene
@@ -342,9 +345,9 @@ mod tests {
     #[test]
     fn tiles_shrink_until_all_fit() {
         let (tile, columns, rows) = grid(2, (1280, 700));
-        assert_eq!((tile, columns, rows), (240.0, 2, 1));
+        assert_eq!((tile, columns, rows), (WIDTHS[0], 2, 1));
         let (tile, columns, rows) = grid(40, (1280, 700));
-        assert!(tile < 240.0);
+        assert!(tile < WIDTHS[0]);
         assert!(columns * rows >= 40);
         let (tile, _, _) = grid(1000, (1280, 700));
         assert_eq!(tile, WIDTHS[WIDTHS.len() - 1]);
