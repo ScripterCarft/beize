@@ -75,12 +75,12 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: n
   steht, was rot ist, warum, bei welchem Stand und wo das Log liegt. Ein roter Desktop-Check gibt Warnungen ins Konsolen-Log; die Maschine bleibt liegen.
 - Zeiten: nichts geändert 0,1 s; eine Datei in einer eigenen Crate ~35 s (Cargo-Target bleibt je
   Rezept); Einzelversuch mit `--only` ab ~12 s (nimmt die Installation des
-  letzten Laufs, solange Abbild und Installationstest gleich sind; das Gate installiert immer neu); Smoke und `bz gate` ~4 min (bis 11 VMs
-  zugleich, so viele Speicher und CPUs tragen: `Room` in `machine.rs`; mit 15 am 24.12. nicht schneller, aber zwei Prüfungen
+  letzten Laufs, solange Abbild und Installationstest gleich sind; das Gate installiert immer neu); Smoke und `bz gate` ~6,5 min (unter WSL 6 VMs zugleich, sonst bis 11,
+  so viele Speicher und CPUs tragen: `Room` in `machine.rs`; mit 15 am 24.12. nicht schneller, aber zwei Prüfungen
   des Bildtakts und der Menüs fielen durch); am längsten `desktop-lock` ~155 s (`time:` je Teil); Bau von null ~10 min. Wer Zeiten misst, lässt nichts daneben laufen.
-- **Das Gate fährt immer alles.** Eine Auswahl nach geänderten Pfaden ist durchgerechnet (19.12., 322
-  Commits): im Median nicht schneller, weil das längste betroffene Szenario die Dauer bestimmt; und
-  Zufallsfehler zeigen sich nur, wenn alles läuft.
+- **Das Gate fährt immer alles.** Eine Auswahl nach geänderten Pfaden ist zweimal durchgerechnet. 30.12.: gebaut und gemessen, voll 375 s, nur der
+  Kern (Desktop, Anmeldung, Sperre, Rechte, Update) 133 s und Installation. Aber über die letzten 77 Pushes brauchten 79 % trotzdem alles, im Schnitt
+  321 statt 354 s; dafür zeigten sich Zufallsfehler erst nachts. Zurückgebaut (Besitzer).
 - **Das echte Bild prüft nur die VM** (gemessen 19.12.): Bauen 45 s, Installation und Anmeldung 47 s, die
   Bildprüfung selbst 8,5 s. Ohne VM fehlt ein Bildschirm (WSLs Kernel hat kein `vkms`); ein nachgebauter
   prüfte den Nachbau, nicht den Weg über KMS, in dem die Fehler lagen. Dafür gibt es `--part`.
@@ -93,8 +93,9 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: n
   Bilder (`logs/boot/<maschine>/`). Bis 19.12. lagen alle Bilder in einem Ordner: ein Test konnte das
   Bild einer anderen VM prüfen.
 - **Langsamer wird gesagt:** Das Gate nennt Prüfen, Bauen und Smoke getrennt; gebaut wird, was sich
-  geändert hat. Es meldet „SLOWER“, wenn der Smoke über 10 % länger braucht als der feste Wert in `check.rs`
-  (`USUAL`); höher nur mit Grund im Commit. Bis 20.12. wanderte der Maßstab mit den letzten Läufen mit. Mehr Funktionen heißen mehr Szenarien; sie laufen nebeneinander, die längsten zuerst
+  geändert hat. **Zu langsam hält den Push an** (Besitzer 30.12.): Braucht das Ganze über ein Zehntel oder ein Szenario über ein Drittel und 10 s länger als
+  in `smoke/usual.txt`, läuft das langsame Szenario noch einmal allein. Ist es wieder so langsam, ist der Push trotz Grün gesperrt, bis jemand nachgesehen hat: `./bz gate --slower "URSACHE"` (gesammelt in
+  `logs/slower.txt`). Die Zahlen dort höher nur mit Grund im Commit. Mehr Funktionen heißen mehr Szenarien; sie laufen nebeneinander, die längsten zuerst
   (nach den Zeiten des letzten ganzen Laufs, `smoke-times`; bis 24.12. fest gereiht, das längste lief 55 s allein: 291 statt 240 s). Die
   Dauer ist die Summe aller Szenarien durch die 11 Plätze. Davon sind je Start 5 bis 13 s Firmware; wer kürzen will, spart Starts, und
   was alle Desktop-Szenarien brauchen (`sign_in`), prüft nur eines (`sign_in_checked`).

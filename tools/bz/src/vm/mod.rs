@@ -15,4 +15,6 @@ pub use debug::debug;
 pub use run::run;
 #[cfg(test)]
 pub use smoke::Red;
-pub use smoke::{DesktopPart, RedScenarios, Share, short, smoke, tested};
+pub use smoke::{
+    DesktopPart, RedScenarios, Share, Slow, short, slower, slower_whole, smoke, tested,
+};

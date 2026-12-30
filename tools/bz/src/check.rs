@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 
 use crate::paths::Paths;
 use crate::{build_all, endurance, say, util, vm};
@@ -69,10 +69,13 @@ pub fn check() -> Result<()> {
 
 /// All of it: `check`, the build as the CI runs it, the whole smoke test.
 /// On success, remembers the working tree for `.githooks/pre-push`: as it
-/// was at the start, for what changed since was not tested.
+/// was at the start, for what changed since was not tested. Slower than
+/// usual ([`still_slow`]), it holds the push until somebody says why
+/// ([`looked_at`]).
 pub fn gate(paths: &Paths) -> Result<()> {
     let began = Instant::now();
-    forget_passed(paths)?;
+    forget(&passed(paths))?;
+    forget(&slower(paths))?;
     let tree = working_tree(paths)?;
     vm::tested();
     check()?;
@@ -85,21 +88,67 @@ pub fn gate(paths: &Paths) -> Result<()> {
         "the tree changed while the gate ran: what is built is not what was checked"
     );
     let smoke = Instant::now();
-    vm::smoke(paths, false, &[], 1, None)?;
+    let times = vm::smoke(paths, false, &[], 1, None)?;
     let took = smoke.elapsed().as_secs();
+    let slow = still_slow(took, vm::slower(&times), |name| {
+        util::step(&format!("Once more, alone: {name} was slower than usual"));
+        vm::smoke(paths, false, &[name.to_owned()], 1, None)
+    })?;
+    if !slow.is_empty() {
+        let slow: Vec<String> = slow.iter().map(ToString::to_string).collect();
+        let slow = slow.join("; ");
+        fs::write(slower(paths), format!("{tree}\n{slow}\n"))?;
+        bail!(
+            "everything is green, but SLOWER than usual: {slow}. Look why, then \
+             `./bz gate --slower \"CAUSE\"`; until then this may not be pushed"
+        );
+    }
     fs::write(passed(paths), tree)?;
     let all = began.elapsed().as_secs();
     say!(
         "\n  ok: the gate passed in {all} s: checks {checked}, build {}, smoke test {took}",
         all.saturating_sub(checked + took)
     );
-    if slower(took) {
-        say!(
-            "  SLOWER: the smoke test took {took} s, usually {USUAL} s; the longest scenarios \
-             above decide"
-        );
-    }
     Ok(())
+}
+
+/// What holds the push of a green run: of what was `slow` in it, what is so
+/// again on its own (`again` runs one, and says what it took). Chance and
+/// what ran beside it do not come twice. More than a few at once are no
+/// matter of theirs, and the whole slower without one of them is none either.
+fn still_slow(
+    took: u64,
+    slow: Vec<vm::Slow>,
+    mut again: impl FnMut(&str) -> Result<String>,
+) -> Result<Vec<vm::Slow>> {
+    const A_FEW: usize = 3;
+    if slow.is_empty() {
+        return Ok(vm::slower_whole(took).into_iter().collect());
+    }
+    if slow.len() > A_FEW {
+        return Ok(slow);
+    }
+    let mut still = Vec::new();
+    for name in slow.iter().filter_map(|s| s.scenario.as_deref()) {
+        let times = again(name)?;
+        let same = |s: &vm::Slow| s.scenario.as_deref() == Some(name);
+        still.extend(vm::slower(&times).into_iter().filter(same));
+    }
+    Ok(still)
+}
+
+/// Somebody looked why the last gate was slower: its tree may be pushed, and
+/// the cause is kept.
+pub fn looked_at(paths: &Paths, cause: &str) -> Result<()> {
+    let record = fs::read_to_string(slower(paths)).context("no gate was green but slower")?;
+    let (tree, slow) = record.split_once('\n').context("half a record")?;
+    ensure!(cause.trim().len() > 20, "say the cause in a sentence");
+    let causes = paths.work.join("logs/slower.txt");
+    let mut kept = fs::read_to_string(&causes).unwrap_or_default();
+    kept.push_str(&format!("{tree}: {}: {cause}\n", slow.trim()));
+    fs::write(&causes, kept)?;
+    fs::write(passed(paths), tree)?;
+    forget(&slower(paths))
 }
 
 /// The gate so many times (`bz gate --times`). With a red one among them the
@@ -114,15 +163,14 @@ pub fn gates(paths: &Paths, times: usize) -> Result<()> {
         || gate(paths),
     );
     if ended.is_err() {
-        forget_passed(paths)?;
+        forget(&passed(paths))?;
     }
     ended
 }
 
-/// No tree has passed.
-fn forget_passed(paths: &Paths) -> Result<()> {
-    let record = passed(paths);
-    match fs::remove_file(&record) {
+/// Removes `record`, if it is there.
+fn forget(record: &Path) -> Result<()> {
+    match fs::remove_file(record) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             Err(e).with_context(|| format!("removing {}", record.display()))
         }
@@ -135,16 +183,9 @@ fn passed(paths: &Paths) -> PathBuf {
     paths.work.join("gate-passed")
 }
 
-/// How long the smoke test takes here, in seconds (24.12.2026: 239 and 241;
-/// 214 to 221 until 20.12., before the lock screen's and the sleep's scenarios). Fixed, as the sizes in `sizes.toml`: measured against
-/// the last runs, it grew with every bit that was added and nobody heard of
-/// it. Higher only in a commit that says what the time is for.
-const USUAL: u64 = 240;
-
-/// Whether the smoke test took over a tenth more than [`USUAL`]: more than
-/// it varies. Without the checks and builds, which differ with what changed.
-fn slower(took: u64) -> bool {
-    took * 10 > USUAL * 11
+/// Where a gate that was green but slower keeps its tree and what was slow.
+fn slower(paths: &Paths) -> PathBuf {
+    paths.work.join("gate-slower")
 }
 
 /// The tree a commit of everything here would have, without touching the
@@ -219,8 +260,22 @@ mod tests {
     }
 
     #[test]
-    fn a_slower_smoke_test_is_said() {
-        assert!(slower(USUAL * 12 / 10));
-        assert!(!slower(USUAL * 105 / 100), "as it varies");
+    fn only_what_is_slow_twice_holds_the_push() {
+        let run = |took, times: &str, alone: &str| {
+            let mut asked = Vec::new();
+            let still = still_slow(took, vm::slower(times), |name| {
+                asked.push(name.to_owned());
+                Ok(alone.to_owned())
+            });
+            (still.unwrap().len(), asked.join(" "))
+        };
+        assert_eq!(run(300, "wifi 70\n", ""), (0, String::new()));
+        assert_eq!(run(300, "wifi 200\n", "wifi 60\n"), (0, "wifi".into()));
+        assert_eq!(run(300, "wifi 200\n", "wifi 190\n"), (1, "wifi".into()));
+        // None on its own, but all of it.
+        assert_eq!(run(900, "wifi 70\n", ""), (1, String::new()));
+        // Many at once: not theirs, and not repeated one by one.
+        let many = "wifi 200\nsound 200\nfiles 200\nupdate 200\n";
+        assert_eq!(run(300, many, ""), (4, String::new()));
     }
 }

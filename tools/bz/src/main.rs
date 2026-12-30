@@ -120,6 +120,10 @@ enum Command {
     /// What a push to `main` needs: `check`, the build as the CI runs it and
     /// the whole smoke test (`.githooks/pre-push` asks for it)
     Gate {
+        /// Why the last gate was slower than usual, once that was looked at:
+        /// it counts from then on, without another run
+        #[arg(long, value_name = "CAUSE", conflicts_with = "times")]
+        slower: Option<String>,
         /// So many whole gates one after the other, to find what depends on
         /// chance: a red one does not end it, and at the end every cause
         /// stands there once, with its logs
@@ -281,8 +285,14 @@ fn main() -> Result<()> {
             )
         }
         Command::Check => check::check(),
-        Command::Gate { times: None } => check::gate(&paths),
-        Command::Gate { times: Some(times) } => check::gates(&paths, times),
+        Command::Gate {
+            slower: Some(cause),
+            ..
+        } => check::looked_at(&paths, &cause),
+        Command::Gate {
+            times: Some(times), ..
+        } => check::gates(&paths, times),
+        Command::Gate { .. } => check::gate(&paths),
         // Never the image of an earlier state or another branch; nothing
         // changed costs 0.1 s.
         Command::Smoke {
@@ -296,7 +306,8 @@ fn main() -> Result<()> {
             vm::trace(trace);
             vm::tested();
             let only = share.map_or(only, vm::Share::scenarios);
-            build_all(&paths).and_then(|()| vm::smoke(&paths, quick, &only, repeat, part))
+            build_all(&paths)?;
+            vm::smoke(&paths, quick, &only, repeat, part).map(drop)
         }
         Command::BootTimes { journal, boot, gap } => boottimes::show(&journal, &boot, gap),
         Command::HwCheck { journal, boot } => hwcheck::show(&paths, &journal, &boot),

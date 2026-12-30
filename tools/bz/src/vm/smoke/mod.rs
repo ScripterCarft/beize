@@ -56,6 +56,7 @@ mod sound;
 mod sources;
 mod trust;
 mod updates;
+mod usual;
 
 /// A part of the smoke test, run on its own machine beside the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -101,6 +102,8 @@ enum Scenario {
     Gallery,
     ControlCenter,
 }
+
+pub use usual::{Slow, slower, slower_whole};
 
 use Scenario::*;
 
@@ -393,14 +396,15 @@ impl Scenario {
 /// Runs the smoke test (`quick`: only [`Install`]).
 /// The whole test; with `only`, the installation and just those scenarios
 /// (their names as `bz smoke --only` lists them), for a quick look at one
-/// change. A commit needs the whole (`bz gate`).
+/// change. A push needs the whole (`bz gate`). Returns
+/// what each scenario took, a name and its seconds per line.
 pub fn smoke(
     paths: &Paths,
     quick: bool,
     only: &[String],
     repeat: usize,
     part: Option<DesktopPart>,
-) -> Result<()> {
+) -> Result<String> {
     let only = chosen(only)?;
     ensure!(
         part.is_none() || only == [Desktop],
@@ -443,7 +447,8 @@ pub fn smoke(
     if !quick && smoke.only.is_empty() {
         fs::write(times_file(paths), smoke.times())?;
     }
-    tree::remove(&next_release_dir(paths))
+    tree::remove(&next_release_dir(paths))?;
+    Ok(smoke.times())
 }
 
 /// The error of a smoke test whose scenarios ran and were red.
