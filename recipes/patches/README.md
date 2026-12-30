@@ -2,9 +2,10 @@
 
 Beize's own fixes for a package other than the kernel, sent upstream (the
 owner sends them, `~/upstream/`), carried until upstream has them. Nothing from
-third parties, with one exception the owner made (25.12.2026): libsndfile's own
-fixes of known holes, from its main branch, until it has a release with them – its
-last is from 2023. The kernel's lie in `kernel/patches`, under the same rules.
+third parties, with two exceptions the owner made, both the project's own commits
+from its main branch, until it has a release with them: libsndfile's fixes of known
+holes (25.12.2026; its last release is from 2023), and PipeWire's fix of a write into
+freed memory (30.12.2026, pipewire 0006). The kernel's lie in `kernel/patches`, under the same rules.
 
 - `recipes/patches/<package>/`, one patch per fix, as sent (`git format-patch`),
   applied in name order to the unpacked source before the build.
