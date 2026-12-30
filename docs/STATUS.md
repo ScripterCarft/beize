@@ -195,8 +195,7 @@ nachher. Wer Animationen abschalten würde, soll an ihnen nichts merken.
      Entsperren** (0.5.166, „Nächster Messbau“); der Besitzer will alles leicht, auch auf schwächeren Rechnern.
    - **Offener Stapel wie bei Apple** (Besitzer 29.12., auf seinem Mac gesehen; ersetzt „kein Show Less“ in ADR 0040): Über den offenen Mitteilungen steht der Name
      der App, rechts „Show Less“ und ein Kreuz; unter dem Zeiger wird aus dem Kreuz „Clear All“ und von „Show Less“ bleibt der Pfeil. Er sah es nur
-     oberhalb von „Notification Center“; warum, steht bei Apple nirgends. **Gebaut im Zweig `stack-head`** (nur in WSL), Bilder in
-     `~/hw-logs/bilder-stapel`: Sagt er ja, auf `main` rebasen, `./bz gate`, pushen.
+     oberhalb von „Notification Center“; warum, steht bei Apple nirgends. Gebaut und vom Besitzer gutgeheißen (30.12.).
    - **Dürfen Apps Mitteilungen schicken?** Heute jede ohne Frage; nur Brave fragt je Seite. macOS fragt je App. Entscheiden, mit dem Stummschalten.
    - **WhatsApp Web in Brave:** Die Mitteilung kommt mit Braves Symbol und ohne „Reply“. Das Symbol: Beize liest keine fremden Bilder (ADR 0040 §2), neu
      entscheiden. „Reply“: Die Testseite bekam es, also schickt WhatsApp es wohl nicht mit; am Aufruf belegen.
@@ -261,7 +260,7 @@ WLAN anderer Hersteller, beide brauchen eigene, große Firmware; Tethering mit d
 
 ## Nächster Messbau (Besitzer misst)
 
-**0.5.167 ist gebaut und ganz grün** (29.12., `~/beize-mess`); es fehlt `./bz release` des Besitzers. Er misst das Entsperren mit und ohne Liste, je Runde gezählt, Glas über einem laufenden Video und die bunten Flächen im Terminal.
+**0.5.167 ist veröffentlicht und auf dem Stick** (30.12., `~/beize-mess`). Der Besitzer misst das Entsperren mit und ohne Liste, je Runde gezählt, Glas über einem laufenden Video und die bunten Flächen im Terminal.
 Als Zusatz (`hw-test.sh intel`, Schritte in `docs/hardware.md`) dasselbe auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber
 steckt nur im Zweig des Messbaus.
 
