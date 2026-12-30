@@ -20,7 +20,10 @@ script = '''
 # libmnl) are not built, ip and tc load no BPF programs.
 cp -a "$SRC"/. .
 ./configure --prefix=/usr --libdir=/usr/lib --libbpf_force=off
-MAKEFLAGS="$JOBSERVER" make CC="$CC" AR="$AR" CCOPTS="$CFLAGS" LDFLAGS="$LDFLAGS"
+# ip looks up each kind of link (veth, vlan, bridge) among its own symbols;
+# LDFLAGS here take the place of its Makefile's, which export them.
+MAKEFLAGS="$JOBSERVER" make CC="$CC" AR="$AR" CCOPTS="$CFLAGS" \
+  LDFLAGS="$LDFLAGS -Wl,-export-dynamic"
 make DESTDIR="$PKG" PREFIX=/usr SBINDIR=/usr/bin LIBDIR=/usr/lib install
 '''
 
