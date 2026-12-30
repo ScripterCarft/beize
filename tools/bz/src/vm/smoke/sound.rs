@@ -564,6 +564,8 @@ fn no_warnings(shell: &Shell) -> Result<()> {
         .iter()
         .filter(|l| l.starts_with("BEIZE-WARNING "))
         .filter(|l| !expected(l))
+        // Refused on purpose (`input`).
+        .filter(|l| !(l.contains("[pactl]") && l.contains("(LOAD_MODULE)")))
         .collect();
     ensure!(
         warnings.is_empty(),
@@ -798,15 +800,16 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         .next()
         .and_then(|n| n.parse().ok())
         .with_context(|| format!("the shell's inputs are no number: {before}"))?;
+    // Whoever speaks to it, an app too, has it load nothing.
+    let (status, lines) = shell.attempt(&format!("{PACTL} load-module module-null-sink"))?;
+    ensure!(status != 0, "the sound server loads modules: {lines:?}");
     for name in ["A", "B", "C", "D"] {
-        pactl(
-            shell,
-            &format!(
-                "load-module module-null-sink media.class=Audio/Source/Virtual \
-                 sink_name=beize-microphone-{name} channel_map=front-left,front-right \
-                 sink_properties=device.description=Microphone-{name}"
-            ),
-        )?;
+        shell.capture(&format!(
+            "/run/t/pw-cli create-node adapter '{{ factory.name=support.null-audio-sink \
+                 media.class=Audio/Source/Virtual node.name=beize-microphone-{name} \
+                 node.description=Microphone-{name} audio.position=[ FL FR ] \
+                 object.linger=true }}'"
+        ))?;
     }
     pactl(shell, "set-default-source beize-microphone-A")?;
     // All listed before the module opens: the last row is the last.
@@ -861,10 +864,9 @@ fn input(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
         "  ok: a press beside the control center or Escape took the module back to the grid, \
          a second one closed it"
     );
-    let (status, lines) = shell.attempt(&format!(
-        "{PACTL} list short modules | grep module-null-sink | cut -f1 \
-         | while read m; do {PACTL} unload-module $m; done; echo GONE"
-    ))?;
+    let (status, lines) = shell.attempt(
+        "for m in A B C D; do /run/t/pw-cli destroy beize-microphone-$m || exit; done; echo GONE",
+    )?;
     ensure!(
         status == 0 && lines.iter().any(|l| l == "GONE"),
         "could not take the microphones away: {lines:?}"
