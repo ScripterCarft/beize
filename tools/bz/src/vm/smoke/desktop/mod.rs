@@ -92,6 +92,7 @@ use crate::vm::debug::{POWER_OFF_TIMEOUT, Shell};
 use crate::vm::machine::{Machine, test_medium};
 
 mod animations;
+mod app_sound;
 mod auth;
 mod brave;
 mod files;

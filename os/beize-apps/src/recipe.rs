@@ -31,9 +31,11 @@ pub struct Apt {
 /// its windows: each with the reason a person reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rights {
-    /// Playing sound; until the microphone is a right of its own (ADR 0039,
-    /// stage 4) recording too.
+    /// Playing sound.
     pub sound: Option<String>,
+    /// Hearing the microphone, for an app with `sound`: the same server
+    /// brings both.
+    pub microphone: Option<String>,
     /// The person's Downloads folder.
     pub downloads: Option<String>,
     /// It builds sandboxes of its own inside Beize's (user, PID and network
@@ -231,6 +233,7 @@ pub fn parse(id: &str, text: &str) -> Result<Recipe, String> {
         },
         rights: Rights {
             sound: rights.maybe("sound")?,
+            microphone: rights.maybe("microphone")?,
             downloads: rights.maybe("downloads")?,
             own_sandbox: rights.maybe("own-sandbox")?,
             computer_network: rights.maybe("computer-network")?,
@@ -277,6 +280,9 @@ pub fn parse(id: &str, text: &str) -> Result<Recipe, String> {
     }
     if recipe.system_bus.is_empty() != recipe.rights.system_bus.is_none() {
         return Err("system-bus: what it may, and in rights the reason".into());
+    }
+    if recipe.rights.microphone.is_some() && recipe.rights.sound.is_none() {
+        return Err("microphone: only with sound".into());
     }
     if !recipe.files.starts_with("opt/") {
         return Err("files: only a directory below opt".into());
@@ -479,6 +485,7 @@ call = ["org.example.Lock=org.example.Lock.Ask@/org/example/Lock"]
             ("https://", "http://"),
             ("run = \"bin/app\"", "run = \"/usr/bin/run0\""),
             ("sound", "sounds"),
+            ("sound", "microphone"),
             ("[rights]", "[right]"),
             ("icon_{}.png", "icon.png"),
             ("share/first", "../../etc/x"),

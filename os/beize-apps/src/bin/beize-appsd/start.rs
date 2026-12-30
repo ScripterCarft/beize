@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::hidden::hidden;
 use crate::net::{self, network};
+use crate::sound::{Sound, sound};
 use beize_apps::recipe::{self, Recipe};
 use beize_apps::{Refused, error, pair, place};
 use beize_systemd::apps::escape;
@@ -30,13 +31,16 @@ const INIT: &str = "/usr/lib/beize/beize-app-init";
 /// What a sandbox that ends may take, more than its unit's TimeoutStopSec.
 const ENDS_WITHIN: Duration = Duration::from_secs(20);
 
+/// A unit's name and properties.
+pub struct Unit(pub String, pub Vec<Value>);
+
 const USER_NAMESPACE: u64 = 0x1000_0000;
 const PID_NAMESPACE: u64 = 0x2000_0000;
 const NETWORK_NAMESPACE: u64 = 0x4000_0000;
 /// A bind mount with what is mounted below.
 const MS_REC: u64 = 16384;
 
-fn unit(app: &Recipe, uid: u32) -> String {
+pub fn app_unit(app: &Recipe, uid: u32) -> String {
     format!("app-{}@{uid}.service", escape(&app.id))
 }
 
@@ -67,12 +71,14 @@ pub fn start(app: &Recipe, uid: u32) -> Result<(), Refused> {
     let session = desktop_session(uid)
         .ok_or_else(|| Refused(error::NOT_ALLOWED, "apps start only on the desktop".into()))?;
     let home = home(uid).ok_or_else(|| Refused::failed("this user has no home"))?;
-    let unit = unit(app, uid);
-    let properties = properties(app, uid, &session, &home, &files)?;
-    let filtered = filtered_bus(app, uid, &session);
+    let unit = app_unit(app, uid);
+    let sound = sound(app, uid, &format!("session-{session}.scope"));
+    let properties = properties(app, uid, &session, &home, &files, sound.as_ref())?;
+    let mut needed = vec![filtered_bus(app, uid, &session)];
+    needed.extend(sound.into_iter().flat_map(|sound| sound.units));
     let mut bus = Bus::system().map_err(Refused::failed)?;
     full_memory(&bus, uid)?;
-    run(&mut bus, &unit, &properties, filtered)
+    run(&mut bus, &unit, &properties, needed)
 }
 
 /// The unit that is the buses for this sandbox, and its directory below
@@ -90,7 +96,7 @@ fn bus_unit(app: &Recipe, uid: u32) -> (String, String) {
 /// the person, for polkit answers them about their own programs only, but
 /// none of their programs reaches it or its socket: one in its place could
 /// tell 1Password that the password was right.
-fn filtered_bus(app: &Recipe, uid: u32, session: &str) -> (String, Vec<Value>) {
+fn filtered_bus(app: &Recipe, uid: u32, session: &str) -> Unit {
     let (unit, dir) = bus_unit(app, uid);
     let mut command = vec![INIT.to_owned(), place::BE_THE_BUS.to_owned()];
     command.extend(app.system_bus.iter().cloned());
@@ -120,25 +126,26 @@ fn filtered_bus(app: &Recipe, uid: u32, session: &str) -> (String, Vec<Value>) {
             )]),
         ),
     ]);
-    (unit, properties)
+    Unit(unit, properties)
 }
 
-fn exec(command: &[String]) -> Value {
+/// The program is the first word of `command`.
+pub fn exec(command: &[String]) -> Value {
     Value::Array(
         "(sasb)".into(),
         vec![Value::Struct(vec![
-            Value::str(INIT),
+            Value::str(command.first().map_or("", String::as_str)),
             Value::strs(command),
             Value::Bool(false),
         ])],
     )
 }
 
-fn mount(list: Vec<Value>) -> Value {
+pub fn mount(list: Vec<Value>) -> Value {
     Value::Array("(ssbt)".into(), list)
 }
 
-fn slice(uid: u32) -> String {
+pub fn slice(uid: u32) -> String {
     format!("user-{uid}-apps.slice")
 }
 
@@ -178,24 +185,23 @@ fn full_memory(bus: &Bus, uid: u32) -> Result<(), Refused> {
     .map_err(|e| Refused::failed(String::from(e)))
 }
 
-fn named(properties: impl IntoIterator<Item = (&'static str, Value)>) -> Vec<Value> {
+pub fn named(properties: impl IntoIterator<Item = (&'static str, Value)>) -> Vec<Value> {
     properties
         .into_iter()
         .map(|(name, value)| Value::Struct(vec![Value::str(name), Value::variant(value)]))
         .collect()
 }
 
-/// Starts `unit`, and with it the one it needs.
-fn run(
-    bus: &mut Bus,
-    unit: &str,
-    properties: &[Value],
-    (needed, needed_properties): (String, Vec<Value>),
-) -> Result<(), Refused> {
-    let needs = Value::Struct(vec![
-        Value::str(&needed),
-        Value::Array("(sv)".into(), needed_properties),
-    ]);
+/// Starts `unit`, and with it those it needs.
+fn run(bus: &mut Bus, unit: &str, properties: &[Value], needed: Vec<Unit>) -> Result<(), Refused> {
+    let (needed, needs): (Vec<String>, Vec<Value>) = needed
+        .into_iter()
+        .map(|Unit(name, properties)| {
+            let properties = Value::Array("(sv)".into(), properties);
+            let needs = Value::Struct(vec![Value::str(&name), properties]);
+            (name, needs)
+        })
+        .unzip();
     let manager =
         |bus: &Bus, member: &str, args: &[Value]| bus.call(SYSTEMD, PATH, MANAGER, member, args);
     for signal in ["JobRemoved", "UnitRemoved"] {
@@ -210,7 +216,7 @@ fn run(
         // app before let go of it.
         Value::str("replace"),
         Value::Array("(sv)".into(), properties.to_vec()),
-        Value::Array("(sa(sv))".into(), vec![needs]),
+        Value::Array("(sa(sv))".into(), needs),
     ];
     let until = Instant::now() + ENDS_WITHIN;
     let job = loop {
@@ -222,12 +228,12 @@ fn run(
                     .map(str::to_owned)
                     .ok_or_else(|| Refused::failed("no job"))?;
             }
-            // The one before still ends, or the one it needed, which ends
-            // after it: this one follows both.
+            // The one before still ends, or one it needed, which ends after
+            // it: this one follows them all.
             Err(e) if e.name == "org.freedesktop.systemd1.UnitExists" => {
                 let ended = signal(bus, Some(until), |member, args| {
                     let ended = args.first().and_then(Value::as_str);
-                    let this = ended == Some(unit) || ended == Some(&needed);
+                    let this = ended.is_some_and(|e| e == unit || needed.iter().any(|n| n == e));
                     (member == "UnitRemoved" && this).then_some(())
                 })?;
                 if ended.is_none() {
@@ -278,6 +284,7 @@ fn properties(
     session: &str,
     home: &Path,
     files: &Path,
+    sound: Option<&Sound>,
 ) -> Result<Vec<Value>, Refused> {
     let odd = |path: &Path| Refused::failed(format!("{} is no text", path.display()));
     let text = |path: &Path| path.to_str().map(str::to_owned).ok_or_else(|| odd(path));
@@ -304,9 +311,8 @@ fn properties(
         (text(&place::data(home, &app.id))?, text(home)?),
         (text(&place::runtime(&host, &app.id))?, runtime.clone()),
     ];
-    if app.rights.sound.is_some() {
-        let socket = format!("{runtime}/pulse/native");
-        binds.push((socket.clone(), socket));
+    if let Some(sound) = sound {
+        binds.push((sound.socket.clone(), format!("{runtime}/pulse/native")));
     }
     if app.rights.downloads.is_some() {
         let downloads = text(&home.join("Downloads"))?;
@@ -402,6 +408,11 @@ fn properties(
     }
     after.push(bus.clone());
     let mut needs = vec![bus];
+    if let Some(Sound { units, .. }) = sound {
+        let [Unit(socket, _), _] = units;
+        after.push(socket.clone());
+        needs.push(socket.clone());
+    }
     if asks {
         let system = place::SYSTEM_BUS;
         environment.push(format!("DBUS_SYSTEM_BUS_ADDRESS=unix:path={system}"));
@@ -411,7 +422,7 @@ fn properties(
     let network = match app.rights.computer_network {
         Some(_) => None,
         None => Some(
-            network(&unit(app, uid))
+            network(&app_unit(app, uid))
                 .map_err(|e| Refused::failed(format!("a network for the app: {e}")))?,
         ),
     };
@@ -497,7 +508,7 @@ fn properties(
     Ok(named(properties))
 }
 
-fn bind(from: &str, to: &str) -> Value {
+pub fn bind(from: &str, to: &str) -> Value {
     // Not there is an error: `beize-app` makes them.
     bound(from, to, false)
 }

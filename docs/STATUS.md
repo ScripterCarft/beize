@@ -19,14 +19,16 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 **Ziel (Besitzer 30.12.):** „Eine App, selbst wenn sie geheime Scripts hat, soll nie viel erreichen.“ Beize fragt wie Apple bei dem, was wichtig ist,
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
-**Der nächste Chat sieht zuerst die CI des letzten Pushes an** (Alt+Tab und STATUS, 30.12.; lokal war das Gate grün), **dann prüft er diesen Plan** (Besitzer 30.12.): Passt die Reihenfolge noch, fehlt etwas, stimmt es mit ADR 0039 §3, §4 und dem Code
-überein? Hier berichtigen, dem Besitzer in wenigen Sätzen sagen, was sich ändert, dann mit 1 anfangen.
+**Zuerst die CI des letzten Pushes ansehen**, dann mit 1 weitermachen.
 
-1. **Mikrofon vom Ton trennen, dann danach fragen.** Heute gibt der Socket von `pipewire-pulse` einer App beides und zeigt ihr andere Programme mit Ton.
-   - Vermutet, nicht probiert: ein zweiter Socket für Apps mit `client.access` und Regeln in WirePlumber. Anfangen bei `pipewire-pulse.conf.d/beize.conf`,
-     WirePlumbers `scripts/client/*.lua` und `beize-apps` `start.rs` (hängt `pulse/native` ein).
-   - Erst die Sperre, belegt mit der Prüf-App, dann die Frage. Knöpfe und Dauer stehen in ADR 0039 §4; **Wortlaut und Bild dem Besitzer erst zeigen.**
-   - Danach die Kamera auf demselben Weg.
+1. **Nach dem Mikrofon fragen.** Die Sperre steht (ADR 0039 §3, Ton); bis zur Frage steht das Recht im Rezept, nur Brave hat es.
+   - Knöpfe und Dauer stehen in ADR 0039 §4; **Wortlaut und Bild dem Besitzer erst zeigen.**
+   - Idee, nicht probiert: Ein Aufnahmestrom ohne Antwort bleibt unverbunden, die Shell fragt, bei „Allow“ verbindet ihn WirePlumber. PipeWires Server
+     gibt so einen Strom nach 35 s auf, libpulse nach 30 s.
+   - Danach die Kamera auf demselben Weg, dann die Zwischenablage (unten, „Offen an den Sperren“): Passwörter wiegen schwerer als das Heimnetz.
+   - **Vor dem nächsten Messbau: Alt+Tab neu entwerfen** (Besitzer 30.12.). Das Grau der Auswahl ist ihm zu schwach. Blau war nie das Problem, sondern
+     Komposition und Form: nicht einheitlich und modern genug; neben schmalen Fenstern ist zu viel Platz (`switcher.rs`, Bild 3:2). Entwürfe als echte
+     Bilder neben Kontrollzentrum und Menüs zeigen, die ihm sehr gefallen, dann bauen.
 2. **Messbau:** nach 1, misst die Leistungsrunde und das Mikrofon (unten).
 3. **Heimnetz fragen:** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall), fragen, dann öffnen.
    Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
@@ -42,6 +44,7 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
   Funktionen. Idee, nicht geprüft: Was als Passwort markiert ist (`x-kde-passwordManagerHint`), bekommt eine App erst, wenn die Person einfügt; offen ist
   das Einfügen über ein Menü der App. Die Prüf-App versucht Tasten und Zwischenablage noch nicht: eintragen.
 - Die UUID des Dateisystems: ginge nur mit einem Kernel-Patch oder einem Vorschlag an den Kernel.
+- Tongeräte heißen für Apps mit Ton nach Seriennummer oder Bluetooth-Adresse (ADR 0039 §3). Vor der nächsten App mit Ton lösen.
 - In einem Netz ganz ohne IPv4 (NAT64) versuchen Apps zuerst IPv4 und verlieren je Verbindung Zeit; nicht gemessen.
 - Manche Router zeigen ihre Oberfläche auch unter ihrer Adresse im Internet, dort erreicht sie eine App.
 - Dass eine IPv6-Adresse im eigenen Netz gesperrt ist, prüft kein Test: Die VM hat kein zweites Gerät darin.
@@ -138,7 +141,9 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 Noch nicht angelegt; kommt nach dem Mikrofon. Ablauf in `docs/hardware.md`. Zu prüfen:
 - **Entsperren mit offener Liste:** springt oder ruckelt sie noch? Überschriften scharf? (Die Liste zoomte mit dem Desktop mit, jetzt steht sie.)
-- **Alt+Tab:** noch hakelig, gefällt das neue Aussehen, ist neben schmalen Fenstern zu viel Platz (`switcher.rs`, Bild 3:2)? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log).
+- **Alt+Tab:** noch hakelig? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log).
+- **Ton von Apps** (jede hat jetzt ihren eigenen Server): YouTube in Brave, passen Bild und Ton zusammen, knackt es unter Last, geht ein Anruf mit
+  Mikrofon? Dazu das Mikrofon der AirPods.
 - **Start der Apps:** 1Password 1,7 s oder darunter? Das Netz je App braucht in der VM 30 statt 240 ms (am PC waren es 580).
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
 - **`hw-test.sh intel`:** das Entsperren auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber steckt nur im Zweig des Messbaus.
@@ -227,7 +232,8 @@ beim Neustart den Grafikspeicher, obwohl ihn niemand zurückholt (`NVKM_POWEROFF
   sieht. Stille, kleine, örtliche Helfer wie Code-Vervollständigung sind gut, KI-Agenten im Terminal auch. Nichts, was gegen den Nutzer arbeitet: keine
   Werbung, keine Popups (Vorbild Brave, nicht Chrome).
 - Maßstab für alles (19.12.): sauber, modern, schnell, effizient, wenige Fehlerquellen, ausgewogen. Für den Endnutzer muss es sich immens schnell und
-  fortschrittlich anfühlen (20.12.). Erst Beize einsatzbereit machen, dann gesammelt die Fehler; sofort nur, was Daten, Sicherheit oder die Arbeit trifft.
+  fortschrittlich anfühlen (20.12.). **Nicht nur, dass es geht:** klein, wenig läuft, sofort da, wie früher, als Speicher knapp war; Eingaben wirken immer
+  sofort (30.12.). Was dazukommt, wird darum gemessen: Startzeit, Speicher, Größe, und was im Leerlauf weiterläuft. Erst Beize einsatzbereit machen, dann gesammelt die Fehler; sofort nur, was Daten, Sicherheit oder die Arbeit trifft.
 - Fehler, die nur manchmal kommen: Ursache belegen, beheben und mit einem Test absichern, der sie erzwingt (27.12.: „soll nie wieder kommen“).
 - Menüleiste über Vollbild darf dunkel satter/hell blasser wirken; fremde App-Symbole behalten ihre Form; Apples Icons und „macOS-Look“-Sets tabu (VISION);
   Kontrollzentrum-Pille grau 34 %, Menüleiste weiß 12 %, Menü-Glas 80 %; Animationswerte von 0.5.131, Alt+Tab-Ring 0,1 s, Schließen 0,2 s.

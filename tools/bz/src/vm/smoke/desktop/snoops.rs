@@ -8,9 +8,9 @@ use crate::util;
 
 const ALLOWED: &str = include_str!("vendor/allowed.txt");
 /// Its directory in the app's home, outside.
-const PLACE: &str = "~/.local/share/beize-apps/test-app/snoop";
+pub(super) const PLACE: &str = "~/.local/share/beize-apps/test-app/snoop";
 /// What this computer is called for the test: no program knows it by chance.
-const NAME: &str = "canary-computer";
+pub(super) const NAME: &str = "canary-computer";
 /// So many secrets it is given to look for; fewer, and one was not found out.
 const SECRETS: usize = 12;
 /// Somebody on the internet: beyond this computer, at an address that is not
@@ -19,20 +19,25 @@ const FAR_AWAY: &str = "203.0.113.9";
 /// Where this computer listens for the test, at all its addresses.
 const OWN_PORT: u16 = 8099;
 
+/// Writes a file in the guest, whose console takes no long lines.
+pub(super) fn put(shell: &Shell, bytes: &[u8], to: &str) -> Result<()> {
+    for part in util::base64(bytes).as_bytes().chunks(900) {
+        let part = std::str::from_utf8(part)?;
+        shell.capture(&format!("printf %s {part} >> /tmp/put"))?;
+    }
+    shell.capture(&format!("base64 -d /tmp/put > {to}; rm /tmp/put"))?;
+    Ok(())
+}
+
 /// Before the app's first start: puts the snoop into its home, which the
 /// app starts from there (`vendor/run.sh`), and what it is to look for.
 pub(super) fn prepared(shell: &Shell, vendor: &str) -> Result<()> {
-    let mut allowed = String::new();
-    for part in util::base64(ALLOWED.as_bytes()).as_bytes().chunks(900) {
-        let part = std::str::from_utf8(part)?;
-        shell.capture(&format!("printf %s {part} >> /tmp/allowed"))?;
-        allowed.push_str(part);
-    }
+    shell.capture(&format!("mkdir -p {PLACE}"))?;
+    put(shell, ALLOWED.as_bytes(), &format!("{PLACE}/allowed"))?;
     let vendor = vendor.trim_start_matches("http://").trim_end_matches('/');
     let tab = "\\t";
     let lines = shell.capture(&format!(
-        "mkdir -p {PLACE}; cp /run/t/beize-app-snoop {PLACE}/run; \
-         base64 -d /tmp/allowed > {PLACE}/allowed; rm /tmp/allowed; \
+        "cp /run/t/beize-app-snoop {PLACE}/run; \
          run0 hostname {NAME}; \
          run0 sh -c 'echo {FAR_AWAY} far-away.example >> /etc/hosts'; \
          run0 sh -ec 'ip netns add far; ip link add far0 type veth peer name eth0 netns far; \

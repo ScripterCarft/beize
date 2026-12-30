@@ -26,6 +26,7 @@ key = "brave-origin.gpg"
 
 [rights]
 sound = "Videos and calls on web pages"
+microphone = "Calls on web pages; it asks you for each page"
 downloads = "Files you download and upload"
 own-sandbox = "It locks every web page in a sandbox of its own"
 computer-network = "Pages of your router and devices at home, of this computer, and to sign in to a hotel's Wi-Fi"

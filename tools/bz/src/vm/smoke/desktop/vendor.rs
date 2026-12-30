@@ -223,20 +223,12 @@ fn crashes(shell: &Shell) -> Result<()> {
 /// what is not the person's, and `beize-app`, outside the sandbox, none the
 /// app left for it.
 fn links(shell: &Shell) -> Result<()> {
-    const PULSE: &str = "$XDG_RUNTIME_DIR/pulse/native";
     const DATA: &str = "~/.local/share/beize-apps/test-app/Downloads";
-    // What systemd would mount for them, as root.
-    let foreign = "/run/vendor/test-app.gpg";
     for (link, undo, says) in [
         (
             "mv ~/Downloads ~/kept; ln -s /run/vendor ~/Downloads".to_owned(),
             "rm ~/Downloads; mv ~/kept ~/Downloads".to_owned(),
             "/home/smoke/Downloads is not this person.s",
-        ),
-        (
-            format!("mv {PULSE} {PULSE}.kept; ln -s {foreign} {PULSE}"),
-            format!("mv {PULSE}.kept {PULSE}"),
-            "/run/user/1000/pulse/native is not this person.s",
         ),
         (
             format!("rmdir {DATA}; ln -s /tmp {DATA}"),
@@ -465,6 +457,13 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
     say!("  ok: two starts share one sandbox, which shows the app its own and Downloads only");
     portal(&shell)?;
     phases.done("sandbox");
+    app_sound::prepared(&shell)?;
+    app_sound::tried(&shell, false)?;
+    // From its next start on.
+    shell.capture(
+        "run0 sed -i 's/^sound = .*/&\\nmicrophone = \"The test speaks\"/' /run/vendor/test-app.toml",
+    )?;
+    phases.done("sound");
 
     // What is not the vendor's.
     NEW.publish(&place)?;
@@ -500,6 +499,9 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
         "opened again it should be the new version"
     );
     offered_as_an_app(&shell)?;
+    app_sound::tried(&shell, true)?;
+    app_sound::goes_on(&shell)?;
+    phases.done("sound with a microphone");
     crashes(&shell)?;
     links(&shell)?;
     phases.done("links");

@@ -32,6 +32,8 @@ install -D -m 644 "$apps/beize-sandbox.conf" \
   "$PKG/usr/lib/systemd/system/app-.service.d/beize-sandbox.conf"
 install -D -m 644 "$apps/beize-app-bus.conf" \
   "$PKG/usr/lib/systemd/system/beize-app-bus-.service.d/beize-app-bus.conf"
+install -D -m 644 "$apps/beize-app-sound.conf" \
+  "$PKG/usr/lib/systemd/system/beize-app-sound-.service.d/beize-app-sound.conf"
 # What libfuse starts to mount, for the portal alone.
 mkdir -p "$PKG/usr/lib/beize/documents"
 ln -s ../beize-app-documents "$PKG/usr/lib/beize/documents/fusermount3"

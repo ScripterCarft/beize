@@ -16,6 +16,7 @@
 
 mod hidden;
 mod net;
+mod sound;
 mod start;
 mod store;
 mod take;
@@ -120,7 +121,8 @@ fn rights(id: &str, rights: &Rights) -> Vec<String> {
     };
     [
         ("Passwords", &pair),
-        ("Sound and microphone", &rights.sound),
+        ("Sound", &rights.sound),
+        ("Microphone", &rights.microphone),
         ("Downloads folder", &rights.downloads),
         ("Sandboxes of its own", &rights.own_sandbox),
         ("Home network and this computer", &rights.computer_network),
