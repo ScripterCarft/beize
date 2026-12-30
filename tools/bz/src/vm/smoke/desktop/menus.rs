@@ -536,6 +536,40 @@ pub(super) fn context_menus(
         "  ok: the dock's tile opened its menu, New Window a window, and Alt+F4 closed it, \
          animated"
     );
+    quits(shell, qmp, screen)
+}
+
+/// Quit ends the app, also one that goes on without its window: 1Password did,
+/// and was still there (owner, 30.12.).
+fn quits(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    const APP: &str = "beize-testclient";
+    const UNIT: &str = r"app-beize\x2dtestclient@quits.service";
+    shell.capture(&format!(
+        "systemd-run --user --quiet --collect --unit='{UNIT}' -p SyslogIdentifier=quits \
+             sh -c '/run/t/beize-testclient --server-side; exec sleep infinity'"
+    ))?;
+    let state = || shell.attempt(&format!("systemctl --user is-active '{UNIT}'"));
+    wait_for_dock(shell, |apps| {
+        apps.iter().any(|a| *a == "beize-testclient running")
+    })?;
+    let tile = tile(shell, screen, APP)?;
+    let menu = shell_menu(shell, "DockMenu open", || right_click(qmp, screen, tile))?;
+    ensure!(
+        state()?.1 == ["active"],
+        "the app to quit does not run: {:?}",
+        state()?
+    );
+    click(qmp, screen, menu.row("Quit")?, 1)?;
+    let deadline = Instant::now() + DEADLINE;
+    while state()?.1 == ["active"] {
+        ensure!(
+            Instant::now() < deadline,
+            "Quit closed the app's window, and the app still runs"
+        );
+        pause::look_again(Duration::from_millis(200));
+    }
+    park(qmp, screen)?;
+    say!("  ok: Quit ended an app that goes on without its window");
     Ok(())
 }
 
@@ -703,6 +737,29 @@ pub(super) fn menus(
     say!(
         "  ok: with the Beize menu open, a drag on a window's title bar closed it and moved the window"
     );
+    // Not so the control center and the notifications: a press beside them
+    // closes them and does nothing below (owner, 30.12.: it paused a video).
+    let grip = by(grip, MENU_DRAG_BY);
+    let clock = super::notes::clock(shell)?;
+    for (which, opens) in [("ControlCenter", centre), ("Notifications", clock)] {
+        until_shell_says(shell, &format!("{which} open"), || {
+            click(qmp, screen, opens, 1)
+        })?;
+        let before = compositor_count(shell, "drag: .*")?;
+        until_shell_says(shell, &format!("{which} closed"), || {
+            button(qmp, screen, grip, true)?;
+            drag(qmp, screen, grip, by(grip, (40, 40)), false)?;
+            button(qmp, screen, by(grip, (40, 40)), false)
+        })?;
+        pause::nothing_happens(Duration::from_millis(500));
+        let after = compositor_count(shell, "drag: .*")?;
+        ensure!(
+            before == after,
+            "a press beside the {which} moved the window below it: {before} drags, then {after}"
+        );
+    }
+    park(qmp, screen)?;
+    say!("  ok: a press beside the control center or the notifications only closed them");
 
     // Escape closes the menu, the control center opens while it is still
     // held: its release goes to the control center, which stays (owner,

@@ -339,6 +339,19 @@ impl Manager {
         )
     }
 
+    /// The loaded units whose names match `pattern`, its backslashes taken as
+    /// themselves.
+    pub fn units(&self, pattern: &str) -> Result<Vec<String>, String> {
+        let none = Value::strs(&[]);
+        let pattern = Value::strs(&[pattern.to_owned()]);
+        let reply = self.call("ListUnitsByPatterns", &[none, pattern])?;
+        let units = reply.first().map_or(&[][..], Value::items).iter();
+        Ok(units
+            .filter_map(|unit| unit.items().first()?.as_str())
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// Loads `unit` and gives its object path.
     pub fn unit_path(&self, unit: &str) -> Result<CString, String> {
         self.call_path("LoadUnit", &[Value::str(unit)])

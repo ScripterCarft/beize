@@ -40,6 +40,28 @@ pub fn open(app_id: &str, address: &str, token: Option<String>) -> Result<(), St
     run(app_id, None, &[address.to_owned()], &unit, token)
 }
 
+/// Ends the app `app_id`: every instance of it that runs, each asked first
+/// (SIGTERM). With an app of a vendor's its sandbox ends (`beize-app run`).
+pub fn end(app_id: &str) {
+    let pattern = format!("app-{}@*.service", escape(app_id));
+    let end = move || {
+        let ended = Manager::connect().and_then(|manager| {
+            let units = manager.units(&pattern)?;
+            for unit in &units {
+                manager.stop(unit)?;
+            }
+            Ok(units)
+        });
+        match ended {
+            Ok(units) => info!("ended {}", units.join(", ")),
+            Err(e) => warn!("ending {pattern}: {e}"),
+        }
+    };
+    if let Err(e) = thread::Builder::new().name("app end".into()).spawn(end) {
+        warn!("ending an app: {e}");
+    }
+}
+
 /// A new instance's unit.
 fn unit(app_id: &str) -> std::io::Result<String> {
     Ok(format!("app-{}@{}.service", escape(app_id), instance()?))

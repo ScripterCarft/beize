@@ -196,6 +196,8 @@ pub(crate) struct Shell {
 
     dock: Dock,
     dock_width: u32,
+    // The apps told to quit, with the windows asked to close.
+    quitting: Vec<(String, Vec<beize_ui::DesktopWindowId>)>,
 
     // The open menu: which, its popup, and whether it waits to be drawn;
     // the menu of a dock tile, an app or Window while it is open, with its
@@ -342,6 +344,7 @@ impl Shell {
             on_bar: None,
             bar_pointer: (-1.0, -1.0),
             dock_width: dock.width(),
+            quitting: Vec::new(),
             dock,
             open: None,
             redraw_open: false,
@@ -559,10 +562,15 @@ impl Shell {
             &mut |id: &str| names(known, id),
         );
         self.bar_input(&turn, was, &mut opening);
-        // A press beside the control center while a module is open: back
-        // to its grid, as macOS' (the compositor took the press).
+        // A press beside the control center or the notifications, which the
+        // compositor took: it does nothing below them. From an open module
+        // back to the grid, as macOS'; else they close.
         if self.app.take_pressed_outside() {
-            self.back_from_module();
+            if self.module_open.is_some() && !self.module_closing {
+                self.back_from_module();
+            } else {
+                self.close_menu();
+            }
         }
         // Super+R: the Beize menu, or closed if it is open.
         if self.app.take_beize_menu_key() {
@@ -750,6 +758,17 @@ impl Shell {
             return false;
         }
         let windows = self.app.desktop_windows();
+        // Quit (macOS): once its windows are gone, so is the app, also one that
+        // would go on without any. Not while one still asks whether to save, nor
+        // when the person went on with it in a new one.
+        self.quitting.retain(|(app_id, asked)| {
+            let mut left = windows.iter().filter(|w| w.app_id == *app_id).peekable();
+            if left.peek().is_none() {
+                beize_systemd::apps::end(app_id);
+                return false;
+            }
+            left.all(|w| asked.contains(&w.id))
+        });
         let before = self.dock.summary();
         let known = &mut self.known;
         self.dock.update(&windows, &mut |id: &str| names(known, id));
@@ -1039,9 +1058,14 @@ impl Shell {
                 app.activate_menu(window, command);
             }
             Some(dock::Command::Start(app_id)) => start(app, self.dock_panel, &app_id),
-            Some(dock::Command::Quit(windows)) => {
-                for window in windows {
+            Some(dock::Command::Quit(app_id, windows)) => {
+                info!("quit {app_id}");
+                for &window in &windows {
                     app.close_desktop_window(window);
+                }
+                self.quitting.retain(|(quits, _)| *quits != app_id);
+                if !app_id.is_empty() {
+                    self.quitting.push((app_id, windows));
                 }
             }
             None => {}
@@ -1275,6 +1299,9 @@ impl Shell {
                 }
                 if to == Open::Notifications {
                     self.app.mark_grows(id);
+                }
+                if matches!(to, Open::ControlCenter | Open::Notifications) {
+                    self.app.hold_outside(id, true);
                 }
                 self.dock_menu = commands.map(|(entries, list)| (Menu::new(entries), list));
                 self.open = Some((to, id));

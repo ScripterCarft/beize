@@ -166,7 +166,7 @@ pub(super) fn app_name_menu(
         Some(dock::Command::Hide(others)),
         Some(dock::Command::Show(show_all)),
         None,
-        Some(dock::Command::Quit(all_own)),
+        Some(dock::Command::Quit(window.app_id.clone(), all_own)),
     ];
     (entries, commands)
 }

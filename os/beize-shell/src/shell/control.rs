@@ -283,9 +283,6 @@ impl Shell {
     pub(super) fn open_module(&mut self, module: Module) {
         self.module_open = Some(module);
         self.module_closing = false;
-        if let Some((Open::ControlCenter, id)) = self.open {
-            self.app.hold_outside(id, true);
-        }
         info!("control center: module {module:?}");
         let spring = Spring::new(MODULE_OPENS * self.slower, 0.0);
         self.module_grows.jump(0.0);
@@ -302,9 +299,6 @@ impl Shell {
         let Some(module) = self.module_open else {
             return;
         };
-        if let Some((Open::ControlCenter, id)) = self.open {
-            self.app.hold_outside(id, false);
-        }
         if self.module_closing {
             return;
         }

@@ -307,7 +307,8 @@ Punkt darunter, rechts der Papierkorb (kommt mit dem Dateimanager).
   Oberkante, wie die Menüs der Leiste an ihr.
 - Zum Start angeheftet: Terminal. Weitere Apps kommen, sobald es sie gibt.
 - **Rechtsklick auf eine Kachel** (macOS' Dock-Menü), mittig darüber: ihre Fenster mit Titel (das Terminal nennt
-  sich nach dem Ordner, `PS1`), ein Strich, Neues Fenster, Beenden; läuft sie nicht: Öffnen. Beim Überfahren
+  sich nach dem Ordner, `PS1`), ein Strich, Neues Fenster, Beenden (schließt ihre Fenster und beendet, sind alle zu, auch die App, wie auf dem Mac;
+  fragt ein Fenster noch nach dem Speichern, wartet es); läuft sie nicht: Öffnen. Beim Überfahren
   zeigt das Dock nichts (Besitzer, 31.10.: ruhiger als Windows). „Im Dock behalten“ braucht einen Speicher, kommt später.
 
 ### 5. Kontrollzentrum
@@ -315,7 +316,8 @@ Punkt darunter, rechts der Papierkorb (kommt mit dem Dateimanager).
 Kacheln aus dichtem Beize-Glas (§6, ADR 0033) unter dem rechten Ende der Menüleiste, **ohne
 Panel**: jede liegt für sich auf dem Schreibtisch, wie das Kontrollzentrum von macOS 26
 (Besitzer 28.10.), mit dem aufliegenden Schatten. Ein Popup der Leiste; ein Klick daneben
-schließt es, und daneben fällt er durch (Eingabe-Region nur auf den Kacheln). Um die
+schließt es und wirkt nicht darunter (Besitzer, 30.12.: er hielt ein Video an; `hold_outside`), ebenso bei den
+Mitteilungen. Menüs schließen weiter und lassen ihn wirken (§3). Um die
 Kacheln und zwischen ihnen ist, was dahinter liegt, leicht verwischt und läuft weich aus („Rauch“, ADR 0033 §6; das Popup
 wächst nicht mit ihm). Bis 0.6 aus flüssigem Glas; am 28.11. kurz eine Fläche mit Kacheln darauf, die der Besitzer verwarf.
 
@@ -444,14 +446,15 @@ verpassen könnte (KWin, GNOME). Reihenfolge von vorn nach hinten, dann die mini
 minimierte zuerst; es startet auf dem ersten nicht aktiven Fenster; gehoben wird erst bei der
 Wahl. Ein Fenster, das währenddessen aufgeht, kommt ans Ende, die Auswahl bleibt (KWin
 `TabBox::handleWindowAdded`). Tab, Shift+Tab, Pfeile, Return, Escape; Modifikatoren bleiben für das Fenster ganz, damit
-keiner hängen bleibt. Zu sehen ist es erst nach 150 ms (gnome-shell `POPUP_DELAY_TIMEOUT`), ein
-schnelles Alt+Tab blitzt nicht. Ohne Shell wechselt es trotzdem. Die Shell zeichnet Kacheln auf
+keiner hängen bleibt. Zu sehen ist es erst nach 90 ms (KWin `DelayTime`; mit den 150 ms der gnome-shell
+und dem Einblenden danach fand der Besitzer es hakelig, 30.12.), ein schnelles Alt+Tab blitzt nicht. Ohne Shell wechselt es trotzdem. Die Shell zeichnet Kacheln auf
 Menü-Glas (schrumpfen, bis alle passen; Maße geschätzt; die gewählte in vollem Akzentblau wie eine
 Menüzeile, Besitzer 31.10.), der Compositor das lebende Bild des
 Fensters hinein (`show_thumbnail`, Vorbild `DwmRegisterThumbnail`): nach der Fenstergeometrie
 skaliert, mit Titelleiste. Die Flächen behalten ihre Ids (Smithays Damage-Tracker erlaubt mehrere
 Instanzen), gelten damit als gezeigt: Ihr Puffer bleibt gehalten, die App bekommt Bilder.
-Verkleinert wird linear; ob das reicht, zeigt die Hardware. Ein bewegter Zeiger wählt eine
+Sie blenden mit dem Fenster ein, nicht davor. Mehr als halb so klein ist jeder Bildpunkt das Mittel dessen,
+was unter ihm liegt (`SHRUNK`, bis 6 × 6 gelesene Stellen): Eine einzige ließ Schrift flimmern und zerfallen. Ein bewegter Zeiger wählt eine
 Kachel, ein nur daliegender nicht (GNOME); ein Klick nimmt sie.
 
 ### 8. Symbole

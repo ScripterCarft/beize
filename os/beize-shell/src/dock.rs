@@ -108,8 +108,9 @@ pub enum Command {
     /// The dialog about the app of this name.
     About(String),
     Start(String),
-    /// The app's windows close, as with their own close buttons.
-    Quit(Vec<DesktopWindowId>),
+    /// The app's windows close, as with their own close buttons, and then the
+    /// app ends.
+    Quit(String, Vec<DesktopWindowId>),
     /// A command of a window's menus.
     App(DesktopWindowId, u32),
 }
@@ -326,7 +327,7 @@ impl Dock {
             commands.push(Some(Command::Start(item.app_id.clone())));
             entries.push(Entry::item("Quit"));
             let all = item.windows.iter().map(|w| w.id).collect();
-            commands.push(Some(Command::Quit(all)));
+            commands.push(Some(Command::Quit(item.app_id.clone(), all)));
         }
         Some(TileMenu {
             tile: Dock::tile(i),
