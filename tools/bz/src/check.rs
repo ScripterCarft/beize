@@ -115,7 +115,7 @@ pub fn gate(paths: &Paths) -> Result<()> {
 /// What holds the push of a green run: of what was `slow` in it, what is so
 /// again on its own (`again` runs one, and says what it took). Chance and
 /// what ran beside it do not come twice. More than a few at once are no
-/// matter of theirs, and the whole slower without one of them is none either.
+/// matter of theirs, and the whole slower beyond them is none either.
 fn still_slow(
     took: u64,
     slow: Vec<vm::Slow>,
@@ -125,7 +125,9 @@ fn still_slow(
     if slow.is_empty() {
         return Ok(vm::slower_whole(took).into_iter().collect());
     }
-    if slow.len() > A_FEW {
+    // The installation is every run's, and none on its own.
+    let again_alone = |s: &vm::Slow| s.scenario.as_deref() != Some("install");
+    if slow.len() > A_FEW || !slow.iter().all(again_alone) {
         return Ok(slow);
     }
     let mut still = Vec::new();
@@ -133,6 +135,11 @@ fn still_slow(
         let times = again(name)?;
         let same = |s: &vm::Slow| s.scenario.as_deref() == Some(name);
         still.extend(vm::slower(&times).into_iter().filter(same));
+    }
+    // By chance only, and the whole is slower all the same: not by those.
+    if still.is_empty() {
+        let theirs: u64 = slow.iter().map(vm::Slow::over).sum();
+        still.extend(vm::slower_whole(took.saturating_sub(theirs)));
     }
     Ok(still)
 }
@@ -164,6 +171,7 @@ pub fn gates(paths: &Paths, times: usize) -> Result<()> {
     );
     if ended.is_err() {
         forget(&passed(paths))?;
+        forget(&slower(paths))?;
     }
     ended
 }
@@ -274,6 +282,10 @@ mod tests {
         assert_eq!(run(300, "wifi 200\n", "wifi 190\n"), (1, "wifi".into()));
         // None on its own, but all of it.
         assert_eq!(run(900, "wifi 70\n", ""), (1, String::new()));
+        // One by chance hides nothing of the whole.
+        assert_eq!(run(900, "wifi 200\n", "wifi 60\n"), (1, "wifi".into()));
+        // What every run does is not repeated.
+        assert_eq!(run(300, "install 90\n", ""), (1, String::new()));
         // Many at once: not theirs, and not repeated one by one.
         let many = "wifi 200\nsound 200\nfiles 200\nupdate 200\n";
         assert_eq!(run(300, many, ""), (4, String::new()));

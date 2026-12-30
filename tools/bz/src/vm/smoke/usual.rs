@@ -19,6 +19,13 @@ pub struct Slow {
     usual: u64,
 }
 
+impl Slow {
+    /// The seconds beyond the usual.
+    pub fn over(&self) -> u64 {
+        self.took.saturating_sub(self.usual)
+    }
+}
+
 impl std::fmt::Display for Slow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let name = self.scenario.as_deref().unwrap_or("all of it");
