@@ -83,21 +83,31 @@ pub fn apply_own(paths: &Paths, recipe: &Recipe, src: PathBuf) -> Result<PathBuf
     Ok(src)
 }
 
+/// `git apply` for `patch`, in `src`.
+fn git(src: &Path, patch: &Path, args: &[&str]) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.current_dir(src)
+        .env("GIT_CEILING_DIRECTORIES", src.parent().unwrap_or(src))
+        .arg("apply")
+        .args(args)
+        .arg(patch);
+    cmd
+}
+
+/// Whether `patch` is not in `src`, and would go in.
+pub fn could_apply(src: &Path, patch: &Path) -> bool {
+    git(src, patch, &["--check"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
 /// `git apply` on the unpacked source. That tree lies inside Beize's own
 /// repository, where git would take the patch's paths from the repository's
 /// top and skip them silently: the ceiling keeps git out of it. The check
 /// afterwards proves the patch is (or is no longer) in the tree. `home` is
 /// where the patch lies, to say where it goes when upstream took it.
 pub fn git_apply(src: &Path, patch: &Path, reverse: bool, home: &str) -> Result<()> {
-    let git = |args: &[&str]| {
-        let mut cmd = Command::new("git");
-        cmd.current_dir(src)
-            .env("GIT_CEILING_DIRECTORIES", src.parent().unwrap_or(src))
-            .arg("apply")
-            .args(args)
-            .arg(patch);
-        cmd
-    };
+    let git = |args: &[&str]| git(src, patch, args);
     if let Err(e) = util::run(&mut git(if reverse { &["--reverse"] } else { &[] })) {
         // Already in the source: upstream took it, and it goes from here.
         if !reverse && util::run(&mut git(&["--reverse", "--check"])).is_ok() {

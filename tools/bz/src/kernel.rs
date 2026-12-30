@@ -404,10 +404,11 @@ fn patch(src: &Path, patches: &[PathBuf]) -> Result<()> {
     unpatch(src)?;
     for patch in patches {
         say!("  applying {}", patch.display());
-        git_apply(src, patch, false, "kernel/patches")?;
+        // Noted first: one that is in and not noted, nobody would take back.
         let mut applied = fs::read_to_string(src.join(APPLIED)).unwrap_or_default();
         applied.push_str(&format!("{}\n", patch.display()));
         fs::write(src.join(APPLIED), applied)?;
+        git_apply(src, patch, false, "kernel/patches")?;
     }
     Ok(())
 }
@@ -450,13 +451,20 @@ fn differing_objects(one: &str, other: &str) -> Vec<String> {
     names.into_iter().collect()
 }
 
-/// Takes back what `APPLIED` names, the last first.
+/// Takes back what `APPLIED` names, the last first. That one may be noted and not
+/// in, if the build was stopped right there: then it could still be applied.
 fn unpatch(src: &Path) -> Result<()> {
     let Ok(applied) = fs::read_to_string(src.join(APPLIED)) else {
         return Ok(());
     };
-    for patch in applied.lines().rev().filter(|l| !l.is_empty()) {
-        git_apply(src, Path::new(patch), true, "kernel/patches")?;
+    let applied = applied.lines().rev().filter(|l| !l.is_empty());
+    for (i, patch) in applied.enumerate() {
+        let patch = Path::new(patch);
+        if i == 0 && crate::patches::could_apply(src, patch) {
+            say!("  noted and not applied: {}", patch.display());
+            continue;
+        }
+        git_apply(src, patch, true, "kernel/patches")?;
     }
     fs::remove_file(src.join(APPLIED))?;
     Ok(())
