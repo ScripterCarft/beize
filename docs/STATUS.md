@@ -22,17 +22,21 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
 **Zuerst die CI des letzten Pushes ansehen**, dann mit 1 weitermachen.
 
-1. **Die Zwischenablage** (unten, „Offen an den Sperren“): Passwörter wiegen schwerer als das Heimnetz.
-2. **Messbau:** nach 1, misst die Leistungsrunde und das Mikrofon (unten).
-3. **Heimnetz fragen:** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall), fragen, dann öffnen.
-   Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
-4. **Controller:** Apps haben kein `/dev/input`, auch Brave sieht keinen (gemessen). Nur Controller zeigen, nie Tastatur und Maus. Vor Prism.
-5. Bluetooth, USB, ein Standortdienst: erst, wenn eine App es braucht (Umwege zum Standort: ADR 0039 §4). Zu entscheiden: ob der Dateidialog wie iOS
-   anbietet, den Ort aus einem Foto zu lassen, das man einer App gibt.
-6. Eine Stelle, die je App zeigt und zurücknimmt, was sie darf (Stufe 6), auch die Ordner mit „Always“. Darüber je ein Hauptschalter für Kamera,
-   Mikrofon und später den Standort (Besitzer 30.12.): Aus gilt sofort für alle, auch für Apps mit Erlaubnis; die bleibt gemerkt. Will eine App es dann
-   haben, sagt Beize einmal, dass es aus ist, mit „Turn On“ und „Not Now“: Keine App soll grundlos kaputt wirken.
-   Dasselbe fehlt nach einem „Don't Allow“: Brave sagt der Webseite nichts, ein Videoanruf bleibt schwarz, und wer das Nein vergessen hat, sucht lange.
+Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
+
+1. **Messbau** (unten): Seit 0.5.168 hat der PC vieles noch nicht gesehen. Während der Besitzer misst, geht es mit 2 weiter.
+2. **Die Zwischenablage** (unten, „Offen an den Sperren“): die größte Lücke, die noch offen ist.
+3. **Mikrofon und Kamera zu Ende bringen:** in der Leiste zeigen, wer gerade zuhört oder filmt (unten, „Wer benutzt gerade“), und nach einem Nein
+   sagen, warum nichts geht: Brave sagt der Webseite nichts, ein Videoanruf bleibt schwarz, und wer das Nein vergessen hat, sucht lange.
+4. **Brave im Alltag** (unten, „Fehlt noch“): hell und dunkel sofort, Medien-Kachel, Links holen es nach vorn, Bildschirm teilen.
+5. **Die nächsten Apps, jede mit ihrer Sperre.** Bluetooth, USB und ein Standortdienst ebenso erst, wenn eine sie braucht (Umwege zum Standort: ADR 0039 §4).
+   - **Bruno, JetBrains Toolbox: nach dem Heimnetz fragen.** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall),
+     fragen, dann öffnen. Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
+   - **Prism Launcher: Controller.** Apps haben kein `/dev/input`, auch Brave sieht keinen (gemessen). Nur Controller zeigen, nie Tastatur und Maus.
+   - Zu entscheiden: ob der Dateidialog wie iOS anbietet, den Ort aus einem Foto zu lassen, das man einer App gibt.
+6. **Eine Stelle in den Settings,** die je App zeigt und zurücknimmt, was sie darf (Stufe 6), auch die Ordner mit „Always“. Darüber je ein Hauptschalter
+   für Kamera, Mikrofon und später den Standort (Besitzer 30.12.): Aus gilt sofort für alle, auch für Apps mit Erlaubnis; die bleibt gemerkt. Will eine
+   App es dann haben, sagt Beize einmal, dass es aus ist, mit „Turn On“ und „Not Now“: Keine App soll grundlos kaputt wirken.
 7. **Zum Schluss, wenn die Apps fertig sind:** Ein Agent schreibt ein Programm, das in der VM alles versucht, auszulesen und anzugreifen. Ergebnis:
    was unbemerkt durchkommt.
 
@@ -140,7 +144,7 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 ## Nächster Messbau (Besitzer misst)
 
-Noch nicht angelegt; kommt nach der Zwischenablage. Ablauf in `docs/hardware.md`. Zu prüfen:
+0.5.169, in Vorbereitung. Ablauf in `docs/hardware.md`. Zu prüfen:
 - **Entsperren mit offener Liste:** springt oder ruckelt sie noch? Überschriften scharf? (Die Liste zoomte mit dem Desktop mit, jetzt steht sie.)
 - **Alt+Tab:** noch hakelig? Es kommt nach 90 statt 150 ms, die Bilder sind sauber verkleinert (GPU-Zeit im Pacing-Log). Gefällt der blaue Ring, auch
   im Dunklen? Mit 20 offenen Fenstern: noch flüssig? (In der VM geprüft ist nur das Bild, bis 45 Fenster.)
