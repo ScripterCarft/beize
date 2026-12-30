@@ -31,8 +31,16 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 - **Gebaut (30.12.):** Apps sehen keine Kennung des Rechners und haben ein eigenes Netz, nur Brave behält das des Rechners; eine Prüf-App belegt es in
   jedem Lauf (ADR 0039 §3, mit dem, was sichtbar bleibt). Drei Leseagenten gingen darüber, ihre Funde sind behoben oder stehen hier.
 - **Nächster Chat, in dieser Reihenfolge:**
-  0. **Leistungsrunde** (Besitzer 30.12.: „auf jeden fall“), zuerst die Funde aus 0.5.168 („Nächster Messbau“): der Sprung der Liste, die unscharfe
-     Schrift, der Start der Apps. Dann messen, wo Beize sonst Zeit und Strom braucht, auch gebremst auf ein Notebook von 2018.
+  0. **Leistungsrunde** (Besitzer 30.12.: „alles butterweich bei 240 Hz, auch im Gefühl“; die Reihenfolge überlässt er Claude). Einzelheiten unter
+     „Nächster Messbau“, 0.5.168:
+     a) der Sprung der Liste beim Entsperren und ihre unscharfe Schrift;
+     b) **Alt+Tab**: „hakelig“ und „ein bisschen hässlich“; Fenster öffnen, minimieren und Mitteilungen findet er sehr weich. Erst messen (Taste bis Bild, späte Bilder,
+        Ring, lebende Vorschaubilder), dann beheben; danach zwei, drei Entwürfe als Bild, er wählt;
+     c) der Start der Apps; „Quit“ beendet die App; ein Klick neben Mitteilungen oder Kontrollzentrum schließt sie nur und wirkt nicht mehr darunter (beides
+        Claudes Entscheidung, dem Besitzer genannt; ADR 0028 anpassen);
+     d) messen, wo Beize sonst Zeit und Strom braucht, auch gebremst auf ein Notebook von 2018.
+     Vom Aussehen kommt hier nur Alt+Tab dran. Das große Facelift bleibt Phase D: Es fasst jede Fläche an, und die Fragen aus 1 und 2 sind neue Flächen dafür.
+     Der nächste Messbau kommt nach 0 und 1 und misst beides.
   1. **Mikrofon vom Ton trennen** (heute gibt der Socket von `pipewire-pulse` beides und zeigt andere Programme mit Ton). Vermutlich ein zweiter Socket
      für Apps mit `client.access` und Regeln in WirePlumber, im Quelltext angelegt, nicht probiert. Dann die Frage danach, dann Kamera. Knöpfe und
      Dauer stehen in ADR 0039 §4; Wortlaut und Bild erst zeigen.
@@ -301,10 +309,10 @@ Ausfüllen, Kopieren, Schlafen mit offenem Brave und 1Password gut; beide zeichn
 - **Apps öffnen langsam** (Klick bis Fenster, erster Start nach dem Einschalten, je eine Messung): Brave 2,0 s (davor 2,0 und 1,9), 1Password 2,4 s (davor 1,7). Rund
   0,6 s davon ist das neue Netz je App (`beize-app-net@`), also Beizes eigener Teil; davor liegen bei beiden rund 0,1 bis 0,5 s für Dienste, der Rest (rund 1,5 s)
   vergeht in der App. Läuft 1Password schon, sind es 0,6 s. Ziel: das Netz vorher bereithalten oder schneller anlegen, ohne eine Sperre zu lockern.
-- **„Quit“ schließt nur die Fenster** (`dock::Command::Quit`): 1Password lief weiter, darum ist „ganz zu und sofort wieder auf“ am PC **nicht** geprüft. Zu entscheiden:
-  „Quit“ beendet die App, wie auf dem Mac.
-- **Ein Klick neben Mitteilungen oder Kontrollzentrum** schließt sie und wirkt zugleich darunter (ADR 0028, so gebaut): Auf einem Video hält er es an. Der Besitzer
-  fragte, ob das so sein soll; seine Entscheidung steht aus.
+- **„Quit“ schließt nur die Fenster** (`dock::Command::Quit`): 1Password lief weiter, darum ist „ganz zu und sofort wieder auf“ am PC **nicht** geprüft. Künftig
+  beendet es die App, wie auf dem Mac.
+- **Ein Klick neben Mitteilungen oder Kontrollzentrum** schließt sie und wirkt zugleich darunter (ADR 0028, so gebaut): Auf einem Video hält er es an, das fiel
+  dem Besitzer auf. Künftig schließt er nur.
 - **Tastatur und Zwischenablage** (Frage des Besitzers): Tasten bekommt nur das Fenster vorn, Apps haben kein `/dev/input`. Die Zwischenablage liest die App, die vorn
   ist, auch ohne Einfügen; jederzeit nur 1Password (Recht `clipboard`). Ein kopiertes Passwort sieht also jede App, zu der man wechselt, bis 1Password es
   wegnimmt. Prüfen, ob sich das enger fassen lässt (erst beim Einfügen), ohne Apps zu brechen. Die Prüf-App versucht beides noch nicht: eintragen.
