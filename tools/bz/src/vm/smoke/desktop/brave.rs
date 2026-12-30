@@ -274,6 +274,49 @@ fn notifies(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usize)
     Ok(())
 }
 
+/// What a page needs of the computer reaches it through the sandbox: sound,
+/// the internet, and a page of this computer's own. It says so itself, to the
+/// one it came from. WebGL is only told: this VM has no card Brave takes for
+/// it (30.12.: none without the sandbox's hiding either), a computer has.
+fn page_works(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    const PAGE: &str = "http://localhost:8124";
+    shell.capture(
+        r#"echo '<!doctype html><title>Works</title><body style="background:#264"><script>const say = (what, how) => fetch("/say/" + what + "/" + encodeURIComponent(how)); say("page", "open"); onclick = async () => { onclick = null; const gl = document.createElement("canvas").getContext("webgl2"); say("graphics", gl ? gl.getParameter(gl.VERSION) : "none"); const sound = new AudioContext(), tone = sound.createOscillator(); tone.connect(sound.destination); tone.start(); await new Promise(r => setTimeout(r, 1500)); say("sound", sound.state + (sound.currentTime > 0.5 ? "-goes" : "-stands")); say("controllers", navigator.getGamepads().filter(Boolean).length); await fetch("https://example.com/", { mode: "no-cors" }).then(() => say("internet", "yes"), e => say("internet", e)); say("done", 1); }</script>' > ~/works.html"#,
+    )?;
+    shell.capture(
+        r#"printf '#!/bin/sh\nread -r line; echo "$line" >> ~/asked\nwhile read -r line && [ ${#line} -gt 1 ]; do :; done\nprintf "HTTP/1.1 200 OK\\r\\nContent-Type: text/html\\r\\nConnection: close\\r\\n\\r\\n"\ncat ~/works.html\n' > ~/serve-works; chmod 755 ~/serve-works"#,
+    )?;
+    shell.capture(&format!(
+        "systemd-run --user -q --unit=works -p SyslogIdentifier=works \
+         systemd-socket-activate --accept --inetd -l 127.0.0.1:8124 ~/serve-works; \
+         systemd-run --user -q --collect -p SyslogIdentifier=beize-app \
+             --unit='app-brave\\x2dorigin@8.service' beize-app run {APP} {PAGE}/"
+    ))?;
+    let said = |what: &str| -> Result<Vec<String>> {
+        let lines = shell.capture(&format!(
+            "timeout 40 sh -c 'until grep -q \" /say/{what}/\" ~/asked; do sleep 0.2; done'; \
+             sed -n 's|^GET /say/\\([^ ]*\\) .*|SAID \\1|p' ~/asked"
+        ))?;
+        Ok(lines
+            .iter()
+            .filter_map(|l| l.strip_prefix("SAID ").map(str::to_owned))
+            .collect())
+    };
+    said("page")?;
+    pause::on_purpose(Duration::from_millis(900), "the page is drawn");
+    let middle = (i32::try_from(screen.0 / 2)?, i32::try_from(screen.1 / 2)?);
+    click(qmp, screen, middle, 1)?;
+    let heard = said("done")?;
+    self::screen(machine, "brave-works")?.write_png(&machine.screens.join("brave-works.png"))?;
+    let has = |start: &str| heard.iter().any(|l| l.starts_with(start));
+    ensure!(
+        has("sound/running-goes") && has("internet/yes"),
+        "a page does not have what it needs: {heard:?}"
+    );
+    say!("  ok: a page plays sound and reaches the internet and this computer: {heard:?}");
+    Ok(())
+}
+
 pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Result<()> {
     let machine = desktop_machine(paths, installed, "smoke-brave")?;
     let shell = desktop_boot(&machine)?;
@@ -317,6 +360,7 @@ pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Resul
     off_maximized(&shell, &machine, &qmp, screen, w)?;
 
     notifies(&shell, &machine, &qmp, screen)?;
+    page_works(&shell, &machine, &qmp, screen)?;
 
     signed_out(&shell, &qmp, screen)?;
     let ended = shell.capture(&format!(

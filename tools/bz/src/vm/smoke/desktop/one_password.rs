@@ -105,6 +105,28 @@ fn start(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
+/// Out of its running sandbox, with its network, files and names, its server
+/// answers.
+fn reaches_its_server(shell: &Shell) -> Result<()> {
+    let lines = shell.capture(&format!(
+        "echo \"network $(systemctl show -P NetworkNamespacePath app-{APP}@1000.service)\"; \
+         n=$(systemctl show -P NetworkNamespacePath app-{APP}@1000.service); \
+         pid=$(systemctl show -P MainPID app-{APP}@1000.service); \
+         run0 systemd-run --quiet --wait --pipe -p NetworkNamespacePath=$n \
+             chroot /proc/$pid/root timeout 20 \
+             bash -c 'exec 3<>/dev/tcp/my.1password.com/443 && echo answered' 2>&1; true"
+    ))?;
+    ensure!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("network /run/netns/beize-app-"))
+            && lines.iter().any(|l| l == "answered"),
+        "1Password does not reach its server from its network: {lines:?}"
+    );
+    say!("  ok: from a network of its own 1Password reaches its server");
+    Ok(())
+}
+
 /// How many windows 1Password has opened so far.
 fn windows(shell: &Shell) -> Result<usize> {
     let lines = shell.capture(
@@ -524,6 +546,7 @@ pub(in crate::vm::smoke) fn one_password(paths: &Paths, installed: &Installed) -
                 "1Password's window buttons are not Beize's: {its:?} instead of {own:?}"
             );
             say!("  ok: 1Password has Beize's title bar");
+            reaches_its_server(shell)?;
             type_in(machine, qmp, screen, (x, y))?;
             unlock(shell, machine, qmp)?;
             leaves_nothing(shell)?;

@@ -20,9 +20,10 @@ release="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release"
 apps="$REPO/os/beize-apps"
 install -D -m 755 "$release/beize-app" "$PKG/usr/bin/beize-app"
 ln -s beize-app "$PKG/usr/bin/xdg-open"
-for bin in beize-appsd beize-app-fetch beize-app-unpack beize-app-init beize-app-documents; do
+for bin in beize-appsd beize-app-fetch beize-app-unpack beize-app-init beize-app-documents beize-app-watch beize-app-names; do
   install -D -m 755 "$release/$bin" "$PKG/usr/lib/beize/$bin"
 done
+install -D -m 755 "$release/beize-app-snoop" "$PKG/usr/lib/beize/test/beize-app-snoop"
 for unit in "$apps"/*.socket "$apps"/*.service "$apps"/*.timer "$apps"/*.mount; do
   install -D -m 644 "$unit" "$PKG/usr/lib/systemd/system/${unit##*/}"
 done
@@ -38,6 +39,7 @@ install -D -m 644 "$apps/xdg-document-portal.conf" \
 install -D -m 644 "$apps/beize-apps.sysusers" "$PKG/usr/lib/sysusers.d/beize-apps.conf"
 install -D -m 644 "$apps/beize-apps.tmpfiles" "$PKG/usr/lib/tmpfiles.d/beize-apps.conf"
 install -D -m 644 "$apps/beize-app.bash" "$PKG/usr/share/bash-completion/completions/beize-app"
+install -D -m 644 "$apps/app-resolv.conf" "$PKG/usr/lib/beize/app-resolv.conf"
 install -D -m 644 "$apps/60-beize-apps.conf" "$PKG/usr/lib/environment.d/60-beize-apps.conf"
 install -D -m 644 "$apps/io.beize.apps.policy" \
   "$PKG/usr/share/polkit-1/actions/io.beize.apps.policy"
@@ -73,6 +75,7 @@ image = [
   "usr/bin/beize-app",
   "usr/bin/xdg-open",
   "usr/lib/beize/beize-app*",
+  "usr/lib/beize/app-resolv.conf",
   "usr/lib/beize/documents/fusermount3",
   "usr/lib/systemd/user/**",
   "usr/lib/beize/app-root/**",
@@ -84,4 +87,7 @@ image = [
   "usr/share/polkit-1/**",
   "usr/share/beize/apps/**",
   "usr/share/themes/Beize/**",
+]
+build = [
+  { path = "usr/lib/beize/test/beize-app-snoop", why = "a nosy app that looks at all an app can reach, for the smoke test (ADR 0039 §3), on bz's test medium; not for computers" },
 ]

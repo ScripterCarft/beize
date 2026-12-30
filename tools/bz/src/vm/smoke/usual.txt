@@ -1,6 +1,6 @@
 total 375
 animations 134
-app-from-vendor 29
+app-from-vendor 40
 bluetooth 72
 broken-update 79
 changed-boot 13

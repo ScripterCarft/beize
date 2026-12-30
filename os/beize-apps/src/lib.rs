@@ -7,10 +7,12 @@
 //!   an app in its sandbox (`io.beize.Apps`). It reads nothing of a vendor's.
 //! - `beize-app-fetch` has the network and no rights.
 //! - `beize-app-unpack` checks signatures and reads archives, with neither.
+//! - `beize-app-names` answers apps what is on the internet, and nothing else.
 //! - `beize-app-init` is the first process of an app's sandbox.
 //! - `beize-app` is the command, and how the dock starts an app.
 
 pub mod apt;
+pub mod asked;
 pub mod documents;
 pub mod names;
 pub mod pair;

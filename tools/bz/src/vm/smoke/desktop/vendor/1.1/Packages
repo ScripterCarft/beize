@@ -2,5 +2,5 @@ Package: test-app
 Version: 1.1
 Architecture: amd64
 Filename: test-app_1.1.deb
-Size: 1896
-SHA256: 025ee6259d581041c80addbed83d17cbf61a9a5b6118a5a448025a01b3aa5bed
+Size: 2012
+SHA256: e28ae7f12df6cda06046f94e9dad9094f3ac410e320fb6b760fbc93b313a6d2b

@@ -23,6 +23,9 @@ pub const START: &str = "beize-start";
 /// Where `xdg-open` in the sandbox says which address to open: a [`Launch`],
 /// answered as at [`START`]. `beize-app`, outside, opens it in the browser.
 pub const LINKS: &str = "beize-links";
+/// What an app sees in the place of what names the computer
+/// (`beize-apps.tmpfiles`): `sys` and `proc`, with nothing in the files.
+pub const HIDDEN: &str = "/run/beize-hidden";
 /// What tells `xdg-open` that it is in a sandbox, and where that is.
 pub const LINKS_VARIABLE: &str = "BEIZE_LINKS";
 /// The session's bus as every app may use it, in its runtime directory: the

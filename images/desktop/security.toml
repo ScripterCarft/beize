@@ -33,6 +33,16 @@
 "beize-app-update.service" = 0.9
 "beize-app-helper.service" = 1.7
 "beize-app-pair.service" = 0.2
+# Notes which app asked for what apps do not see: root with CAP_SYS_ADMIN, as
+# fanotify names a process to nobody else, and nothing beside it.
+"beize-app-watch.service" = 1.4
+# Makes and removes the network of an app with fixed commands of ip: root with
+# two capabilities, which makes a user namespace for it, and has no mount
+# namespace of its own (see the unit).
+"beize-app-net@.service" = 4.8
+# Answers apps what is on the internet: a user without rights but port 53, and
+# nobody to talk to but resolved and the apps.
+"beize-app-names.service" = 1.3
 # Mounts the files a person chose for their apps, for all to see: root with
 # CAP_SYS_ADMIN and without a mount namespace of its own (see the unit).
 "beize-app-documents@.service" = 3.7

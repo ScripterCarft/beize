@@ -1,0 +1,10 @@
+# The computer's end of every app's cable (ADR 0039 §3), and where apps ask for
+# names (beize-app-names). Always there: an address that came and went with an
+# app would be a change of network to every program, and a browser drops its
+# connections at one.
+[Match]
+Name=lo
+
+[Network]
+Address=198.18.0.53/32
+Address=fd62:6569:7a65::53/128

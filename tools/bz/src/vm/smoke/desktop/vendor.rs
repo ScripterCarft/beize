@@ -272,7 +272,7 @@ fn links(shell: &Shell) -> Result<()> {
     let opened = wait_for_dock(shell, |apps| apps.iter().any(|a| a == "test-app running"));
     let lines = shell.capture("cat ~/private")?;
     ensure!(
-        lines == ["private"],
+        lines == ["a-private-letter"],
         "a link the app left emptied the person's file: {lines:?}"
     );
     opened?;
@@ -392,12 +392,19 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
     phases.done("install");
 
     // Two starts: one sandbox.
-    shell.capture("echo private > ~/private; mkdir -p ~/Downloads; echo x > ~/Downloads/mine")?;
+    shell.capture(
+        "echo a-private-letter > ~/private; mkdir -p ~/Downloads; echo x > ~/Downloads/mine",
+    )?;
+    snoops::prepared(&shell, &server.url())?;
     open(&shell, "first", "one 'two three'")?;
     placed(&shell, "test-app", 1)?;
     wait_for_dock(&shell, |apps| apps.iter().any(|a| a == "test-app running"))?;
     open(&shell, "second", "https://example.org/")?;
     placed(&shell, "test-app", 2)?;
+    snoops::saw(&shell)?;
+    say!(
+        "  ok: an app that looks at everything sees only what it needs, and nothing that names the computer"
+    );
     let sandboxes = seen(&shell, "sandbox")?;
     let own = shell.capture("readlink /proc/self/ns/pid")?;
     ensure!(
@@ -412,7 +419,7 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
     for (what, wanted) in [
         ("version", "1.0"),
         ("theme", "Beize"),
-        ("home", "Downloads seen"),
+        ("home", "Downloads seen snoop"),
         ("homes", "smoke"),
         ("state", ""),
         ("disks", "0"),
@@ -531,7 +538,7 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
          cat ~/private; ls -1 ~/.local/share/beize-apps/test-app",
     )?;
     ensure!(
-        lines == ["private", "Downloads", "seen"],
+        lines == ["a-private-letter", "Downloads", "seen", "snoop"],
         "removed, only the person's data should stay: {lines:?}"
     );
     say!("  ok: removed, the app is gone from the disk and the dock, its data stays");

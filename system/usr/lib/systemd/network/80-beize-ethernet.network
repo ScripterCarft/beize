@@ -14,6 +14,8 @@ DHCP=yes
 # connected, everything goes over the cable.
 [DHCPv4]
 RouteMetric=100
+# Apps do not reach what is at home (firewall.nft).
+NFTSet=prefix:inet:beize:cable4
 
 [IPv6AcceptRA]
 # Stable address per network that does not reveal the MAC address (RFC 7217)

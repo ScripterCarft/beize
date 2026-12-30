@@ -45,6 +45,7 @@ cpe = ["cpe:2.3:a:kernel:util-linux", "cpe:2.3:a:util-linux_project:util-linux"]
 
 [files]
 image = [
+  "usr/bin/unshare",
   "usr/bin/agetty",
   "usr/bin/dmesg",
   "usr/bin/findmnt",
@@ -114,7 +115,7 @@ build = [
   { path = "usr/**/x86_64", why = "personalities for old programs" },
   { path = "usr/**/uname26", why = "personalities for old programs" },
   { path = "usr/**/nsenter", why = "namespaces by hand" },
-  { path = "usr/**/unshare", why = "namespaces by hand" },
+  { path = "usr/share/**/unshare*", why = "its manual and completion; the command makes the networks of apps (beize-app-net@.service)" },
   { path = "usr/**/setpgid", why = "process groups by hand" },
   { path = "usr/**/setsid", why = "sessions by hand" },
   { path = "usr/**/waitpid", why = "for scripts" },

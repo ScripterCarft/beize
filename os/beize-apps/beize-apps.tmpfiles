@@ -5,3 +5,55 @@ d /var/lib/beize/app-share 0755 - - -
 d /var/lib/beize/app-share/applications 0755 - - -
 # Where 1Password meets the browser it fills in (pair.rs): root's alone.
 d /run/beize 0700 root root -
+# In the place of what names this computer an app sees something empty from
+# here (ADR 0039 §3, `hidden.rs`); `beize-app-watch` notes who opens it. All
+# of /sys that is here, and of /proc what programs ask for that look around.
+d /run/beize-hidden 0755 root root -
+d /run/beize-hidden/sys 0755 root root -
+d /run/beize-hidden/sys/block 0755 root root -
+d /run/beize-hidden/sys/bus 0755 root root -
+d /run/beize-hidden/sys/bus/hid 0755 root root -
+d /run/beize-hidden/sys/bus/hid/devices 0755 root root -
+d /run/beize-hidden/sys/bus/pci 0755 root root -
+d /run/beize-hidden/sys/bus/pci/devices 0755 root root -
+d /run/beize-hidden/sys/bus/usb 0755 root root -
+d /run/beize-hidden/sys/bus/usb/devices 0755 root root -
+d /run/beize-hidden/sys/class 0755 root root -
+d /run/beize-hidden/sys/class/block 0755 root root -
+d /run/beize-hidden/sys/class/bluetooth 0755 root root -
+d /run/beize-hidden/sys/class/dmi 0755 root root -
+d /run/beize-hidden/sys/class/dmi/id 0755 root root -
+f /run/beize-hidden/sys/class/dmi/id/bios_version 0444 root root -
+f /run/beize-hidden/sys/class/dmi/id/board_name 0444 root root -
+f /run/beize-hidden/sys/class/dmi/id/board_serial 0444 root root -
+f /run/beize-hidden/sys/class/dmi/id/product_name 0444 root root -
+f /run/beize-hidden/sys/class/dmi/id/product_serial 0444 root root -
+f /run/beize-hidden/sys/class/dmi/id/product_uuid 0444 root root -
+f /run/beize-hidden/sys/class/dmi/id/sys_vendor 0444 root root -
+d /run/beize-hidden/sys/class/drm 0755 root root -
+d /run/beize-hidden/sys/class/hidraw 0755 root root -
+d /run/beize-hidden/sys/class/hwmon 0755 root root -
+d /run/beize-hidden/sys/class/input 0755 root root -
+d /run/beize-hidden/sys/class/net 0755 root root -
+d /run/beize-hidden/sys/class/power_supply 0755 root root -
+d /run/beize-hidden/sys/class/sound 0755 root root -
+d /run/beize-hidden/sys/class/thermal 0755 root root -
+d /run/beize-hidden/sys/class/tty 0755 root root -
+d /run/beize-hidden/sys/class/video4linux 0755 root root -
+d /run/beize-hidden/sys/firmware 0755 root root -
+# Where systemd mounts the control groups, which name every service.
+d /run/beize-hidden/sys/fs 0755 root root -
+d /run/beize-hidden/sys/fs/cgroup 0755 root root -
+d /run/beize-hidden/sys/module 0755 root root -
+d /run/beize-hidden/proc 0755 root root -
+d /run/beize-hidden/proc/asound 0755 root root -
+d /run/beize-hidden/proc/bus 0755 root root -
+f /run/beize-hidden/proc/cmdline 0444 root root -
+f /run/beize-hidden/proc/diskstats 0444 root root -
+f /run/beize-hidden/proc/interrupts 0444 root root -
+f /run/beize-hidden/proc/modules 0444 root root -
+f /run/beize-hidden/proc/partitions 0444 root root -
+d /run/beize-hidden/proc/sys 0755 root root -
+d /run/beize-hidden/proc/sys/kernel 0755 root root -
+d /run/beize-hidden/proc/sys/kernel/random 0755 root root -
+f /run/beize-hidden/proc/sys/kernel/random/boot_id 0444 root root -

@@ -1,0 +1,97 @@
+# What an app may see beside /usr, which is the same on every computer with
+# this version (ADR 0039 §3). One pattern a line and, after a tab, why; `*` is
+# any part of a path, `/**` a directory and all below it. A line more only for
+# what an app cannot do without.
+/	the places of its sandbox
+/bin	a link into /usr
+/lib	a link into /usr
+/lib64	a link into /usr
+/sbin	a link into /usr
+/var/	empty but for tmp
+/dev/	the few devices every program knows, and the card to draw with
+/dev/null	one every program knows
+/dev/zero	one every program knows
+/dev/full	one every program knows
+/dev/random	one every program knows
+/dev/urandom	one every program knows
+/dev/tty	one every program knows
+/dev/ptmx	one every program knows
+/dev/fd	one every program knows
+/dev/stdin	one every program knows
+/dev/stdout	one every program knows
+/dev/stderr	one every program knows
+/dev/core	one every program knows
+/dev/char/	links to those
+/dev/char/*	links to those
+/dev/dri/	the card to draw with
+/dev/dri/renderD*	the card to draw with, not the screens
+/dev/pts/	its own terminals
+/dev/pts/ptmx	its own terminals
+/etc/	what is named here
+/etc/fonts/**	the same on every computer
+/etc/group	only the system's own accounts, the same on every computer
+/etc/passwd	only the system's own accounts, the same on every computer
+/etc/ld.so.cache	the same on every computer
+/etc/localtime	the time on a clock of its own
+/etc/nsswitch.conf	the same on every computer
+/etc/resolv.conf	where to ask for names
+/etc/ssl/**	whom to trust, the same on every computer
+/home/	its own home
+/home/smoke/**	its own home, and Downloads by its right
+/opt/**	the app itself
+/proc/	what is named here
+/proc/cpuinfo	what the processor can do; it says so to every program itself
+/proc/filesystems	the same on every computer
+/proc/loadavg	how busy it is, for programs that share out work
+/proc/meminfo	how much memory there is to use
+/proc/mounts	its own mounts
+/proc/net	its own network
+/proc/self	itself
+/proc/self/**	itself
+/proc/stat	how busy it is
+/proc/sys/	limits and settings of the kernel
+/proc/sys/fs/**	limits and settings of the kernel
+/proc/sys/kernel/**	limits and settings of the kernel
+/proc/sys/net/**	limits and settings of the kernel
+/proc/sys/vm/**	limits and settings of the kernel
+/proc/sys/abi/**	limits and settings of the kernel
+/proc/sys/crypto/**	limits and settings of the kernel
+/proc/sys/debug/**	limits and settings of the kernel
+/proc/sys/user/**	limits and settings of the kernel
+/proc/sysvipc/**	its own
+/proc/thread-self	itself
+/proc/uptime	since when it runs
+/proc/version	Beize's kernel, as uname says
+/run/**	the sockets its rights name
+/sys/	what is named here
+/sys/bus/	names without anything in them
+/sys/bus/*/	names without anything in them
+/sys/class/	names without anything in them
+/sys/class/dmi/	names without anything in them
+/sys/class/dmi/id/	names without anything in them
+/sys/dev/**	a link to the card it draws with
+/sys/devices/	the card and the processors
+/sys/devices/pci0000:00/	the way to the card
+/sys/devices/pci0000:00/0000:00:01.0/	the card it draws with, as the test's computer has it
+/sys/devices/pci0000:00/0000:00:01.0/*	the card
+/sys/devices/pci0000:00/0000:00:01.0/drm/	the card, and not the screens at it (`card*`)
+/sys/devices/pci0000:00/0000:00:01.0/drm/controlD*	the card
+/sys/devices/pci0000:00/0000:00:01.0/drm/renderD*/**	the card to draw with
+/sys/devices/pci0000:00/0000:00:01.0/msi_irqs/**	the card
+/sys/devices/pci0000:00/0000:00:01.0/power/**	the card
+/sys/devices/pci0000:00/0000:00:01.0/virtio0/**	the card
+/sys/devices/pci0000:00/0000:00:01.0/wakeup/**	the card
+/sys/fs/	names without anything in them
+/sys/devices/system/**	how many processors there are, and how they share caches
+# Known and open (ADR 0039 §3): the kernel tells it to whoever has a file.
+home/filesystem	the number of the disk's file system
+card/found	the card it draws with, as Mesa looks for it
+net/card/lo	its own network
+net/card/net0	its own cable, with the same address on every computer
+net/name/far-away.example	names on the internet, as every program asks for them
+net/name/*	its own cable
+net/answered/far-away.example	names on the internet
+net/answered/localhost	resolved answers it
+reaches/internet	the internet is open to every app
+who/hostname	the same on every computer
+who/program/*	its own processes

@@ -77,3 +77,10 @@ path = "fuzz_targets/apps_list.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "app_names"
+path = "fuzz_targets/app_names.rs"
+test = false
+doc = false
+bench = false

@@ -28,6 +28,7 @@ key = "brave-origin.gpg"
 sound = "Videos and calls on web pages"
 downloads = "Files you download and upload"
 own-sandbox = "It locks every web page in a sandbox of its own"
+computer-network = "Pages of your router and devices at home, of this computer, and to sign in to a hotel's Wi-Fi"
 
 # Its colours from GTK's theme, which is Beize's; the tab under the pointer in
 # the quietest of its palettes (2, neutral).

@@ -39,6 +39,9 @@ pub struct Rights {
     /// It builds sandboxes of its own inside Beize's (user, PID and network
     /// namespaces): a browser for its pages.
     pub own_sandbox: Option<String>,
+    /// The computer's network instead of one of its own, with what is at home
+    /// and on this computer.
+    pub computer_network: Option<String>,
     /// Some calls to the system's services ([`Recipe::system_bus`]).
     pub system_bus: Option<String>,
     /// The clipboard without a window in front (`ext-data-control-v1`): the
@@ -230,6 +233,7 @@ pub fn parse(id: &str, text: &str) -> Result<Recipe, String> {
             sound: rights.maybe("sound")?,
             downloads: rights.maybe("downloads")?,
             own_sandbox: rights.maybe("own-sandbox")?,
+            computer_network: rights.maybe("computer-network")?,
             system_bus: rights.maybe("system-bus")?,
             clipboard: rights.maybe("clipboard")?,
         },

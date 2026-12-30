@@ -14,6 +14,8 @@
 //! - `Start` id: the app's sandbox for whoever asks, who must be at the
 //!   desktop here.
 
+mod hidden;
+mod net;
 mod start;
 mod store;
 mod take;
@@ -121,6 +123,7 @@ fn rights(id: &str, rights: &Rights) -> Vec<String> {
         ("Sound and microphone", &rights.sound),
         ("Downloads folder", &rights.downloads),
         ("Sandboxes of its own", &rights.own_sandbox),
+        ("Home network and this computer", &rights.computer_network),
         ("Your password and the lock", &rights.system_bus),
         ("Clipboard", &rights.clipboard),
     ]

@@ -1,0 +1,41 @@
+[Unit]
+Description=Notes which app asked for what apps do not see
+Documentation=file:/usr/lib/beize/beize-app-watch
+# As long as an app is open (`beize-sandbox.conf`).
+StopWhenUnneeded=yes
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/beize/beize-app-watch
+Restart=on-failure
+# Never in the way of the app it notes something of.
+CPUWeight=idle
+# Only with this capability does fanotify say whose process it was.
+CapabilityBoundingSet=CAP_SYS_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateIPC=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallFilter=fanotify_init fanotify_mark setpriority
+SystemCallErrorNumber=EPERM
+KeyringMode=private
+UMask=0077

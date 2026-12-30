@@ -13,6 +13,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::hidden::hidden;
+use crate::net::{self, network};
 use beize_apps::recipe::{self, Recipe};
 use beize_apps::{Refused, error, pair, place};
 use beize_systemd::apps::escape;
@@ -204,7 +206,9 @@ fn run(
     manager(bus, "Subscribe", &[]).map_err(|e| Refused::failed(String::from(e)))?;
     let args = [
         Value::str(unit),
-        Value::str("fail"),
+        // As `systemctl start`: a unit it needs may just be stopping, as the
+        // app before let go of it.
+        Value::str("replace"),
         Value::Array("(sv)".into(), properties.to_vec()),
         Value::Array("(sa(sv))".into(), vec![needs]),
     ];
@@ -322,6 +326,7 @@ fn properties(
         binds.push(open.clone());
     }
     // The graphics cards to draw with, not the screens (`card*`).
+    let mut cards = Vec::new();
     for entry in std::fs::read_dir("/dev/dri")
         .into_iter()
         .flatten()
@@ -330,8 +335,11 @@ fn properties(
         let device = text(&entry.path())?;
         if device.starts_with("/dev/dri/renderD") {
             binds.push((device.clone(), device));
+            cards.push(entry.path());
         }
     }
+    let hidden =
+        hidden(&cards).map_err(|e| Refused::failed(format!("what the app is not to see: {e}")))?;
     // The files the person chose for it, as the portal shows them to this app
     // alone. Without the portal it starts all the same.
     let documents = format!("{runtime}/{}", place::DOCUMENTS);
@@ -351,6 +359,14 @@ fn properties(
             &session_bus,
         ),
     ];
+    for (from, to) in &hidden.shown {
+        read_only.push(bind(&text(from)?, &text(to)?));
+    }
+    let mut closed = Vec::new();
+    for path in &hidden.closed {
+        // In the sandbox, not out here; gone by now is hidden, too.
+        closed.push(format!("-+{}", text(path)?));
+    }
     if fills_in {
         // It looks at the browser's program, at the path that one has.
         for (inside, files) in &partners {
@@ -392,6 +408,19 @@ fn properties(
         let socket = format!("/run/{bus_dir}/{}", place::BUS_OF_SYSTEM);
         read_only.push(bind(&socket, system));
     }
+    let network = match app.rights.computer_network {
+        Some(_) => None,
+        None => Some(
+            network(&unit(app, uid))
+                .map_err(|e| Refused::failed(format!("a network for the app: {e}")))?,
+        ),
+    };
+    let names = if network.is_some() {
+        net::NAMES
+    } else {
+        "/run/systemd/resolve/stub-resolv.conf"
+    };
+    read_only.push(bind(names, "/etc/resolv.conf"));
     let namespaces = if app.rights.own_sandbox.is_some() {
         USER_NAMESPACE | PID_NAMESPACE | NETWORK_NAMESPACE
     } else {
@@ -405,6 +434,11 @@ fn properties(
         // The helper is setgid: the one file in this sandbox that is.
         ("NoNewPrivileges", Value::Bool(!filled_in)),
     ];
+    if let Some(network) = network {
+        after.push(network.unit.clone());
+        needs.push(network.unit);
+        properties.push(("NetworkNamespacePath", Value::str(&network.namespace)));
+    }
     if app.closed_memory.is_some() {
         // Besides what `beize-sandbox.conf` refuses; false: these, not all
         // others.
@@ -457,6 +491,7 @@ fn properties(
             ),
         ),
         ("BindReadOnlyPaths", mount(read_only)),
+        ("InaccessiblePaths", Value::strs(&closed)),
         ("RestrictNamespaces", Value::U64(namespaces)),
     ]);
     Ok(named(properties))

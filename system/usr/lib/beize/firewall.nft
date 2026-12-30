@@ -11,6 +11,10 @@ table inet beize {
 
         ct state vmap { established : accept, related : accept, invalid : drop }
         iif lo accept
+        iifname "app*" goto from_app
+        # The addresses for apps (80-beize-lo.network) are for them alone.
+        ip daddr 198.18.0.0/15 drop
+        ip6 daddr fd62:6569:7a65::/48 drop
 
         # Without these a network does not work, IPv6 least of all: neighbours,
         # routers, group membership, and what a packet that got lost says. A
@@ -23,5 +27,74 @@ table inet beize {
         # that was asked, so no packet is known as the answer.
         udp sport 67 udp dport 68 accept
         ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+    }
+
+    # Apps (ADR 0039 §3): each has a network of its own, a cable to here named
+    # app<number>. Of this computer they reach only who knows the
+    # names on the internet (beize-app-names).
+    chain from_app {
+        ip daddr 198.18.0.53 meta l4proto { tcp, udp } th dport 53 accept
+        goto not_there
+    }
+
+    # Said, not dropped: an app that waits for an answer looks broken. The
+    # kernel says a program by ICMP no more than once a second; a reset it may
+    # say at once to all.
+    chain not_there {
+        meta l4proto tcp reject with tcp reset
+        reject with icmpx admin-prohibited
+    }
+
+    # An app may name any address as its own (IPV6_FREEBIND asks no right), and
+    # what looks like an answer passes: so nothing from where its cable is not.
+    chain from_where {
+        type filter hook prerouting priority raw;
+        iifname "app*" fib saddr . iif oif missing counter drop
+    }
+
+    # Networks this computer is in whose addresses are not private: networkd
+    # keeps them (NFTSet= in 80-beize-ethernet.network, 80-beize-wlan.network),
+    # for each card by itself: both may be in one network, and only one leave.
+    set cable4 {
+        type ipv4_addr
+        flags interval
+        auto-merge
+    }
+    set wlan4 {
+        type ipv4_addr
+        flags interval
+        auto-merge
+    }
+
+    # Into the internet, and nowhere else: not to devices at home, not to
+    # other apps. Whoever is no app passes nothing on through here.
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+
+        # Which routers lie on the way, the one at home first, is nobody's
+        # matter; a packet that is too big stays told.
+        oifname "app*" icmp type time-exceeded drop
+        oifname "app*" icmpv6 type time-exceeded drop
+        ct state vmap { established : accept, related : accept, invalid : drop }
+        iifname != "app*" drop
+        ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } goto not_there
+        # Not ::/8: at 64:ff9b::/96 a network without IPv4 has the internet that
+        # knows only that (RFC 6052, but not every router keeps private addresses out).
+        ip6 daddr { 64:ff9b::a00:0/104, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, 64:ff9b::c0a8:0/112, 64:ff9b:1::/48 } goto not_there
+        ip6 daddr { ::/16, fc00::/7, fe80::/10, ff00::/8 } goto not_there
+        ip daddr @cable4 goto not_there
+        ip daddr @wlan4 goto not_there
+        # Straight to a device and not to a router, which is always at such an
+        # address: one in a network this computer is in, whatever its numbers.
+        meta oiftype ether rt ip6 nexthop != fe80::/10 goto not_there
+        oifname "app*" goto not_there
+        accept
+    }
+
+    # With the address of this computer, as a router does.
+    chain postrouting {
+        type nat hook postrouting priority srcnat;
+        ip saddr 198.18.0.0/16 oifname != "app*" masquerade
+        ip6 saddr fd62:6569:7a65::/48 oifname != "app*" masquerade
     }
 }

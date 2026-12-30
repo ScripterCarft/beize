@@ -16,4 +16,10 @@
     echo "SEEN namespace $(unshare --user true 2>/dev/null && echo made || echo refused)"
     echo "SEEN files $(sed -n 's|^[^ ]* [^ ]* [^ ]* [^ ]* /opt/test/app \(r[ow]\).*|\1|p' /proc/self/mountinfo)"
 } >> "$HOME/seen" 2>&1
+# The nosy app, if the test put it there: what it sees is what this app does.
+snoop=$HOME/snoop
+if [ -x "$snoop/run" ] && [ ! -e "$snoop/saw" ]; then
+    "$snoop/run" "$snoop/allowed" "$snoop/secrets" > "$snoop/saw.part" 2>&1
+    mv "$snoop/saw.part" "$snoop/saw"
+fi
 exec /usr/lib/beize/beize-terminal
