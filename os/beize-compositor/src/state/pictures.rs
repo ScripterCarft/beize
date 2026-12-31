@@ -35,7 +35,7 @@ impl State {
     /// once.
     pub fn minimize_picture(&mut self, window: &Window) -> bool {
         let app = crate::windows::app_id(window);
-        let Some(icon) = self.dock_icon(&app) else {
+        let Some(icon) = self.dock_place(window, &app) else {
             return false;
         };
         let Some(shot) = self.window_picture(window, true) else {

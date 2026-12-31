@@ -454,7 +454,7 @@ minimierte zuerst; es startet auf dem ersten nicht aktiven Fenster; gehoben wird
 Wahl. Ein Fenster, das währenddessen aufgeht, kommt ans Ende, die Auswahl bleibt (KWin
 `TabBox::handleWindowAdded`). Tab, Shift+Tab, Pfeile, Return, Escape; Modifikatoren bleiben für das Fenster ganz, damit
 keiner hängen bleibt. Zu sehen ist es erst nach 90 ms (KWin `DelayTime`; mit den 150 ms der gnome-shell
-und dem Einblenden danach fand der Besitzer es hakelig, 30.12.), ein schnelles Alt+Tab blitzt nicht. Gehalten läuft Tab von selbst weiter, nach 0,3 s alle 80 ms
+und dem Einblenden danach fand der Besitzer es hakelig, 30.12.), ein schnelles Alt+Tab blitzt nicht. Gehalten läuft Tab von selbst weiter, nach 0,3 s erst alle 200, dann bis zu alle 80 ms (Besitzer 31.12.: erst sehen, wohin es geht)
 (`HELD_AFTER`, `HELD_EVERY`). Ohne Shell wechselt es trotzdem. Die Shell legt die Fenster in Reihen auf
 Menü-Glas, der Compositor zeichnet das lebende Bild des Fensters hinein (`show_thumbnail`, Vorbild `DwmRegisterThumbnail`): nach der Fenstergeometrie
 skaliert, mit Titelleiste. Jedes liegt fertig verkleinert in einem eigenen Bild (`miniature.rs`) und wird nur dort neu gezeichnet, wo sich sein Fenster

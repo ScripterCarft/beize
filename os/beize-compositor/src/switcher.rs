@@ -35,10 +35,17 @@ use crate::state::State;
 const SHOW_AFTER: Duration = Duration::from_millis(90);
 
 /// Tab, or an arrow, held goes through the windows by itself: after
-/// `HELD_AFTER`, longer than a tap, then every `HELD_EVERY`, slow enough to
-/// follow the ring and let go on a window (20 of them in 1.6 s).
+/// `HELD_AFTER`, longer than a tap, then faster and faster (`sooner`), from
+/// `HELD_FIRST`, at which one sees where it goes, to `HELD_EVERY` (20 windows
+/// in 2.2 s).
 const HELD_AFTER: Duration = Duration::from_millis(300);
+const HELD_FIRST: Duration = Duration::from_millis(200);
 const HELD_EVERY: Duration = Duration::from_millis(80);
+
+/// The time to the step after one that took `pause`.
+fn sooner(pause: Duration) -> Duration {
+    (pause * 4 / 5).max(HELD_EVERY)
+}
 
 pub struct Switcher {
     pub entries: Vec<Window>,
@@ -154,11 +161,14 @@ impl State {
         if self.switcher.is_none() {
             return;
         }
+        let mut next = HELD_FIRST;
         let timer =
             self.handle
                 .insert_source(Timer::from_duration(HELD_AFTER), move |_, _, state| {
                     state.switcher_key(SwitcherKey::Step(by));
-                    TimeoutAction::ToDuration(HELD_EVERY)
+                    let pause = next;
+                    next = sooner(pause);
+                    TimeoutAction::ToDuration(pause)
                 });
         match (timer, &mut self.switcher) {
             (Ok(timer), Some(switcher)) => switcher.held = Some((code, timer)),
@@ -318,6 +328,20 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn held_it_goes_faster_and_faster() {
+        let mut pause = HELD_FIRST;
+        let mut all = HELD_AFTER;
+        for _ in 0..18 {
+            all += pause;
+            assert!(sooner(pause) <= pause && sooner(pause) >= HELD_EVERY);
+            pause = sooner(pause);
+        }
+        assert_eq!(pause, HELD_EVERY);
+        // 20 windows: the press, then 19 by themselves.
+        assert!(all < Duration::from_millis(2300), "{all:?}");
+    }
 
     #[test]
     fn steps_go_round() {

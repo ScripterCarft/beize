@@ -9,8 +9,13 @@ run = "brave"
 # Beize has no setting for a default app yet: the bar that asks for it on
 # every start had a button that did nothing.
 # Cameras it opens itself unless told to ask the desktop, and in its sandbox
-# there are none (Chromium's own flag, off by default on Linux).
-args = ["--no-default-browser-check", "--enable-features=WebRtcPipeWireCamera"]
+# there are none (Chromium's own flag, off by default on Linux). So is
+# scrolling with the wheel pressed, for there that key pastes what is marked;
+# in Beize it does not.
+args = [
+  "--no-default-browser-check",
+  "--enable-features=WebRtcPipeWireCamera,MiddleClickAutoscroll",
+]
 icon = "product_logo_{}.png"
 categories = ["Network", "WebBrowser"]
 # Addresses only: a file outside Downloads is not in its sandbox.

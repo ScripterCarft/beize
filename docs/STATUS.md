@@ -5,13 +5,13 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 
 ## Stand (31.12.2026)
 
-- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.169**.
+- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.170**.
 - **Fertig und am PC abgenommen:** Fenster, Animationen, Glas, Skalierung, Kontrollzentrum, Ton, Bluetooth, WLAN, Anmeldung, Sperre, Schlafen,
   Updates übers Internet, Dateidialog, Mitteilungen. Der Start („sehr schnell, das wollen wir behalten“): Greeter 4,7 s nach dem Kernel,
   Passwort → Desktop 0,6 bis 0,9 s; jede Änderung misst sich daran.
 - **Apps** (ADR 0039): Brave Origin und 1Password laufen, jede in ihrer Sandbox mit eigenem Netz, und sind gekoppelt. Will eine das Mikrofon hören oder
   filmen, fragt Beize (§4); am PC gut. Mit einer echten Kamera hat es noch niemand geprüft, der Besitzer hat keine (30.12.).
-- **Leistung:** Mit 0.5.169 war vor einem Video jedes hundertste Bild spät, mit 20 Fenstern in Alt+Tab jedes dritte (behoben, nicht gemessen).
+- **Leistung:** Mit 0.5.170 sah der Besitzer kein Ruckeln. Mit 20 Fenstern in Alt+Tab vor einem Video waren noch 12 % der Bilder spät (vorher 32 %).
 - **Der Hänger beim Schlafen und Neustart ist behoben** (Linux 7.3.11; `docs/berichte/haenger.md`, Nachtrag).
 - Bauen, Prüfen, CI: `docs/werkbank.md`. Upstream: `docs/upstream.md`. Eigenheiten des PCs: `docs/hardware.md`.
 
@@ -24,15 +24,21 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
-1. **Messbau** (unten): Was 0.5.169 zeigte, ist gebaut; gemessen wird es mit dem nächsten. Bis dahin geht es mit 2 weiter.
+1. **Messbau 0.5.170** ist gemessen und gut (unten). Der nächste, 0.5.171, kommt nach 2, 3 und 4: alles, was man mit Brave und 1Password prüft (Besitzer 31.12.).
 2. **Die Zwischenablage** (unten, „Offen an den Sperren“): die größte Lücke, die noch offen ist.
 3. **Mikrofon und Kamera zu Ende bringen:** in der Leiste zeigen, wer gerade zuhört oder filmt (unten, „Wer benutzt gerade“), und nach einem Nein
    sagen, warum nichts geht: Brave sagt der Webseite nichts, ein Videoanruf bleibt schwarz, und wer das Nein vergessen hat, sucht lange.
 4. **Brave im Alltag** (unten, „Fehlt noch“): hell und dunkel sofort, Medien-Kachel, Links holen es nach vorn, Bildschirm teilen.
-5. **Die nächsten Apps, jede mit ihrer Sperre.** Bluetooth, USB und ein Standortdienst ebenso erst, wenn eine sie braucht (Umwege zum Standort: ADR 0039 §4).
+5. **Die nächsten Apps, jede mit ihrer Sperre** (0.5.172; Settings und Angriffstest danach in 0.5.173, denn sie zeigen die Rechte, die hier entstehen).
+   Bluetooth, USB und ein Standortdienst ebenso erst, wenn eine sie braucht (Umwege zum Standort: ADR 0039 §4).
    - **Bruno, JetBrains Toolbox: nach dem Heimnetz fragen.** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall),
      fragen, dann öffnen. Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
    - **Prism Launcher: Controller.** Apps haben kein `/dev/input`, auch Brave sieht keinen (gemessen). Nur Controller zeigen, nie Tastatur und Maus.
+     Einem Server beitreten muss gehen (prüfen). Hosten und LAN braucht der Besitzer nicht (31.12.): Von außen bleibt alles zu (ADR 0037).
+   - **Claude Code** (Besitzer 31.12.): das Programm von Anthropic, im Terminal mit `claude` gestartet, in einer Sandbox. Heute hat jedes Programm aus dem
+     Terminal alle Rechte des Nutzers. Beize fragt je Ordner, auch für den, in dem man gerade ist („Allow Claude to access …?“), und wieder, wenn es mehr
+     braucht. Internet ja, Systemprotokolle nur lesen; nie Bildschirm, Eingaben oder andere Apps; Mikrofon mit Frage wie bei Brave; die
+     Browser-Erweiterung erst, wenn man sie verbindet; nie Rechte von root ohne Dialog. Zu prüfen: ein Ordner mehr, während es läuft.
    - Zu entscheiden: ob der Dateidialog wie iOS anbietet, den Ort aus einem Foto zu lassen, das man einer App gibt.
 6. **Eine Stelle in den Settings,** die je App zeigt und zurücknimmt, was sie darf (Stufe 6), auch die Ordner mit „Always“. Darüber je ein Hauptschalter
    für Kamera, Mikrofon und später den Standort (Besitzer 30.12.): Aus gilt sofort für alle, auch für Apps mit Erlaubnis; die bleibt gemerkt. Will eine
@@ -66,7 +72,7 @@ gestalten (Phase D). Was der Besitzer will, steht mit Datum dabei.
    **Keine Funktion scheitert leise** (27.12.): Jede geht, fragt oder sagt sichtbar, dass es sie noch nicht gibt.
    - **Fehlt noch:** Bildschirm teilen; hell und dunkel nimmt Brave erst beim nächsten Start; die Medien-Kachel sieht Brave nicht (kein MPRIS durch den
      Vermittler) und holt die App nicht nach vorn; xdg-activation für Links; Schlüsselbund, SSH-Agent, 1Passwords CLI; Symbole in der Menüleiste; Öffnen
-     beim Anmelden; Einfügen mit der mittleren Taste; Eingabemethoden (`text-input-v3`); Bilder in der Zwischenablage behalten.
+     beim Anmelden; Eingabemethoden (`text-input-v3`); Bilder in der Zwischenablage behalten.
    - **Dürfen Apps Mitteilungen schicken?** Heute jede ohne Frage; macOS fragt je App. Entscheiden, mit dem Stummschalten.
    - **WhatsApp Web in Brave:** Die Mitteilung kommt mit Braves Symbol (Beize liest keine fremden Bilder, ADR 0040 §2: neu entscheiden) und ohne „Reply“
      (die Testseite bekam es, also schickt WhatsApp es wohl nicht mit; am Aufruf belegen).
@@ -97,6 +103,8 @@ gestalten (Phase D). Was der Besitzer will, steht mit Datum dabei.
 3. **Beize als Ganzes** (29.12.: „wie fühlt es sich an, spielt alles ineinander?“): den Alltag durchgehen wie ein Benutzer (anmelden, AirPods verbinden, Anruf,
    laden, sperren, Vollbild), mit macOS vergleichen, selbst entscheiden und planen; Sichtbares erst als Bild.
    - **AirPods verbunden:** Auf dem Schirm sagt es nichts. Die einzige Stelle, an der der Besitzer nicht wusste, ob es geklappt hat.
+   - **AirPods, träge** (0.5.170): von der Verbindung bis „Connected“ 2,4 und 3,2 s, der Ton begann 1,8 und 3 s danach (ob er da erst abspielte, sagt das
+     Protokoll nicht). Bild und Ton vielleicht leicht versetzt: messen, ob PipeWire ihre Verzögerung kennt.
    - **Pille oben in der Mitte der Leiste** (`docs/facelift.md`; nur, wenn sie gut ist und nicht zu viel): zeigt wie die Dynamic Island kurz einen
      Zustand. Nichts Dauerhaftes, im Vollbild allein, kein Browser-Download. Abzugrenzen von Mitteilungen und Lautstärke-Anzeige (`hud.rs`).
    - **Wer benutzt gerade Mikrofon, Kamera oder Bildschirm?** Ein Punkt gilt nur, wenn die App ihn weder unterdrücken noch umgehen kann, auch im Vollbild.
@@ -134,9 +142,10 @@ gestalten (Phase D). Was der Besitzer will, steht mit Datum dabei.
 UHD-Grafik von 2018. Eine Animation kostet nur ihre bewegte Fläche; was auf eine Hardware-Ebene passt, kommt dorthin. Aussehen bleibt Pixel für Pixel gleich,
 jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.md`, `last-ganz.md`.
 
-- **Späte Bilder am PC** (0.5.168): 198 von 39 276. 107 der 130 einzeln gemeldeten, die an der GPU lagen, wären pünktlich gewesen, hätte die Karte nicht rund 2,4 ms zu
-  spät begonnen. Ein guter Teil ist der Stau der GSP alle 100 ms (ADR 0027 §6), der Rest ist nicht erklärt. Abhilfe wäre, das nächste Bild schon zu
-  zeichnen, während eines wartet (`Output::busy`); kostet ein Bild Verzug, also erst, wenn der Besitzer noch Ruckeln sieht.
+- **Späte Bilder am PC** (0.5.170): Von 194 einzeln gemeldeten, die an der GPU lagen, waren 136 vor dem Vblank fertig, aber weniger als 0,9 ms davor: Das reicht der
+  Karte nicht. Von 4,17 ms bleiben also 3,3. Bei 103 war die GPU über 1,5 ms aufgehalten (Stau der GSP, ADR 0027 §6). Zwei Wege: das Glas des
+  Alt+Tab billiger machen (1,16 MP, 1,6 ms je Bild des Videos dahinter), oder das nächste Bild schon zeichnen, während eines wartet
+  (`Output::busy`); das kostet ein Bild Verzug, also erst, wenn der Besitzer Ruckeln sieht.
 - **Schwache Karte:** nicht gemessen, bis `hw-test.sh intel` lief.
 - **Terminal, bunte Flächen:** 24,5 ms CPU je Bild bei 318 × 66 (alle Threads), 5,6 ms bei 80 × 24: zu viel, als Nächstes an der Last.
 - Offen: Hardware-Ebenen (F5, kein Direct Scanout); gemeinsamer Pipeline-Cache für den Start.
@@ -145,16 +154,12 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 ## Nächster Messbau (Besitzer misst)
 
-0.5.169 gemessen am 30.12. (`~/hw-logs/results/results-20261230-231201`): kein Absturz, nichts rot außer späten Bildern. Gut: Ton und Bild in Brave, Mikrofon
-(Ton 0,07 s nach „Allow“, im Dock zurückgenommen sofort still), blauer Ring, Brave öffnet in 0,95 s, 1Password in 0,93 s (das erste Mal 1,7 s). Was fehlte, ist
-alles gebaut (30.12.), am PC noch nicht gesehen. Zu prüfen mit dem nächsten:
-- **Maximiert** (ADR 0028 §2): Lenkt noch etwas ab? Kommt das Dock sofort, wenn man den Zeiger nach unten wirft und gleich klickt? Hell und dunkel.
-- **Dock-Glas** im dunklen Modus neben einem weißen Fenster: nicht mehr halb weiß.
-- **Alt+Tab:** Tab halten (Tempo?), zwei Fenster (groß genug?), 20 Fenster vor einem Video: 0.5.169 hatte 1329 von 4143 Bildern spät, die GPU brauchte dafür 4,1 bis
-  4,6 ms, der Schaden auf der CPU im Median 1,3 ms.
-- **AirPods:** „Connected“ steht erst da, wenn der Tonserver sie hat, vorher höchstens 10 s „Connecting…“. Warum sie in 0.5.169 von sich aus kamen und alle
-  Profile ablehnten (617 s, danach `br-connection-key-missing`), ist nicht erklärt; wohl waren sie am iPhone.
-- **Entsperren mit offener Liste:** Liste und Leiste landen zusammen. Späte Bilder dabei: 4 bis 10 je Mal in 0.5.169, ohne Liste 1 bis 3; nicht eigens angefasst.
+0.5.170 gemessen am 31.12. (`~/hw-logs/results/results-20261231-104549`): kein Absturz, keine Störung der Karte. Gut laut Besitzer: maximiert, das Dock (sofort da,
+jeder Klick traf), Dock-Glas, Alt+Tab mit 2 und 20 Fenstern, Entsperren mit Mitteilungen, „Connected“ erst mit Ton. Entsperren hatte 4 bis 13 späte Bilder je
+Mal (0.5.169: 1 bis 10), ihm fiel nichts auf. Danach gebaut, noch zu sehen:
+- **Tab halten** beginnt langsam und wird schneller (200 bis 80 ms): Passt es?
+- **Minimieren**, während ein anderes Fenster maximiert ist: Es verschwindet ganz am unteren Rand.
+- **Brave: mit gedrücktem Mausrad scrollen** (Mittelklick, dann Zeiger bewegen), mit dem Zeiger dazu.
 
 Beim nächsten Messbau zu prüfen (Ablauf in `docs/hardware.md`):
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.

@@ -586,6 +586,19 @@ pub(super) fn right_click(socket: &Path, screen: (usize, usize), at: (i32, i32))
     Ok(())
 }
 
+/// Presses the tablet's wheel once at `at`.
+pub(super) fn middle_click(socket: &Path, screen: (usize, usize), at: (i32, i32)) -> Result<()> {
+    let mut tablet = Tablet::connect(socket, screen)?;
+    tablet.to(at)?;
+    for down in [true, false] {
+        thread::sleep(Duration::from_millis(60));
+        tablet.send(&format!(
+            r#"{{"type": "btn", "data": {{"down": {down}, "button": "middle"}}}}"#
+        ))?;
+    }
+    Ok(())
+}
+
 /// Turns the tablet's wheel `notches` on at `at`, back if negative.
 pub(super) fn wheel(
     socket: &Path,

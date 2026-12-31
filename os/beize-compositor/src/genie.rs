@@ -64,9 +64,27 @@ pub fn set_pending(surface: &WlSurface, change: impl FnOnce(&mut DockIcons)) {
 }
 
 impl State {
+    /// Where `window` of `app` goes into the dock, or comes out of it: its
+    /// symbol, below the screen's edge with the dock while others keep that out
+    /// of the way. As macOS with a dock that hides.
+    pub fn dock_place(
+        &self,
+        window: &smithay::desktop::Window,
+        app: &str,
+    ) -> Option<Rectangle<i32, Physical>> {
+        let mut icon = self.dock_icon(app)?;
+        if self.dock_away_beside(window)
+            && let Some(strip) = self.band(crate::layers::Side::Bottom)
+        {
+            let down = f64::from(strip.size.h + crate::scene::PAST_EDGE);
+            icon.loc.y += (down * self.scale().y).round() as i32;
+        }
+        Some(icon)
+    }
+
     /// Where the symbol of `app` lies on the screen, if a panel of the
     /// shell's shows one.
-    pub fn dock_icon(&self, app: &str) -> Option<Rectangle<i32, Physical>> {
+    fn dock_icon(&self, app: &str) -> Option<Rectangle<i32, Physical>> {
         let scale = self.scale();
         let map = layer_map_for_output(self.output.as_ref()?);
         map.layers().find_map(|panel| {

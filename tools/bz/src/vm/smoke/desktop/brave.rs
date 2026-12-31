@@ -5,7 +5,7 @@
 //! its maximized place, and is still whole after signing out.
 
 use super::*;
-use crate::vm::console::move_to;
+use crate::vm::console::{middle_click, move_to};
 
 const APP: &str = "brave-origin";
 const PREFERENCES: &str =
@@ -284,7 +284,7 @@ fn notifies(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usize)
 fn page_works(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usize)) -> Result<()> {
     const PAGE: &str = "http://localhost:8124";
     shell.capture(
-        r#"echo '<!doctype html><title>Works</title><body style="background:#264"><script>const say = (what, how) => fetch("/say/" + what + "/" + encodeURIComponent(how)); say("page", "open"); onclick = async () => { onclick = null; const gl = document.createElement("canvas").getContext("webgl2"); say("graphics", gl ? gl.getParameter(gl.VERSION) : "none"); const sound = new AudioContext(), tone = sound.createOscillator(); tone.connect(sound.destination); tone.start(); await new Promise(r => setTimeout(r, 1500)); say("sound", sound.state + (sound.currentTime > 0.5 ? "-goes" : "-stands")); say("controllers", navigator.getGamepads().filter(Boolean).length); await fetch("https://example.com/", { mode: "no-cors" }).then(() => say("internet", "yes"), e => say("internet", e)); say("done", 1); }</script>' > ~/works.html"#,
+        r#"echo '<!doctype html><title>Works</title><body style="background:#264;height:9000px"><script>const say = (what, how) => fetch("/say/" + what + "/" + encodeURIComponent(how)); say("page", "open"); onscroll = () => { if (scrollY > 200) { onscroll = null; say("scrolled", 1); } }; onclick = async () => { onclick = null; const gl = document.createElement("canvas").getContext("webgl2"); say("graphics", gl ? gl.getParameter(gl.VERSION) : "none"); const sound = new AudioContext(), tone = sound.createOscillator(); tone.connect(sound.destination); tone.start(); await new Promise(r => setTimeout(r, 1500)); say("sound", sound.state + (sound.currentTime > 0.5 ? "-goes" : "-stands")); say("controllers", navigator.getGamepads().filter(Boolean).length); await fetch("https://example.com/", { mode: "no-cors" }).then(() => say("internet", "yes"), e => say("internet", e)); say("done", 1); }</script>' > ~/works.html"#,
     )?;
     shell.capture(
         r#"printf '#!/bin/sh\nread -r line; echo "$line" >> ~/asked\nwhile read -r line && [ ${#line} -gt 1 ]; do :; done\nprintf "HTTP/1.1 200 OK\\r\\nContent-Type: text/html\\r\\nConnection: close\\r\\n\\r\\n"\ncat ~/works.html\n' > ~/serve-works; chmod 755 ~/serve-works"#,
@@ -317,6 +317,14 @@ fn page_works(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usiz
         "a page does not have what it needs: {heard:?}"
     );
     say!("  ok: a page plays sound and reaches the internet and this computer: {heard:?}");
+    // The wheel pressed, the page goes on toward the pointer by itself.
+    middle_click(qmp, screen, middle)?;
+    drag(qmp, screen, middle, (middle.0, middle.1 + 150), false)?;
+    said("scrolled").context("a page does not scroll with the wheel pressed")?;
+    self::screen(machine, "brave-scrolls")?
+        .write_png(&machine.screens.join("brave-scrolls.png"))?;
+    middle_click(qmp, screen, middle)?;
+    say!("  ok: the wheel pressed, the page scrolls toward the pointer");
     Ok(())
 }
 

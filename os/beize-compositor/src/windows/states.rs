@@ -52,7 +52,7 @@ impl State {
             .space
             .element_geometry(window)
             .map(|g| crate::decorations::frame_on(window, g, self.scale()));
-        let icon = self.dock_icon(&app);
+        let icon = self.dock_place(window, &app);
         match (place, icon) {
             (Some(place), Some(icon))
                 if self.shows()

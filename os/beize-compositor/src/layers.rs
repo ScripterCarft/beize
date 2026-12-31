@@ -365,6 +365,15 @@ impl State {
         self.fullscreen_in_front() || edge == Side::Bottom && self.maximized_shows()
     }
 
+    /// Whether the dock is out of the way whether `window` is on the screen or
+    /// not: another one keeps it there.
+    pub fn dock_away_beside(&self, window: &smithay::desktop::Window) -> bool {
+        let others = || self.space.elements().filter(|w| *w != window);
+        self.revealed != Some(Side::Bottom)
+            && (others().any(crate::windows::maximized)
+                || others().next_back().is_some_and(crate::windows::fullscreen))
+    }
+
     /// Whether the panels above the windows along `edge` show now.
     pub fn edge_shown(&self, edge: Side) -> bool {
         !self.hides(edge) || self.revealed == Some(edge)

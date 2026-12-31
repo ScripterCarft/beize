@@ -378,7 +378,7 @@ pub struct PanelFrame {
 }
 
 /// How far past the screen's edge the dock goes, for its shadow, in points.
-const PAST_EDGE: i32 = 40;
+pub const PAST_EDGE: i32 = 40;
 
 /// Whose panels a frame shows.
 #[derive(Clone, Copy, PartialEq)]
