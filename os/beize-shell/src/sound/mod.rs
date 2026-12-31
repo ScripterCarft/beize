@@ -92,6 +92,27 @@ pub struct Now {
     pub input: Option<usize>,
 }
 
+impl Now {
+    /// The Bluetooth devices that play or record, by their addresses as
+    /// BlueZ' paths have them (`30_0E_43_3A_DD_2B`).
+    pub fn bluetooth(&self) -> Vec<String> {
+        self.outputs
+            .iter()
+            .chain(&self.inputs)
+            .filter_map(|o| bluetooth_address(&o.sink))
+            .collect()
+    }
+}
+
+/// The address in a Bluetooth sink's or source's name, `bluez_output.<address>.<n>`.
+fn bluetooth_address(name: &str) -> Option<String> {
+    let (kind, rest) = name.split_once('.')?;
+    let address = rest.split('.').next()?;
+    ["bluez_output", "bluez_input"]
+        .contains(&kind)
+        .then(|| address.replace(':', "_"))
+}
+
 impl fmt::Display for Now {
     /// For the journal and the tests: `75 % on <output>`, `muted` before
     /// `on` when so.
@@ -1155,6 +1176,14 @@ mod tests {
         let labels: Vec<_> = outputs.iter().map(|o| o.label.as_str()).collect();
         assert_eq!(labels, ["speakers", "network"]);
         assert_eq!(chosen, Some(0));
+    }
+
+    #[test]
+    fn a_bluetooth_sink_names_its_device() {
+        let pods = Some("30_0E_43_3A_DD_2B".to_owned());
+        assert_eq!(bluetooth_address("bluez_output.30_0E_43_3A_DD_2B.1"), pods);
+        assert_eq!(bluetooth_address("bluez_input.30:0E:43:3A:DD:2B"), pods);
+        assert_eq!(bluetooth_address("alsa_output.pci-0000_00_1f.3"), None);
     }
 
     /// Bluetooth headphones play as they connect; nothing else takes the

@@ -76,6 +76,10 @@ impl Shell {
         let Some(now) = self.sound.take_changed() else {
             return;
         };
+        let playing = now.as_ref().map(|n| n.bluetooth()).unwrap_or_default();
+        if self.bluetooth.heard(playing) {
+            self.bluetooth_shown();
+        }
         if now == self.sound_said {
             return;
         }

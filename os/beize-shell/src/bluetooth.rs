@@ -53,7 +53,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::os::fd::BorrowedFd;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beize_systemd::bluez::{Ask, Bluez, Device, Doing, Event, Question, Reply};
 use beize_ui::dialog::{self, Dialog, Note};
@@ -155,9 +155,36 @@ struct Failed {
     went_down: bool,
 }
 
+/// How long headphones' link may be up before the sound server has them:
+/// BlueZ connects their profiles after it, some with a second try.
+const SOUND_WITHIN: Duration = Duration::from_secs(10);
+
+/// Headphones or a speaker whose link is up, and nothing plays on them: the
+/// link alone is no connection to a person (0.5.169: the AirPods came by
+/// themselves, refused every profile and stood there "Connected").
+struct Silent {
+    path: String,
+    /// Until when that is on its way; none once it came to nothing.
+    until: Option<Instant>,
+}
+
+/// The same for a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sound {
+    /// It plays, or is no such device.
+    There,
+    Coming,
+    Missing,
+}
+
+/// Whether `d` is there to play or record.
+fn sounds(d: &Device) -> bool {
+    d.icon.as_deref().is_some_and(|i| i.starts_with("audio-"))
+}
+
 /// A device's state at its row's end and whether it shows connected – the
 /// one judgement the tile, the list and the journal share.
-fn shown(d: &Device, failure: Option<Failure>) -> (Option<String>, bool) {
+fn shown(d: &Device, failure: Option<Failure>, sound: Sound) -> (Option<String>, bool) {
     let state = match (d.doing, failure) {
         (Some(Doing::Pairing), _) => Some("Pairing…".to_owned()),
         (Some(Doing::Connecting), _) => Some("Connecting…".to_owned()),
@@ -165,13 +192,15 @@ fn shown(d: &Device, failure: Option<Failure>) -> (Option<String>, bool) {
         (None, Some(Failure::Pair)) => Some("Couldn't Pair".to_owned()),
         (None, Some(Failure::Connect)) => Some("Couldn't Connect".to_owned()),
         (None, Some(Failure::Anew)) => Some("Pairing…".to_owned()),
-        (None, None) if d.connected && d.paired => Some(match d.battery {
-            Some(percent) => format!("{percent} %"),
-            None => "Connected".to_owned(),
-        }),
+        (None, None) if d.connected && d.paired => match (sound, d.battery) {
+            (Sound::There, Some(percent)) => Some(format!("{percent} %")),
+            (Sound::There, None) => Some("Connected".to_owned()),
+            (Sound::Coming, _) => Some("Connecting…".to_owned()),
+            (Sound::Missing, _) => None,
+        },
         (None, None) => None,
     };
-    let connected = d.connected && d.paired && failure.is_none();
+    let connected = d.connected && d.paired && failure.is_none() && sound == Sound::There;
     (state, connected)
 }
 
@@ -199,6 +228,10 @@ pub struct Bluetooth {
     /// The device paired anew, as it was before BlueZ forgot it: its row
     /// until its pairing ends (`Bluez::pairing_anew`).
     anew: Option<Device>,
+    /// The addresses the sound server has (`sound::Now::bluetooth`), and the
+    /// devices linked that it has not.
+    playing: Vec<String>,
+    silent: Vec<Silent>,
 }
 
 impl Bluetooth {
@@ -213,6 +246,34 @@ impl Bluetooth {
             failed: Vec::new(),
             pressed: None,
             anew: None,
+            playing: Vec::new(),
+            silent: Vec::new(),
+        }
+    }
+
+    /// The sound server has the devices of these addresses; whether what the
+    /// control center shows may have changed.
+    pub fn heard(&mut self, playing: Vec<String>) -> bool {
+        if self.playing == playing {
+            return false;
+        }
+        self.playing = playing;
+        self.listen(Instant::now());
+        true
+    }
+
+    /// Which devices are linked and silent, `now`; whether one came to
+    /// nothing.
+    fn listen(&mut self, now: Instant) -> bool {
+        let devices = self.bluez.as_ref().map_or(&[][..], |b| b.devices());
+        silent_now(&mut self.silent, devices, &self.playing, now)
+    }
+
+    fn sound(&self, d: &Device) -> Sound {
+        match self.silent.iter().find(|s| s.path == d.path) {
+            None => Sound::There,
+            Some(Silent { until: Some(_), .. }) => Sound::Coming,
+            Some(Silent { until: None, .. }) => Sound::Missing,
         }
     }
 
@@ -225,10 +286,15 @@ impl Bluetooth {
 
     /// When BlueZ' calls must be looked at even if nothing arrives.
     pub fn timeout(&self) -> Option<Duration> {
-        match &self.bluez {
-            Some(bluez) => bluez.timeout(),
-            None => self.retry.timeout(),
-        }
+        let Some(bluez) = &self.bluez else {
+            return self.retry.timeout();
+        };
+        let now = Instant::now();
+        let silent = self.silent.iter().filter_map(|s| s.until);
+        let silent = silent
+            .min()
+            .map(|until| until.saturating_duration_since(now));
+        [bluez.timeout(), silent].into_iter().flatten().min()
     }
 
     /// The control center opens: without the bus, asked at once.
@@ -290,6 +356,7 @@ impl Bluetooth {
                 Err(e) => warn!("Bluetooth: {e}{}", self.retry.failed()),
             }
         }
+        changed |= self.listen(Instant::now());
         if let Some(events) = events {
             self.input(app, events);
             // An answer sends a call: shown as under way at once.
@@ -336,7 +403,7 @@ impl Bluetooth {
         paired.sort_by(|a, b| a.alias.cmp(&b.alias));
         let connected = paired
             .iter()
-            .filter(|d| !anew(d) && shown(d, self.failure(&d.path)).1)
+            .filter(|d| !anew(d) && shown(d, self.failure(&d.path), self.sound(d)).1)
             .map(|d| printable(&d.alias))
             .collect();
         let mut rows = Vec::new();
@@ -377,7 +444,7 @@ impl Bluetooth {
         let (state, on) = if self.anew.as_ref().is_some_and(|a| a.path == d.path) {
             (Some("Pairing…".to_owned()), false)
         } else {
-            shown(d, self.failure(&d.path))
+            shown(d, self.failure(&d.path), self.sound(d))
         };
         Row {
             target: Some(d.path.clone()),
@@ -417,15 +484,17 @@ impl Bluetooth {
     /// A press on a row of the list: a paired device connects or
     /// disconnects, a nearby one pairs. Nothing while one goes on.
     pub fn press(&mut self, row: &Row) {
-        let (Some(bluez), Some(path)) = (&mut self.bluez, &row.target) else {
+        let known = |b: &Bluez| row.target.as_ref().and_then(|p| b.device(p).cloned());
+        let Some(d) = self.bluez.as_ref().and_then(known) else {
             return;
         };
-        let Some(d) = bluez.device(path) else {
-            return;
-        };
-        if d.doing.is_some() {
+        let sound = self.sound(&d);
+        if d.doing.is_some() || d.connected && sound == Sound::Coming {
             return;
         }
+        let (Some(bluez), path) = (&mut self.bluez, &d.path) else {
+            return;
+        };
         let (paired, connected, alias) = (d.paired, d.connected, d.alias.clone());
         let failure = self
             .failed
@@ -436,13 +505,17 @@ impl Bluetooth {
         if !paired {
             info!("Bluetooth: pairing a nearby device");
             bluez.pair(path);
-        } else if connected && failure.is_none() {
+        } else if connected && failure.is_none() && sound == Sound::There {
             info!("Bluetooth: disconnecting {alias}");
             bluez.disconnect(path);
         } else {
             info!("Bluetooth: connecting {alias}");
             bluez.connect(path);
             self.pressed = Some(path.clone());
+            // Linked already and silent: on its way once more.
+            for silent in self.silent.iter_mut().filter(|s| s.path == *path) {
+                silent.until = Some(Instant::now() + SOUND_WITHIN);
+            }
         }
     }
 
@@ -822,6 +895,40 @@ fn said(question: &Question) -> String {
     }
 }
 
+/// Brings `silent` up to `now`: those of `devices` linked that should play
+/// and are not among `playing`. Whether the wait for one ended.
+fn silent_now(
+    silent: &mut Vec<Silent>,
+    devices: &[Device],
+    playing: &[String],
+    now: Instant,
+) -> bool {
+    let mute = |d: &&Device| {
+        let address = d
+            .path
+            .rsplit_once("dev_")
+            .map_or("", |(_, address)| address);
+        d.connected && d.paired && sounds(d) && !playing.iter().any(|p| p == address)
+    };
+    silent.retain(|s| devices.iter().filter(mute).any(|d| d.path == s.path));
+    for d in devices.iter().filter(mute) {
+        if !silent.iter().any(|s| s.path == d.path) {
+            silent.push(Silent {
+                path: d.path.clone(),
+                until: Some(now + SOUND_WITHIN),
+            });
+        }
+    }
+    let mut ended = false;
+    for s in silent.iter_mut() {
+        if s.until.take_if(|until| *until <= now).is_some() {
+            info!("Bluetooth: a device is linked, and has no sound");
+            ended = true;
+        }
+    }
+    ended
+}
+
 /// An answer for the journal, without what was typed.
 fn answered(reply: &Reply) -> &'static str {
     match reply {
@@ -854,6 +961,7 @@ mod tests {
             battery: None,
             doing: None,
         };
+        let shown = |d: &Device, failure| super::shown(d, failure, Sound::There);
         assert_eq!(shown(&d, None), (Some("Connected".into()), true));
         assert_eq!(
             shown(&d, Some(Failure::Connect)),
@@ -876,6 +984,65 @@ mod tests {
             shown(&connecting, Some(Failure::Connect)),
             (Some("Connecting…".into()), false)
         );
+    }
+
+    /// Headphones linked are connected once the sound server has them, and
+    /// not at all if it never does; a phone's link is all there is.
+    #[test]
+    fn headphones_are_connected_once_they_play() {
+        let device = |address: &str, icon: &str| Device {
+            path: format!("/org/bluez/hci0/dev_{address}"),
+            adapter: "/org/bluez/hci0".into(),
+            alias: address.into(),
+            named: true,
+            icon: Some(icon.into()),
+            paired: true,
+            connected: true,
+            resolved: true,
+            battery: None,
+            doing: None,
+        };
+        let devices = [
+            device("30_0E", "audio-headphones"),
+            device("AA_BB", "phone"),
+        ];
+        let (now, mut silent) = (Instant::now(), Vec::new());
+        let paths = |silent: &[Silent]| -> Vec<(String, bool)> {
+            let each = silent.iter();
+            each.map(|s| (s.path.clone(), s.until.is_some())).collect()
+        };
+        let pods = devices[0].path.clone();
+        assert!(!silent_now(&mut silent, &devices, &[], now));
+        assert_eq!(paths(&silent), [(pods.clone(), true)]);
+        // They play; then their profiles go, the link stays.
+        silent_now(&mut silent, &devices, &["30_0E".into()], now);
+        assert!(silent.is_empty());
+        silent_now(&mut silent, &devices, &[], now);
+        assert!(!silent_now(
+            &mut silent,
+            &devices,
+            &[],
+            now + SOUND_WITHIN / 2
+        ));
+        assert!(silent_now(&mut silent, &devices, &[], now + SOUND_WITHIN));
+        assert_eq!(paths(&silent), [(pods, false)]);
+        assert!(!silent_now(
+            &mut silent,
+            &devices,
+            &[],
+            now + 2 * SOUND_WITHIN
+        ));
+        assert_eq!(
+            [Sound::There, Sound::Coming, Sound::Missing].map(|s| shown(&devices[0], None, s)),
+            [
+                (Some("Connected".into()), true),
+                (Some("Connecting…".into()), false),
+                (None, false)
+            ]
+        );
+        // The link gone, nothing is left of it.
+        silent_now(&mut silent, &[], &[], now);
+        assert!(silent.is_empty());
     }
 
     #[test]
