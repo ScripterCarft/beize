@@ -20,7 +20,7 @@ pub const DIR: &str = "/var/lib/beize/app-answers";
 const INVOCATIONS: &str = "/run/systemd/units";
 
 /// What the person is asked about, when an app wants it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Right {
     Microphone,
     Camera,

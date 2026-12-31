@@ -88,6 +88,7 @@
 //! instead (`helper`, ADR 0031).
 
 mod clipboard;
+mod covers;
 mod grabs;
 mod helper;
 mod idle;
@@ -484,6 +485,9 @@ fn run() -> Result<()> {
         }
         Some("--swap") => return clipboard::swap(&args.next().ok_or("--swap needs a text")?),
         Some("--curious") => return clipboard::curious(),
+        Some("--covers") => {
+            return covers::run(&args.next().ok_or("--covers needs stays or behind")?);
+        }
         Some("--held-menu") => return grabs::hold(),
         Some("--idle") => {
             let after = args.next().and_then(|ms| ms.parse().ok());

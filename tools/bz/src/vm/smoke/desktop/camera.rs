@@ -2,7 +2,8 @@
 //! app asks the portal as browsers do and films with the connection it gets,
 //! the kernel's own test camera (vivid). It finds the camera without a
 //! question, and no image reaches it before the person's answer; taken back in
-//! the dock's menu, filming ends. The question's pictures go to
+//! the dock's menu or the menu bar's, filming ends. While it films the bar says so,
+//! over a fullscreen window too. The question's pictures go to
 //! `build/gallery/camera`.
 
 use super::gallery::set_dark;
@@ -12,6 +13,8 @@ use crate::vm::serve::Server;
 
 const KEPT: &str = "/var/lib/beize/app-answers/1000/test-app";
 const ASKS: &str = "camera: asking for test-app";
+const IN_USE: &str = "in use: test-app camera";
+const NOT_IN_USE: &str = "in use: nothing";
 /// The first key goes to "Don't Allow", whichever it is.
 const ONCE: [&str; 3] = ["down", "up", "ret"];
 const DENY: [&str; 2] = ["down", "ret"];
@@ -97,6 +100,127 @@ impl<'a> Film<'a> {
         );
         Ok(())
     }
+}
+
+/// Let again in the dock's menu, it films, and the bar says so; over a fullscreen window
+/// the capsule stands alone. Its menu in the bar names the app and ends it.
+fn says_who_films(
+    shell: &Shell,
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+    pictures: &Path,
+) -> Result<()> {
+    let shot = |name: &str| {
+        pause::on_purpose(Duration::from_millis(400), "it is drawn");
+        self::screen(machine, "camera-in-use")?.write_png(&pictures.join(format!("{name}.png")))
+    };
+    let tile = tile(shell, screen, "test-app")?;
+    let menu = shell_menu(shell, "DockMenu open", || right_click(qmp, screen, tile))?;
+    until_shell_says(shell, "DockMenu closed", || {
+        click(qmp, screen, menu.row("Camera")?, 1)
+    })?;
+    until_kept(shell, "camera allow")?;
+    let film = until_shell_says(shell, IN_USE, || {
+        let film = Film::start(shell, "films-in-use", "film")?;
+        film.sees()?;
+        Ok(film)
+    })?;
+    shot("in-use")?;
+    until_shell_says(shell, "in use: shown over the fullscreen window", || {
+        keys(qmp, &["meta_l+f"])
+    })?;
+    let full = capsule(machine, screen, 0)?;
+    shot("in-use-fullscreen")?;
+    keys(qmp, &["meta_l+f"])?;
+    ensure!(
+        full,
+        "over a fullscreen window nothing shows that an app films"
+    );
+    pause::on_purpose(
+        Duration::from_millis(600),
+        "the window is back in its place",
+    );
+    ensure!(
+        capsule(machine, screen, 0)? && !capsule(machine, screen, MENU_BAR)?,
+        "out of fullscreen the capsule is not in the menu bar alone"
+    );
+    nothing_hides_it(shell, machine, screen)?;
+    let line = shell
+        .capture(
+            "journalctl --user -b -u beize-shell -o cat | grep -F 'menu bar in use: ' | tail -n 1",
+        )?
+        .pop()
+        .context("the shell never said where the capsule is")?;
+    let (x, y) = line
+        .rsplit_once(' ')
+        .and_then(|(_, at)| at.split_once(','))
+        .with_context(|| format!("no place: {line}"))?;
+    let at = (x.parse()?, y.parse()?);
+    let menu = shell_menu(shell, "InUse open", || click(qmp, screen, at, 1))?;
+    shot("in-use-menu")?;
+    until_shell_says(shell, NOT_IN_USE, || {
+        click(qmp, screen, menu.row("Stop and Don\u{2019}t Allow")?, 1)?;
+        film.until("ENDED")
+    })?;
+    until_kept(shell, "camera deny")?;
+    ensure!(
+        !capsule(machine, screen, 0)?,
+        "the capsule stays though nobody films"
+    );
+    say!(
+        "  ok: while an app films the menu bar says so, over a fullscreen window too, and its \
+         menu ends it"
+    );
+    Ok(())
+}
+
+/// Neither a window that says it leaves fullscreen and does not, nor one behind that
+/// goes over the screen, hides that an app films. A shell started anew shows it, too.
+fn nothing_hides_it(shell: &Shell, machine: &Machine, screen: (usize, usize)) -> Result<()> {
+    for (how, over) in [("stays", true), ("behind", false)] {
+        shell.capture(&format!(
+            "systemd-run --user --quiet --collect --unit=covers-{how} \
+                 -p SyslogIdentifier=covers-{how} /run/t/beize-testclient --covers {how}; \
+             for i in $(seq 50); do journalctl --user -b -t covers-{how} -o cat | grep -q done \
+                 && break; sleep 0.2; [ $i -lt 50 ]; done"
+        ))?;
+        pause::on_purpose(Duration::from_millis(600), "the shell has heard of it");
+        ensure!(
+            capsule(machine, screen, 0)?,
+            "nothing shows that an app films once a window {how}"
+        );
+        ensure!(
+            capsule(machine, screen, MENU_BAR)? == over,
+            "a window that {how}: the menu bar is there or is not, against what was expected"
+        );
+        shell.capture(&format!("systemctl --user stop covers-{how}"))?;
+    }
+    say!("  ok: no window hides that an app films, by what it says or from behind");
+    until_shell_says(shell, IN_USE, || {
+        shell.capture("systemctl --user restart beize-shell")
+    })?;
+    pause::on_purpose(Duration::from_secs(1), "the bar is drawn");
+    ensure!(
+        capsule(machine, screen, 0)?,
+        "a shell started anew does not show that an app films"
+    );
+    Ok(())
+}
+
+/// Whether the green capsule shows at the screen's upper right, from `top` down: more
+/// green than red and blue, as nothing else there.
+fn capsule(machine: &Machine, screen: (usize, usize), top: usize) -> Result<bool> {
+    pause::on_purpose(Duration::from_millis(400), "it is drawn");
+    let shown = self::screen(machine, "camera-capsule")?;
+    let green = (screen.0 / 2..screen.0)
+        .flat_map(|x| (top..80).map(move |y| (x, y)))
+        .filter(|&(x, y)| {
+            let [r, g, b] = shown.pixel(x, y);
+            g > 90 && g > r.saturating_add(50) && g > b.saturating_add(40)
+        })
+        .count();
+    Ok(green > 150)
 }
 
 /// Whether the camera is switched on (its light is): somebody has it open.
@@ -248,9 +372,15 @@ pub(in crate::vm::smoke) fn camera(paths: &Paths, installed: &Installed) -> Resu
 
     // Allowed once, what waited films; WirePlumber anew forgets nothing.
     let film = asks(&shell, "films-second")?;
+    ensure!(
+        shell_count(&shell, IN_USE)? == 0,
+        "the bar says that an app films that waits for its answer"
+    );
     let at = Instant::now();
-    keys(qmp, &ONCE)?;
-    film.sees()?;
+    until_shell_says(&shell, IN_USE, || {
+        keys(qmp, &ONCE)?;
+        film.sees()
+    })?;
     let took = at.elapsed();
     ensure!(
         is_on(&shell)?,
@@ -274,10 +404,12 @@ pub(in crate::vm::smoke) fn camera(paths: &Paths, installed: &Installed) -> Resu
     let tile = tile(&shell, screen, "test-app")?;
     let menu = shell_menu(&shell, "DockMenu open", || right_click(qmp, screen, tile))?;
     let at = Instant::now();
-    until_shell_says(&shell, "DockMenu closed", || {
-        click(qmp, screen, menu.row("Camera")?, 1)
+    until_shell_says(&shell, NOT_IN_USE, || {
+        until_shell_says(&shell, "DockMenu closed", || {
+            click(qmp, screen, menu.row("Camera")?, 1)
+        })?;
+        film.until("ENDED")
     })?;
-    film.until("ENDED")?;
     until_kept(&shell, "camera deny")?;
     let deadline = Instant::now() + DEADLINE;
     while is_on(&shell)? {
@@ -298,6 +430,7 @@ pub(in crate::vm::smoke) fn camera(paths: &Paths, installed: &Installed) -> Resu
         "allowed once or told no, the app was asked about again"
     );
     say!("  ok: taken back in the dock's menu, filming ends, and the app is not asked about again");
+    says_who_films(&shell, &machine, qmp, screen, &pictures)?;
     park(qmp, screen)?;
 
     // Answered no in the question itself, after the app was removed and came

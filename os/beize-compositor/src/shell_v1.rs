@@ -45,6 +45,8 @@ pub struct ShellWindows {
     next: u64,
     /// How light the background is behind the menu bar, once measured.
     tone: Option<Tone>,
+    /// The window in front hides the menu bar.
+    covered: bool,
     /// What the lock screen says below its clock.
     lock_notes: String,
     /// Which of it opens once unlocked (`open_lock_note`).
@@ -59,6 +61,17 @@ impl ShellWindows {
     pub fn new(display: &DisplayHandle) -> ShellWindows {
         display.create_global::<State, BeizeShellV1, _>(1, ());
         ShellWindows::default()
+    }
+
+    /// Whether the window in front hides the menu bar, as it is drawn: the shell
+    /// hears if that is news.
+    pub fn set_covered(&mut self, covered: bool) {
+        if self.covered != covered {
+            self.covered = covered;
+            for instance in &self.instances {
+                instance.covered(covered.into());
+            }
+        }
     }
 
     /// The background behind the menu bar is `tone` now: the shell hears
@@ -146,9 +159,6 @@ fn shown(state: &State, window: &Window) -> Shown {
         || state.dialog_active_over(window)
     {
         bits |= beize_window_v1::State::Active;
-    }
-    if toplevel.with_pending_state(|s| s.states.contains(XdgState::Fullscreen)) {
-        bits |= beize_window_v1::State::Fullscreen;
     }
     if state.off_screen.contains(window) {
         bits |= if crate::windows::hidden(window) {
@@ -479,6 +489,9 @@ impl GlobalDispatch<BeizeShellV1, ()> for State {
         }
         if state.locked() {
             instance.locked(1);
+        }
+        if state.shell_windows.covered {
+            instance.covered(1);
         }
         if !state.shell_windows.lock_notes.is_empty() {
             instance.lock_notes(state.shell_windows.lock_notes.clone());

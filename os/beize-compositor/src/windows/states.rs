@@ -476,7 +476,7 @@ impl State {
                 {
                     let at = half_place(area, half, geometry.size, bar);
                     if at != geometry.loc {
-                        self.space.map_element(window.clone(), at, false);
+                        self.move_where_it_lies(&window, at);
                     }
                 }
             } else if fullscreen {
@@ -490,7 +490,7 @@ impl State {
             } else if let Some(geometry) = self.space.element_geometry(&window) {
                 let at = constrain_content(area, &window, geometry.size, geometry.loc);
                 if at != geometry.loc {
-                    self.space.map_element(window.clone(), at, false);
+                    self.move_where_it_lies(&window, at);
                 }
             }
             if toplevel.is_initial_configure_sent() {

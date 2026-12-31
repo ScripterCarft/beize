@@ -26,16 +26,25 @@ Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine
 
 1. **Messbau 0.5.170** ist gemessen und gut (unten). Der nächste, 0.5.171, kommt nach 2, 3 und 4: alles, was man mit Brave und 1Password prüft (Besitzer 31.12.).
 2. **Die Zwischenablage** ist gebaut (ADR 0039 §4) und wartet auf den PC (unten, Messbau).
-3. **Mikrofon und Kamera zu Ende bringen:** in der Leiste zeigen, wer gerade zuhört oder filmt (unten, „Wer benutzt gerade“), und nach einem Nein
-   sagen, warum nichts geht: Brave sagt der Webseite nichts, ein Videoanruf bleibt schwarz, und wer das Nein vergessen hat, sucht lange.
+3. **Mikrofon und Kamera zu Ende bringen:** Wer gerade zuhört oder filmt, steht in der Leiste (ADR 0039 §4). Fehlt: nach einem Nein sagen, warum nichts
+   geht: Brave sagt der Webseite nichts, ein Videoanruf bleibt schwarz, und wer das Nein vergessen hat, sucht lange.
 4. **Brave im Alltag** (unten, „Fehlt noch“): hell und dunkel sofort, Medien-Kachel, Links holen es nach vorn, Bildschirm teilen.
    - **Neue Fenster nicht mehr immer mit der Tastatur nach vorn** (entschieden 31.12., ändert ADR 0030; zusammen mit den Links, es ist dieselbe Stelle):
      Heute kann eine App im Hintergrund kurz eines öffnen und bekommt, was man gerade tippt oder einfügt. Künftig kommt nach vorn: ein Fenster der App, die
      vorn ist, der gerade gestarteten, eines mit gültigem Token, und jedes einer App mit eigenem Recht im Rezept (1Password: `op`, SSH-Agent). Das einer
-     anderen App aus der Sandbox geht dahinter auf, ohne Tastatur, und das Dock zeigt es (fehlt noch, heute hat es nur den
-     Punkt für „läuft“: der Punkt in Akzentfarbe, bis man hingeht; ohne Hüpfen, `docs/facelift.md`; dazu ein ruhig pulsierender Punkt, solange eine App lädt, heute sieht man da nichts). Programme ohne Sandbox bleiben, wie sie sind.
+     anderen App aus der Sandbox geht dahinter auf, ohne Tastatur, und das Dock zeigt es (nächster Punkt).
+     Programme ohne Sandbox bleiben, wie sie sind.
      Prüfstein: `op` im Terminal; Minecraft kommt aus Prism nach vorn, aber nicht, wenn man inzwischen woanders ist.
      Verworfen: Fenster eine Mindestzeit offen halten; es bekäme die Tastatur trotzdem.
+   - **Das Dock sagt, was eine App tut** (entschieden 31.12. am Prototyp; heute hat es nur den Punkt für „läuft“):
+     Beim Klick hüpft das Symbol einmal; lädt die App nach 0,4 s noch, pulsiert ihr Punkt ruhig, bis das Fenster da ist. Wartet ein Fenster dahinter, wird der
+     Punkt blau, rund und so groß wie die anderen, bis man hingeht. Bei einem Fortschritt wird der Punkt zum Balken, nur für das, was die Person
+     angestoßen hat (Download, erste Installation). Eine neue App hat ihren Platz sofort, blass, und füllt sich mit Farbe. Aktualisiert Beize eine App,
+     zeigt das Dock nichts: Sie läuft weiter, die neue Fassung kommt beim nächsten Start. Keine Lupe beim Darüberfahren.
+     Jede Sache steht an einer Stelle: im Dock Apps mit Fenstern und was sie tun; in der Leiste, was ohne Fenster weiterläuft (1Password) und wer Mikrofon
+     oder Kamera benutzt; eine Mitteilung nur, wenn die Person etwas wissen oder tun muss.
+   - **Downloads von Brave im Dock** (zu messen): Chromium sucht dafür libunity und schickt dann `com.canonical.Unity.LauncherEntry` über D-Bus. Versuchen,
+     eine eigene kleine Bibliothek mitzugeben, und durch die Sandbox lassen. Geht es nicht, lieber kein Balken als ein falscher.
 5. **Die nächsten Apps, jede mit ihrer Sperre** (0.5.172; Settings und Angriffstest danach in 0.5.173, denn sie zeigen die Rechte, die hier entstehen).
    Bluetooth, USB und ein Standortdienst ebenso erst, wenn eine sie braucht (Umwege zum Standort: ADR 0039 §4).
    - **Bruno, JetBrains Toolbox: nach dem Heimnetz fragen.** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall),
@@ -113,7 +122,8 @@ gestalten (Phase D). Was der Besitzer will, steht mit Datum dabei.
      Protokoll nicht). Bild und Ton vielleicht leicht versetzt: messen, ob PipeWire ihre Verzögerung kennt.
    - **Pille oben in der Mitte der Leiste** (`docs/facelift.md`; nur, wenn sie gut ist und nicht zu viel): zeigt wie die Dynamic Island kurz einen
      Zustand. Nichts Dauerhaftes, im Vollbild allein, kein Browser-Download. Abzugrenzen von Mitteilungen und Lautstärke-Anzeige (`hud.rs`).
-   - **Wer benutzt gerade Mikrofon, Kamera oder Bildschirm?** Ein Punkt gilt nur, wenn die App ihn weder unterdrücken noch umgehen kann, auch im Vollbild.
+   - **Wer benutzt gerade den Bildschirm?** Wie Mikrofon und Kamera in der Leiste, sobald Apps ihn teilen können: Es gilt nur, wenn die App es weder
+     unterdrücken noch umgehen kann, auch im Vollbild.
    - **Apps im Hintergrund:** wo man sie sieht und beendet (1Password läuft ohne Fenster weiter).
 4. **Suche** (26.12.; Vorbild Spotlight, Super-Taste, ADR 0028): vor Stufe 5, damit nicht jede App ins Dock muss. Zuerst nur Apps öffnen.
 5. **Sift, danach Dateien auf dem Schreibtisch** (26.12.), eigenes ADR; Sift übernimmt die Liste des Dateidialogs.
@@ -242,7 +252,7 @@ und schreibt sie hin. Wird etwas davon schlechter, sagt es niemand: je eine Rats
 - `ci/buildroot/create.sh` prüft rustup nur gegen die Liste, die es selbst lädt: eigene Prüfsumme mit der nächsten Erneuerung des Buildroots.
 - #5 (derselbe Bau aus der CI): Es bleiben `libdevmapper.so.1.02` und `libncursesw.so.6.6`. xkeyboard-config bleibt 2.48, bis es ein signiertes Archiv gibt (#20).
 - **Seltenes, nur verfolgen, wenn es wiederkommt** (Logs in `build/work/logs/failed`): der Greeter kam 60 s nicht; erster Start wartete auf
-  `/dev/gpt-auto-root-luks` (17.11.); das Startlicht hart beendet, danach 10 s schwarz (`greeter-start`, 25.12.; in 200 Versuchen nicht wieder; vielleicht
+  `/dev/gpt-auto-root-luks` (17.11. und 31.12., `~/hw-logs/gpt-auto-root-luks/`: `systemd-repart` war fertig, udev meldete die neue Partition nie); das Startlicht hart beendet, danach 10 s schwarz (`greeter-start`, 25.12.; in 200 Versuchen nicht wieder; vielleicht
   `kernel/patches/0014`): zuerst `logs/boot/smoke-greeter-start/light-left-screen.ppm` sichern.
 
 ## Beim Besitzer

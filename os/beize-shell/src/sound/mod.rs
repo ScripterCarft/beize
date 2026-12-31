@@ -370,6 +370,10 @@ impl Sound {
         self.routes.take_wishes()
     }
 
+    pub fn wishes(&self) -> &wishes::Wishes {
+        self.routes.wishes()
+    }
+
     /// Lets the stream have its `wish`, or ends it.
     pub fn answer_wish(&mut self, stream: u32, wish: &Wish, allow: bool) {
         self.routes.answer(stream, wish, allow);

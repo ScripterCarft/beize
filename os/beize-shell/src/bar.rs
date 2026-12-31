@@ -79,6 +79,9 @@ pub(super) struct BarContent<'a> {
     pub(super) menus: &'a [String],
     pub(super) time: Option<String>,
     pub(super) network: network::Status,
+    /// Whether an app hears the microphone, and whether one films.
+    pub(super) hears: bool,
+    pub(super) films: bool,
     /// Do Not Disturb is on: a moon.
     pub(super) quiet: bool,
     pub(super) open: Option<Open>,
@@ -96,6 +99,8 @@ pub(super) struct Buttons {
     pub(super) control_center: Option<Rect>,
     /// The clock, which opens the notifications.
     pub(super) clock: Option<Rect>,
+    /// Who hears or films (`in_use`).
+    pub(super) in_use: Option<Rect>,
     pub(super) width: f32,
     /// The menus along the bar's left side, in order, and how each opens.
     pub(super) along: Vec<(Open, Rect, Align)>,
@@ -131,6 +136,14 @@ impl Buttons {
         }
         if self.control_center.is_some_and(|r| inside(&r)) {
             return Some(self.control_center_opens());
+        }
+        if let Some(r) = self.in_use.filter(|r| inside(r)) {
+            let below = Rect {
+                y: 0.0,
+                h: HEIGHT as f32,
+                ..r
+            };
+            return Some((Open::InUse, below, Align::Centre));
         }
         if self.clock.is_some_and(|r| inside(&r)) {
             return Some(self.clock_opens());
@@ -310,18 +323,65 @@ pub(super) fn menu_bar(
         GLOBE,
         ink,
     );
+    let mut left = network_x;
     if content.quiet {
-        let x = (network_x - 2.0 * BUTTON_SPACE - symbol).round();
-        scene.symbol("moon-fill", x, symbol_y, SYMBOL, ink);
+        left = (left - 2.0 * BUTTON_SPACE - symbol).round();
+        scene.symbol("moon-fill", left, symbol_y, SYMBOL, ink);
     }
+    let in_use = (content.hears || content.films).then(|| {
+        let width = in_use_size(content.hears, content.films).0 as f32;
+        let at = Rect {
+            x: (left - 2.0 * BUTTON_SPACE - width).round(),
+            y: ((h - IN_USE_HEIGHT) / 2.0).round(),
+            w: width,
+            h: IN_USE_HEIGHT,
+        };
+        in_use(&mut scene, at, content.hears, content.films);
+        at
+    });
     let buttons = Buttons {
         beize_menu: Some(beize_button),
         control_center: Some(cc_button),
         clock,
+        in_use,
         width: w,
         along,
     };
     (scene, buttons)
+}
+
+/// The capsule that says that an app hears or films: a symbol for each, on
+/// the camera's green as soon as one films, as macOS. In colour, unlike all else
+/// in the bar: it is there to be seen.
+pub(super) const IN_USE_HEIGHT: f32 = 24.0;
+const IN_USE_SYMBOL: u32 = 16;
+const IN_USE_SIDE: f32 = 9.0;
+const IN_USE_BETWEEN: f32 = 6.0;
+
+pub(super) fn in_use_size(hears: bool, films: bool) -> (u32, u32) {
+    let symbol = IN_USE_SYMBOL as f32;
+    let more = if hears && films {
+        symbol + IN_USE_BETWEEN
+    } else {
+        0.0
+    };
+    (
+        (2.0 * IN_USE_SIDE + symbol + more) as u32,
+        IN_USE_HEIGHT as u32,
+    )
+}
+
+pub(super) fn in_use(scene: &mut Scene, at: Rect, hears: bool, films: bool) {
+    let color = if films { tokens::FILMS } else { tokens::HEARS };
+    scene.rounded(at, at.h / 2.0, color);
+    let symbol = IN_USE_SYMBOL as f32;
+    let (mut x, y) = (at.x + IN_USE_SIDE, at.y + (at.h - symbol) / 2.0);
+    for (name, shown) in [("video-camera-fill", films), ("microphone-fill", hears)] {
+        if shown {
+            scene.symbol(name, x, y, IN_USE_SYMBOL, tokens::ON_ACCENT);
+            x += symbol + IN_USE_BETWEEN;
+        }
+    }
 }
 
 /// Beize's mark (the owner, 28.10.: two bars with round ends, slanting up,

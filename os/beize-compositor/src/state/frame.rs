@@ -229,7 +229,9 @@ impl State {
         let dock_away = !self.edge_shown(Side::Bottom);
         // The menu bar in one colour with a maximized window: nothing of the
         // background is left to distract (ADR 0028 §2).
-        let plain = !self.fullscreen_in_front() && self.maximized_shows();
+        let covered = self.fullscreen_in_front();
+        self.shell_windows.set_covered(covered);
+        let plain = !covered && self.maximized_shows();
         // Over a fullscreen window, in front or behind, the menu bar lies on
         // live glass (`backdrop`), in place of any glass it asked for.
         let plate = self

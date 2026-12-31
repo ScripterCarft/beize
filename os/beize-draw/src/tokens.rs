@@ -181,6 +181,11 @@ pub const fn palette(appearance: Appearance) -> Palette {
     }
 }
 
+/// Who hears the microphone or films, in the menu bar (ADR 0039 §4): macOS'
+/// orange and green, darker, for the white symbol on them (4.5 : 1, the test).
+pub const HEARS: Color = rgba(0xb84a00, 255);
+pub const FILMS: Color = rgba(0x1c7a35, 255);
+
 /// White on the accent: 5.6 : 1 (the test).
 pub const ON_ACCENT: Color = rgba(0xffffff, 255);
 /// The keyboard's focus around a field or a button the keys picked: the
@@ -414,6 +419,16 @@ mod tests {
             (
                 "white on the accent",
                 contrast([1.0; 3], over(p.accent, glass)),
+                4.5,
+            ),
+            (
+                "white on who hears",
+                contrast([1.0; 3], over(HEARS, glass)),
+                4.5,
+            ),
+            (
+                "white on who films",
+                contrast([1.0; 3], over(FILMS, glass)),
                 4.5,
             ),
         ];

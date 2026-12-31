@@ -78,7 +78,7 @@ CLAUDE.md gilt: Vorbild statt Eigenerfindung (ohne Präzedenz kein eigener Weg),
 „macOS-Look“-Sets.
 
 Bewegung: Apples Gefühl, wo es sauber geht (Genie mit echtem Netz), mit den dokumentierten Federn aus
-SwiftUI; kein Wackeln, kein Hüpfen. Gute Quellen: Apple HIG (Bilder @2x), Newsroom-Pressepakete,
+SwiftUI; kein Wackeln. Hüpfen nur einmal, als Antwort auf den Klick im Dock (Besitzer 31.12.). Gute Quellen: Apple HIG (Bilder @2x), Newsroom-Pressepakete,
 Apple Design Resources. „Sift“ heißt Beizes Dateimanager.
 
 ## Gesammelte Wünsche und Funde

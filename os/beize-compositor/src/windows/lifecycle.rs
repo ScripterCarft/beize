@@ -192,7 +192,7 @@ impl State {
         if let Some(to) = to
             && to != location
         {
-            self.space.map_element(window.clone(), to, false);
+            self.move_where_it_lies(window, to);
         }
         // Snapped, maximized or back: from this commit its frame springs
         // to its new place (ADR 0032 §5).

@@ -236,6 +236,10 @@ impl Routes {
         self.wishes.take()
     }
 
+    pub fn wishes(&self) -> &Wishes {
+        &self.wishes
+    }
+
     /// Lets the stream have its `wish`, or ends it. If it cannot be said, the
     /// connection is going, and all that wait come again with the next.
     pub fn answer(&mut self, stream: u32, wish: &Wish, allow: bool) {

@@ -610,7 +610,7 @@ impl Shell {
 
     pub(super) fn note(&mut self, mut note: Note) {
         note.quiet = self.notes.quiet;
-        let fills = self.active.as_ref().is_some_and(|w| w.fullscreen);
+        let fills = self.app.menu_bar_covered();
         let taken = self
             .open
             .is_some_and(|(o, _)| matches!(o, Open::ControlCenter | Open::Notifications));

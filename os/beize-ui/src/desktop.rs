@@ -111,8 +111,6 @@ pub struct DesktopWindow {
     pub minimized: bool,
     /// Its app is hidden (`App::hide_desktop_app`); not minimized.
     pub hidden: bool,
-    /// It fills the screen, over the panels.
-    pub fullscreen: bool,
     /// The menus its app describes (`App::set_menus`).
     pub menus: Vec<AppMenu>,
 }
@@ -194,6 +192,8 @@ pub(crate) struct Desktop {
     /// (`hold_outside`).
     pub(crate) pressed_outside: bool,
     pub(crate) locked: bool,
+    /// The window in front hides the menu bar.
+    pub(crate) covered: bool,
     pub(crate) lock_notes: String,
     /// Unlocked to see what came from this app, since it last heard.
     pub(crate) lock_note_opened: Option<String>,
@@ -225,6 +225,7 @@ impl Desktop {
             pastes_without_keys: Vec::new(),
             pressed_outside: false,
             locked: false,
+            covered: false,
             lock_notes: String::new(),
             lock_note_opened: None,
         }
@@ -580,6 +581,11 @@ impl Dispatch<BeizeShellV1, ()> for State {
                 desktop.alt_press = true;
                 return;
             }
+            beize_shell_v1::Event::Covered { covered } => {
+                desktop.covered = covered != 0;
+                desktop.changed = true;
+                return;
+            }
             beize_shell_v1::Event::Locked { locked } => {
                 desktop.locked = locked != 0;
                 if desktop.locked {
@@ -654,7 +660,6 @@ impl Dispatch<BeizeShellV1, ()> for State {
                 title: String::new(),
                 active: false,
                 minimized: false,
-                fullscreen: false,
                 hidden: false,
                 menus: Vec::new(),
             },
@@ -723,7 +728,6 @@ impl Dispatch<BeizeWindowV1, ()> for State {
             } => {
                 entry.pending.active = bits.contains(beize_window_v1::State::Active);
                 entry.pending.minimized = bits.contains(beize_window_v1::State::Minimized);
-                entry.pending.fullscreen = bits.contains(beize_window_v1::State::Fullscreen);
                 entry.pending.hidden = bits.contains(beize_window_v1::State::Hidden);
             }
             beize_window_v1::Event::MenuClear => entry.pending.menus.clear(),

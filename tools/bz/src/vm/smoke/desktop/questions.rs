@@ -10,6 +10,8 @@ use super::*;
 
 const KEPT: &str = "/var/lib/beize/app-answers/1000/test-app";
 const ASKS: &str = "microphone: asking for test-app";
+const IN_USE: &str = "in use: test-app microphone";
+const NOT_IN_USE: &str = "in use: nothing";
 /// The first key goes to "Don't Allow", whichever it is.
 const ONCE: [&str; 3] = ["down", "up", "ret"];
 const DENY: [&str; 2] = ["down", "ret"];
@@ -183,13 +185,21 @@ pub(super) fn asked(shell: &Shell, machine: &Machine, pictures: &Path) -> Result
     );
 
     let recording = asks(shell, "hears-second")?;
+    ensure!(
+        shell_count(shell, IN_USE)? == 0,
+        "the bar says that an app hears that waits for its answer"
+    );
     let at = Instant::now();
-    keys(qmp, &ONCE)?;
-    recording.hears()?;
-    let took = at.elapsed();
+    let took = until_shell_says(shell, IN_USE, || {
+        keys(qmp, &ONCE)?;
+        recording.hears()?;
+        Ok(at.elapsed())
+    })?;
+    park(qmp, screen)?;
+    shot("in-use")?;
     let start = shell.capture(&format!("systemctl show -P InvocationID {SANDBOX}"))?;
     until_kept(shell, &format!("microphone once {}", start[0]))?;
-    recording.stop()?;
+    until_shell_says(shell, NOT_IN_USE, || recording.stop())?;
     // Not asked again.
     let count = shell_count(shell, ASKS)?;
     let recording = Recording::start(shell, "hears-third")?;
@@ -200,7 +210,8 @@ pub(super) fn asked(shell: &Shell, machine: &Machine, pictures: &Path) -> Result
         "the app may hear until it ends, and was asked about again"
     );
     say!(
-        "  ok: \"Allow Once\", and the recording that waited hears the microphone ({} ms later at most)",
+        "  ok: \"Allow Once\", and the recording that waited hears the microphone ({} ms later at \
+         most); the bar says so until it ends",
         took.as_millis()
     );
     Ok(())

@@ -91,6 +91,18 @@ impl State {
         }
     }
 
+    /// Moves `window`, and leaves it where it lies among the others: Smithay brings
+    /// to the top what it maps, and a window from behind would cover the one that
+    /// has the keyboard.
+    pub(super) fn move_where_it_lies(&mut self, window: &Window, to: Point<i32, Logical>) {
+        let above = self.space.elements().skip_while(|w| *w != window).skip(1);
+        let above: Vec<Window> = above.cloned().collect();
+        self.space.map_element(window.clone(), to, false);
+        for other in &above {
+            self.space.raise_element(other, false);
+        }
+    }
+
     /// Where a dialog of `size` opens: in the middle of its window, within
     /// the screen's area for windows.
     pub(super) fn dialog_place(

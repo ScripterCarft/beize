@@ -40,10 +40,13 @@ pub struct Wish {
 pub type Open = BTreeMap<u32, Wish>;
 
 #[derive(Default)]
-pub(super) struct Wishes {
+pub struct Wishes {
     /// The shell's id for the metadata, and its global one.
     bound: Option<(u32, u32)>,
     open: Open,
+    /// The serials of the streams that were let, by their number: by this shell or
+    /// one before it, for WirePlumber keeps that as long as the stream.
+    let_in: BTreeMap<u32, u64>,
     changed: bool,
 }
 
@@ -79,6 +82,17 @@ impl Wishes {
     fn none(&mut self) {
         self.changed |= !self.open.is_empty();
         self.open.clear();
+        self.let_in.clear();
+    }
+
+    /// Whether WirePlumber can be heard: else what is open is not known.
+    pub fn known(&self) -> bool {
+        self.bound.is_some()
+    }
+
+    /// Whether the stream was let have its `wish`.
+    pub fn has(&self, stream: u32, wish: &Wish) -> bool {
+        self.let_in.get(&stream) == Some(&wish.serial)
     }
 
     /// An event to the shell's `object`; whether it was for this.
@@ -93,6 +107,13 @@ impl Wishes {
             return true;
         };
         let (key, _, value) = (fields.string(), fields.string(), fields.string());
+        if key.as_deref().is_none_or(|key| key.ends_with(".answer")) {
+            let serial = value.as_deref().and_then(|v| v.strip_suffix(" allow"));
+            match serial.and_then(|serial| serial.parse().ok()) {
+                Some(serial) => self.let_in.insert(stream as u32, serial),
+                None => self.let_in.remove(&(stream as u32)),
+            };
+        }
         // Without a key, all of the stream's went.
         let right = key.as_deref().map(wished);
         if right != Some(None) {
@@ -195,6 +216,13 @@ mod tests {
         said(&mut wishes, 80, Some(ANSWER), Some("1234 allow"));
         said(&mut wishes, 80, Some(WISH), Some("1234 500"));
         assert_eq!(wishes.take(), None);
+        // Let by a shell before this one, it has it still.
+        assert!(wishes.has(80, &records(1234)) && !wishes.has(80, &records(1300)));
+        said(&mut wishes, 80, Some(ANSWER), Some("1234 deny"));
+        assert!(!wishes.has(80, &records(1234)));
+        said(&mut wishes, 80, Some(ANSWER), Some("1234 allow"));
+        said(&mut wishes, 80, Some(ANSWER), None);
+        assert!(!wishes.has(80, &records(1234)));
         said(&mut wishes, 80, Some(WISH), None);
         assert_eq!(wishes.take(), Some(BTreeMap::new()));
         // Its number has another now.

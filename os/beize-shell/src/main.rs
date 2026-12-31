@@ -88,6 +88,8 @@ enum Open {
     AppMenu(usize),
     /// The Window menu, the system's for every app.
     WindowMenu,
+    /// Who hears the microphone or films, from the capsule in the bar.
+    InUse,
 }
 
 impl Open {

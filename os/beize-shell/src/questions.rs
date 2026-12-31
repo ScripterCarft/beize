@@ -10,9 +10,10 @@
 //! but an app that wears the person down with it, only once it was opened anew
 //! or they let it in the dock's menu.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::os::fd::BorrowedFd;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use beize_app_client::{self as client, Answer, Right};
 use beize_systemd::polkit;
@@ -44,6 +45,70 @@ const ANSWERS: [(&str, Answer); 3] = [
     ("Don\u{2019}t Allow", Answer::Deny),
 ];
 
+/// An app, and what of the person's it has.
+pub type Use = (String, Right);
+
+/// Which apps hear or film, as it is shown.
+#[derive(Default)]
+pub struct InUse(BTreeMap<Use, Shown>);
+
+struct Shown {
+    /// It has it now.
+    has: bool,
+    /// Shown until then even if it has not: a recording of a moment is seen, too.
+    until: Duration,
+}
+
+impl InUse {
+    /// So long at least one is shown.
+    const LEAST: Duration = Duration::from_secs(3);
+
+    /// `has` have it `now`; whether that changes what is shown. As long as it is
+    /// not `known` who has it, those stay that were shown.
+    pub fn turn(&mut self, now: Duration, has: &BTreeSet<Use>, known: bool) -> bool {
+        let before: Vec<Use> = self.0.keys().cloned().collect();
+        let until = now + Self::LEAST;
+        for (what, shown) in &mut self.0 {
+            let has = has.contains(what);
+            if !known || has && !shown.has {
+                shown.until = until;
+            }
+            shown.has = has;
+        }
+        for what in has {
+            let new = || Shown { has: true, until };
+            self.0.entry(what.clone()).or_insert_with(new);
+        }
+        self.0.retain(|_, shown| shown.has || now < shown.until);
+        !self.0.keys().eq(&before)
+    }
+
+    /// The person stopped it: it goes as soon as it has ended.
+    pub fn stopped(&mut self, what: &Use) {
+        if let Some(shown) = self.0.get_mut(what) {
+            shown.until = Duration::ZERO;
+        }
+    }
+
+    /// How long until one goes that is only still shown.
+    pub fn timeout(&self, now: Duration) -> Option<Duration> {
+        let ended = self.0.values().filter(|shown| !shown.has);
+        ended.map(|shown| shown.until.saturating_sub(now)).min()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Use> {
+        self.0.keys()
+    }
+
+    pub fn any(&self, right: Right) -> bool {
+        self.iter().any(|(_, r)| *r == right)
+    }
+}
+
 struct Stream {
     wish: Wish,
     app: String,
@@ -51,6 +116,9 @@ struct Stream {
     start: Option<String>,
     /// The person has not answered.
     waits: bool,
+    /// It hears or films: it was let, and is still there. A no does not change
+    /// it: that it ended is true once WirePlumber says so.
+    has: bool,
 }
 
 struct Asking {
@@ -200,9 +268,22 @@ impl Questions {
                 app: id.clone(),
                 start,
                 waits: may.is_none(),
+                has: may == Some(true),
             };
             self.streams.insert(number, stream);
         }
+    }
+
+    /// Which apps hear the microphone or film now, for the menu bar. Not by
+    /// their word: WirePlumber links no stream of an app that is not in here, and
+    /// takes it out once the stream is gone. One that the shell before this one let
+    /// has it, too, though its answer may not have been kept.
+    pub fn in_use(&self, sound: &Sound) -> BTreeSet<Use> {
+        let having = self
+            .streams
+            .iter()
+            .filter(|(number, s)| s.has || sound.wishes().has(**number, &s.wish));
+        having.map(|(_, s)| (s.app.clone(), s.wish.right)).collect()
     }
 
     /// What the app was asked about and whether it may, for the dock's menu.
@@ -237,6 +318,7 @@ impl Questions {
             let its = stream.app == id && stream.wish.right == right;
             if its && (!once || stream.start.as_deref() == start) {
                 stream.waits = false;
+                stream.has |= answer.allows();
                 sound.answer_wish(number, &stream.wish, answer.allows());
             }
         }
@@ -249,6 +331,7 @@ impl Questions {
         let its = |s: &Stream| s.app == id && s.wish.right == right;
         for (&number, stream) in self.streams.iter_mut().filter(|(_, s)| its(s)) {
             stream.waits = false;
+            stream.has |= allow;
             sound.answer_wish(number, &stream.wish, allow);
         }
     }
@@ -360,5 +443,41 @@ impl Questions {
         if let Some(asking) = &mut self.asking {
             asking.redraw = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_heard_for_a_moment_is_shown_and_who_hears_never_goes() {
+        let at = Duration::from_millis;
+        let none = BTreeSet::new();
+        let hears = BTreeSet::from([("brave".to_owned(), Right::Microphone)]);
+        let mut shown = InUse::default();
+        assert!(shown.turn(at(0), &hears, true) && shown.any(Right::Microphone));
+        // Ended at once: shown for a while all the same, and longer once it hears again.
+        assert!(!shown.turn(at(50), &none, true));
+        assert_eq!(shown.timeout(at(50)), Some(at(2950)));
+        assert!(!shown.turn(at(1000), &hears, true));
+        assert!(!shown.turn(at(1050), &none, true));
+        assert!(!shown.turn(at(3999), &none, true));
+        assert!(shown.turn(at(4000), &none, true) && shown.is_empty());
+        // It heard long enough to be seen: gone as it ends.
+        shown.turn(at(5000), &hears, true);
+        assert!(!shown.turn(at(60_000), &hears, true));
+        assert_eq!(shown.timeout(at(60_000)), None);
+        assert!(shown.turn(at(60_010), &none, true));
+        // The person stopped it: no longer than it takes to end.
+        shown.turn(at(61_000), &hears, true);
+        shown.stopped(&("brave".to_owned(), Right::Microphone));
+        assert!(!shown.turn(at(61_010), &hears, true));
+        assert!(shown.turn(at(61_020), &none, true));
+        // PipeWire cannot be heard: nobody knows that it ended.
+        shown.turn(at(70_000), &hears, true);
+        assert!(!shown.turn(at(80_000), &none, false));
+        assert!(!shown.turn(at(82_999), &none, true));
+        assert!(shown.turn(at(83_000), &none, true));
     }
 }

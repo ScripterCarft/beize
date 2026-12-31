@@ -175,6 +175,11 @@ impl App {
         }
     }
 
+    /// Whether the window in front fills the screen, over the menu bar.
+    pub fn menu_bar_covered(&self) -> bool {
+        self.state.desktop.as_ref().is_some_and(|d| d.covered)
+    }
+
     /// The lock screen covers all (`watch_desktop`).
     pub fn locked(&self) -> bool {
         self.state.desktop.as_ref().is_some_and(|d| d.locked)

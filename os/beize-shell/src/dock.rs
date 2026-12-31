@@ -491,7 +491,6 @@ mod tests {
             active,
             minimized,
             hidden: false,
-            fullscreen: false,
             menus: Vec::new(),
         }
     }
@@ -499,7 +498,6 @@ mod tests {
     fn hidden(id: u64, app: &str) -> DesktopWindow {
         DesktopWindow {
             hidden: true,
-            fullscreen: false,
             ..window(id, app, false, false)
         }
     }

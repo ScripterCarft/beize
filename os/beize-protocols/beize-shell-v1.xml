@@ -324,6 +324,17 @@
       <arg name="locked" type="uint"/>
     </event>
 
+    <event name="covered">
+      <description summary="a window hides the menu bar, or not any more">
+        1: the window in front fills the screen, over the menu bar; 0: none
+        does. As the compositor draws it, not as a window's state says it: an
+        app can leave that open, and it need not be the active one's. What the
+        person must see all the same (ADR 0039 §4) the shell shows above it.
+        Told at the start only if one does.
+      </description>
+      <arg name="covered" type="uint"/>
+    </event>
+
     <request name="set_lock_notes">
       <description summary="what came while the screen is locked">
         From which apps something came while it was locked, never what (ADR
@@ -375,7 +386,6 @@
       <entry name="active" value="1" summary="it has the keyboard; at most one window is active"/>
       <entry name="minimized" value="2" summary="it is minimized: not on the screen"/>
       <entry name="hidden" value="4" summary="its app is hidden: not on the screen"/>
-      <entry name="fullscreen" value="8" summary="it fills the screen, over the panels"/>
     </enum>
 
     <event name="app_id">
