@@ -655,7 +655,7 @@ impl Shell {
                 namespace: "notifications",
                 size: SIZE,
                 keyboard: false,
-                right: Some(bar::MARGIN as u32),
+                at: Place::BelowPanels(bar::MARGIN as u32),
             };
             match self.app.overlay(&overlay) {
                 Ok(id) => {

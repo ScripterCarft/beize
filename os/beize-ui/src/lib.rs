@@ -25,7 +25,9 @@ mod renderer;
 pub mod watchdog;
 mod window;
 
-pub use app::{Align, App, Dispatched, Edge, Events, Over, Overlay, Panel, Popup, Watch, WindowId};
+pub use app::{
+    Align, App, Dispatched, Edge, Events, Over, Overlay, Panel, Place, Popup, Watch, WindowId,
+};
 pub use beize_draw::titlebar::DOUBLE_CLICK;
 pub use beize_draw::{
     AppIcon, Appearance, Cap, Cells, Color, Family, IconFiles, Motion, Photo, Rect, Scene, Spring,

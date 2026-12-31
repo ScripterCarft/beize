@@ -184,10 +184,20 @@ pub struct Overlay<'a> {
     /// It has the keyboard when it opens, and again after a click on it; a
     /// click elsewhere takes it, as with macOS' alerts.
     pub keyboard: bool,
+    pub at: Place,
+}
+
+/// Where on the screen an overlay stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Centre,
     /// At the top right, below the panels' strips, this far from the
     /// screen's right edge – the volume's display, where the control center
-    /// opens; none: centred.
-    pub right: Option<u32>,
+    /// opens.
+    BelowPanels(u32),
+    /// In the screen's upper right corner, this far from both edges, whatever
+    /// panels are there.
+    Corner(u32),
 }
 
 /// A popup of one of the app's windows (`App::popup`): a menu, the control

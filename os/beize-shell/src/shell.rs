@@ -236,6 +236,8 @@ pub(crate) struct Shell {
     /// Who hears or films, as the bar shows it, and the capsule over a window
     /// that fills the screen and hides the bar.
     in_use: questions::InUse,
+    /// 1 as a capsule, 0 as a dot.
+    in_use_wide: Motion,
     in_use_over: Option<(WindowId, [bool; 2])>,
     redraw_in_use_over: bool,
     /// It could not be shown: tried again then.
@@ -376,6 +378,7 @@ impl Shell {
             auth: auth::Auth::new(),
             questions: questions::Questions::new(),
             in_use: questions::InUse::default(),
+            in_use_wide: Motion::new(1.0, 0.002),
             in_use_over: None,
             redraw_in_use_over: false,
             in_use_again: None,
@@ -852,7 +855,7 @@ impl Shell {
                         namespace: "switcher",
                         size: switcher.size(),
                         keyboard: false,
-                        right: None,
+                        at: Place::Centre,
                     };
                     match self.app.overlay(&overlay) {
                         Ok(id) => {
@@ -1660,7 +1663,23 @@ impl Shell {
     fn in_use_changes(&mut self, turn: &Turn) {
         let now = self.since.elapsed();
         let has = self.questions.in_use(&self.sound);
-        if self.in_use.turn(now, &has, self.sound.wishes().known()) {
+        let shown = !self.in_use.is_empty();
+        let changed = self.in_use.turn(now, &has, self.sound.wishes().known());
+        let wide = self.in_use.wide(now);
+        if !shown {
+            self.in_use_wide.jump(1.0);
+        } else if (self.in_use_wide.target() == 1.0) != wide {
+            let spring = Spring::new(0.4 * self.slower, 0.0);
+            self.in_use_wide.to(f64::from(u8::from(wide)), spring, now);
+            if !wide && !self.in_use.is_empty() {
+                info!("in use: a dot from here on");
+            }
+        }
+        if self.in_use_wide.moving() {
+            self.redraw_bar = true;
+            self.redraw_in_use_over = true;
+        }
+        if changed {
             let said: Vec<String> = self
                 .in_use
                 .iter()
@@ -1707,7 +1726,8 @@ impl Shell {
             namespace: "in-use",
             size: bar::in_use_size(hears, films),
             keyboard: false,
-            right: Some(bar::MARGIN as u32),
+            // Out of the way of a game's map, a call's faces.
+            at: Place::Corner(6),
         };
         match self.app.overlay(&overlay) {
             Ok(id) => {
@@ -1740,15 +1760,20 @@ impl Shell {
         };
         let mut scene = Scene::new();
         scene.clear(all);
-        bar::in_use(&mut scene, all, hears, films);
+        let wide = self.in_use_wide.at(self.since.elapsed()) as f32;
+        self.redraw_in_use_over = self.in_use_wide.moving();
+        bar::in_use(&mut scene, all, hears, films, wide, true);
         self.app.draw(id, &scene).map_err(|e| e.to_string())?;
-        info!("in use: shown over the fullscreen window");
+        if !self.redraw_in_use_over {
+            info!("in use: shown over the fullscreen window");
+        }
         Ok(())
     }
 
     fn draw_bar(&mut self) -> Result<(), String> {
         // The device's symbol coming or going: again once it is ready.
-        self.redraw_bar = self.bar_level.moving();
+        let wide = self.in_use_wide.at(self.since.elapsed()) as f32;
+        self.redraw_bar = self.bar_level.moving() || self.in_use_wide.moving();
         let size = self.app.size(self.bar);
         // On glass the ink follows the appearance, as the dock's.
         let behind = match self.look {
@@ -1775,6 +1800,7 @@ impl Shell {
                 network: self.network,
                 hears,
                 films,
+                wide,
                 quiet: self.notes.quiet,
                 open: self.open.map(|(o, _)| o),
                 dot: self.updates.status().wants_attention(),

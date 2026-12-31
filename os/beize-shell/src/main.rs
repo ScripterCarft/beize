@@ -63,7 +63,7 @@ use beize_ui::input::{Button, KeyState, Pointer};
 use beize_ui::menu::{Entry, Menu, Outcome};
 use beize_ui::{
     Align, App, Appearance, Color, Density, DesktopPlace, Edge, Family, Glass, GlassShape, Input,
-    Overlay, Panel, Popup, Rect, Scene, Style, Text, Watch, WindowId, measures, tokens,
+    Overlay, Panel, Place, Popup, Rect, Scene, Style, Text, Watch, WindowId, measures, tokens,
 };
 use beize_update_client::Status;
 use tracing::{info, warn};

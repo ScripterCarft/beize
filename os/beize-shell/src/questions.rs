@@ -18,7 +18,7 @@ use std::time::Duration;
 use beize_app_client::{self as client, Answer, Right};
 use beize_systemd::polkit;
 use beize_ui::dialog::{self, Badge, Dialog, Symbol};
-use beize_ui::{App, AppIcon, Appearance, Events, IconFiles, Overlay, WindowId};
+use beize_ui::{App, AppIcon, Appearance, Events, IconFiles, Overlay, Place, WindowId};
 use tracing::{info, warn};
 
 use crate::answers::{About, Answers};
@@ -50,7 +50,12 @@ pub type Use = (String, Right);
 
 /// Which apps hear or film, as it is shown.
 #[derive(Default)]
-pub struct InUse(BTreeMap<Use, Shown>);
+pub struct InUse {
+    uses: BTreeMap<Use, Shown>,
+    /// Until then it is a capsule, to be noticed; then a dot, not to be in the way
+    /// for a whole call (the owner, 31.12.).
+    wide: Duration,
+}
 
 struct Shown {
     /// It has it now.
@@ -62,13 +67,15 @@ struct Shown {
 impl InUse {
     /// So long at least one is shown.
     const LEAST: Duration = Duration::from_secs(3);
+    /// So long it is a capsule after something new began.
+    const WIDE: Duration = Duration::from_secs(5);
 
     /// `has` have it `now`; whether that changes what is shown. As long as it is
     /// not `known` who has it, those stay that were shown.
     pub fn turn(&mut self, now: Duration, has: &BTreeSet<Use>, known: bool) -> bool {
-        let before: Vec<Use> = self.0.keys().cloned().collect();
+        let before: Vec<Use> = self.uses.keys().cloned().collect();
         let until = now + Self::LEAST;
-        for (what, shown) in &mut self.0 {
+        for (what, shown) in &mut self.uses {
             let has = has.contains(what);
             if !known || has && !shown.has {
                 shown.until = until;
@@ -76,32 +83,40 @@ impl InUse {
             shown.has = has;
         }
         for what in has {
-            let new = || Shown { has: true, until };
-            self.0.entry(what.clone()).or_insert_with(new);
+            self.uses.entry(what.clone()).or_insert_with(|| {
+                self.wide = now + Self::WIDE;
+                Shown { has: true, until }
+            });
         }
-        self.0.retain(|_, shown| shown.has || now < shown.until);
-        !self.0.keys().eq(&before)
+        self.uses.retain(|_, shown| shown.has || now < shown.until);
+        !self.uses.keys().eq(&before)
     }
 
     /// The person stopped it: it goes as soon as it has ended.
     pub fn stopped(&mut self, what: &Use) {
-        if let Some(shown) = self.0.get_mut(what) {
+        if let Some(shown) = self.uses.get_mut(what) {
             shown.until = Duration::ZERO;
         }
     }
 
-    /// How long until one goes that is only still shown.
+    /// How long until one goes that is only still shown, or the capsule is a dot.
     pub fn timeout(&self, now: Duration) -> Option<Duration> {
-        let ended = self.0.values().filter(|shown| !shown.has);
-        ended.map(|shown| shown.until.saturating_sub(now)).min()
+        let ended = self.uses.values().filter(|shown| !shown.has);
+        let ended = ended.map(|shown| shown.until.saturating_sub(now));
+        ended.chain(self.wide(now).then(|| self.wide - now)).min()
+    }
+
+    /// Whether it is a capsule still, not a dot.
+    pub fn wide(&self, now: Duration) -> bool {
+        !self.uses.is_empty() && now < self.wide
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.uses.is_empty()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Use> {
-        self.0.keys()
+        self.uses.keys()
     }
 
     pub fn any(&self, right: Right) -> bool {
@@ -369,7 +384,7 @@ impl Questions {
             namespace: "question",
             size: dialog.size(app.text()),
             keyboard: true,
-            right: None,
+            at: Place::Centre,
         };
         let window = app.overlay(&overlay).map_err(|e| e.to_string())?;
         app.mark_dialog(window);
@@ -460,12 +475,15 @@ mod tests {
         // Ended at once: shown for a while all the same, and longer once it hears again.
         assert!(!shown.turn(at(50), &none, true));
         assert_eq!(shown.timeout(at(50)), Some(at(2950)));
+        assert!(shown.wide(at(4999)) && !shown.wide(at(5000)));
         assert!(!shown.turn(at(1000), &hears, true));
         assert!(!shown.turn(at(1050), &none, true));
         assert!(!shown.turn(at(3999), &none, true));
         assert!(shown.turn(at(4000), &none, true) && shown.is_empty());
+        assert!(!shown.wide(at(4000)));
         // It heard long enough to be seen: gone as it ends.
         shown.turn(at(5000), &hears, true);
+        assert_eq!(shown.timeout(at(9000)), Some(at(1000)));
         assert!(!shown.turn(at(60_000), &hears, true));
         assert_eq!(shown.timeout(at(60_000)), None);
         assert!(shown.turn(at(60_010), &none, true));

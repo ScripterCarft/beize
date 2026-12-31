@@ -54,7 +54,8 @@ use beize_ui::field::{Edit, Field};
 use beize_ui::input::{Button, Input, KeyState, Keysym, Pointer};
 use beize_ui::menu::{Entry, Menu, Outcome};
 use beize_ui::{
-    Align, App, Events, Glass, IconFiles, Motion, Overlay, Popup, Rect, Spring, Watch, WindowId,
+    Align, App, Events, Glass, IconFiles, Motion, Overlay, Place, Popup, Rect, Spring, Watch,
+    WindowId,
 };
 use beize_update_client::Status;
 use tracing::{info, warn};
@@ -676,7 +677,7 @@ impl Greeter {
             namespace: "confirmation",
             size: dialog.size(app.text()),
             keyboard: true,
-            right: None,
+            at: Place::Centre,
         };
         match app.overlay(&overlay) {
             Ok(id) => {

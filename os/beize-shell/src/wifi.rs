@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 use beize_ui::dialog::{self, Dialog, Note};
 use beize_ui::field::Field;
 use beize_ui::text::printable;
-use beize_ui::{App, Appearance, Events, Overlay, WindowId};
+use beize_ui::{App, Appearance, Events, Overlay, Place, WindowId};
 use beize_varlink::Secret;
 use beize_wireless::{Call, Connection, Network, Radio, Refused, Request, Security, Watch};
 use tracing::{info, warn};
@@ -516,7 +516,7 @@ impl Wifi {
             namespace: "wifi-password",
             size: dialog.size(app.text()),
             keyboard: true,
-            right: None,
+            at: Place::Centre,
         };
         match app.overlay(&overlay) {
             Ok(window) => {

@@ -59,7 +59,7 @@ use beize_systemd::bluez::{Ask, Bluez, Device, Doing, Event, Question, Reply};
 use beize_ui::dialog::{self, Dialog, Note};
 use beize_ui::field::Field;
 use beize_ui::text::printable;
-use beize_ui::{App, Appearance, Events, Overlay, WindowId};
+use beize_ui::{App, Appearance, Events, Overlay, Place, WindowId};
 use beize_varlink::retry::Retry;
 
 use crate::control_center::{Row, heading, line};
@@ -727,7 +727,7 @@ impl Bluetooth {
                 size: dialog.size(app.text()),
                 // A code to type goes to the device, not here.
                 keyboard: !ask.question.shows(),
-                right: None,
+                at: Place::Centre,
             };
             match app.overlay(&overlay) {
                 Ok(window) => {

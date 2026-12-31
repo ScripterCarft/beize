@@ -21,7 +21,9 @@ use beize_ui::dialog::{self, Badge, Dialog, Note, Symbol};
 use beize_ui::field::Field;
 use beize_ui::input::Pointer;
 use beize_ui::menu::{self, Entry, Mark, Menu};
-use beize_ui::{Align, App, AppIcon, Appearance, Events, IconFiles, Overlay, Popup, WindowId};
+use beize_ui::{
+    Align, App, AppIcon, Appearance, Events, IconFiles, Overlay, Place, Popup, WindowId,
+};
 use beize_varlink::retry::Retry;
 use tracing::{info, warn};
 use zeroize::Zeroizing;
@@ -616,7 +618,7 @@ fn open(
         namespace: "authentication",
         size: dialog.size(app.text()),
         keyboard: true,
-        right: None,
+        at: Place::Centre,
     };
     let window = match app.overlay(&overlay) {
         Ok(window) => window,

@@ -36,7 +36,7 @@ impl Shell {
                 namespace: "level",
                 size: Hud::size(),
                 keyboard: false,
-                right: Some(bar::MARGIN as u32),
+                at: Place::BelowPanels(bar::MARGIN as u32),
             };
             match self.app.overlay(&overlay) {
                 Ok(id) => {

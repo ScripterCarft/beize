@@ -81,6 +81,8 @@ pub(super) struct BarContent<'a> {
     pub(super) network: network::Status,
     /// Whether an app hears the microphone, and whether one films.
     pub(super) hears: bool,
+    /// How much of a capsule it is that says so, 0 to 1.
+    pub(super) wide: f32,
     pub(super) films: bool,
     /// Do Not Disturb is on: a moon.
     pub(super) quiet: bool,
@@ -336,7 +338,14 @@ pub(super) fn menu_bar(
             w: width,
             h: IN_USE_HEIGHT,
         };
-        in_use(&mut scene, at, content.hears, content.films);
+        in_use(
+            &mut scene,
+            at,
+            content.hears,
+            content.films,
+            content.wide,
+            false,
+        );
         at
     });
     let buttons = Buttons {
@@ -352,11 +361,12 @@ pub(super) fn menu_bar(
 
 /// The capsule that says that an app hears or films: a symbol for each, on
 /// the camera's green as soon as one films, as macOS. In colour, unlike all else
-/// in the bar: it is there to be seen.
+/// in the bar: it is there to be seen. After a moment it is a dot (`InUse::wide`).
 pub(super) const IN_USE_HEIGHT: f32 = 24.0;
 const IN_USE_SYMBOL: u32 = 16;
 const IN_USE_SIDE: f32 = 9.0;
 const IN_USE_BETWEEN: f32 = 6.0;
+const IN_USE_DOT: f32 = 8.0;
 
 pub(super) fn in_use_size(hears: bool, films: bool) -> (u32, u32) {
     let symbol = IN_USE_SYMBOL as f32;
@@ -371,16 +381,61 @@ pub(super) fn in_use_size(hears: bool, films: bool) -> (u32, u32) {
     )
 }
 
-pub(super) fn in_use(scene: &mut Scene, at: Rect, hears: bool, films: bool) {
-    let color = if films { tokens::FILMS } else { tokens::HEARS };
-    scene.rounded(at, at.h / 2.0, color);
+/// In the middle of `place`, which is as large as the capsule, or in its upper right
+/// `corner`; `wide` is 1 for the capsule, 0 for the dot it becomes.
+pub(super) fn in_use(
+    scene: &mut Scene,
+    place: Rect,
+    hears: bool,
+    films: bool,
+    wide: f32,
+    corner: bool,
+) {
+    let between = |dot: f32, capsule: f32| dot + (capsule - dot) * wide;
+    let (w, h) = (between(IN_USE_DOT, place.w), between(IN_USE_DOT, place.h));
+    let (right, below) = (place.w - w, place.h - h);
+    let (x, y) = if corner {
+        // Its edge is within, too.
+        (right - (1.0 - wide), 1.0 - wide)
+    } else {
+        (right / 2.0, below / 2.0)
+    };
+    let around = |edge: f32| Rect {
+        x: place.x + x - edge,
+        y: place.y + y - edge,
+        w: w + 2.0 * edge,
+        h: h + 2.0 * edge,
+    };
+    let (capsule, dot) = if films {
+        (tokens::FILMS, tokens::FILMS_DOT)
+    } else {
+        (tokens::HEARS, tokens::HEARS_DOT)
+    };
+    if wide < 1.0 {
+        scene.rounded(
+            around(1.0),
+            h / 2.0 + 1.0,
+            faded(tokens::DOT_EDGE, 1.0 - wide),
+        );
+    }
+    scene.rounded(around(0.0), h / 2.0, dot);
+    scene.rounded(around(0.0), h / 2.0, faded(capsule, wide));
+    // Gone before the capsule is too small for them.
+    let shows = (2.0 * wide - 1.0).max(0.0);
     let symbol = IN_USE_SYMBOL as f32;
-    let (mut x, y) = (at.x + IN_USE_SIDE, at.y + (at.h - symbol) / 2.0);
+    let (mut x, y) = (place.x + IN_USE_SIDE, place.y + (place.h - symbol) / 2.0);
     for (name, shown) in [("video-camera-fill", films), ("microphone-fill", hears)] {
-        if shown {
-            scene.symbol(name, x, y, IN_USE_SYMBOL, tokens::ON_ACCENT);
+        if shown && shows > 0.0 {
+            scene.symbol(name, x, y, IN_USE_SYMBOL, faded(tokens::ON_ACCENT, shows));
             x += symbol + IN_USE_BETWEEN;
         }
+    }
+}
+
+fn faded(color: Color, shows: f32) -> Color {
+    Color {
+        a: (f32::from(color.a) * shows).round() as u8,
+        ..color
     }
 }
 

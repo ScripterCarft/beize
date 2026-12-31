@@ -80,7 +80,7 @@ pub(super) fn show_dialog(
         namespace: "confirmation",
         size: dialog.size(app.text()),
         keyboard: true,
-        right: None,
+        at: Place::Centre,
     };
     match app.overlay(&overlay) {
         Ok(id) => {

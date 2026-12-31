@@ -121,6 +121,7 @@ fn says_who_films(
         click(qmp, screen, menu.row("Camera")?, 1)
     })?;
     until_kept(shell, "camera allow")?;
+    let dot = shell_mark(shell, "in use: a dot from here on")?;
     let film = until_shell_says(shell, IN_USE, || {
         let film = Film::start(shell, "films-in-use", "film")?;
         film.sees()?;
@@ -130,7 +131,7 @@ fn says_who_films(
     until_shell_says(shell, "in use: shown over the fullscreen window", || {
         keys(qmp, &["meta_l+f"])
     })?;
-    let full = capsule(machine, screen, 0)?;
+    let full = capsule(machine, screen, false)?;
     shot("in-use-fullscreen")?;
     keys(qmp, &["meta_l+f"])?;
     ensure!(
@@ -142,8 +143,24 @@ fn says_who_films(
         "the window is back in its place",
     );
     ensure!(
-        capsule(machine, screen, 0)? && !capsule(machine, screen, MENU_BAR)?,
+        capsule(machine, screen, false)? && !capsule(machine, screen, true)?,
         "out of fullscreen the capsule is not in the menu bar alone"
+    );
+    // Noticed, it is a dot, there and over a fullscreen window.
+    dot.again()?;
+    shot("in-use-dot")?;
+    keys(qmp, &["meta_l+f"])?;
+    pause::on_purpose(Duration::from_millis(600), "the window is over the bar");
+    let full = capsule(machine, screen, true)?;
+    shot("in-use-dot-fullscreen")?;
+    keys(qmp, &["meta_l+f"])?;
+    ensure!(
+        full,
+        "as a dot, nothing over a fullscreen window shows that an app films"
+    );
+    pause::on_purpose(
+        Duration::from_millis(600),
+        "the window is back in its place",
     );
     nothing_hides_it(shell, machine, screen)?;
     let line = shell
@@ -165,7 +182,7 @@ fn says_who_films(
     })?;
     until_kept(shell, "camera deny")?;
     ensure!(
-        !capsule(machine, screen, 0)?,
+        !capsule(machine, screen, false)?,
         "the capsule stays though nobody films"
     );
     say!(
@@ -187,11 +204,11 @@ fn nothing_hides_it(shell: &Shell, machine: &Machine, screen: (usize, usize)) ->
         ))?;
         pause::on_purpose(Duration::from_millis(600), "the shell has heard of it");
         ensure!(
-            capsule(machine, screen, 0)?,
+            capsule(machine, screen, false)?,
             "nothing shows that an app films once a window {how}"
         );
         ensure!(
-            capsule(machine, screen, MENU_BAR)? == over,
+            capsule(machine, screen, true)? == over,
             "a window that {how}: the menu bar is there or is not, against what was expected"
         );
         shell.capture(&format!("systemctl --user stop covers-{how}"))?;
@@ -202,25 +219,26 @@ fn nothing_hides_it(shell: &Shell, machine: &Machine, screen: (usize, usize)) ->
     })?;
     pause::on_purpose(Duration::from_secs(1), "the bar is drawn");
     ensure!(
-        capsule(machine, screen, 0)?,
+        capsule(machine, screen, false)?,
         "a shell started anew does not show that an app films"
     );
     Ok(())
 }
 
-/// Whether the green capsule shows at the screen's upper right, from `top` down: more
+/// Whether the green capsule, or the dot it becomes, shows at the screen's upper right, or in its very `corner`: more
 /// green than red and blue, as nothing else there.
-fn capsule(machine: &Machine, screen: (usize, usize), top: usize) -> Result<bool> {
+fn capsule(machine: &Machine, screen: (usize, usize), corner: bool) -> Result<bool> {
     pause::on_purpose(Duration::from_millis(400), "it is drawn");
     let shown = self::screen(machine, "camera-capsule")?;
-    let green = (screen.0 / 2..screen.0)
-        .flat_map(|x| (top..80).map(move |y| (x, y)))
+    let from = if corner { screen.0 - 60 } else { screen.0 / 2 };
+    let green = (from..screen.0)
+        .flat_map(|x| (0..80).map(move |y| (x, y)))
         .filter(|&(x, y)| {
             let [r, g, b] = shown.pixel(x, y);
             g > 90 && g > r.saturating_add(50) && g > b.saturating_add(40)
         })
         .count();
-    Ok(green > 150)
+    Ok(green > 25)
 }
 
 /// Whether the camera is switched on (its light is): somebody has it open.

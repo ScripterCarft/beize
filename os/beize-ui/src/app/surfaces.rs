@@ -162,16 +162,17 @@ impl App {
                 id,
             );
             // Anchored nowhere it is centred; a zone of 0 keeps clear of the
-            // panels' strips and takes none of its own.
-            match overlay.right {
-                Some(right) => {
-                    layer.set_anchor(Anchor::Top | Anchor::Right);
-                    layer.set_margin(0, i32::try_from(right).unwrap_or(0), 0, 0);
-                }
-                None => layer.set_anchor(Anchor::empty()),
-            }
+            // panels' strips and takes none of its own, -1 minds none.
+            let (anchor, top, right, zone) = match overlay.at {
+                Place::Centre => (Anchor::empty(), 0, 0, 0),
+                Place::BelowPanels(right) => (Anchor::Top | Anchor::Right, 0, right, 0),
+                Place::Corner(off) => (Anchor::Top | Anchor::Right, off, off, -1),
+            };
+            let points = |n| i32::try_from(n).unwrap_or(0);
+            layer.set_anchor(anchor);
+            layer.set_margin(points(top), points(right), 0, 0);
             layer.set_size(overlay.size.0, overlay.size.1);
-            layer.set_exclusive_zone(0);
+            layer.set_exclusive_zone(zone);
             layer.set_keyboard_interactivity(if overlay.keyboard {
                 KeyboardInteractivity::OnDemand
             } else {

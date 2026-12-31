@@ -185,6 +185,11 @@ pub const fn palette(appearance: Appearance) -> Palette {
 /// orange and green, darker, for the white symbol on them (4.5 : 1, the test).
 pub const HEARS: Color = rgba(0xb84a00, 255);
 pub const FILMS: Color = rgba(0x1c7a35, 255);
+/// The dot the capsule becomes, macOS' own: nothing stands on it.
+pub const HEARS_DOT: Color = rgba(0xff9500, 255);
+pub const FILMS_DOT: Color = rgba(0x34c759, 255);
+/// Around it, so that it shows on any window.
+pub const DOT_EDGE: Color = rgba(0x000000, 90);
 
 /// White on the accent: 5.6 : 1 (the test).
 pub const ON_ACCENT: Color = rgba(0xffffff, 255);
