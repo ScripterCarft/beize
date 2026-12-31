@@ -6,6 +6,15 @@
 //! answered (the compositor keeps a copy), or after `WAIT`. `--paste` opens
 //! a window and, once it has the keyboard and the clipboard holds plain
 //! text, reads it: `paste: <text>`, or `paste: none` after `WAIT`.
+//!
+//! `--secret TEXT` copies as a password manager does, marked as a password,
+//! says `secret: copied` and answers whoever asks until it is ended;
+//! `--unmarked TEXT` does so without the mark.
+//! `--swap TEXT` copies one source twice and holds back what is asked of it
+//! until another copied something, and half a second more: `swap: gave late`.
+//! `--curious` opens a window and reads whatever is copied as soon as it has
+//! the keyboard, and again with every key: `curious: at once <…>`, `curious:
+//! key <code> <…>`. What it keeps of an offer before, it tries too: `old <…>`.
 
 use std::fs::File;
 use std::io::{Read as _, Write as _};
@@ -44,6 +53,9 @@ const TEXT_TYPE: &str = "text/plain;charset=utf-8";
 /// How long either side waits for the other.
 const WAIT: Duration = Duration::from_secs(5);
 
+/// What marks a password.
+const SECRET_TYPE: &str = "x-kde-passwordManagerHint";
+
 const SIZE: i32 = 100;
 
 #[derive(Default)]
@@ -54,9 +66,14 @@ struct App {
     /// What to hand out, and whether it was asked for.
     text: String,
     sent: bool,
+    /// Who asks waits here, and whether another copied since (`swap`).
+    held: Option<Vec<File>>,
+    over: bool,
     /// The offer being announced, with its types, and the clipboard's.
     offered: Option<(WlDataOffer, Vec<String>)>,
     selection: Option<(WlDataOffer, Vec<String>)>,
+    /// The keys pressed, by their codes.
+    pressed: Vec<u32>,
 }
 
 fn bind<I>(globals: &GlobalList, qh: &QueueHandle<App>, version: u32) -> Result<I, String>
@@ -197,6 +214,12 @@ pub fn paste() -> Result<(), String> {
     let Some((offer, _)) = &app.selection else {
         return Ok(());
     };
+    println!("paste: {}", received(&connection, offer)?);
+    Ok(())
+}
+
+/// What `offer` gives as text.
+fn received(connection: &Connection, offer: &WlDataOffer) -> Result<String, String> {
     let (read, write): (OwnedFd, OwnedFd) =
         rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)
             .map_err(|e| format!("pipe: {e}"))?;
@@ -207,8 +230,127 @@ pub fn paste() -> Result<(), String> {
     File::from(read)
         .read_to_string(&mut pasted)
         .map_err(|e| format!("reading the clipboard: {e}"))?;
-    println!("paste: {pasted}");
-    Ok(())
+    Ok(pasted)
+}
+
+pub fn secret(text: &str, marked: bool) -> Result<(), String> {
+    let connection = Connection::connect_to_env().map_err(|e| format!("connecting: {e}"))?;
+    let (globals, mut queue) =
+        registry_queue_init::<App>(&connection).map_err(|e| format!("registry: {e}"))?;
+    let qh = queue.handle();
+    let seat: WlSeat = bind(&globals, &qh, 5)?;
+    let manager: WlDataDeviceManager = bind(&globals, &qh, 3)?;
+    let device = manager.get_data_device(&seat, &qh, ());
+    let mut app = App {
+        text: text.to_owned(),
+        ..App::default()
+    };
+    window(
+        &connection,
+        &mut queue,
+        &mut app,
+        &globals,
+        "beize-testclient-secret",
+    )?;
+    let source = manager.create_data_source(&qh, ());
+    source.offer(TEXT_TYPE.into());
+    if marked {
+        source.offer(SECRET_TYPE.into());
+    }
+    device.set_selection(Some(&source), app.entered.unwrap_or(0));
+    queue
+        .roundtrip(&mut app)
+        .map_err(|e| format!("copying: {e}"))?;
+    println!("secret: copied");
+    loop {
+        queue
+            .blocking_dispatch(&mut app)
+            .map_err(|e| format!("dispatching: {e}"))?;
+    }
+}
+
+pub fn swap(text: &str) -> Result<(), String> {
+    let connection = Connection::connect_to_env().map_err(|e| format!("connecting: {e}"))?;
+    let (globals, mut queue) =
+        registry_queue_init::<App>(&connection).map_err(|e| format!("registry: {e}"))?;
+    let qh = queue.handle();
+    let seat: WlSeat = bind(&globals, &qh, 5)?;
+    let manager: WlDataDeviceManager = bind(&globals, &qh, 3)?;
+    let device = manager.get_data_device(&seat, &qh, ());
+    let mut app = App {
+        held: Some(Vec::new()),
+        ..App::default()
+    };
+    window(
+        &connection,
+        &mut queue,
+        &mut app,
+        &globals,
+        "beize-testclient-swap",
+    )?;
+    let source = manager.create_data_source(&qh, ());
+    source.offer(TEXT_TYPE.into());
+    for _ in 0..2 {
+        device.set_selection(Some(&source), app.entered.unwrap_or(0));
+    }
+    let mut said = false;
+    while !app.over {
+        queue
+            .blocking_dispatch(&mut app)
+            .map_err(|e| format!("dispatching: {e}"))?;
+        if !said && app.held.as_ref().is_some_and(|held| held.len() == 2) {
+            println!("swap: asked twice");
+            said = true;
+        }
+    }
+    // By then the other's text was read and the other ended.
+    std::thread::sleep(Duration::from_millis(500));
+    for mut file in app.held.take().unwrap_or_default() {
+        let _ = file.write_all(text.as_bytes());
+    }
+    println!("swap: gave late");
+    loop {
+        queue
+            .blocking_dispatch(&mut app)
+            .map_err(|e| format!("dispatching: {e}"))?;
+    }
+}
+
+pub fn curious() -> Result<(), String> {
+    let connection = Connection::connect_to_env().map_err(|e| format!("connecting: {e}"))?;
+    let (globals, mut queue) =
+        registry_queue_init::<App>(&connection).map_err(|e| format!("registry: {e}"))?;
+    let qh = queue.handle();
+    let seat: WlSeat = bind(&globals, &qh, 5)?;
+    let manager: WlDataDeviceManager = bind(&globals, &qh, 3)?;
+    let _device = manager.get_data_device(&seat, &qh, ());
+    let mut app = App::default();
+    window(
+        &connection,
+        &mut queue,
+        &mut app,
+        &globals,
+        "beize-testclient-curious",
+    )?;
+    let mut offers: Vec<WlDataOffer> = Vec::new();
+    loop {
+        let now = app.selection.as_ref().map(|(offer, _)| offer.clone());
+        if let Some(offer) = now.filter(|o| offers.last() != Some(o)) {
+            println!("curious: at once <{}>", received(&connection, &offer)?);
+            offers.push(offer);
+        }
+        for key in std::mem::take(&mut app.pressed) {
+            if let Some((now, old)) = offers.split_last() {
+                println!("curious: key {key} <{}>", received(&connection, now)?);
+                for offer in old {
+                    println!("curious: old <{}>", received(&connection, offer)?);
+                }
+            }
+        }
+        queue
+            .blocking_dispatch(&mut app)
+            .map_err(|e| format!("dispatching: {e}"))?;
+    }
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for App {
@@ -282,8 +424,16 @@ impl Dispatch<WlKeyboard, ()> for App {
         _: &Connection,
         _: &QueueHandle<App>,
     ) {
-        if let wl_keyboard::Event::Enter { serial, .. } = event {
-            app.entered.get_or_insert(serial);
+        match event {
+            wl_keyboard::Event::Enter { serial, .. } => {
+                app.entered.get_or_insert(serial);
+            }
+            wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+                ..
+            } => app.pressed.push(key),
+            _ => {}
         }
     }
 }
@@ -297,9 +447,18 @@ impl Dispatch<WlDataSource, ()> for App {
         _: &Connection,
         _: &QueueHandle<App>,
     ) {
-        if let wl_data_source::Event::Send { fd, .. } = event {
-            let _ = File::from(fd).write_all(app.text.as_bytes());
-            app.sent = true;
+        match event {
+            wl_data_source::Event::Send { fd, .. } => {
+                let mut file = File::from(fd);
+                if let Some(held) = &mut app.held {
+                    held.push(file);
+                } else {
+                    let _ = file.write_all(app.text.as_bytes());
+                }
+                app.sent = true;
+            }
+            wl_data_source::Event::Cancelled => app.over = true,
+            _ => {}
         }
     }
 }

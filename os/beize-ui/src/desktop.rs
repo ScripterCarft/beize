@@ -188,6 +188,8 @@ pub(crate) struct Desktop {
     pub(crate) volume_keys: Vec<VolumeKey>,
     /// The media keys, the same way.
     pub(crate) media_keys: Vec<MediaKey>,
+    /// The apps that wanted what was copied without the keys that paste, since the app last heard.
+    pub(crate) pastes_without_keys: Vec<String>,
     /// A press outside the held popup since the app last heard
     /// (`hold_outside`).
     pub(crate) pressed_outside: bool,
@@ -220,6 +222,7 @@ impl Desktop {
             alt_press: false,
             volume_keys: Vec::new(),
             media_keys: Vec::new(),
+            pastes_without_keys: Vec::new(),
             pressed_outside: false,
             locked: false,
             lock_notes: String::new(),
@@ -597,6 +600,10 @@ impl Dispatch<BeizeShellV1, ()> for State {
             }
             beize_shell_v1::Event::PressedOutside => {
                 desktop.pressed_outside = true;
+                return;
+            }
+            beize_shell_v1::Event::PasteNeedsKeys { app } => {
+                desktop.pastes_without_keys.push(app);
                 return;
             }
             beize_shell_v1::Event::VolumeKey { key } => {

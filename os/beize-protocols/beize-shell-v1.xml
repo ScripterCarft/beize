@@ -162,6 +162,16 @@
       <arg name="key" type="uint" enum="media_key"/>
     </event>
 
+    <event name="paste_needs_keys">
+      <description summary="an app may not read what was copied">
+        The person did something in the app, a click on its own "Paste"
+        perhaps, and it asked for what was copied. It gets that only from the
+        keys that paste (ADR 0039 §4): the shell says so. Once for each app
+        and copy.
+      </description>
+      <arg name="app" type="string" summary="the app's id"/>
+    </event>
+
     <request name="dialog">
       <description summary="a surface of the shell's is a dialog">
         It appears and goes as one (ADR 0032): growing in from 94 % as it

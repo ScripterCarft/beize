@@ -328,6 +328,77 @@ fn page_works(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usiz
     Ok(())
 }
 
+/// What another app copied reaches a page by Ctrl+V, also after Brave's own menu
+/// asked for it in vain, of which the person is told (ADR 0039 §4); what Brave
+/// copied itself, by its menu too. [`page_works`] serves the page.
+fn pastes(shell: &Shell, machine: &Machine, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    const TOLD: &str = "brave-origin is told to paste with the keys";
+    shell.capture(
+        r#"echo '<!doctype html><title>Pastes</title><textarea style="position:fixed;inset:0;width:100%;height:100%"></textarea><script>const say = (what, how) => fetch("/say/" + what + "/" + encodeURIComponent(how)); onload = () => say("ready", 1); onfocus = () => say("front", 1); document.querySelector("textarea").onpaste = e => say("pasted", "<" + e.clipboardData.getData("text/plain") + ">");</script>' > ~/works.html; : > ~/asked"#,
+    )?;
+    shell.capture(
+        r#"systemd-run --user -q --collect -p SyslogIdentifier=beize-app --unit='app-brave\x2dorigin@9.service' beize-app run brave-origin http://localhost:8124/"#,
+    )?;
+    let said = |what: &str| -> Result<Vec<String>> {
+        shell.capture(&format!(
+            "timeout 40 sh -c 'until grep -q \" /say/{what}\" ~/asked; do sleep 0.2; done'; \
+             sed -n 's|^GET /say/\\([^ ]*\\) .*|\\1|p' ~/asked; : > ~/asked"
+        ))
+    };
+    said("ready")?;
+    until_session_says(shell, "secret: copied", || {
+        shell.capture(
+            "systemd-run --user --quiet --collect --unit=secret -p SyslogIdentifier=secret \
+                 /run/t/beize-testclient --secret a-password",
+        )
+    })?;
+    // Beside the window that copied.
+    let at = (
+        i32::try_from(screen.0 / 2)?,
+        i32::try_from(screen.1 * 3 / 4)?,
+    );
+    click(qmp, screen, at, 1)?;
+    said("front")?;
+    until_shell_says(shell, TOLD, || {
+        right_click(qmp, screen, at)?;
+        pause::on_purpose(Duration::from_secs(1), "the menu is open");
+        self::screen(machine, "brave-pastes")?
+            .write_png(&machine.screens.join("brave-pastes.png"))?;
+        keys(qmp, &["p"])
+    })?;
+    keys(qmp, &["ctrl+v"])?;
+    let heard = said("pasted/%3Ca-password%3E")?;
+    ensure!(
+        heard
+            .iter()
+            .filter(|l| *l == "pasted/%3Ca-password%3E")
+            .count()
+            == 1,
+        "what was copied reaches a page not by Ctrl+V alone: {heard:?}"
+    );
+    shell.capture("systemctl --user stop secret")?;
+    say!("  ok: what was copied reaches a page by Ctrl+V, not by Brave's own menu: {heard:?}");
+    keys(qmp, &["ctrl+a"])?;
+    keys(qmp, &["ctrl+c"])?;
+    right_click(qmp, screen, at)?;
+    pause::on_purpose(Duration::from_secs(1), "the menu is open");
+    self::screen(machine, "brave-selected")?
+        .write_png(&machine.screens.join("brave-selected.png"))?;
+    keys(qmp, &["esc"])?;
+    // With text selected, P is Print's letter as well.
+    keys(qmp, &["end"])?;
+    right_click(qmp, screen, at)?;
+    pause::on_purpose(Duration::from_secs(1), "the menu is open");
+    keys(qmp, &["p"])?;
+    let heard = said("pasted")?;
+    ensure!(
+        heard == ["pasted/%3Ca-password%3E"],
+        "Brave's menu does not paste what was copied in Brave: {heard:?}"
+    );
+    say!("  ok: what was copied in Brave its own menu pastes, too");
+    Ok(())
+}
+
 /// A page wants to film (ADR 0039 §4). Looking whether there is a camera asks
 /// nobody; filming does, and there is no image until the person said so. In the
 /// dock's menu they take it back, and no more images come (Chromium does not tell
@@ -461,6 +532,7 @@ pub(in crate::vm::smoke) fn brave(paths: &Paths, installed: &Installed) -> Resul
 
     notifies(&shell, &machine, &qmp, screen)?;
     page_works(&shell, &machine, &qmp, screen)?;
+    pastes(&shell, &machine, &qmp, screen)?;
     films(&shell, &machine, &qmp, screen)?;
 
     signed_out(&shell, &qmp, screen)?;

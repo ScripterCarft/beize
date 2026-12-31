@@ -157,7 +157,15 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
                     state.taken_keys.insert(code);
                     FilterResult::Intercept(Some(action))
                 }
-                None => FilterResult::Forward,
+                None => {
+                    if let Some(client) = &client
+                        && !keysym.modified_sym().is_modifier_key()
+                    {
+                        let paste = pastes(modifiers, keysym.modified_sym(), latin);
+                        state.pasting.key(&client.id(), paste);
+                    }
+                    FilterResult::Forward
+                }
             }
         },
     );
@@ -213,6 +221,21 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
     if state.switcher.is_some() && !keyboard.modifier_state().alt {
         state.switcher_choose();
     }
+}
+
+/// The keys that paste, in every app: Ctrl+V, with Shift too (a terminal's,
+/// and as plain text), Shift+Insert, and a key of its own.
+fn pastes(modifiers: &ModifiersState, sym: Keysym, latin: Option<Keysym>) -> bool {
+    let ModifiersState {
+        ctrl,
+        alt,
+        shift,
+        logo,
+        ..
+    } = *modifiers;
+    let v = matches!(sym, Keysym::v | Keysym::V) || latin == Some(Keysym::v);
+    let insert = matches!(sym, Keysym::Insert | Keysym::KP_Insert);
+    sym == Keysym::XF86_Paste || !alt && !logo && (ctrl && v || shift && !ctrl && insert)
 }
 
 /// What a key does while the switcher is open.
@@ -444,6 +467,11 @@ fn move_to(state: &mut State, to: Point<f64, Logical>, time: u32) {
 fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {
     let serial = SERIAL_COUNTER.next_serial();
     let pressed = event.state() == ButtonState::Pressed;
+    // Before this press brings a window to the front.
+    let front = state
+        .keyboard
+        .current_focus()
+        .and_then(|surface| surface.client());
     // A press the shell's held popup took (`press_ends_popup_grab`), and
     // its release: neither goes anywhere else.
     if pressed && state.press_ends_popup_grab() {
@@ -490,6 +518,9 @@ fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {
         // The press: a menu opening on its release names it, too.
         if pressed {
             state.last_button = client.as_ref().map(|client| (serial, client.id()));
+            if let Some(client) = client.as_ref().filter(|c| Some(*c) == front.as_ref()) {
+                state.pasting.pressed(&client.id());
+            }
             if state.menu_press.is_none()
                 && let Some((surface, at)) = state.pointer_under.clone()
                 && is_open_menu(state, &surface)
@@ -573,6 +604,30 @@ mod tests {
         // An odd size: on a whole pixel, which is on the screen.
         let screen = Rectangle::new((0, 0).into(), (1365, 767).into());
         assert_eq!(start(screen), (682.0, 383.0).into());
+    }
+
+    #[test]
+    fn what_pastes_and_what_does_not() {
+        let (none, ctrl, shift) = (
+            held(false, false, false),
+            held(true, false, false),
+            held(false, false, true),
+        );
+        assert!(pastes(&ctrl, Keysym::v, Some(Keysym::v)));
+        assert!(pastes(&held(true, false, true), Keysym::V, Some(Keysym::v)));
+        // A Russian layout next to a Latin one.
+        assert!(pastes(&ctrl, Keysym::Cyrillic_em, Some(Keysym::v)));
+        assert!(pastes(&shift, Keysym::Insert, None));
+        assert!(pastes(&none, Keysym::XF86_Paste, None));
+        assert!(!pastes(&none, Keysym::v, Some(Keysym::v)));
+        assert!(!pastes(&none, Keysym::Insert, None));
+        assert!(!pastes(&ctrl, Keysym::Insert, None));
+        assert!(!pastes(&ctrl, Keysym::c, Some(Keysym::c)));
+        assert!(!pastes(
+            &held(true, true, false),
+            Keysym::v,
+            Some(Keysym::v)
+        ));
     }
 
     fn held(ctrl: bool, alt: bool, shift: bool) -> ModifiersState {

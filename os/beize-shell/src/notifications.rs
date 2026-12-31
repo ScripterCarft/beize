@@ -52,6 +52,8 @@ pub enum Own {
     Memory(u64),
     /// What the person let this app do could not be kept (`answer_lost`).
     Answer(u64),
+    /// This app did not get what was copied (`paste_needs_keys`).
+    Paste(u64),
 }
 
 /// `app`, called `name`, was ended because the memory was full.
@@ -70,6 +72,14 @@ pub fn answer_lost(app: String, right: Right, name: &str, icon: Icon, at: u64) -
         right.name()
     );
     about(Own::Answer, app, icon, title, text, at)
+}
+
+/// `app`, called `name`, asked for what was copied without the keys that
+/// paste.
+pub fn paste_needs_keys(app: String, name: &str, icon: Icon, at: u64) -> Note {
+    let title = "Press Ctrl+V to paste".to_owned();
+    let text = format!("{name} gets what you copied only when you press the keys.");
+    about(Own::Paste, app, icon, title, text, at)
 }
 
 fn about(
@@ -132,7 +142,7 @@ impl Own {
                 vec![],
                 true,
             ),
-            Own::Firewall | Own::Memory(_) | Own::Answer(_) => (
+            Own::Firewall | Own::Memory(_) | Own::Answer(_) | Own::Paste(_) => (
                 "shield-warning-fill",
                 "The firewall is off",
                 "It did not start. A restart usually brings it back.".to_owned(),

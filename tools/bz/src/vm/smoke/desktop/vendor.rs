@@ -201,6 +201,113 @@ fn offered_as_an_app(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
+/// What was copied is not for whichever app is in front: one in its sandbox
+/// reads it only once the person presses the keys that paste, and the
+/// person is told so when they tried otherwise. An offer it kept gives nothing.
+fn pasted_by_keys(shell: &Shell, qmp: &Path) -> Result<()> {
+    const FIRST: &str = "copied-first";
+    const SECOND: &str = "copied-second";
+    let start = |unit: &str, options: &str, what: &str| {
+        shell.capture(&format!(
+            "systemd-run --user --quiet --collect --unit={unit} -p SyslogIdentifier={unit} {options} \
+                 /run/t/beize-testclient {what}"
+        ))
+    };
+    const THIRD: &str = "copied-third";
+    const OWN: &str = "copied-own";
+    const INSIDE: &str = "-E WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/beize-apps/test-app/wayland-0";
+    let copied = |unit: &str, how: &str, text: &str| {
+        until_session_says(shell, "secret: copied", || {
+            start(unit, "", &format!("{how} {text}"))
+        })
+    };
+    copied("secret-one", "--unmarked", FIRST)?;
+    // In front, the app looks by itself; nobody did anything in it yet.
+    until_session_says(shell, "curious: at once <>", || {
+        start("curious", INSIDE, "--curious")
+    })?;
+    ensure!(
+        shell_count(shell, TOLD)? == 0,
+        "the person was told of an app that looked by itself"
+    );
+    // A, then Ctrl+V, by their codes.
+    until_shell_says(shell, TOLD, || {
+        until_session_says(shell, "curious: key 30 <>", || keys(qmp, &["a"]))
+    })?;
+    until_session_says(shell, &format!("curious: key 47 <{FIRST}>"), || {
+        keys(qmp, &["ctrl+v"])
+    })?;
+    // The next copy, a password, is another matter, and the first is over, though who
+    // copied it would still answer.
+    copied("secret-two", "--secret", SECOND)?;
+    until_session_says(shell, "curious: at once <>", || keys(qmp, &["alt+tab"]))?;
+    until_shell_says(shell, TOLD, || {
+        until_session_says(shell, "curious: old <>", || {
+            until_session_says(shell, "curious: key 30 <>", || keys(qmp, &["a"]))
+        })
+    })?;
+    // It pastes the second: the offer of the first, which it kept, still
+    // gives nothing.
+    until_session_says(shell, "curious: old <>", || {
+        until_session_says(shell, &format!("curious: key 47 <{SECOND}>"), || {
+            keys(qmp, &["ctrl+v"])
+        })
+    })?;
+    // Outside a sandbox a program reads it at once: there was one to read.
+    until_session_says(shell, &format!("curious: at once <{SECOND}>"), || {
+        start("curious-outside", "", "--curious")
+    })?;
+    // Who copies the third ends at once, and the compositor offers it: that
+    // is no way around.
+    shell.capture("systemctl --user stop curious-outside secret-one secret-two")?;
+    // Nor can the app before put its own text in the place of the third, though it
+    // answers only now.
+    until_session_says(shell, "swap: asked twice", || {
+        start("swap", "", "--swap swapped")
+    })?;
+    until_session_says(shell, "swap: gave late", || {
+        start("copies", "", &format!("--copy {THIRD}"))
+    })?;
+    until_session_says(shell, "curious: at once <>", || keys(qmp, &["alt+tab"]))?;
+    until_session_says(shell, &format!("curious: key 47 <{THIRD}>"), || {
+        keys(qmp, &["ctrl+v"])
+    })?;
+    // Pasted, it may read it again; the first time was by the keys.
+    let lines = shell.capture(
+        "journalctl --user -b -t curious -o cat | found copied-; systemctl --user stop curious swap",
+    )?;
+    for text in [FIRST, SECOND, THIRD] {
+        let first = lines.iter().find(|l| l.contains(text));
+        ensure!(
+            first.is_some_and(|l| *l == format!("curious: key 47 <{text}>")),
+            "the app read {text} without the keys that paste: {lines:?}"
+        );
+    }
+    ensure!(
+        !lines.iter().any(|l| l.starts_with("curious: old <copied-")),
+        "an offer the app kept still gives what was copied: {lines:?}"
+    );
+    // What the app copied itself it reads as it likes.
+    until_session_says(shell, "secret: copied", || {
+        start("own", INSIDE, &format!("--unmarked {OWN}"))
+    })?;
+    until_session_says(shell, &format!("curious: at once <{OWN}>"), || {
+        start("curious-own", INSIDE, "--curious")
+    })?;
+    shell.capture("systemctl --user stop own curious-own")?;
+    ensure!(
+        shell_count(shell, TOLD)? == 2,
+        "the person was not told once for each copy they tried"
+    );
+    say!(
+        "  ok: an app gets what was copied only by the keys that paste, and only that, also once who copied it ended"
+    );
+    Ok(())
+}
+
+/// What the shell says as it tells the person.
+const TOLD: &str = "test-app is told to paste with the keys";
+
 /// Crashing, it leaves no copy of its memory on the disk.
 fn crashes(shell: &Shell) -> Result<()> {
     let lines = shell.capture(&format!(
@@ -499,6 +606,7 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
         "opened again it should be the new version"
     );
     offered_as_an_app(&shell)?;
+    pasted_by_keys(&shell, &qmp)?;
     let pictures = paths.root.join("build/gallery/questions");
     crate::tree::remove(&pictures)?;
     fs::create_dir_all(&pictures)?;

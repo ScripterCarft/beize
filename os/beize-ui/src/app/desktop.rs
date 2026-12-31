@@ -64,6 +64,16 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// The apps that wanted what was copied without the keys that paste, since the last asked
+    /// (`watch_desktop`).
+    pub fn take_pastes_without_keys(&mut self) -> Vec<String> {
+        self.state
+            .desktop
+            .as_mut()
+            .map(|d| std::mem::take(&mut d.pastes_without_keys))
+            .unwrap_or_default()
+    }
+
     /// How light it is behind the menu bar (`watch_desktop`): light wants
     /// dark ink. The appearance's until the compositor has measured it.
     pub fn menu_bar_backdrop(&self) -> Appearance {

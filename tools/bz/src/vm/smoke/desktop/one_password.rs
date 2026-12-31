@@ -396,6 +396,28 @@ fn uses_the_desktop(shell: &Shell, qmp: &Path) -> Result<()> {
         "  ok: 1Password may take what it copied off the clipboard, a program that says it is it may not"
     );
 
+    // What it copies is a password, marked as one or not: it goes with the app,
+    // the compositor keeps none. The same program copies from within its unit.
+    let lines = shell.capture(
+        "r=$XDG_RUNTIME_DIR; run0 systemd-run --quiet --collect --unit=unmarked \
+             -p SyslogIdentifier=unmarked -E XDG_RUNTIME_DIR=$r \
+             -E WAYLAND_DISPLAY=$r/beize-apps/1password/wayland-0 sh -c 'echo 0 > \
+             /sys/fs/cgroup/user.slice/user-1000.slice/app-1password@1000.service/cgroup.procs; \
+             exec /run/t/beize-testclient --unmarked not-marked'; \
+         for i in $(seq 100); do journalctl -b -t unmarked -o cat | grep -q copied && break; \
+             sleep 0.2; [ $i -lt 100 ]; done; \
+         paste() { systemd-run --user --wait --pipe --quiet /run/t/beize-testclient --paste | \
+             sed \"s/^/$1 /\"; }; \
+         paste BEFORE; run0 systemctl stop unmarked; paste AFTER",
+    )?;
+    ensure!(
+        ["BEFORE paste: not-marked", "AFTER paste: none"]
+            .iter()
+            .all(|said| lines.iter().any(|l| l == said)),
+        "what 1Password copied should go with it, marked or not: {lines:?}"
+    );
+    say!("  ok: what 1Password copied goes with it, also without its mark");
+
     let own = shell.capture("pgrep -xo 1password")?;
     shell.capture(
         "systemd-run --user --quiet --collect --unit=idle -p SyslogIdentifier=idle \

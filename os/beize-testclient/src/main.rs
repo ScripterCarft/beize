@@ -81,7 +81,8 @@
 //!
 //! `--held-menu` takes the keyboard with a menu it never closes (`grabs`).
 //!
-//! `--copy TEXT` and `--paste` copy and paste instead (`clipboard`).
+//! `--copy TEXT`, `--paste`, `--secret TEXT`, `--unmarked TEXT`, `--swap TEXT` and
+//! `--curious` copy and paste instead (`clipboard`).
 //!
 //! `--polkit-helper COOKIE` talks to polkit's helper as an agent does
 //! instead (`helper`, ADR 0031).
@@ -477,6 +478,12 @@ fn run() -> Result<()> {
         }
         Some("--copy") => return clipboard::copy(&args.next().ok_or("--copy needs a text")?),
         Some("--paste") => return clipboard::paste(),
+        Some(what @ ("--secret" | "--unmarked")) => {
+            let text = args.next().ok_or("what to copy?")?;
+            return clipboard::secret(&text, what == "--secret");
+        }
+        Some("--swap") => return clipboard::swap(&args.next().ok_or("--swap needs a text")?),
+        Some("--curious") => return clipboard::curious(),
         Some("--held-menu") => return grabs::hold(),
         Some("--idle") => {
             let after = args.next().and_then(|ms| ms.parse().ok());

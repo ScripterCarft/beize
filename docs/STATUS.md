@@ -20,15 +20,22 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 **Ziel (Besitzer 30.12.):** „Eine App, selbst wenn sie geheime Scripts hat, soll nie viel erreichen.“ Beize fragt wie Apple bei dem, was wichtig ist,
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
-**Zuerst die CI des letzten Pushes ansehen**, dann mit 1 weitermachen.
+**Zuerst die CI des letzten Pushes ansehen**, dann mit 3 weitermachen.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
 1. **Messbau 0.5.170** ist gemessen und gut (unten). Der nächste, 0.5.171, kommt nach 2, 3 und 4: alles, was man mit Brave und 1Password prüft (Besitzer 31.12.).
-2. **Die Zwischenablage** (unten, „Offen an den Sperren“): die größte Lücke, die noch offen ist.
+2. **Die Zwischenablage** ist gebaut (ADR 0039 §4) und wartet auf den PC (unten, Messbau).
 3. **Mikrofon und Kamera zu Ende bringen:** in der Leiste zeigen, wer gerade zuhört oder filmt (unten, „Wer benutzt gerade“), und nach einem Nein
    sagen, warum nichts geht: Brave sagt der Webseite nichts, ein Videoanruf bleibt schwarz, und wer das Nein vergessen hat, sucht lange.
 4. **Brave im Alltag** (unten, „Fehlt noch“): hell und dunkel sofort, Medien-Kachel, Links holen es nach vorn, Bildschirm teilen.
+   - **Neue Fenster nicht mehr immer mit der Tastatur nach vorn** (entschieden 31.12., ändert ADR 0030; zusammen mit den Links, es ist dieselbe Stelle):
+     Heute kann eine App im Hintergrund kurz eines öffnen und bekommt, was man gerade tippt oder einfügt. Künftig kommt nach vorn: ein Fenster der App, die
+     vorn ist, der gerade gestarteten, eines mit gültigem Token, und jedes einer App mit eigenem Recht im Rezept (1Password: `op`, SSH-Agent). Das einer
+     anderen App aus der Sandbox geht dahinter auf, ohne Tastatur, und das Dock zeigt es (fehlt noch, heute hat es nur den
+     Punkt für „läuft“: der Punkt in Akzentfarbe, bis man hingeht; ohne Hüpfen, `docs/facelift.md`; dazu ein ruhig pulsierender Punkt, solange eine App lädt, heute sieht man da nichts). Programme ohne Sandbox bleiben, wie sie sind.
+     Prüfstein: `op` im Terminal; Minecraft kommt aus Prism nach vorn, aber nicht, wenn man inzwischen woanders ist.
+     Verworfen: Fenster eine Mindestzeit offen halten; es bekäme die Tastatur trotzdem.
 5. **Die nächsten Apps, jede mit ihrer Sperre** (0.5.172; Settings und Angriffstest danach in 0.5.173, denn sie zeigen die Rechte, die hier entstehen).
    Bluetooth, USB und ein Standortdienst ebenso erst, wenn eine sie braucht (Umwege zum Standort: ADR 0039 §4).
    - **Bruno, JetBrains Toolbox: nach dem Heimnetz fragen.** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall),
@@ -48,11 +55,9 @@ Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine
    was unbemerkt durchkommt.
 
 **Offen an den Sperren** (was Apps weiter sehen: ADR 0039 §3):
-- **Zwischenablage:** Eine App liest sie, sobald sie vorn ist, auch ohne Einfügen; jederzeit nur 1Password (Recht `clipboard`). Ein kopiertes Passwort sieht
-  also jede App, zu der man wechselt, bis 1Password es wegnimmt. Ziel (Besitzer): Eine Mail-App findet dort nie ein Passwort, 1Password behält alle
-  Funktionen. Idee, nicht geprüft: Was als Passwort markiert ist (`x-kde-passwordManagerHint`), bekommt eine App erst, wenn die Person einfügt; offen ist
-  das Einfügen über ein Menü der App. Stelle: `state/clipboard.rs`; Smithay reicht den Text eines
-  Programms selbst weiter (`selection/offer.rs`), ohne den Compositor zu fragen. Die Prüf-App versucht Tasten und Zwischenablage noch nicht: eintragen.
+- **Zwischenablage** (ADR 0039 §4): Apps lesen nur, was die Person bei ihnen mit Strg+V einfügt. Offen: Gezogenen Text liest jede App unter dem Zeiger (nicht zu
+  schließen, ohne das Ziehen nach Brave kaputt zu machen, gemessen); und ein Fenster, das eine App genau vor dem Einfügen öffnet, bekommt es. Das
+  schließt die neue Fensterregel (oben, 4). In die Prüf-App: Tasten, Zwischenablage, dieses Fenster.
 - Die UUID des Dateisystems: ginge nur mit einem Kernel-Patch oder einem Vorschlag an den Kernel.
 - Vor der nächsten App mit Kamera: Ein Nein muss auch gelten, wenn ein anderes Programm mit derselben weiterfilmt (ADR 0039 §4, „Offen“).
 - Vor der nächsten App mit Mikrofon: PipeWire muss den Tonserver einer App sicher erkennen, nicht an der Prozessnummer (ADR 0039 §4, „Offen“).
@@ -161,6 +166,8 @@ Mal (0.5.169: 1 bis 10), ihm fiel nichts auf. Danach gebaut, noch zu sehen:
 - **Tab halten** beginnt langsam und wird schneller (200 bis 80 ms): Passt es?
 - **Minimieren**, während ein anderes Fenster maximiert ist: Es verschwindet ganz am unteren Rand.
 - **Brave: mit gedrücktem Mausrad scrollen** (Mittelklick, dann Zeiger bewegen), mit dem Zeiger dazu.
+- **Einfügen:** Strg+V in Brave und 1Password, auch Text aus dem Terminal und ein Passwort aus 1Password; „Paste“ im Menü von Brave zeigt bei fremdem Text
+  „Press Ctrl+V to paste“, einmal je Kopie.
 
 Beim nächsten Messbau zu prüfen (Ablauf in `docs/hardware.md`):
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.

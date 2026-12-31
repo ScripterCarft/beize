@@ -134,6 +134,7 @@ mod focus;
 mod frame;
 mod handlers;
 mod idle;
+mod pasting;
 mod pictures;
 mod session;
 
@@ -179,6 +180,8 @@ pub struct State {
     data_device: DataDeviceState,
     /// What the clipboard keeps of an app that ended (`clipboard`).
     clipboard: clipboard::Clipboard,
+    /// Which apps may read it.
+    pub pasting: pasting::Pasting<clipboard::From, ClientId>,
     _cursor_shape: CursorShapeManagerState,
     _presentation: PresentationState,
     _fifo: FifoManagerState,
@@ -501,6 +504,7 @@ impl State {
             _outputs: OutputManagerState::new_with_xdg_output::<State>(&display),
             data_device: DataDeviceState::new::<State>(&display),
             clipboard: clipboard::Clipboard::default(),
+            pasting: pasting::Pasting::default(),
             // Apps name their pointer's image (`cursor`).
             _cursor_shape: CursorShapeManagerState::new::<State>(&display),
             // When a frame showed, for video and games (Mesa's Vulkan

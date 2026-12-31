@@ -43,12 +43,13 @@ lto = false
 codegen-units = 16
 incremental = true
 
-# Smithay 0.7.0 with two fixes until its next release (ADR 0027 §1). Imported
+# Smithay 0.7.0 with three changes until its next release (ADR 0027 §1). Imported
 # syncobj timelines were never destroyed (`wayland/drm_syncobj/sync_point.rs`,
 # a Drop for the device context); merged upstream. And what comes or goes no
 # longer damages everything behind it (`renderer/damage`): a menu that opened
-# drew the whole screen anew; not upstream yet. The fork's branch
-# `damage-z-from-behind` is the release plus only these two commits. Goes with
-# the release that has both.
+# drew the whole screen anew; not upstream yet. And the compositor may refuse
+# an app what was copied (`wayland/selection`); not upstream yet. The fork's
+# branch `selection-can-receive` is the release plus only these commits. Goes
+# with the release that has them.
 [patch.crates-io]
-smithay = { git = "https://github.com/ScripterCarft/smithay", rev = "e73b7ea4e73f0568addefa51d305467d6ab94560" }
+smithay = { git = "https://github.com/ScripterCarft/smithay", rev = "fff2687490c8ba024cf438fa7832e1902bc552ac" }

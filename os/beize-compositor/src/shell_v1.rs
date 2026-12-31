@@ -415,6 +415,13 @@ impl State {
         }
     }
 
+    /// `app` wanted what was copied without the keys that paste.
+    pub fn tell_paste_needs_keys(&mut self, app: &str) {
+        for instance in &self.shell_windows.instances {
+            instance.paste_needs_keys(app.to_owned());
+        }
+    }
+
     /// The screen is locked, or the desktop back.
     pub fn tell_locked(&mut self) {
         // Of the time it was locked, also if the shell died in it.

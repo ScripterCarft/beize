@@ -2,13 +2,14 @@
 //! `MetaClipboardManager`): what an app puts on it as plain text, up to
 //! `LIMIT`, the compositor reads at once; once the app ends, it offers
 //! that itself. Smithay forgets a selection whose app went – and only once
-//! it next sends one – so the app is the one that had the keyboard when it
-//! copied (only it may), and is looked for after each round of requests
-//! (`main.rs`).
+//! it next sends one – so the app is remembered as it copied, and is looked
+//! for after each round of requests (`main.rs`).
 //!
-//! Not kept: what an app marks as secret (`x-kde-passwordManagerHint`, as
-//! KDE's and other password managers mark a password), anything but text,
-//! and a clipboard an app cleared itself.
+//! Not kept: a password, anything but text, and a clipboard an app cleared
+//! itself. A password is what an app marks as one
+//! (`x-kde-passwordManagerHint`, as KDE's and other password managers do),
+//! and all that an app with the right `clipboard` copies: 1Password, whether
+//! it marks it or not. Who may read the clipboard: `pasting`.
 
 use std::fs::File;
 use std::io::Write as _;
@@ -18,7 +19,7 @@ use std::sync::Arc;
 use smithay::input::Seat;
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, Mode, PostAction, RegistrationToken};
-use smithay::reexports::wayland_server::Resource as _;
+use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::wayland::selection::data_device::{
     request_data_device_client_selection, set_data_device_selection,
@@ -26,7 +27,9 @@ use smithay::wayland::selection::data_device::{
 use smithay::wayland::selection::{SelectionSource, SelectionTarget};
 use tracing::{info, warn};
 
-use super::State;
+use super::pasting::Read;
+use super::{ClientState, State};
+use crate::sandbox::Sandboxed;
 
 /// Text types, the one read first.
 const TEXT: [&str; 5] = [
@@ -43,6 +46,14 @@ const SECRET: &str = "x-kde-passwordManagerHint";
 /// More is not kept: as Mutter.
 const LIMIT: usize = 4 * 1024 * 1024;
 
+/// Who offers what was copied.
+#[derive(PartialEq)]
+pub enum From {
+    App(SelectionSource),
+    /// The compositor, once the app ended.
+    Kept,
+}
+
 #[derive(Default)]
 pub struct Clipboard {
     /// The app whose selection it is, while it runs.
@@ -53,7 +64,49 @@ pub struct Clipboard {
     reading: Option<RegistrationToken>,
 }
 
+/// Whether what `source` offers is a password.
+fn is_secret(source: &SelectionSource) -> bool {
+    source.mime_types().iter().any(|t| t == SECRET)
+        || source
+            .client()
+            .as_ref()
+            .and_then(sandboxed)
+            .is_some_and(|app| app.clipboard)
+}
+
+fn sandboxed(client: &Client) -> Option<&Sandboxed> {
+    client.get_data::<ClientState>()?.sandboxed.as_ref()
+}
+
 impl State {
+    /// `client` reads what `source` offers, or what the compositor kept
+    /// (`SelectionHandler::can_receive`). A program outside a sandbox may: it
+    /// has all the person's rights; and an app what it copied itself.
+    pub(super) fn may_read(&mut self, source: Option<&SelectionSource>, client: &Client) -> bool {
+        let Some(app) = sandboxed(client) else {
+            return true;
+        };
+        let by = source.and_then(SelectionSource::client);
+        let own = by
+            .as_ref()
+            .and_then(sandboxed)
+            .is_some_and(|by| by.app == app.app);
+        if app.clipboard || own {
+            return true;
+        }
+        let from = source.map_or(From::Kept, |source| From::App(source.clone()));
+        match self.pasting.read(&from, &client.id(), &app.app) {
+            Read::Yes => true,
+            Read::No => false,
+            Read::Say => {
+                info!("clipboard: kept back from {}", app.app);
+                let app = app.app.clone();
+                self.tell_paste_needs_keys(&app);
+                false
+            }
+        }
+    }
+
     /// An app set the clipboard (`SelectionHandler::new_selection`).
     pub(super) fn clipboard_set(&mut self, source: Option<&SelectionSource>, seat: &Seat<State>) {
         if let Some(reading) = self.clipboard.reading.take() {
@@ -61,13 +114,14 @@ impl State {
         }
         self.clipboard.kept = None;
         self.clipboard.owner = None;
+        self.pasting.copied(source.cloned().map(From::App));
         let Some(source) = source else {
             return;
         };
-        let offered = source.mime_types();
-        if offered.iter().any(|t| t == SECRET) {
+        if is_secret(source) {
             return;
         }
+        let offered = source.mime_types();
         let types: Vec<String> = TEXT
             .iter()
             .filter(|t| offered.iter().any(|o| o == *t))
@@ -76,19 +130,24 @@ impl State {
         let Some(first) = types.first().cloned() else {
             return;
         };
-        self.clipboard.owner = seat
-            .get_keyboard()
-            .and_then(|k| k.current_focus())
-            .and_then(|surface| surface.client())
-            .map(|client| client.id());
+        self.clipboard.owner = source.client().map(|client| client.id());
         // Smithay tells before it holds the selection itself: read once it does.
-        let seat = seat.clone();
-        self.handle
-            .insert_idle(move |state| state.clipboard_read(&seat, first, types));
+        // By then it may hold another, a password perhaps, which is not kept.
+        let (seat, from) = (seat.clone(), From::App(source.clone()));
+        self.handle.insert_idle(move |state| {
+            if state.pasting.is_now(&from) {
+                state.clipboard_read(&seat, first, types);
+            }
+        });
     }
 
     /// Reads the clipboard's text in `first` of `types`, without waiting.
     fn clipboard_read(&mut self, seat: &Seat<State>, first: String, types: Vec<String>) {
+        // An app that sets one source twice is read twice. Left alone, the first read
+        // could end whenever the app likes, and put its text in place of a later copy.
+        if let Some(reading) = self.clipboard.reading.take() {
+            crate::sources::retire(&self.handle, reading);
+        }
         let pipe = rustix::pipe::pipe_with(
             rustix::pipe::PipeFlags::CLOEXEC | rustix::pipe::PipeFlags::NONBLOCK,
         );
@@ -162,6 +221,7 @@ impl State {
             return;
         };
         info!("clipboard: kept {} bytes of an app that ended", text.len());
+        self.pasting.moved(From::Kept);
         set_data_device_selection(&self.display, &self.seat, types.clone(), ());
     }
 

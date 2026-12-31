@@ -224,6 +224,8 @@ impl SeatHandler for State {
 
     fn focus_changed(&mut self, seat: &Seat<State>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|surface| self.display.get_client(surface.id()).ok());
+        self.pasting
+            .focused(client.as_ref().map(Client::id).as_ref());
         set_data_device_focus(&self.display, seat, client);
     }
 
@@ -252,6 +254,15 @@ impl SelectionHandler for State {
         if ty == SelectionTarget::Clipboard {
             self.clipboard_set(source.as_ref(), &seat);
         }
+    }
+
+    fn can_receive(
+        &mut self,
+        source: Option<&SelectionSource>,
+        _mime_type: &str,
+        client: &Client,
+    ) -> bool {
+        self.may_read(source, client)
     }
 
     fn send_selection(

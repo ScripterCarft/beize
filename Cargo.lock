@@ -1872,7 +1872,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/ScripterCarft/smithay?rev=e73b7ea4e73f0568addefa51d305467d6ab94560#e73b7ea4e73f0568addefa51d305467d6ab94560"
+source = "git+https://github.com/ScripterCarft/smithay?rev=fff2687490c8ba024cf438fa7832e1902bc552ac#fff2687490c8ba024cf438fa7832e1902bc552ac"
 dependencies = [
  "appendlist",
  "ash",

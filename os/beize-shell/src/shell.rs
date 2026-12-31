@@ -581,6 +581,9 @@ impl Shell {
         for (id, right) in self.questions.take_lost() {
             self.answer_lost(id, right);
         }
+        for app in self.app.take_pastes_without_keys() {
+            self.paste_needs_keys(app);
+        }
         self.bar_input(&turn, was, &mut opening);
         // A press beside the control center or the notifications, which the
         // compositor took: it does nothing below them. From an open module
