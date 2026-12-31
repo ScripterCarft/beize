@@ -223,8 +223,6 @@ Sagt der Besitzer „Hardware-Test fertig“:
   zum ersten Zeitstempel (in Mesa).
 - Platzhalter in Feldern halten im dunkelsten Fall nur 2 : 1 (`tokens.rs`): mit dem Facelift.
 - Verschlüsselte TPM-Sitzungen des Kernels sind aus, bis sie beim Start keine Zeit kosten (`kernel/config/30-security.config`).
-- Startlicht fand einmal keinen Bildschirm (`install`, 30.12., `~/hw-logs/splash-no-screen/`): Der Dienst scheitert, und der Start gilt nicht als gut. Vermutlich
-  war der Anschluss noch nicht gemeldet.
 
 **Fehler anderer, nach einem Beleg upstream:** WirePlumber `g_closure_unref` (wohl mit PipeWire-Patch 0006 weg) und „Stale file handle“, wenn bluetoothd endet;
 `unexpected call, connected_profiles` in `bluez5-dbus.c`; PipeWires 200 ms bei AVRCP (`TRANSPORT_VOLUME_TIMEOUT_MSEC`); logind speichert nach

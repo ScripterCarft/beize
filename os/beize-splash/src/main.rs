@@ -326,21 +326,38 @@ fn now() -> Duration {
     Duration::new(now.tv_sec.unsigned_abs(), now.tv_nsec as u32)
 }
 
+/// What `ask` finds of a card's connectors. As a driver comes, the kernel lists a connector, in
+/// /sys and on the card, some moments before it can be asked about
+/// (`drm_connector_register`), and says until then that there is none (ENOENT).
+fn known<T>(pause: Duration, mut ask: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let began = now();
+    loop {
+        match ask() {
+            Err(e)
+                if e.raw_os_error() == Some(Errno::NOENT.raw_os_error())
+                    && now().saturating_sub(began) < LOST =>
+            {
+                std::thread::sleep(pause);
+            }
+            answer => return answer,
+        }
+    }
+}
+
 /// The screen of `card`, its mode and the CRTC for it, as the compositor
 /// chooses them.
 fn screen(card: &Card) -> Result<(connector::Handle, Timings, crtc::Handle), Failed> {
-    let resources = card.resource_handles()?;
-    // As the driver found them as it came; asked anew only if it did not look.
-    let connectors = |probe| -> Vec<connector::Info> {
-        resources
-            .connectors()
-            .iter()
-            .filter_map(|c| card.get_connector(*c, probe).ok())
-            .collect()
+    let connectors = |probe| {
+        known(FRAME, || {
+            let resources = card.resource_handles()?;
+            let all = resources.connectors().iter();
+            all.map(|c| card.get_connector(*c, probe)).collect()
+        })
     };
-    let mut found = connectors(false);
+    // As the driver found them as it came; asked anew only if it did not look.
+    let mut found: Vec<connector::Info> = connectors(false)?;
     if beize_screen::to_show(&found).is_none() {
-        found = connectors(true);
+        found = connectors(true)?;
     }
     let connector = beize_screen::to_show(&found).ok_or("no screen")?;
     let mode = beize_screen::mode(connector).ok_or("the screen has no mode")?;
@@ -524,5 +541,27 @@ fn wait_until_shown(card: &Card) -> Result<Duration, Failed> {
         {
             return Ok(now());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_connector_listed_but_not_known_yet_is_waited_for() {
+        let mut asked = 0;
+        let found = known(Duration::ZERO, || {
+            asked += 1;
+            if asked < 4 {
+                Err(Errno::NOENT.into())
+            } else {
+                Ok(asked)
+            }
+        });
+        assert_eq!(found.unwrap(), 4);
+        // A card that is gone is not waited for: `went`.
+        let gone: std::io::Result<()> = known(Duration::ZERO, || Err(Errno::NODEV.into()));
+        assert!(went(&gone.unwrap_err()));
     }
 }
