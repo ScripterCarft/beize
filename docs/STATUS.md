@@ -33,12 +33,13 @@ Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine
    Bluetooth, USB und ein Standortdienst ebenso erst, wenn eine sie braucht (Umwege zum Standort: ADR 0039 §4).
    - **Bruno, JetBrains Toolbox: nach dem Heimnetz fragen.** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall),
      fragen, dann öffnen. Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
-   - **Prism Launcher: Controller.** Apps haben kein `/dev/input`, auch Brave sieht keinen (gemessen). Nur Controller zeigen, nie Tastatur und Maus.
-     Einem Server beitreten muss gehen (prüfen). Hosten und LAN braucht der Besitzer nicht (31.12.): Von außen bleibt alles zu (ADR 0037).
    - **Claude Code** (Besitzer 31.12.): das Programm von Anthropic, im Terminal mit `claude` gestartet, in einer Sandbox. Heute hat jedes Programm aus dem
      Terminal alle Rechte des Nutzers. Beize fragt je Ordner, auch für den, in dem man gerade ist („Allow Claude to access …?“), und wieder, wenn es mehr
      braucht. Internet ja, Systemprotokolle nur lesen; nie Bildschirm, Eingaben oder andere Apps; Mikrofon mit Frage wie bei Brave; die
      Browser-Erweiterung erst, wenn man sie verbindet; nie Rechte von root ohne Dialog. Zu prüfen: ein Ordner mehr, während es läuft.
+   - **Prism Launcher, zuletzt und schlicht** (Besitzer 31.12.: spielt fast nie): die normale Sandbox, Prism und Minecraft in derselben. Prüfen: installieren,
+     starten, einem Server beitreten. Hosten und LAN braucht er nicht, von außen bleibt alles zu (ADR 0037). Controller vorerst nicht: Apps haben kein
+     `/dev/input`, auch Brave sieht keinen (gemessen); später nur Controller zeigen, nie Tastatur und Maus.
    - Zu entscheiden: ob der Dateidialog wie iOS anbietet, den Ort aus einem Foto zu lassen, das man einer App gibt.
 6. **Eine Stelle in den Settings,** die je App zeigt und zurücknimmt, was sie darf (Stufe 6), auch die Ordner mit „Always“. Darüber je ein Hauptschalter
    für Kamera, Mikrofon und später den Standort (Besitzer 30.12.): Aus gilt sofort für alle, auch für Apps mit Erlaubnis; die bleibt gemerkt. Will eine
