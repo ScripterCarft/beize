@@ -204,7 +204,9 @@ fn offered_as_an_app(shell: &Shell) -> Result<()> {
 /// What was copied is not for whichever app is in front: one in its sandbox
 /// reads it only once the person presses the keys that paste, and the
 /// person is told so when they tried otherwise. An offer it kept gives nothing.
-fn pasted_by_keys(shell: &Shell, qmp: &Path) -> Result<()> {
+fn pasted_by_keys(shell: &Shell, machine: &Machine) -> Result<()> {
+    let qmp = &machine.qmp();
+    let screen = screen_size(machine)?;
     const FIRST: &str = "copied-first";
     const SECOND: &str = "copied-second";
     let start = |unit: &str, options: &str, what: &str| {
@@ -215,7 +217,17 @@ fn pasted_by_keys(shell: &Shell, qmp: &Path) -> Result<()> {
     };
     const THIRD: &str = "copied-third";
     const OWN: &str = "copied-own";
-    const INSIDE: &str = "-E WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/beize-apps/test-app/wayland-0";
+    // A window of the app: with another app in front it opens behind, and the person
+    // goes there.
+    let start_inside = |unit: &str, what: &str| -> Result<()> {
+        let behind = compositor_mark(shell, BEHIND)?;
+        until_compositor_says(shell, OPENED, || start(unit, INSIDE, what))?;
+        if behind.heard()? {
+            wait_for_dock(shell, |apps| apps.iter().any(|a| a == "test-app waits"))?;
+            click(qmp, screen, tile(shell, screen, "test-app")?, 1)?;
+        }
+        Ok(())
+    };
     let copied = |unit: &str, how: &str, text: &str| {
         until_session_says(shell, "secret: copied", || {
             start(unit, "", &format!("{how} {text}"))
@@ -224,7 +236,7 @@ fn pasted_by_keys(shell: &Shell, qmp: &Path) -> Result<()> {
     copied("secret-one", "--unmarked", FIRST)?;
     // In front, the app looks by itself; nobody did anything in it yet.
     until_session_says(shell, "curious: at once <>", || {
-        start("curious", INSIDE, "--curious")
+        start_inside("curious", "--curious")
     })?;
     ensure!(
         shell_count(shell, TOLD)? == 0,
@@ -289,10 +301,10 @@ fn pasted_by_keys(shell: &Shell, qmp: &Path) -> Result<()> {
     );
     // What the app copied itself it reads as it likes.
     until_session_says(shell, "secret: copied", || {
-        start("own", INSIDE, &format!("--unmarked {OWN}"))
+        start_inside("own", &format!("--unmarked {OWN}"))
     })?;
     until_session_says(shell, &format!("curious: at once <{OWN}>"), || {
-        start("curious-own", INSIDE, "--curious")
+        start_inside("curious-own", "--curious")
     })?;
     shell.capture("systemctl --user stop own curious-own")?;
     ensure!(
@@ -302,6 +314,211 @@ fn pasted_by_keys(shell: &Shell, qmp: &Path) -> Result<()> {
     say!(
         "  ok: an app gets what was copied only by the keys that paste, and only that, also once who copied it ended"
     );
+    Ok(())
+}
+
+/// Through the app's own connection to the compositor.
+const INSIDE: &str = "-E WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/beize-apps/test-app/wayland-0";
+/// What the compositor says of a new window of the app, and of one it keeps back.
+const OPENED: &str = "window test-app .*";
+const BEHIND: &str = "test-app opens behind: the person is elsewhere";
+const FOCUS: &str = "keyboard focus";
+
+/// Working in another app, the person is not taken out of it by a window the app
+/// opens: the dock shows that it waits, and a click there goes to it. Started by the
+/// person, the app comes to the front (ADR 0030).
+fn opens_behind(shell: &Shell, machine: &Machine, pictures: &Path) -> Result<()> {
+    let qmp = &machine.qmp();
+    let screen = screen_size(machine)?;
+    let start = |unit: &str, options: &str| {
+        shell.capture(&format!(
+            "systemd-run --user --quiet --collect --unit={unit} -p SyslogIdentifier={unit} {options} \
+                 /run/t/beize-testclient"
+        ))
+    };
+    let focused = |unit: &str| -> Result<usize> {
+        let lines = shell.capture(&format!(
+            "journalctl --user -b -t {unit} -o cat | grep -cx '{FOCUS}' | sed 's/^/FOCUS /'"
+        ))?;
+        let count = lines
+            .iter()
+            .find_map(|l| l.strip_prefix("FOCUS ")?.parse().ok());
+        count.with_context(|| format!("{unit} was not counted: {lines:?}"))
+    };
+    until_session_says(shell, FOCUS, || start("in-front", ""))?;
+    keys(qmp, &["a"])?;
+    until_compositor_says(shell, BEHIND, || start("behind", INSIDE))?;
+    wait_for_dock(shell, |apps| apps.iter().any(|a| a == "test-app waits"))?;
+    park(qmp, screen)?;
+    pause::on_purpose(Duration::from_millis(500), "it is drawn");
+    self::screen(machine, "waits")?.write_png(&pictures.join("waits.png"))?;
+    ensure!(
+        focused("behind")? == 0,
+        "a window the app opened behind has the keyboard"
+    );
+    let at = tile(shell, screen, "test-app")?;
+    until_session_says(shell, FOCUS, || click(qmp, screen, at, 1))?;
+    wait_for_dock(shell, |apps| apps.iter().any(|a| a == "test-app running"))?;
+    ensure!(
+        focused("behind")? == 1,
+        "the click in the dock did not go to the window that waited"
+    );
+    say!("  ok: a window the app opens while the person is elsewhere waits, and the dock shows it");
+
+    // Back in the other one; there the person asks for the app, as in the terminal.
+    let at = tile(shell, screen, "beize-testclient")?;
+    until_session_says(shell, FOCUS, || click(qmp, screen, at, 1))?;
+    keys(qmp, &["a"])?;
+    let behind = compositor_mark(shell, BEHIND)?;
+    until_compositor_says(shell, OPENED, || open(shell, "asked-for", ""))?;
+    pause::on_purpose(Duration::from_millis(300), "the dock has heard of it");
+    let apps = last_dock(shell)?;
+    ensure!(
+        !behind.heard()? && apps.iter().any(|a| a == "test-app running"),
+        "the app the person started stayed behind: {apps:?}"
+    );
+    say!("  ok: started by the person it comes to the front, though it ran already");
+    // This closes it, as it has the keyboard, which goes back.
+    until_session_says(shell, FOCUS, || keys(qmp, &["alt+f4"]))?;
+    // No other window of the app: it would come instead of what is tried. The one it
+    // runs with is put away for that long.
+    shell.capture("systemctl --user stop behind")?;
+    let to_the_app = || {
+        until_session_says(shell, "menu bar menus: .*", || {
+            click(qmp, screen, tile(shell, screen, "test-app")?, 1)
+        })
+    };
+    to_the_app()?;
+    let bar = gallery::bar_menus(shell)?;
+    let window = *bar.last().context("the bar has no Window menu")?;
+    let row =
+        shell_menu(shell, "WindowMenu open", || click(qmp, screen, window, 1))?.row("Minimize")?;
+    until_compositor_says(shell, "minimized test-app", || click(qmp, screen, row, 1))?;
+    sneaks_nowhere(shell, qmp, screen)?;
+    to_the_app()?;
+    shell.capture("systemctl --user stop in-front")?;
+    Ok(())
+}
+
+/// What the app prepared while it was in front does not bring it back: neither a
+/// window it shows later, nor a menu for a click of then, nor a dialog that
+/// another program opens over it and closes, its window put away or gone in that moment,
+/// or what is in front ending. `in-front` is there.
+fn sneaks_nowhere(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    let middle = (i32::try_from(screen.0 / 2)?, i32::try_from(screen.1 / 2)?);
+    let another = |unit: &str| {
+        shell.capture(&format!(
+            "systemd-run --user --quiet --collect --unit={unit} -p SyslogIdentifier={unit} \
+                 /run/t/beize-testclient"
+        ))
+    };
+    for how in [
+        "again",
+        "window",
+        "menu",
+        "dialog",
+        "minimized",
+        "anew",
+        "under",
+    ] {
+        let unit = format!("sneaks-{how}");
+        let clicks = matches!(how, "again" | "menu");
+        let tells = if clicks { "click" } else { "ready" };
+        let ready = session_mark(shell, "sneaks: ready")?;
+        if how == "under" {
+            // Over `in-front`, which is to have the keyboard once this one ends, and not
+            // the dialog that opened between the two.
+            until_session_says(shell, FOCUS, || another("over"))?;
+        }
+        until_session_says(shell, &format!("sneaks: {tells}"), || {
+            until_compositor_says(shell, BEHIND, || {
+                shell.capture(&format!(
+                    "outside=$(systemctl --user show-environment | sed -n 's/^WAYLAND_DISPLAY=//p'); \
+                     systemd-run --user --quiet --collect --unit={unit} -p SyslogIdentifier={unit} \
+                         {INSIDE} -E BEIZE_OUTSIDE=$outside \
+                         /run/t/beize-testclient --sneaks {how}"
+                ))
+            })?;
+            wait_for_dock(shell, |apps| apps.iter().any(|a| a == "test-app waits"))?;
+            click(qmp, screen, tile(shell, screen, "test-app")?, 1)
+        })?;
+        if how == "again" {
+            let ended = compositor_mark(shell, "destroyed beize-testclient-sneaks")?;
+            until_session_says(shell, "sneaks: got the keyboard", || {
+                click(qmp, screen, middle, 1)
+            })
+            .context(
+                "an app that closed its window by itself did not come forward with its next",
+            )?;
+            // It ended in front, so its next would come, until the person goes on.
+            ended.again()?;
+            keys(qmp, &["a"])?;
+            continue;
+        }
+        if clicks {
+            click(qmp, screen, middle, 1)?;
+        }
+        ready.again()?;
+        until_session_says(shell, "sneaks: got nothing", || {
+            // With Alt+Tab from the menu: a click in the dock would be the newer one,
+            // and the old one refused for that alone.
+            let elsewhere = || match how {
+                "menu" => keys(qmp, &["alt+tab"]),
+                _ => click(qmp, screen, tile(shell, screen, "beize-testclient")?, 1),
+            };
+            if how == "under" {
+                until_session_says(shell, "sneaks: dialog", elsewhere)?;
+                shell.capture("systemctl --user stop over")?;
+                Ok(())
+            } else {
+                elsewhere()
+            }
+        })
+        .with_context(|| format!("the app got the keyboard back with a {how}"))?;
+    }
+    say!("  ok: a window, a menu and a dialog it prepared do not bring it back to the front");
+    say!("  ok: its window gone by itself, its next comes to the front");
+
+    // Started by the person and nothing typed since: another program's window comes,
+    // and what is typed is for that one.
+    until_compositor_says(shell, OPENED, || open(shell, "asked-before", ""))?;
+    until_session_says(shell, FOCUS, || another("other"))?;
+    until_compositor_says(shell, BEHIND, || {
+        shell.capture(&format!(
+            "systemd-run --user --quiet --collect --unit=after -p SyslogIdentifier=after {INSIDE} \
+                 /run/t/beize-testclient"
+        ))
+    })
+    .context("the app started before took the keyboard from a window that came after it")?;
+    say!("  ok: a window of another program came: the app started before it has had its time");
+    shell.capture("systemctl --user stop after")?;
+    click(qmp, screen, tile(shell, screen, "test-app")?, 1)?;
+    until_session_says(shell, FOCUS, || keys(qmp, &["alt+f4"]))?;
+
+    // Started by the person, who closes it or goes to another in the dock before
+    // typing anything: they do not wait for its next window.
+    for how in ["close", "dock"] {
+        until_compositor_says(shell, OPENED, || open(shell, &format!("asked-{how}"), ""))?;
+        until_session_says(shell, FOCUS, || match how {
+            "close" => keys(qmp, &["alt+f4"]),
+            _ => click(qmp, screen, tile(shell, screen, "beize-testclient")?, 1),
+        })?;
+        until_compositor_says(shell, BEHIND, || {
+            shell.capture(&format!(
+                "systemd-run --user --quiet --collect --unit=next -p SyslogIdentifier=next {INSIDE} \
+                     /run/t/beize-testclient"
+            ))
+        })
+        .with_context(|| format!("the app came forward though the person had gone on ({how})"))?;
+        shell.capture("systemctl --user stop next")?;
+        if how == "dock" {
+            // Its window is still there, and is the running app's, no unit's.
+            click(qmp, screen, tile(shell, screen, "test-app")?, 1)?;
+            until_session_says(shell, FOCUS, || keys(qmp, &["alt+f4"]))?;
+        }
+    }
+    say!("  ok: left with Alt+F4 or in the dock, the app does not come forward again");
+    shell.capture("systemctl --user stop other")?;
     Ok(())
 }
 
@@ -606,10 +823,11 @@ pub(in crate::vm::smoke) fn app_from_vendor(paths: &Paths, installed: &Installed
         "opened again it should be the new version"
     );
     offered_as_an_app(&shell)?;
-    pasted_by_keys(&shell, &qmp)?;
+    pasted_by_keys(&shell, &machine)?;
     let pictures = paths.root.join("build/gallery/questions");
     crate::tree::remove(&pictures)?;
     fs::create_dir_all(&pictures)?;
+    opens_behind(&shell, &machine, &pictures)?;
     questions::asked(&shell, &machine, &pictures)?;
     phases.done("asked for the microphone");
     app_sound::tried(&shell, true)?;

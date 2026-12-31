@@ -1107,7 +1107,11 @@ impl Shell {
             Some(dock::Command::App(window, command)) => {
                 app.activate_menu(window, command);
             }
-            Some(dock::Command::Start(app_id)) => start(app, self.dock_panel, &app_id),
+            Some(dock::Command::Start(app_id)) => {
+                start(app, self.dock_panel, &app_id);
+                self.dock.starts(&app_id, self.since.elapsed(), self.slower);
+                self.redraw_dock = true;
+            }
             Some(dock::Command::May(app_id, right, may)) => {
                 self.questions.set(&mut self.sound, &app_id, right, may);
                 if !may {
@@ -1443,6 +1447,8 @@ impl Shell {
                     self.redraw_dock = true;
                     match self.dock.release() {
                         Some(Action::Start(app_id)) => {
+                            let now = self.since.elapsed();
+                            self.dock.starts(&app_id, now, self.slower);
                             start(&mut self.app, self.dock_panel, &app_id);
                         }
                         Some(Action::Activate(windows)) => {
@@ -1628,7 +1634,10 @@ impl Shell {
             self.app.set_glass(self.dock_panel, Some(Dock::glass(size)));
             self.app
                 .show_dock_icons(self.dock_panel, &self.dock.icons());
-            let scene = self.dock.draw(self.app.text(), size, self.appearance);
+            let now = self.since.elapsed();
+            self.redraw_dock = self.dock.moves(now);
+            let text = self.app.text();
+            let scene = self.dock.draw(text, size, self.appearance, now);
             self.app
                 .draw(self.dock_panel, &scene)
                 .map_err(|e| e.to_string())?;

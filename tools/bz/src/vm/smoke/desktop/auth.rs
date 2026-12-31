@@ -82,7 +82,7 @@ pub(super) fn authentication(
             .map(str::to_owned)
             .collect())
     };
-    let run = |n: usize| -> Result<()> {
+    let types = |command: &str| -> Result<()> {
         // Into the terminal, near its top left, away from the dialog.
         let ((x, y), _) = last_placed(shell, "beize-terminal")?;
         click(
@@ -93,12 +93,15 @@ pub(super) fn authentication(
         )?;
         // The click's focus comes before the keys: the compositor takes
         // input in order.
-        type_text(shell, qmp, &format!("bash {SCRIPT}"))?;
+        type_text(shell, qmp, command)
+    };
+    let asks = |n: usize| -> Result<()> {
         wait_for(|| Ok(asked(shell)? >= n))
             .with_context(|| format!("the dialog did not ask for run0 the {n}. time"))
     };
 
-    run(1)?;
+    types(&format!("bash {SCRIPT}"))?;
+    asks(1)?;
     let asking = Instant::now();
     // The lock carries the terminal's own icon, as the dock draws it.
     wait_for_shell_line(shell, |l| l == "authentication badge: terminal-bold")?;
@@ -159,7 +162,38 @@ pub(super) fn authentication(
     shell.capture("run0 systemctl restart polkit.service")?;
     wait_for(|| Ok(shell_count(shell, &agent)? > signed_up))
         .context("the shell did not sign up with a polkit that started anew")?;
-    run(2)?;
+    // An app with a menu open that takes every key and never closes: the
+    // password is not for it. The dialog comes by itself, as a click or a key for the
+    // terminal would end the menu.
+    shell.capture(&format!(
+        "rm -f ~/{SCRIPT}.go; printf 'until [ -e ~/{SCRIPT}.go ]; do sleep 0.1; done; \
+         . ~/{SCRIPT}\\n' > ~/{SCRIPT}-later"
+    ))?;
+    types(&format!("bash {SCRIPT}-later"))?;
+    let held = |line: &str| session_mark(shell, &format!("held menu: {line}"));
+    let window = held("window")?;
+    shell.capture(
+        "systemd-run --user --quiet --collect --unit=auth-held -p SyslogIdentifier=auth-held \
+             /run/t/beize-testclient --open-menu",
+    )?;
+    window.again()?;
+    let asked = held("asked")?;
+    keys(qmp, &["a"])?;
+    asked.again()?;
+    let key = held("key")?;
+    keys(qmp, &["c"])?;
+    key.again()
+        .context("the menu did not have the keyboard before the dialog came")?;
+    shell.capture(&format!("touch ~/{SCRIPT}.go"))?;
+    asks(2)?;
+    let key = held("key")?;
+    keys(qmp, &["b"])?;
+    pause::nothing_happens(Duration::from_secs(1));
+    ensure!(
+        !key.heard()?,
+        "a key typed into the dialog went to an app's open menu"
+    );
+    shell.capture("systemctl --user stop auth-held")?;
     let behind = |shell: &Shell| -> Result<usize> {
         let lines = shell.capture(&format!(
             "journalctl --user -b -u beize-compositor.service -o cat | grep -c '{BEHIND}' \

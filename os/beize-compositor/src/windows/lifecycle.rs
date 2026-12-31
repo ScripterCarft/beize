@@ -94,11 +94,12 @@ impl State {
                 self.switcher_window_new(&window);
             }
             let active = self.active_window();
-            if self.takes_forward(&window) {
+            if self.takes_forward(&window, active.as_ref()) {
                 self.focus(Some(window));
             } else if let Some(active) = active {
                 // It went on top by being mapped: the active one stays in front.
                 self.raise(&active, true);
+                self.waits_behind(&window);
                 self.changed();
             } else {
                 // Nothing to stay in front: it is the active one, and has the
@@ -280,6 +281,8 @@ impl State {
         self.unmapped.push(window.clone());
         if active {
             self.activate_next();
+            let goes = self.goes_by_itself(window);
+            self.front_went(goes);
         }
         crate::input::refresh_pointer(self);
         self.changed();

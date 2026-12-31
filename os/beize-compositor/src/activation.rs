@@ -13,10 +13,13 @@
 //! GNOME's shell makes its own startup sequences (ADR 0032 §4). The app's
 //! first window shows with it and grows out of the app's symbol in the
 //! dock. They last until used, the newest `SHELL_TOKENS` of them: an app
-//! that never uses its token leaves nothing behind for long.
+//! that never uses its token leaves nothing behind for long. `beize-app` in
+//! the terminal makes such a one, too. It brings a window of an app in a
+//! sandbox to the front only while the person waits for the app
+//! (`forward::Asked`): one kept for later is no way there.
 //!
-//! A refused request changes nothing and is logged; macOS bounces the
-//! app's dock icon then, which comes with the shell's step 4.
+//! A refused request leaves the window where it is, and the dock shows that it
+//! waits; not for a token that did not count as it was made: Smithay forgets it.
 
 use std::cell::Cell;
 
@@ -24,6 +27,7 @@ use smithay::delegate_xdg_activation;
 use smithay::desktop::Window;
 use smithay::input::Seat;
 use smithay::reexports::wayland_server::Resource;
+use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
@@ -45,6 +49,19 @@ fn shells(data: &XdgActivationTokenData) -> bool {
             Some(client.id()) == data.client_id
                 && client.get_data::<ClientState>().is_some_and(|c| c.shell)
         })
+}
+
+/// On a token of a program outside of a sandbox that starts an app and says which:
+/// `beize-app`, run in the terminal. It may be gone when the token is used.
+struct Starts;
+
+/// On every token: how often the person had gone on when it was made (`Asked::times`).
+struct MadeAt(u64);
+
+/// Whether the token is one to start an app with, not to hand on what the active one
+/// has.
+fn starts(data: &XdgActivationTokenData) -> bool {
+    shells(data) || data.user_data.get::<Starts>().is_some()
 }
 
 /// A window not yet shown that asked for activation with the shell's
@@ -69,6 +86,15 @@ pub fn take_from_dock(window: &Window) -> bool {
 }
 
 impl State {
+    /// Whether this client is there and in no sandbox.
+    fn outside(&self, client: Option<&ClientId>) -> bool {
+        let display = self.display.backend_handle();
+        client
+            .and_then(|id| display.get_client_data(id.clone()).ok())
+            .and_then(|data| Some(data.downcast_ref::<ClientState>()?.sandboxed.is_none()))
+            .unwrap_or(false)
+    }
+
     /// Why a token does not count now, if it does not.
     fn refusal(&self, data: &XdgActivationTokenData) -> Option<&'static str> {
         if shells(data) {
@@ -97,14 +123,14 @@ impl XdgActivationHandler for State {
     }
 
     /// Tokens that cannot count are dropped at once; so are those the focus
-    /// left behind, which never will again, and the shell's beyond the
-    /// newest `SHELL_TOKENS`.
+    /// left behind, which never will again, and those that start an app
+    /// (`starts`) beyond the newest `SHELL_TOKENS`.
     fn token_created(&mut self, _: XdgActivationToken, data: XdgActivationTokenData) -> bool {
         let entered = self.keyboard.last_enter();
         let mut shell_tokens: Vec<_> = self
             .activation
             .tokens()
-            .filter(|(_, d)| shells(d))
+            .filter(|(_, d)| starts(d))
             .map(|(_, d)| d.timestamp)
             .collect();
         shell_tokens.sort_unstable();
@@ -113,7 +139,7 @@ impl XdgActivationHandler for State {
             .checked_sub(SHELL_TOKENS - 1)
             .and_then(|drop| shell_tokens.get(drop).copied());
         self.activation.retain_tokens(|_, d| {
-            if shells(d) {
+            if starts(d) {
                 return oldest_kept.is_none_or(|oldest| d.timestamp >= oldest);
             }
             d.serial
@@ -121,7 +147,15 @@ impl XdgActivationHandler for State {
                 .zip(entered)
                 .is_some_and(|((serial, _), entered)| serial.is_no_older_than(&entered))
         });
-        self.refusal(&data).is_none()
+        let times = self.asked.times();
+        data.user_data.insert_if_missing(|| MadeAt(times));
+        if let Some(app) = &data.app_id
+            && (shells(&data) || self.outside(data.client_id.as_ref()))
+        {
+            data.user_data.insert_if_missing(|| Starts);
+            self.asked.asked(app);
+        }
+        starts(&data) || self.refusal(&data).is_none()
     }
 
     fn request_activation(
@@ -137,8 +171,18 @@ impl XdgActivationHandler for State {
             return;
         };
         let app = crate::windows::app_id(&window);
-        if let Some(why) = self.refusal(&data) {
+        // For an app in a sandbox the start counts, below; others are as ever.
+        let sandboxed = crate::forward::sandboxed(&window);
+        let started = starts(&data) && sandboxed.is_some();
+        // The person typed on in the app that gave it: as with one started (`Asked`).
+        let made = data.user_data.get::<MadeAt>().map(|made| made.0);
+        let late = (sandboxed.is_some() && made != Some(self.asked.times()))
+            .then_some("the person went on since");
+        if let Some(why) = self.refusal(&data).or(late).filter(|_| !started) {
             info!("activation of {app} refused: {why}");
+            if self.active_window().as_ref() != Some(&window) {
+                self.waits_behind(&window);
+            }
             return;
         }
         info!("activated {app}");
@@ -154,10 +198,23 @@ impl XdgActivationHandler for State {
                 self.come_out(&window, true);
             }
         }
-        // One not yet placed comes forward when it is, as any new window
-        // (`forward`).
-        if placed || put_away {
+        // One not yet placed comes forward when it is (`forward`).
+        if !(placed || put_away) {
+            // For a window of its own, the app in front needs none.
+            let active = self.active_window();
+            if !started
+                && let Some(app) = sandboxed
+                && active.is_none_or(|w| self.on_behalf_of(&w).as_ref() != Some(&app))
+            {
+                self.asked.asked(&app);
+            }
+        } else if !started || sandboxed.is_some_and(|app| self.asked.for_app(&app)) {
+            let app = self.on_behalf_of(&window);
+            self.asked.comes(app.as_deref());
             self.bring_back(window);
+        } else if self.active_window().as_ref() != Some(&window) {
+            info!("{app} stays behind: the person is elsewhere");
+            self.waits_behind(&window);
         }
     }
 }

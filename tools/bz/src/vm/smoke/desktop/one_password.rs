@@ -184,6 +184,18 @@ fn opens_a_page(
     );
     say!("  ok: 1Password's link opens in Brave, in front");
 
+    // Brave runs now: the next one goes to it, with what lets it come forward.
+    until_shell_says(shell, "menu bar: 1Password", || {
+        click(qmp, screen, tile(shell, screen, APP)?, 1)
+    })?;
+    pause::until_still(machine)?;
+    super::screen(machine, "one-password-again")?;
+    until_shell_says(shell, "menu bar: Brave Origin", || {
+        let at = (i32::try_from(x + 512)?, i32::try_from(y + 435)?);
+        click(qmp, screen, at, 1)
+    })?;
+    say!("  ok: and the next one brings the Brave that runs to the front");
+
     // And back, as signing in there ends: from within Brave's sandbox.
     // It knows no such address and shows nothing: that it is started with it.
     shell.capture(

@@ -28,12 +28,16 @@ use beize_apps::{INTERFACE, Refused, SOCKET, documents, error, names, pair, vali
 use beize_systemd::bus::Bus;
 use beize_varlink::client::call;
 use beize_varlink::json::{self, Json, Object};
-use wayland_client::globals::{GlobalListContents, registry_queue_init};
+use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
-use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
+use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, delegate_noop};
 use wayland_protocols::wp::security_context::v1::client::{
     wp_security_context_manager_v1::WpSecurityContextManagerV1,
     wp_security_context_v1::WpSecurityContextV1,
+};
+use wayland_protocols::xdg::activation::v1::client::{
+    xdg_activation_token_v1::{self, XdgActivationTokenV1},
+    xdg_activation_v1::XdgActivationV1,
 };
 
 const USAGE: &str = "\
@@ -349,7 +353,14 @@ fn link(mut stream: UnixStream, id: &str) {
     let opened = match Launch::read(&mut stream) {
         Ok(Launch { token, args, .. }) => match args.as_slice() {
             [address] => {
-                let opened = open(address, Some(token).filter(|t| !t.is_empty()));
+                // None would be the person's own start, in the terminal, which brings the
+                // other app to the front.
+                let token = if token.is_empty() {
+                    NO_TOKEN.into()
+                } else {
+                    token
+                };
+                let opened = open(address, Some(token));
                 if let Some(scheme) = place::scheme(address).filter(|s| opener(s).is_none()) {
                     tell_no_app(id, scheme);
                 }
@@ -387,7 +398,7 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
     let launch = Launch {
         lock: false,
         dark: dark(&home),
-        token: std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default(),
+        token: std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_else(|_| start_token(id)),
         args: what.iter().map(|w| (*w).to_owned()).collect(),
     };
     // Too much for it is known before anybody is asked.
@@ -635,29 +646,82 @@ fn stay(stream: &UnixStream, links: &UnixListener, id: &str) -> Result<(), Refus
     }
 }
 
+/// In place of a token, from an app that has none.
+const NO_TOKEN: &str = "none";
+
+/// The token with which the app `id`, started without one, comes to the front if it
+/// runs already: outside of every sandbox the compositor takes this program's word
+/// that the person wants it. Without it the app opens all the same.
+fn start_token(id: &str) -> String {
+    let asked = || -> Result<String, Refused> {
+        let (globals, mut queue) = compositor()?;
+        let handle = queue.handle();
+        let activation: XdgActivationV1 = globals
+            .bind(&handle, 1..=1, ())
+            .map_err(|e| failed(COMPOSITOR, e))?;
+        let token = activation.get_activation_token(&handle, ());
+        token.set_app_id(id.into());
+        token.commit();
+        let mut heard = Heard::default();
+        queue
+            .roundtrip(&mut heard)
+            .map_err(|e| failed(COMPOSITOR, e))?;
+        Ok(heard.token)
+    };
+    asked().unwrap_or_else(|Refused(_, e)| {
+        eprintln!("beize-app: a token for {id}: {e}");
+        String::new()
+    })
+}
+
+const COMPOSITOR: &str = "the compositor";
+
+fn compositor() -> Result<(GlobalList, EventQueue<Heard>), Refused> {
+    let connection = Connection::connect_to_env().map_err(|e| failed(COMPOSITOR, e))?;
+    registry_queue_init(&connection).map_err(|e| failed(COMPOSITOR, e))
+}
+
 /// The app's connection to the compositor: whoever comes through `listener`
 /// is the app `id`, until `process` ends.
 fn context(id: &str, listener: &UnixListener, process: &OwnedFd) -> Result<(), Refused> {
-    let what = "the compositor";
-    let connection = Connection::connect_to_env().map_err(|e| failed(what, e))?;
-    let (globals, mut queue) =
-        registry_queue_init::<Nothing>(&connection).map_err(|e| failed(what, e))?;
+    let (globals, mut queue) = compositor()?;
     let handle = queue.handle();
     let manager: WpSecurityContextManagerV1 = globals
         .bind(&handle, 1..=1, ())
-        .map_err(|e| failed(what, e))?;
+        .map_err(|e| failed(COMPOSITOR, e))?;
     let context = manager.create_listener(listener.as_fd(), process.as_fd(), &handle, ());
     context.set_sandbox_engine(ENGINE.into());
     context.set_app_id(id.into());
     context.commit();
     context.destroy();
-    queue.roundtrip(&mut Nothing).map_err(|e| failed(what, e))?;
+    queue
+        .roundtrip(&mut Heard::default())
+        .map_err(|e| failed(COMPOSITOR, e))?;
     Ok(())
 }
 
-struct Nothing;
+/// What the compositor said.
+#[derive(Default)]
+struct Heard {
+    token: String,
+}
 
-impl Dispatch<WlRegistry, GlobalListContents> for Nothing {
+impl Dispatch<XdgActivationTokenV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &XdgActivationTokenV1,
+        event: xdg_activation_token_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_activation_token_v1::Event::Done { token } = event {
+            heard.token = token;
+        }
+    }
+}
+
+impl Dispatch<WlRegistry, GlobalListContents> for Heard {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
@@ -669,5 +733,6 @@ impl Dispatch<WlRegistry, GlobalListContents> for Nothing {
     }
 }
 
-delegate_noop!(Nothing: WpSecurityContextManagerV1);
-delegate_noop!(Nothing: WpSecurityContextV1);
+delegate_noop!(Heard: WpSecurityContextManagerV1);
+delegate_noop!(Heard: WpSecurityContextV1);
+delegate_noop!(Heard: XdgActivationV1);

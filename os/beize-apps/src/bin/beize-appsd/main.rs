@@ -144,6 +144,7 @@ fn rights(id: &str, rights: &Rights) -> Vec<String> {
         ("Home network and this computer", &rights.computer_network),
         ("Your password and the lock", &rights.system_bus),
         ("Clipboard", &rights.clipboard),
+        ("In front of other apps", &rights.comes_forward),
     ]
     .into_iter()
     .filter_map(|(what, why)| Some(json::string(&format!("{what}: {}", why.as_ref()?))))

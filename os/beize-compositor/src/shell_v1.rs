@@ -160,6 +160,9 @@ fn shown(state: &State, window: &Window) -> Shown {
     {
         bits |= beize_window_v1::State::Active;
     }
+    if crate::forward::waits(window) {
+        bits |= beize_window_v1::State::Waits;
+    }
     if state.off_screen.contains(window) {
         bits |= if crate::windows::hidden(window) {
             beize_window_v1::State::Hidden
@@ -659,7 +662,10 @@ impl Dispatch<BeizeWindowV1, u64> for State {
             return;
         };
         match request {
-            beize_window_v1::Request::Activate => state.bring_back(window),
+            beize_window_v1::Request::Activate => {
+                state.went_to(&window);
+                state.bring_back(window);
+            }
             beize_window_v1::Request::MenuActivate { id } => {
                 crate::app_menu::activate(&window, id);
             }
@@ -704,9 +710,7 @@ impl Dispatch<BeizeWindowV1, u64> for State {
                 }
             }
             beize_window_v1::Request::Close => {
-                if let Some(toplevel) = window.toplevel() {
-                    toplevel.send_close();
-                }
+                state.close(&window);
             }
             _ => {}
         }

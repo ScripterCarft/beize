@@ -24,28 +24,25 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
-1. **Messbau 0.5.170** ist gemessen und gut (unten). Der nächste, 0.5.171, kommt nach 2, 3 und 4: alles, was man mit Brave und 1Password prüft (Besitzer 31.12.).
+1. **Messbau 0.5.170** ist gemessen und gut (unten). Der nächste, 0.5.171, kommt nach 2, 3 und dem, was an 4 gebaut ist;
+   der Rest von 4 kommt in 0.5.172 (Besitzer 31.12.: teilen, sonst findet man eine Ursache schwer).
 2. **Die Zwischenablage** ist gebaut (ADR 0039 §4) und wartet auf den PC (unten, Messbau).
 3. **Mikrofon und Kamera zu Ende bringen:** Wer gerade zuhört oder filmt, steht in der Leiste (ADR 0039 §4). Fehlt: nach einem Nein sagen, warum nichts
    geht: Brave sagt der Webseite nichts, ein Videoanruf bleibt schwarz, und wer das Nein vergessen hat, sucht lange.
-4. **Brave im Alltag** (unten, „Fehlt noch“): hell und dunkel sofort, Medien-Kachel, Links holen es nach vorn, Bildschirm teilen.
-   - **Neue Fenster nicht mehr immer mit der Tastatur nach vorn** (entschieden 31.12., ändert ADR 0030; zusammen mit den Links, es ist dieselbe Stelle):
-     Heute kann eine App im Hintergrund kurz eines öffnen und bekommt, was man gerade tippt oder einfügt. Künftig kommt nach vorn: ein Fenster der App, die
-     vorn ist, der gerade gestarteten, eines mit gültigem Token, und jedes einer App mit eigenem Recht im Rezept (1Password: `op`, SSH-Agent). Das einer
-     anderen App aus der Sandbox geht dahinter auf, ohne Tastatur, und das Dock zeigt es (nächster Punkt).
-     Programme ohne Sandbox bleiben, wie sie sind.
-     Prüfstein: `op` im Terminal; Minecraft kommt aus Prism nach vorn, aber nicht, wenn man inzwischen woanders ist.
+4. **Brave im Alltag** (unten, „Fehlt noch“): hell und dunkel sofort, Medien-Kachel, Bildschirm teilen.
+   - **Neue Fenster nicht mehr immer mit der Tastatur nach vorn:** gebaut (ADR 0030), Links holen Brave nach vorn, auch wenn es schon läuft. Offen als
+     Prüfstein am PC: `op` im Terminal; Minecraft kommt aus Prism nach vorn, aber nicht, wenn man inzwischen woanders ist.
      Verworfen: Fenster eine Mindestzeit offen halten; es bekäme die Tastatur trotzdem.
-   - **Das Dock sagt, was eine App tut** (entschieden 31.12. am Prototyp; heute hat es nur den Punkt für „läuft“):
-     Beim Klick hüpft das Symbol einmal; lädt die App nach 0,4 s noch, pulsiert ihr Punkt ruhig, bis das Fenster da ist. Wartet ein Fenster dahinter, wird der
-     Punkt blau, rund und so groß wie die anderen, bis man hingeht. Bei einem Fortschritt wird der Punkt zum Balken, nur für das, was die Person
+   - **Das Dock sagt, was eine App tut** (entschieden 31.12. am Prototyp). Gebaut: Beim Klick hüpft das Symbol einmal; lädt die App nach 0,4 s noch,
+     pulsiert ihr Punkt, bis das Fenster da ist; wartet ein Fenster dahinter, ist er blau, bis man hingeht.
+     **Fehlt:** Bei einem Fortschritt wird der Punkt zum Balken, nur für das, was die Person
      angestoßen hat (Download, erste Installation). Eine neue App hat ihren Platz sofort, blass, und füllt sich mit Farbe. Aktualisiert Beize eine App,
      zeigt das Dock nichts: Sie läuft weiter, die neue Fassung kommt beim nächsten Start. Keine Lupe beim Darüberfahren.
      Jede Sache steht an einer Stelle: im Dock Apps mit Fenstern und was sie tun; in der Leiste, was ohne Fenster weiterläuft (1Password) und wer Mikrofon
      oder Kamera benutzt; eine Mitteilung nur, wenn die Person etwas wissen oder tun muss.
    - **Downloads von Brave im Dock** (zu messen): Chromium sucht dafür libunity und schickt dann `com.canonical.Unity.LauncherEntry` über D-Bus. Versuchen,
      eine eigene kleine Bibliothek mitzugeben, und durch die Sandbox lassen. Geht es nicht, lieber kein Balken als ein falscher.
-5. **Die nächsten Apps, jede mit ihrer Sperre** (0.5.172; Settings und Angriffstest danach in 0.5.173, denn sie zeigen die Rechte, die hier entstehen).
+5. **Die nächsten Apps, jede mit ihrer Sperre** (nach 0.5.172; Settings und Angriffstest danach, denn sie zeigen die Rechte, die hier entstehen).
    Bluetooth, USB und ein Standortdienst ebenso erst, wenn eine sie braucht (Umwege zum Standort: ADR 0039 §4).
    - **Bruno, JetBrains Toolbox: nach dem Heimnetz fragen.** Die Sperre steht. Zu bauen: merken, dass eine App dorthin will (die Absage der Firewall),
      fragen, dann öffnen. Zu entscheiden: alles zu Hause oder ein Gerät, wie es Apple macht (nachsehen).
@@ -61,13 +58,20 @@ Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine
    für Kamera, Mikrofon und später den Standort (Besitzer 30.12.): Aus gilt sofort für alle, auch für Apps mit Erlaubnis; die bleibt gemerkt. Will eine
    App es dann haben, sagt Beize einmal, dass es aus ist, mit „Turn On“ und „Not Now“: Keine App soll grundlos kaputt wirken.
 7. **Zum Schluss, wenn die Apps fertig sind:** Ein Agent schreibt ein Programm, das in der VM alles versucht, auszulesen und anzugreifen. Ergebnis:
-   was unbemerkt durchkommt.
+   was unbemerkt durchkommt. Er ist ahnungslos (Besitzer 31.12.): Er hat den Quellcode wie jeder Fremde, aber keinen Hinweis, was gesichert ist oder wo
+   wir Lücken vermuten. Erst wie ein neugieriger Konzern, der mit einem Update alles über die Person sammelt und verschickt, dann wie ein Angreifer. Unsere
+   eigene Liste („Prüf-App“ unten) ist ein zweiter Teil danach. Das Ergebnis ist kein „sicher“, sondern die Liste von allem, was die App sammeln konnte,
+   auch dem Banalen, und ob sie damit einen PC wiedererkennt: auf zwei frisch installierten Beize und nach einer Neuinstallation.
+   Vorbild für den Konzern-Teil sind echte Fälle (Besitzer 31.12.): „Umber Finch“ in Claude Desktop, ein verschlüsselter Teil, der auf Befehl des
+   Servers den PC abfragt und berichtet, und Claude Codes versteckte Markierung nach Zeitzone und Proxy. Also auch: erst später nachgeladen, gut
+   versteckt, und Gesammeltes in etwas Harmlosem verschickt.
 
 **Offen an den Sperren** (was Apps weiter sehen: ADR 0039 §3):
 - **Zwischenablage** (ADR 0039 §4): Apps lesen nur, was die Person bei ihnen mit Strg+V einfügt. Offen: Gezogenen Text liest jede App unter dem Zeiger (nicht zu
-  schließen, ohne das Ziehen nach Brave kaputt zu machen, gemessen); und ein Fenster, das eine App genau vor dem Einfügen öffnet, bekommt es. Das
-  schließt die neue Fensterregel (oben, 4). In die Prüf-App: Tasten, Zwischenablage, dieses Fenster.
-- Die UUID des Dateisystems: ginge nur mit einem Kernel-Patch oder einem Vorschlag an den Kernel.
+  schließen, ohne das Ziehen nach Brave kaputt zu machen, gemessen). In die Prüf-App: Tasten, Zwischenablage, ein Fenster genau vor dem Einfügen (ADR 0030).
+- **Wiedererkennen** (Besitzer 31.12.): Beize ist ein Alltagssystem mit sehr guter Sicherheit, kein Hochsicherheitssystem. Gemacht wird, was einfach geht
+  und nichts kaputt macht: die Tongeräte (unten), und der Anmeldename, falls daran nichts hängt (jede App bekommt denselben Pfad als Home). Die UUID des
+  Dateisystems bleibt sichtbar: Sie ginge nur mit einem Kernel-Patch. Ebenso bleibt, was Funktionen braucht: Zeitzone, Sprache, Grafikkarte, Bildschirm.
 - Vor der nächsten App mit Kamera: Ein Nein muss auch gelten, wenn ein anderes Programm mit derselben weiterfilmt (ADR 0039 §4, „Offen“).
 - Vor der nächsten App mit Mikrofon: PipeWire muss den Tonserver einer App sicher erkennen, nicht an der Prozessnummer (ADR 0039 §4, „Offen“).
 - Kein Test lässt eine App nach dem Ja die Eigenschaften ihres Stroms ändern (so ließ sich das Zurücknehmen umgehen, behoben, `apps.lua`): in die Prüf-App.
@@ -86,7 +90,7 @@ gestalten (Phase D). Was der Besitzer will, steht mit Datum dabei.
    nur zum Testen und als Rückfall, denn er möchte irgendwann ein eigenes Mailprogramm von Beize (28.12.). Vorhandene Bausteine benutzen, keine neuen Knöpfe.
    **Keine Funktion scheitert leise** (27.12.): Jede geht, fragt oder sagt sichtbar, dass es sie noch nicht gibt.
    - **Fehlt noch:** Bildschirm teilen; hell und dunkel nimmt Brave erst beim nächsten Start; die Medien-Kachel sieht Brave nicht (kein MPRIS durch den
-     Vermittler) und holt die App nicht nach vorn; xdg-activation für Links; Schlüsselbund, SSH-Agent, 1Passwords CLI; Symbole in der Menüleiste; Öffnen
+     Vermittler) und holt die App nicht nach vorn; Schlüsselbund, SSH-Agent, 1Passwords CLI; Symbole in der Menüleiste; Öffnen
      beim Anmelden; Eingabemethoden (`text-input-v3`); Bilder in der Zwischenablage behalten.
    - **Dürfen Apps Mitteilungen schicken?** Heute jede ohne Frage; macOS fragt je App. Entscheiden, mit dem Stummschalten.
    - **WhatsApp Web in Brave:** Die Mitteilung kommt mit Braves Symbol (Beize liest keine fremden Bilder, ADR 0040 §2: neu entscheiden) und ohne „Reply“
@@ -144,6 +148,17 @@ gestalten (Phase D). Was der Besitzer will, steht mit Datum dabei.
    Rückfall zu verlieren; ein schlankeres Image; ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
    **Beize baut Beize:** bauen, testen und Claude Code direkt auf Beize statt in WSL. Es fehlt: KVM im Kernel, eine Umgebung zum Bauen getrennt vom System,
    Claude Code dort geprüft, der Git-Schlüssel aus 1Password. **Messbauten per Klick:** ein Schalter „Testversionen“; „Check Now“ findet nur ganze Releases.
+9. **Bildschirmfotos** (31.12., „viel später“): eine eigene App dafür. Heute liegt ein Foto nur im Arbeitsspeicher (`screenshot.rs`) und ist nach dem
+   Abmelden weg. Fotos sind nur für die Person: Keine App in der Sandbox sieht sie ohne Freigabe, auch nicht, wenn sie später im Home liegen.
+   Heute gibt es nur den ganzen Schirm per Taste (Super+Shift+3, Druck), ohne Ausschnitt, Vorschau oder Kopieren.
+   **Vorbild Windows:** der Text im Bild lässt sich markieren und kopieren (Snipping Tool, mag der Besitzer). Dafür ein fertiges, kleines, offenes
+   Modell nehmen, nicht selbst trainieren; Größe, Tempo und Trefferquote (auch Umlaute) vor der Wahl messen. Zahlungsdaten sind ihm wichtiger als Passwörter.
+   **Text im Bild erkennen, örtlich:** nur, wer es will, lädt das Modell herunter; im Image ist es nicht, ohne es geht alles andere wie sonst. Es läuft
+   nur auf Wunsch zu einem Foto, in einem eigenen Prozess ohne Netz, ohne Dateien und ohne Schreibrecht, der danach endet; der Text geht nur an die Foto-App
+   und steht in keinem Protokoll und keinem Suchindex. **Warnung vor dem Teilen,** wenn Zahlungsdaten oder ein Passwort zu sehen sind: Karten und
+   IBAN erkennt eine Prüfsumme sicher genug, ein Passwort nur ungefähr. Also ein Hinweis, nie ein Versprechen. Er steht
+   in der Vorschau gleich nach dem Foto, mit **„Ohne Zahlungsdaten kopieren“**: Danach fügt Strg+V die geschwärzte Kopie ein (Idee des Besitzers). Nie von
+   selbst beim Einfügen tauschen: Man bekäme etwas anderes, als man kopiert hat. Schwärzen ersetzt die Bildpunkte, kein Weichzeichnen. Eigenes ADR.
 
 **Vor dem ersten Release, das stehen bleibt:**
 - **Lizenztexte im Image fehlen** (keine einzige Datei). Nach `/usr/share/licenses`, wie Fedora und Arch, und eine Prüfung in `bz`. Auch die SBOM fehlte auf
@@ -178,6 +193,10 @@ Mal (0.5.169: 1 bis 10), ihm fiel nichts auf. Danach gebaut, noch zu sehen:
 - **Brave: mit gedrücktem Mausrad scrollen** (Mittelklick, dann Zeiger bewegen), mit dem Zeiger dazu.
 - **Einfügen:** Strg+V in Brave und 1Password, auch Text aus dem Terminal und ein Passwort aus 1Password; „Paste“ im Menü von Brave zeigt bei fremdem Text
   „Press Ctrl+V to paste“, einmal je Kopie.
+- **Dock beim Start:** ein Hüpfer, danach pulsiert der Punkt, bis das Fenster da ist: Passen Höhe und Takt?
+- **Neue Fenster:** `op` im Terminal holt 1Password nach vorn; ein Link aus 1Password holt Brave; klickt man nach dem Start einer App woanders weiter, geht sie dahinter
+  auf, mit blauem Punkt.
+- **Mikrofon und Kamera:** erst 5 s die Kapsel, dann der Punkt, auch im Vollbild: Fällt er genug auf, stört er?
 
 Beim nächsten Messbau zu prüfen (Ablauf in `docs/hardware.md`):
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.

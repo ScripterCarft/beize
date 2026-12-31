@@ -1,7 +1,12 @@
 //! The dock (ADR 0028 §4): floating, centred along the bottom edge, with
 //! round corners – the pinned apps, then the running ones in the order
-//! they opened, a dot below each that runs. macOS' defaults: no
+//! they opened, a dot below each that runs, blue while a window of it waits
+//! behind that would have come to the front (ADR 0030). macOS' defaults: no
 //! magnification, not hidden.
+//!
+//! An app started here hops once, and if it still loads a moment later its dot
+//! pulses until its window is there (the owner, 31.12., on a prototype; macOS'
+//! goes on hopping).
 //!
 //! A click starts an app that does not run (`beize_systemd::apps`), and
 //! otherwise brings its windows to the front, the one used last on top; a
@@ -22,6 +27,7 @@
 //! dock draws only its content.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use crate::apps::App;
 use beize_app_client::Right;
@@ -30,7 +36,7 @@ use beize_ui::measures::{MACOS_TO_BEIZE, scaled};
 use beize_ui::menu::{Entry, Mark};
 use beize_ui::{
     AppIcon, Appearance, Color, Density, DesktopWindow, DesktopWindowId, Family, Glass, IconFiles,
-    Rect, Scene, Shadow, Style, Text, icon, tokens,
+    Motion, Rect, Scene, Shadow, Spring, Style, Text, icon, tokens,
 };
 
 /// Pinned when the desktop starts (ADR 0028 §4), before what is installed
@@ -84,6 +90,39 @@ const PRESSED: Color = Color {
     ..Color::rgb(0x000000)
 };
 
+/// An app started hops as high, of its icon, in this time.
+const HOP: f64 = 0.24;
+const HOP_TAKES: f64 = 0.45;
+/// It loads if its window is not there after `LOADS_AFTER`; not longer than
+/// `LOADS_AT_MOST`, for some start without a window.
+const LOADS_AFTER: Duration = Duration::from_millis(400);
+const LOADS_AT_MOST: Duration = Duration::from_secs(30);
+/// How long the dot takes from full to faint and back, and how much is left.
+const PULSE: f64 = 1.3;
+const FAINT: f64 = 0.2;
+
+/// An app started here whose window is not there yet.
+struct Starting {
+    app_id: String,
+    at: Duration,
+    /// How far up its icon is, in points.
+    hop: Motion,
+}
+
+impl Starting {
+    /// How much of its dot shows `now`.
+    fn dot(&self, now: Duration) -> f32 {
+        let Some(loads) = now.checked_sub(self.at + LOADS_AFTER) else {
+            return 0.0;
+        };
+        // From nothing, softly, then on.
+        let wave = (loads.as_secs_f64() / PULSE * std::f64::consts::TAU).cos();
+        let full = FAINT + (1.0 - FAINT) * (0.5 - 0.5 * wave);
+        let begins = (loads.as_secs_f64() / 0.2).min(1.0);
+        (full * begins) as f32
+    }
+}
+
 /// What a click on the dock asks for.
 #[derive(Debug, PartialEq)]
 pub enum Action {
@@ -134,6 +173,12 @@ struct Item {
     windows: Vec<DesktopWindow>,
 }
 
+impl Item {
+    fn waits(&self) -> bool {
+        self.windows.iter().any(|w| w.waits)
+    }
+}
+
 #[derive(Default)]
 pub struct Dock {
     /// Apps from their vendors, each with a tile as a pinned one
@@ -149,6 +194,7 @@ pub struct Dock {
     active: Option<DesktopWindowId>,
     pointer: Option<(f64, f64)>,
     pressed: Option<usize>,
+    starting: Vec<Starting>,
 }
 
 impl Dock {
@@ -213,10 +259,38 @@ impl Dock {
         if items.len() != self.items.len() {
             self.pressed = None;
         }
+        self.starting.retain(|s| {
+            items
+                .iter()
+                .any(|i| i.app_id == s.app_id && i.windows.is_empty())
+        });
         self.items = items;
     }
 
-    /// The apps in it, for the log: `id`, `id running`.
+    /// `app_id` was started here: it hops, all `slower` times slower. One that runs
+    /// has its dot already.
+    pub fn starts(&mut self, app_id: &str, now: Duration, slower: f64) {
+        let here = |i: &Item| i.app_id == app_id && i.windows.is_empty();
+        if !self.items.iter().any(here) || self.starting.iter().any(|s| s.app_id == app_id) {
+            return;
+        }
+        let spring = Spring::new(HOP_TAKES * slower, 0.0);
+        let mut hop = Motion::new(0.0, 0.05);
+        hop.kick(spring.kick_for(HOP * f64::from(ICON)), spring, now);
+        self.starting.push(Starting {
+            app_id: app_id.to_owned(),
+            at: now,
+            hop,
+        });
+    }
+
+    /// Whether its next frame shows something new, though nobody did anything.
+    pub fn moves(&mut self, now: Duration) -> bool {
+        self.starting.retain(|s| now < s.at + LOADS_AT_MOST);
+        !self.starting.is_empty()
+    }
+
+    /// The apps in it, for the log: `id`, `id running`, `id waits`.
     pub fn summary(&self) -> String {
         let items: Vec<String> = self
             .items
@@ -224,6 +298,8 @@ impl Dock {
             .map(|i| {
                 if i.windows.is_empty() {
                     i.app_id.clone()
+                } else if i.waits() {
+                    format!("{} waits", i.app_id)
                 } else {
                     format!("{} running", i.app_id)
                 }
@@ -375,8 +451,8 @@ impl Dock {
             return Some(Action::Start(item.app_id.clone()));
         }
         // The windows not minimized (on the screen, or hidden) in the order
-        // they were used; with all minimized, the one used last.
-        let windows = self.by_use(item, |w| !w.minimized);
+        // they were used, and one that waits; with all minimized, the one used last.
+        let windows = self.by_use(item, |w| !w.minimized || w.waits);
         if !windows.is_empty() {
             return Some(Action::Activate(windows));
         }
@@ -385,10 +461,12 @@ impl Dock {
     }
 
     /// When `window` was last used: active, else minimized (one never
-    /// active, minimized later, counts as used later).
-    fn used(&self, window: &DesktopWindow) -> (u64, u64, DesktopWindowId) {
+    /// active, minimized later, counts as used later). One that waits is what the
+    /// person comes for.
+    fn used(&self, window: &DesktopWindow) -> (bool, u64, u64, DesktopWindowId) {
         let at = |map: &HashMap<DesktopWindowId, u64>| map.get(&window.id).copied().unwrap_or(0);
-        (at(&self.activated), at(&self.minimized), window.id)
+        let (activated, minimized) = (at(&self.activated), at(&self.minimized));
+        (window.waits, activated, minimized, window.id)
     }
 
     /// The windows of `item` that `keep`, the one used last at the end.
@@ -423,9 +501,15 @@ impl Dock {
         }
     }
 
-    /// The dock's content in `(w, h)`, for `appearance`: the rest is
+    /// The dock's content in `(w, h)` as it is `now`, for `appearance`: the rest is
     /// transparent, the glass below shows.
-    pub fn draw(&self, text: &mut Text, (w, h): (u32, u32), appearance: Appearance) -> Scene {
+    pub fn draw(
+        &mut self,
+        text: &mut Text,
+        (w, h): (u32, u32),
+        appearance: Appearance,
+        now: Duration,
+    ) -> Scene {
         let (w, h) = (w as f32, h as f32);
         let mut scene = Scene::new();
         scene.clear(Rect {
@@ -436,16 +520,22 @@ impl Dock {
         });
         // The dot below a running app: the ink, solid (the owner, 25.10.:
         // blacker than macOS' 60 %).
-        let running = tokens::palette(appearance).ink;
+        let palette = tokens::palette(appearance);
         let style = Style {
             family: Family::Sans,
             size: INITIAL_SIZE,
             weight: tokens::SEMIBOLD,
             color: INITIAL,
         };
+        let over = self.pointer.and_then(|at| self.item_at(at));
+        let pressed = self.pressed.filter(|_| over == self.pressed);
         for (i, item) in self.items.iter().enumerate() {
-            let tile = Dock::tile(i);
-            let icon = Dock::icon(i);
+            let (mut tile, mut icon) = (Dock::tile(i), Dock::icon(i));
+            let mut starting = self.starting.iter_mut().find(|s| s.app_id == item.app_id);
+            if let Some(starting) = &mut starting {
+                let up = starting.hop.at(now) as f32;
+                (tile.y, icon.y) = (tile.y - up, icon.y - up);
+            }
             if let Some(symbol) = AppIcon::of(&item.app_id) {
                 symbol.draw(&mut scene, icon);
             } else if let Some(file) = &item.icon {
@@ -461,10 +551,16 @@ impl Dock {
                     (tile.y + (tile.h - layout.height()) / 2.0).round(),
                 );
             }
-            if self.pressed == Some(i) && self.pointer.and_then(|at| self.item_at(at)) == Some(i) {
+            if pressed == Some(i) {
                 scene.rounded(icon, ICON_RADIUS, PRESSED);
             }
-            if !item.windows.is_empty() {
+            let dot = match starting {
+                Some(starting) => starting.dot(now),
+                None if item.windows.is_empty() => 0.0,
+                None => 1.0,
+            };
+            if dot > 0.0 {
+                let shown = dot;
                 // On whole points, as the icon.
                 let dot = Rect {
                     x: (tile.x + (tile.w - DOT) / 2.0).round(),
@@ -472,7 +568,16 @@ impl Dock {
                     w: DOT,
                     h: DOT,
                 };
-                scene.rounded(dot, DOT / 2.0, running);
+                let color = if item.waits() {
+                    palette.accent
+                } else {
+                    palette.ink
+                };
+                let color = Color {
+                    a: (f32::from(color.a) * shown).round() as u8,
+                    ..color
+                };
+                scene.rounded(dot, DOT / 2.0, color);
             }
         }
         scene
@@ -491,6 +596,7 @@ mod tests {
             active,
             minimized,
             hidden: false,
+            waits: false,
             menus: Vec::new(),
         }
     }
@@ -532,6 +638,53 @@ mod tests {
         dock.hover(Some((f64::from(t.x) + 1.0, f64::from(t.y) + 1.0)));
         assert!(dock.press());
         dock.release()
+    }
+
+    #[test]
+    fn an_app_started_hops_once_and_then_pulses_until_its_window_is_there() {
+        let at = Duration::from_millis;
+        let mut dock = Dock::new(Vec::new(), &mut names);
+        dock.starts("beize-terminal", at(1000), 1.0);
+        assert!(dock.moves(at(1001)));
+        let starting = &mut dock.starting[0];
+        let up: Vec<f64> = (0..200)
+            .map(|t| starting.hop.at(at(1000 + 10 * t)))
+            .collect();
+        let highest = up.iter().copied().fold(0.0, f64::max);
+        assert!((highest - HOP * f64::from(ICON)).abs() < 0.5, "{highest}");
+        // Within the dock, and not below its place.
+        assert!(highest < f64::from(Dock::icon(0).y) && up.iter().all(|y| *y > -0.1));
+        assert!(!starting.hop.moving());
+        // Quick, it needs no dot; else it is faint and full in turn.
+        assert_eq!(starting.dot(at(1399)), 0.0);
+        let dots: Vec<f32> = (0..260).map(|t| starting.dot(at(1700 + 10 * t))).collect();
+        assert!(dots.iter().any(|d| *d > 0.99) && dots.iter().any(|d| *d < 0.21));
+        assert!(dots.iter().all(|d| *d > 0.19));
+        dock.update(&[window(0, "beize-terminal", true, false)], &mut names);
+        assert!(!dock.moves(at(5000)));
+        // It runs: another window is no start.
+        dock.starts("beize-terminal", at(6000), 1.0);
+        assert!(!dock.moves(at(6000)));
+        // One that never shows a window pulses not for ever.
+        dock.update(&[], &mut names);
+        dock.starts("beize-terminal", at(7000), 1.0);
+        assert!(dock.moves(at(36_999)) && !dock.moves(at(37_000)));
+    }
+
+    #[test]
+    fn a_window_that_waits_is_named_and_comes_out_on_top() {
+        let mut dock = Dock::new(Vec::new(), &mut names);
+        let mut windows = [
+            window(0, "one", false, false),
+            window(1, "one", false, false),
+            window(2, "two", true, false),
+        ];
+        windows[0].waits = true;
+        dock.update(&[window(1, "one", true, false)], &mut names);
+        dock.update(&windows, &mut names);
+        assert_eq!(dock.summary(), "beize-terminal, one waits, two running");
+        let both = [1, 0].map(DesktopWindowId).to_vec();
+        assert_eq!(click(&mut dock, 1), Some(Action::Activate(both)));
     }
 
     #[test]

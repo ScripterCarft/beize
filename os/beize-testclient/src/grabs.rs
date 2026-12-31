@@ -172,7 +172,10 @@ fn send_all(connection: &Connection) -> Result<(), String> {
 /// for a menu with the serial of a key pressed before, and never closes it.
 /// Says `held menu: window`, `held menu: asked`, then `held menu: key` for
 /// each key it gets.
-pub fn hold() -> Result<(), String> {
+///
+/// `--open-menu` (`button` false) asks with no button held, which it may: that menu is
+/// open and has the keyboard, and it never closes it either.
+pub fn hold(button: bool) -> Result<(), String> {
     let connection = Connection::connect_to_env().map_err(|e| format!("connecting: {e}"))?;
     let (globals, mut queue) =
         registry_queue_init::<App>(&connection).map_err(|e| format!("registry: {e}"))?;
@@ -195,12 +198,18 @@ pub fn hold() -> Result<(), String> {
     surface.commit();
     wait(&mut queue, &mut app, |a| a.entered.is_some())?;
     println!("held menu: window");
-    wait(&mut queue, &mut app, |a| a.released && a.button)?;
+    wait(&mut queue, &mut app, |a| {
+        a.released && (a.button || !button)
+    })?;
     let pressed = app.pressed.unwrap_or(0);
     let _menu = Menu::open(&compositor, &wm_base, &xdg_surface, &seat, pressed, &qh);
     queue
         .roundtrip(&mut app)
         .map_err(|e| format!("roundtrip: {e}"))?;
+    if !button {
+        // The keyboard comes into the menu, from the window: it was granted.
+        wait(&mut queue, &mut app, |a| a.enters > 1)?;
+    }
     println!("held menu: asked");
     let mut said = app.keys;
     loop {

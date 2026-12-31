@@ -33,6 +33,9 @@ pub struct AppKeys {
     lock: Vec<String>,
     /// Apps that may use the clipboard at any time (`X-Beize-Clipboard`).
     clipboard: Vec<String>,
+    /// Apps whose new windows come to the front whoever is there
+    /// (`X-Beize-Comes-Forward`).
+    forward: Vec<String>,
 }
 
 /// The action that runs when the desktop locks.
@@ -62,6 +65,9 @@ impl AppKeys {
         if text.lines().any(|l| l == "X-Beize-Clipboard=true") {
             self.clipboard.push(app.to_owned());
         }
+        if text.lines().any(|l| l == "X-Beize-Comes-Forward=true") {
+            self.forward.push(app.to_owned());
+        }
     }
 
     /// Runs the app's action, as the file says that root wrote.
@@ -76,6 +82,10 @@ impl AppKeys {
 
     pub fn has_clipboard(&self, app: &str) -> bool {
         self.clipboard.iter().any(|a| a == app)
+    }
+
+    pub fn comes_forward(&self, app: &str) -> bool {
+        self.forward.iter().any(|a| a == app)
     }
 
     /// The app and its action these keys belong to; the letter as a Latin
@@ -164,11 +174,10 @@ mod tests {
     fn an_apps_keys_are_its_own_with_exactly_these_modifiers() {
         let mut keys = AppKeys::default();
         keys.add("app", FILE);
-        assert!(!keys.locks("app") && !keys.has_clipboard("app"));
-        let more =
-            "[Desktop Entry]\nX-Beize-Clipboard=true\n[Desktop Action lock]\nExec=x --lock\n";
+        assert!(!keys.locks("app") && !keys.has_clipboard("app") && !keys.comes_forward("app"));
+        let more = "[Desktop Entry]\nX-Beize-Clipboard=true\nX-Beize-Comes-Forward=true\n[Desktop Action lock]\nExec=x --lock\n";
         keys.add("other", more);
-        assert!(keys.locks("other") && keys.has_clipboard("other"));
+        assert!(keys.locks("other") && keys.has_clipboard("other") && keys.comes_forward("other"));
         assert!(!keys.locks("app") && !keys.has_clipboard("app"));
         let held = |ctrl, shift, logo| ModifiersState {
             ctrl,

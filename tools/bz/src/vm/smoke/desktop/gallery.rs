@@ -617,7 +617,7 @@ pub(super) fn set_dark(
 }
 
 /// Where the bar's menus are, as the shell said last.
-fn bar_menus(shell: &Shell) -> Result<Vec<(i32, i32)>> {
+pub(super) fn bar_menus(shell: &Shell) -> Result<Vec<(i32, i32)>> {
     let line = wait_for_shell_line(shell, |l| l.starts_with("menu bar menus: "))?;
     let lines = shell.capture(&format!(
         "{SHELL_SAID} | grep '^menu bar menus: ' | tail -n 1"

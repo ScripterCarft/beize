@@ -194,6 +194,8 @@ pub struct State {
     pub sandboxes: Vec<(ClientId, Arc<str>)>,
     pub xdg_foreign: XdgForeignState,
     pub activation: XdgActivationState,
+    /// The apps whose window the person waits for (`forward`).
+    pub asked: crate::forward::Asked,
     _idle_inhibit: IdleInhibitManagerState,
     pub idle_notifier: IdleNotifierState<State>,
     /// When it was last told of input.
@@ -526,6 +528,7 @@ impl State {
             sandboxes: Vec::new(),
             xdg_foreign: XdgForeignState::new::<State>(&display),
             activation: XdgActivationState::new::<State>(&display),
+            asked: crate::forward::Asked::default(),
             // Video players and presentations keep the screen on (`idle`).
             _idle_inhibit: IdleInhibitManagerState::new::<State>(&display),
             // Apps that do something when nobody is there: 1Password locks.

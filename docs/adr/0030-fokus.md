@@ -1,6 +1,6 @@
 # 0030 – Fokus: wer mit der Tastatur nach vorne kommt
 
-Status: Angenommen · 2026-11-15 (mit dem Besitzer besprochen)
+Status: Angenommen · 2026-11-15 (mit dem Besitzer besprochen), für Apps in der Sandbox geändert · 2026-12-31
 
 ## Kontext
 
@@ -40,18 +40,36 @@ gebaut.
 
 ## Entscheidung
 
-1. **Ein neues Fenster kommt mit der Tastatur nach vorne**, wie bei Mutter (`forward.rs`).
-2. **Ein vorhandenes Fenster braucht ein gültiges Token** (xdg-activation, `activation.rs`,
-   unverändert):
+1. **Ein neues Fenster kommt mit der Tastatur nach vorne**, wie bei Mutter (`forward.rs`). Das gilt für Programme ohne Sandbox: Sie haben ohnehin alle
+   Rechte der Person. **Das einer App in der Sandbox nur** (31.12.), wenn
+   - die App schon vorne ist oder nichts vorne ist,
+   - die Person auf die App wartet: Sie hat sie gerade gestartet oder nach ihr verlangt (Dock, Mitteilung, `beize-app` im Terminal), oder die aktive App gab
+     ihr ein Token, wie bei einem Link. Eine Taste (auch Alt+F4), ein Klick in ein Fenster oder Menü und der Wechsel zu einer anderen App beenden das Warten; eine
+     Frist gibt es nicht. Bis dahin kommen alle ihre Fenster nach vorn, auch erst das Startbild und dann das Hauptfenster. Kommt ein Fenster eines anderen
+     Programms nach vorn, ist ihre Zeit um, sobald sie schon einmal vorn war: Was man dann tippt, ist für das andere. Über ein Fenster nach `comes-forward`
+     (unten) kommt auch keine, die noch lädt,
+   - ihr vorderes Fenster gerade von selbst verschwand, ohne dass die Person es über Beize schloss (Alt+F4, Fensterknopf, Dock): nach dem Anmelden etwa
+     kommt das Hauptfenster. Den eigenen Schließen-Knopf einer App erkennt Beize nicht; sie dürfte danach bis zur nächsten Eingabe noch einmal nach vorn,
+   - oder ihr Rezept es sagt (`comes-forward`): Das Entsperrfenster von 1Password öffnet sich für ein anderes Programm, ohne Token (oben).
+
+   Sonst geht es dahinter auf, und das Dock zeigt einen blauen Punkt, bis die Person zur App geht; ein Klick darauf führt zu diesem Fenster. Grund:
+   Eine App im Hintergrund könnte sonst genau dann ein Fenster öffnen, wenn man ein Passwort tippt oder einfügt.
+   Schließt sich das vordere Fenster, folgt ein wartendes erst, wenn kein anderes da ist, und ebenso ein Dialog darüber.
+   Ein Fenster, das ein Programm ohne Sandbox zu dem einer App öffnet, zählt zu ihr: Beizes Dateidialog nimmt beim Öffnen deren Fenster mit nach oben, und nach
+   dem Schließen hätte es die Tastatur. Das gilt auch, wenn die App ihr Fenster vorher selbst minimiert oder wegnimmt. Ein Menü nimmt die Tastatur nur in der App, die vorn
+   ist, auch wenn ein Klick von vorhin es erlaubte.
+2. **Ein vorhandenes Fenster braucht ein gültiges Token** (xdg-activation, `activation.rs`):
    - ausgestellt von der aktiven App,
    - mit einer Eingabe, die nicht älter ist als ihr Fokus,
-   - nur einmal einlösbar.
+   - nur einmal einlösbar,
+   - für eine App in der Sandbox nur, bis die Person weiterarbeitet: Wer nach dem Klick auf einen Link weitertippt, wird nicht unterbrochen.
 
-   Dasselbe gilt für den Wunsch nach Vollbild. Ohne Token bleibt das Fenster, wo es ist.
+   Dasselbe gilt für den Wunsch nach Vollbild. Ohne Token bleibt das Fenster, wo es ist. Ein Token vom Start (Dock, `beize-app`) holt ein Fenster einer App
+   aus der Sandbox nur, solange die Person auf sie wartet: Aufheben und später einlösen geht nicht.
 3. **Vorne hat immer die Tastatur.** Hält Beize selbst die Tastatur (Menü, Alt+Tab, ein
    Overlay der Shell), öffnet ein neues Fenster hinter dem aktiven, ohne Tastatur, und der
    Compositor meldet das. Ein Fenster steht also nie vorne, während die Tasten an ein anderes
-   gehen.
+   gehen. Öffnet Beize einen Dialog mit Tastatur, schließt er das offene Menü einer App: Sie läse sonst das Passwort mit.
 4. **Ersatzlos entfallen:** `come-forward`, der Zähler „erwartet“ und die cgroup der Clients
    (gebraucht wird sie nur noch, um die Shell zu erkennen).
 
@@ -61,9 +79,10 @@ gebaut.
   1Password zeigen ihr Fenster vorne mit der Tastatur. Das ist abgeleitet: Jedes davon ist ein
   neues Fenster. Der Smoke prüft den Mechanismus mit dem Testclient, die echten Fälle prüft
   der Besitzer auf Hardware (1Password ist für die Automatisierung tabu).
-- Wie unter GNOME und KDE kann eine App im Hintergrund mit einem neuen Fenster die Tastatur
-  übernehmen. Der Besitzer nimmt das bewusst in Kauf (15.11.). Den Schutz gegen ein vorderes
-  Fenster ohne Tastatur gibt es weiter.
+- Ein Programm ohne Sandbox kann wie unter GNOME und KDE aus dem Hintergrund mit einem neuen Fenster die Tastatur
+  übernehmen. Der Besitzer nimmt das bewusst in Kauf (15.11.).
+- **Offen:** Gibt eine App bei einem Link kein Token mit, öffnet der Browser ihn still dahinter; läuft er schon, ohne Punkt im Dock. 1Password gibt eines mit;
+  JetBrains und Prism prüfen, wenn sie dran sind. Ohne Elternfenster kommt der Dateidialog einer App im Hintergrund nach vorn; blind Getipptes nimmt er nicht an.
 - Schutz für Passwortfelder (wie Secure Event Input bei macOS): erst mit dem
   Eingabeprotokoll (text-input), das Beize noch nicht hat.
 - Systemauthentifizierung (polkit) bekommt einen eigenen Dialog der Shell, eigenes ADR.

@@ -111,6 +111,9 @@ pub struct DesktopWindow {
     pub minimized: bool,
     /// Its app is hidden (`App::hide_desktop_app`); not minimized.
     pub hidden: bool,
+    /// It opened behind, or wanted to come to the front, and the person has not
+    /// been to its app since.
+    pub waits: bool,
     /// The menus its app describes (`App::set_menus`).
     pub menus: Vec<AppMenu>,
 }
@@ -661,6 +664,7 @@ impl Dispatch<BeizeShellV1, ()> for State {
                 active: false,
                 minimized: false,
                 hidden: false,
+                waits: false,
                 menus: Vec::new(),
             },
         });
@@ -729,6 +733,7 @@ impl Dispatch<BeizeWindowV1, ()> for State {
                 entry.pending.active = bits.contains(beize_window_v1::State::Active);
                 entry.pending.minimized = bits.contains(beize_window_v1::State::Minimized);
                 entry.pending.hidden = bits.contains(beize_window_v1::State::Hidden);
+                entry.pending.waits = bits.contains(beize_window_v1::State::Waits);
             }
             beize_window_v1::Event::MenuClear => entry.pending.menus.clear(),
             beize_window_v1::Event::MenuAdd { title } => entry.pending.menus.push(AppMenu {

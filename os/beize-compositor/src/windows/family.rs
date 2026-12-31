@@ -11,7 +11,8 @@ impl State {
     /// The window `window` is a dialog of, on the screen.
     pub(super) fn parent(&self, window: &Window) -> Option<Window> {
         let parent = window.toplevel()?.parent()?;
-        self.window_for(&parent)
+        // Minimized, too: its app's symbol says that the dialog waits (`forward`).
+        self.any_window(&parent)
     }
 
     /// Whether the active window is a dialog on glass of `window`: that one
@@ -55,19 +56,26 @@ impl State {
         at
     }
 
-    /// Brings `window` to the front with its family: the windows it is a
-    /// dialog of right below, its own dialogs above it.
-    pub fn raise(&mut self, window: &Window, activate: bool) {
-        let mut below = Vec::new();
+    /// The windows `window` is a dialog of, through dialogs of dialogs, the nearest
+    /// first.
+    pub fn parents(&self, window: &Window) -> Vec<Window> {
+        let mut parents = Vec::new();
         let mut at = window.clone();
         // A ring of parents ends where it began.
         while let Some(parent) = self.parent(&at)
             && parent != *window
-            && !below.contains(&parent)
+            && !parents.contains(&parent)
         {
-            below.push(parent.clone());
+            parents.push(parent.clone());
             at = parent;
         }
+        parents
+    }
+
+    /// Brings `window` to the front with its family: the windows it is a
+    /// dialog of right below, its own dialogs above it.
+    pub fn raise(&mut self, window: &Window, activate: bool) {
+        let below = self.parents(window);
         for parent in below.iter().rev() {
             self.space.raise_element(parent, false);
         }

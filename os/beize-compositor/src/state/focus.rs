@@ -122,7 +122,13 @@ impl State {
     /// Return past a dialog to what lies behind it.
     pub fn activate_next(&mut self) {
         let overlay = self.overlay_keyboard.clone();
-        let next = self.space.elements().last().cloned();
+        // Not one that opened behind and waits, if there is another: the keys
+        // typed on would be its.
+        let windows = || self.space.elements().rev();
+        let next = windows()
+            .find(|w| !self.waits_with(w))
+            .or_else(|| windows().next());
+        let next = next.cloned();
         self.focus(next);
         if let Some(overlay) = overlay {
             self.give_overlay_keyboard(overlay);
@@ -142,6 +148,19 @@ impl State {
         self.popup_grab
             .as_ref()
             .is_some_and(|grab| !grab.has_ended() && is_shells(self.grab_root(grab).as_ref()))
+    }
+
+    /// An overlay of Beize's takes the keyboard: no app's menu keeps it, or a
+    /// password typed into the dialog would be the app's.
+    pub fn end_apps_menus(&mut self) {
+        let Some(mut grab) = self.popup_grab.take() else {
+            return;
+        };
+        if !grab.has_ended() && !is_shells(self.grab_root(&grab).as_ref()) {
+            grab.ungrab(PopupUngrabStrategy::All);
+            self.let_go_of(&grab);
+        }
+        self.popup_grab = Some(grab);
     }
 
     /// The keyboard moves to `window`, or to nothing: an app's menu grabbing
@@ -188,6 +207,7 @@ impl State {
             // Raising activates it too (Smithay sets the state itself).
             self.raise(window, true);
             window.set_activated(true);
+            self.came_to(window);
             Some(window.toplevel()?.wl_surface().clone())
         });
         // Each window hears what changed for it – which `set_activated`'s

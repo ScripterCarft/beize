@@ -38,6 +38,8 @@ impl State {
         if active {
             window.set_activated(false);
             self.activate_next();
+            // By whomever: put away, it does not come back with another.
+            self.asked.went_on();
         }
         // The pointer may have been over it.
         crate::input::refresh_pointer(self);

@@ -46,6 +46,8 @@ impl XdgShellHandler for State {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         let active = surface.with_pending_state(|s| s.states.contains(XdgState::Activated));
+        let window = self.window_for(surface.wl_surface());
+        let goes = window.as_ref().and_then(|w| self.goes_by_itself(w));
         // Its picture while its buffers are there (`animation`).
         if let Some(window) = self.window_for(surface.wl_surface()) {
             info!("destroyed {}", crate::windows::app_id(&window));
@@ -57,6 +59,7 @@ impl XdgShellHandler for State {
         self.space.refresh();
         if active {
             self.activate_next();
+            self.front_went(goes);
         }
     }
 
@@ -160,7 +163,8 @@ impl XdgShellHandler for State {
         // An app's menu answers input it got itself, named by that event's
         // serial, or opens from its menu already grabbing (a submenu), as
         // Mutter's `meta_wayland_seat_can_popup`. Having the keyboard is not
-        // enough: no menu that takes the keys without the user asking. The
+        // enough: no menu that takes the keys without the user asking. Nor is a
+        // press of before, the person at work in another app since. The
         // shell's may follow a press long past (from menu to menu in the bar).
         let shell = root
             .client()
@@ -178,7 +182,12 @@ impl XdgShellHandler for State {
                     .and_then(|menu| menu.client().map(|c| c.id()))
                     == client
         });
-        if !shell && !answers && !submenu {
+        let in_front = self
+            .active_window()
+            .and_then(|w| Some(w.toplevel()?.wl_surface().client()?.id()));
+        // Nor beside a dialog of Beize's that has the keyboard.
+        let may = self.overlay_keyboard.is_none() && in_front == client;
+        if !shell && !(may && (answers || submenu)) {
             surface.send_popup_done();
             return;
         }

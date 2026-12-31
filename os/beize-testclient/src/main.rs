@@ -79,7 +79,10 @@
 //! `--paced pointer` and `--paced window` check what waits for a frame where
 //! none names its surface (`paced`).
 //!
-//! `--held-menu` takes the keyboard with a menu it never closes (`grabs`).
+//! `--held-menu` takes the keyboard with a menu it never closes, `--open-menu` with one
+//! it was granted (`grabs`).
+//!
+//! `--sneaks HOW` tries to have it while the person is elsewhere (`sneaks`).
 //!
 //! `--copy TEXT`, `--paste`, `--secret TEXT`, `--unmarked TEXT`, `--swap TEXT` and
 //! `--curious` copy and paste instead (`clipboard`).
@@ -94,6 +97,7 @@ mod helper;
 mod idle;
 mod paced;
 mod protocol;
+mod sneaks;
 mod syncobj;
 
 use std::fs::File;
@@ -485,10 +489,14 @@ fn run() -> Result<()> {
         }
         Some("--swap") => return clipboard::swap(&args.next().ok_or("--swap needs a text")?),
         Some("--curious") => return clipboard::curious(),
+        Some("--sneaks") => {
+            return sneaks::run(&args.next().ok_or("--sneaks needs a way")?);
+        }
         Some("--covers") => {
             return covers::run(&args.next().ok_or("--covers needs stays or behind")?);
         }
-        Some("--held-menu") => return grabs::hold(),
+        Some("--held-menu") => return grabs::hold(true),
+        Some("--open-menu") => return grabs::hold(false),
         Some("--idle") => {
             let after = args.next().and_then(|ms| ms.parse().ok());
             return idle::run(after.ok_or("--idle needs milliseconds")?);

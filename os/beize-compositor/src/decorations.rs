@@ -263,7 +263,7 @@ impl State {
                 continue;
             };
             match released {
-                Some(Button::Close) => toplevel.send_close(),
+                Some(Button::Close) => self.close(&window),
                 // With Alt (the option key) fullscreen, as Beize UI's.
                 Some(Button::Maximize) if self.keyboard.modifier_state().alt => {
                     self.toggle_fullscreen(&toplevel);

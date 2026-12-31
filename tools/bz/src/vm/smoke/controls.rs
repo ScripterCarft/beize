@@ -236,7 +236,12 @@ pub(super) fn tile(shell: &Shell, screen: (usize, usize), app: &str) -> Result<P
         let apps: Vec<&str> = line("dock: ")
             .unwrap_or_default()
             .split(", ")
-            .map(|a| a.strip_suffix(" running").unwrap_or(a))
+            .map(|a| {
+                let state = [" running", " waits"]
+                    .iter()
+                    .find_map(|s| a.strip_suffix(s));
+                state.unwrap_or(a)
+            })
             .collect();
         if let Some((width, tiles)) = line("dock tiles in ").and_then(|l| l.split_once(": ")) {
             let tiles = places(tiles);

@@ -51,6 +51,9 @@ pub struct Rights {
     /// The clipboard without a window in front (`ext-data-control-v1`): the
     /// compositor offers it to nobody else.
     pub clipboard: Option<String>,
+    /// Its new windows come to the front with the keyboard, whoever is there
+    /// (ADR 0030).
+    pub comes_forward: Option<String>,
 }
 
 /// The action that locks an app with the desktop; `beize-app lock` runs it.
@@ -178,10 +181,14 @@ impl Recipe {
             Some(_) => "X-Beize-Clipboard=true\n",
             None => "",
         };
+        let forward = match self.rights.comes_forward {
+            Some(_) => "X-Beize-Comes-Forward=true\n",
+            None => "",
+        };
         format!(
             "[Desktop Entry]\nType=Application\nName={}\nComment={}\nIcon={}\n\
              Exec=/usr/bin/beize-app run {} %U\nCategories={}\nMimeType={}\n\
-             StartupNotify=true\n{clipboard}Actions={}\n{actions}",
+             StartupNotify=true\n{clipboard}{forward}Actions={}\n{actions}",
             self.name,
             self.summary,
             self.id,
@@ -242,6 +249,7 @@ pub fn parse(id: &str, text: &str) -> Result<Recipe, String> {
             computer_network: rights.maybe("computer-network")?,
             system_bus: rights.maybe("system-bus")?,
             clipboard: rights.maybe("clipboard")?,
+            comes_forward: rights.maybe("comes-forward")?,
         },
         system_bus,
         actions: actions

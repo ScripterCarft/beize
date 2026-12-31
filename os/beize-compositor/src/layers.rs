@@ -312,11 +312,12 @@ pub fn side(screen: Rectangle<i32, Logical>, place: Rectangle<i32, Logical>) -> 
 }
 
 impl State {
-    /// The overlay `surface` has the keyboard. Under a menu's grab, it gets it
+    /// The overlay `surface` has the keyboard. Under a menu of the shell's, it gets it
     /// when the grab ends (`popup_grab_ended`).
     pub fn give_overlay_keyboard(&mut self, surface: WlSurface) {
         if !crate::lock::is_locks(&surface) {
             self.overlay_keyboard = Some(surface.clone());
+            self.end_apps_menus();
         } else if self.locked() {
             self.lock_screen_takes_keyboard(&surface);
         } else {

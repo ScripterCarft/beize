@@ -29,7 +29,7 @@ use crate::apps;
 use crate::decorations::Hit;
 use crate::hold::Hold;
 use crate::shell_v1::{MediaKey, VolumeKey};
-use crate::state::State;
+use crate::state::{ClientState, State};
 use crate::switcher::SwitcherKey;
 use crate::windows::Arrow;
 
@@ -161,6 +161,7 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
                     if let Some(client) = &client
                         && !keysym.modified_sym().is_modifier_key()
                     {
+                        state.asked.went_on();
                         let paste = pastes(modifiers, keysym.modified_sym(), latin);
                         state.pasting.key(&client.id(), paste);
                     }
@@ -193,11 +194,14 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
         Some(Action::Lock) => state.lock(),
         // Not past a dialog with the keyboard: to what lies behind it.
         Some(Action::Close) if state.overlay_keyboard.is_none() => {
-            if let Some(toplevel) = state.active_window().as_ref().and_then(|w| w.toplevel()) {
-                toplevel.send_close();
+            if let Some(window) = state.active_window() {
+                state.close(&window);
             }
         }
-        Some(Action::Arrow(arrow)) if state.overlay_keyboard.is_none() => state.arrow_key(arrow),
+        Some(Action::Arrow(arrow)) if state.overlay_keyboard.is_none() => {
+            state.asked.went_on();
+            state.arrow_key(arrow);
+        }
         Some(Action::Close | Action::Arrow(_)) => {}
         Some(Action::SwitcherStart(by)) => {
             state.switcher_start(by);
@@ -499,6 +503,7 @@ fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {
         && !state.resize_from_edge(event.button_code(), serial)
         && let Some((window, hit)) = state.window_under(state.pointer)
     {
+        state.asked.went_on();
         state.focus(Some(window.clone()));
         if hit == Hit::Bar {
             // The compositor's title bar (`decorations`): a drag goes to its
@@ -518,6 +523,14 @@ fn button<B: InputBackend>(state: &mut State, event: &B::PointerButtonEvent) {
         // The press: a menu opening on its release names it, too.
         if pressed {
             state.last_button = client.as_ref().map(|client| (serial, client.id()));
+            // In an app's menu, too, which has the pointer.
+            if client
+                .as_ref()
+                .and_then(|client| client.get_data::<ClientState>())
+                .is_some_and(|data| !data.beizes())
+            {
+                state.asked.went_on();
+            }
             if let Some(client) = client.as_ref().filter(|c| Some(*c) == front.as_ref()) {
                 state.pasting.pressed(&client.id());
             }

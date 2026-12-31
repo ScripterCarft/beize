@@ -258,6 +258,7 @@ impl State {
         self.switcher_end();
         if let Some(window) = chosen {
             info!("switcher chose {}", crate::windows::app_id(&window));
+            self.went_to(&window);
             self.bring_back(window);
         }
     }
