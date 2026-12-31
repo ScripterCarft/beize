@@ -24,7 +24,8 @@ pub(super) fn dock_glass(
     );
     let file = machine.screens.join("dock-glass-screen.ppm");
     screendump(&machine.qmp(), &file)?;
-    let before = Image::read_ppm(&fs::read(&file)?)?.pixel(glass_at.0, glass_at.1);
+    let desktop = Image::read_ppm(&fs::read(&file)?)?;
+    let before = desktop.pixel(glass_at.0, glass_at.1);
     let grip = point(
         moved,
         (
@@ -56,8 +57,25 @@ pub(super) fn dock_glass(
         there = next;
         park(qmp, screen)?;
         pause::until_still(machine)?;
-        self::screen(machine, name)?.write_png(&machine.screens.join(format!("{name}.png")))?;
+        let shown = self::screen(machine, name)?;
+        shown.write_png(&machine.screens.join(format!("{name}.png")))?;
+        // Glass shows what lies behind it, nothing of a window beside it: a
+        // white one above the dock turned half of it white (0.5.169).
+        let inside = (
+            screen.0 / 2 + 80 - 8,
+            screen.1 - DOCK_ZONE + DOCK_HEIGHT / 2,
+        );
+        let (was, is) = (
+            desktop.pixel(inside.0, inside.1),
+            shown.pixel(inside.0, inside.1),
+        );
+        let off = was.iter().zip(is).map(|(w, i)| w.abs_diff(i)).max();
+        ensure!(
+            off.is_some_and(|off| off <= 8),
+            "a window {past} px beside the dock colours its glass: {is:?}, {was:?} without it"
+        );
     }
+    say!("  ok: a window beside the dock leaves its glass as it is");
     drag_window(shell, qmp, screen, there, grip)?;
     park(qmp, screen)?;
     wait_for_pattern(shell, machine, moved, grown, "back from the dock")?;
@@ -250,7 +268,7 @@ fn smoke_blurs_again(
     (left, top): (usize, usize),
     width: usize,
 ) -> Result<()> {
-    // Between the glass's reach (`LIVE_MARGIN`, 64) and the smoke's.
+    // Beside the glass, which reads only what lies behind it, within the smoke.
     let ring = left - 112..left - 72;
     // Right of Now Playing, along its straight side; the row above its middle.
     let tile = left + CONTROL_CENTER_WIDTH;

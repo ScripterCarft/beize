@@ -125,7 +125,7 @@ bleiben. Der Compositor startet sie nicht selbst, sie wäre sonst ein Kind in se
   Fenster dahinter verschwimmen mit, Fensterecken, ein Strich von 1 px, kaum dunkler als das Glas
   (Schwarz 10 %, ohne Licht; Besitzer, 31.10., Mock-up).
   Ein Fenster stoppt an der Menüleiste; zieht man es mit dem Zeiger bis an
-  den oberen Rand, füllt es die Fläche zwischen Menüleiste und Dock, wie seit macOS 15
+  den oberen Rand, wird es maximiert, wie seit macOS 15
   („Fenster an die Menüleiste ziehen, um den Bildschirm zu füllen“; Besitzer, 24.10.). Ein
   Doppelklick auf die Titelleiste maximiert. Snap-Layouts wie bei Windows 11 kommen später.
   Die Zone ist der äußerste Pixel des Bildschirms bzw. der Streifen der Menüleiste, keine
@@ -136,6 +136,13 @@ bleiben. Der Compositor startet sie nicht selbst, sie wäre sonst ein Kind in se
   am Rand in der Größe geändert, schwebt es in dieser Größe. Pfeile: rechts aus der linken
   Hälfte (und umgekehrt) und unten zurück an den Ort von vorher, wie Windows; unten auf einem
   schwebenden Fenster tut nichts (Windows minimiert).
+- **Maximiert** (Besitzer 30.12., Fassung B aus vier [Entwürfen](https://claude.ai/artifact/GqEEUW1aVAdhSSWm2rbScf)): So arbeitet man, also lenkt nichts ab. Das
+  Fenster reicht bis zum unteren Rand, das Dock geht aus dem Weg, die Menüleiste nimmt die Farbe der Titelleiste an (`CHROME_LIGHT`, `CHROME_DARK`);
+  vom Hintergrund bleibt nichts. macOS macht es nicht von selbst so: Dort bleibt das Dock stehen, außer im Vollbild. Es gilt, solange ein maximiertes
+  Fenster auf dem Bildschirm ist, auch hinter einem anderen; sonst käme das Dock mit jedem Dialog. Über einem Vollbild geht dessen Glas vor (unten). Hälften behalten es. **Das Dock kommt am
+  letzten Pixel des unteren Rands**, auf ganzer Breite, ohne Wartezeit und ohne Druck (GNOME verlangt beides), und nimmt Klicks vom ersten Bild an,
+  während es noch hereinfährt (0,2 s). Nicht mit gehaltener Taste: Wer Text bis nach unten markiert, meint nicht das Dock. Eine Wahl dafür kommt mit den
+  Einstellungen.
 - **Echtes Vollbild** (Besitzer, 24.10., wie macOS; als eigener Schritt nach der Menüleiste):
   Fremde Apps fordern es an (F11 im Browser, Videos, Spiele; `xdg_toplevel.set_fullscreen`)
   und müssen es wirklich bekommen: das ganze Bild, über Menüleiste und Dock hinweg, die dann
@@ -368,8 +375,8 @@ Schatten; gilt mit ihrem nächsten Commit), und zeichnet darauf nur ihren Inhalt
 - **Beize-Glas** (ADR 0033 §6; wie NSVisualEffectView: ein Mechanismus, Materialien als
   Dichten): was hinter dem Glas liegt – Fenster, ihre Schatten, der Hintergrund –, im selben
   Durchgang wie das Bild, wie KWins Blur: Der Compositor zeichnet von hinten nach vorn, hält am
-  Glas an und zeichnet weich, was er im Bereich des Glases und 64 px darum (für den Rand des
-  Blurs) gezeichnet hat, ohne Kopie – Dual Kawase, vier Halbierungen und zwei Verdopplungen
+  Glas an und zeichnet weich, was er im Bereich des Glases gezeichnet hat, am Rand gespiegelt wie Chromiums `backdrop-filter` (bis 0.5.169
+  las er 64 px darüber hinaus: Ein weißes Fenster, das neben dem Dock endete, färbte es halb weiß), ohne Kopie – Dual Kawase, vier Halbierungen und zwei Verdopplungen
   zurück, das Glas hat ¼ der Größe –, Sättigung ×1,8, dann die neutrale Tönung des
   Erscheinungsbilds in der Deckkraft der Dichte (`dense`, `medium`, `thin`; Werte in
   `beize-draw` `tokens`). Nur wenn sich dahinter etwas geändert hat, und je Glas höchstens alle 15 ms (`Turns`); sonst kostet es ein Bild
@@ -447,10 +454,12 @@ minimierte zuerst; es startet auf dem ersten nicht aktiven Fenster; gehoben wird
 Wahl. Ein Fenster, das währenddessen aufgeht, kommt ans Ende, die Auswahl bleibt (KWin
 `TabBox::handleWindowAdded`). Tab, Shift+Tab, Pfeile, Return, Escape; Modifikatoren bleiben für das Fenster ganz, damit
 keiner hängen bleibt. Zu sehen ist es erst nach 90 ms (KWin `DelayTime`; mit den 150 ms der gnome-shell
-und dem Einblenden danach fand der Besitzer es hakelig, 30.12.), ein schnelles Alt+Tab blitzt nicht. Ohne Shell wechselt es trotzdem. Die Shell legt die Fenster in Reihen auf
+und dem Einblenden danach fand der Besitzer es hakelig, 30.12.), ein schnelles Alt+Tab blitzt nicht. Gehalten läuft Tab von selbst weiter, nach 0,3 s alle 80 ms
+(`HELD_AFTER`, `HELD_EVERY`). Ohne Shell wechselt es trotzdem. Die Shell legt die Fenster in Reihen auf
 Menü-Glas, der Compositor zeichnet das lebende Bild des Fensters hinein (`show_thumbnail`, Vorbild `DwmRegisterThumbnail`): nach der Fenstergeometrie
-skaliert, mit Titelleiste. Die Flächen behalten ihre Ids (Smithays Damage-Tracker erlaubt mehrere
-Instanzen), gelten damit als gezeigt: Ihr Puffer bleibt gehalten, die App bekommt Bilder.
+skaliert, mit Titelleiste. Jedes liegt fertig verkleinert in einem eigenen Bild (`miniature.rs`) und wird nur dort neu gezeichnet, wo sich sein Fenster
+ändert: In jedes Bild neu gezeichnet kosteten 20 davon vor einem Video 4,1 bis 4,6 ms der Grafikkarte (0.5.169). Ihre Flächen gelten
+als gezeigt: Ihr Puffer bleibt gehalten, die App bekommt Bilder.
 Sie blenden mit dem Fenster ein, nicht davor. Mehr als halb so klein ist jeder Bildpunkt das Mittel dessen,
 was unter ihm liegt (`SHRUNK`, bis 6 × 6 gelesene Stellen): Eine einzige ließ Schrift flimmern und zerfallen. Ein bewegter Zeiger wählt eine
 Kachel, ein nur daliegender nicht (GNOME); ein Klick nimmt sie.
@@ -458,7 +467,7 @@ Kachel, ein nur daliegender nicht (GNOME); ein Klick nimmt sie.
 **Aussehen** (Besitzer 30.12., aus drei [Entwürfen](https://claude.ai/artifact/K3uZci8Y2sWMH9dMn4AZy6)): ein Ring in Akzentblau um das
 gewählte Bild, dazwischen Glas; Symbol und Titel mittig darunter. Alle Bilder einer Reihe sind gleich hoch, gleich weit auseinander und so breit
 wie ihr Fenster. Verworfen: gleich breite Kacheln (Löcher neben schmalen Fenstern), Grau als Auswahl (zu schwach), eine blaue Fläche (drängt
-sich vor die Fenster). **Viele Fenster:** höchstens vier Fünftel der Breite, dann so wenige und so gleichmäßige Reihen wie möglich, dann
+sich vor die Fenster). In einer Reihe sind die Bilder bis 220 hoch, sonst höchstens 160. **Viele Fenster:** höchstens vier Fünftel der Breite, dann so wenige und so gleichmäßige Reihen wie möglich, dann
 kleinere Bilder. Mehr, als auch so passen (auf 1280 × 800 mehr als etwa 26), wandern reihenweise mit der Auswahl, ein Pfeil zeigt, wo es weitergeht.
 Keine Seiten: Wer durchtippt, sähe sonst alles auf einmal wechseln.
 

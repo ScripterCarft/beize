@@ -482,14 +482,14 @@ impl XdgDecorationHandler for State {
 
 impl State {
     fn set_decoration(&mut self, toplevel: &ToplevelSurface, mode: Mode) {
-        let area = self.window_area();
+        let (area, all) = (self.window_area(), self.maximized_area());
         let bar = if mode == Mode::ServerSide { HEIGHT } else { 0 };
         toplevel.with_pending_state(|state| {
             state.decoration_mode = Some(mode);
             // What is left for the content, below the bar.
             state.bounds = Some((area.size.w, area.size.h - bar).into());
             if state.states.contains(XdgState::Maximized) {
-                state.size = Some((area.size.w, area.size.h - bar).into());
+                state.size = Some((all.size.w, all.size.h - bar).into());
             }
         });
         if toplevel.is_initial_configure_sent() {

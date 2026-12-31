@@ -47,7 +47,7 @@
 //! ends (§7). `BEIZE_ANIMATIONS_SLOWER` makes every spring that many times
 //! longer, for the smoke test, as GNOME's `slow-down-factor`.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beize_draw::{Motion, Spring};
 use smithay::backend::renderer::damage::OutputDamageTracker;
@@ -129,6 +129,9 @@ const RESHAPE: Spring = Spring::new(0.3, 0.0);
 const EDGE_UNSEEN: f64 = 0.25;
 /// The size a window opens from and closes to, of its own.
 const SMALL: f64 = 0.94;
+/// The dock slides below the screen's edge and back; it takes clicks where it
+/// goes from its first frame on.
+const STRIP: Spring = Spring::new(0.2, 0.0);
 /// The switcher and the snap preview fade in, without a scale: shown at
 /// once until 0.5.130, they felt hard (the owner on hardware).
 const FADE_IN: Spring = Spring::new(0.1, 0.0);
@@ -153,6 +156,10 @@ pub struct Animations {
     reshapes: Vec<Reshape>,
     /// The snap preview fading in.
     preview: Motion,
+    /// The dock out of a maximized window's way, and the menu bar in one
+    /// colour with it (`strips`): 0 not at all, 1 whole.
+    dock_away: Motion,
+    bar_plain: Motion,
     /// The greeter's cover, and the desktop's panels landing (`cover`).
     cover: Option<cover::Cover>,
     /// The next cover is there at once (`cover_at_once`).
@@ -254,13 +261,21 @@ struct DialogClosing {
 }
 
 /// How a dialog shows while it moves: scaled by `scale` about `about`,
-/// faded to `opacity`, `shift` pixels to the side.
+/// faded to `opacity`, `shift` pixels to the side and `down`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub scale: f64,
     pub about: Point<f64, Physical>,
     pub opacity: f32,
     pub shift: i32,
+    pub down: i32,
+}
+
+/// How far the panels gave way to a maximized window (`Animations::strips`).
+#[derive(Clone, Copy, Debug)]
+pub struct Strips {
+    pub dock_away: f64,
+    pub bar_plain: f64,
 }
 
 /// Marks a popup of the shell's as growing out of its button
@@ -322,6 +337,8 @@ impl Animations {
             genies: Vec::new(),
             reshapes: Vec::new(),
             preview: Motion::new(1.0, UNSEEN),
+            dock_away: Motion::new(0.0, UNSEEN),
+            bar_plain: Motion::new(0.0, UNSEEN),
             cover: None,
             cover_hurries: false,
             arrival: None,
@@ -686,6 +703,10 @@ impl Animations {
                 info!("animation: {} moved", r.app);
             }
         }
+        for motion in [&mut self.preview, &mut self.dock_away, &mut self.bar_plain] {
+            let target = motion.target();
+            motion.jump(target);
+        }
     }
 
     /// Whether one is under way: it asks for the next frame.
@@ -697,7 +718,28 @@ impl Animations {
             || !self.genies.is_empty()
             || self.reshapes.iter().any(Reshape::moving)
             || self.preview.moving()
+            || self.dock_away.moving()
+            || self.bar_plain.moving()
             || self.cover_moves()
+    }
+
+    /// The dock goes out of the way or comes (`away`), the menu bar takes a
+    /// maximized window's colour or gives it back (`plain`), from a refresh
+    /// before the frame shown `at`, as all here: how far each is there.
+    pub fn strips(&mut self, away: bool, plain: bool, at: Duration, refresh: Duration) -> Strips {
+        let spring = self.spring(STRIP);
+        let from = at.saturating_sub(refresh);
+        let to = |motion: &mut Motion, there: bool| {
+            let target = f64::from(u8::from(there));
+            if motion.target() != target {
+                motion.to(target, spring, from);
+            }
+            motion.at(at).clamp(0.0, 1.0)
+        };
+        Strips {
+            dock_away: to(&mut self.dock_away, away),
+            bar_plain: to(&mut self.bar_plain, plain),
+        }
     }
 
     /// The snap preview shows anew at `now`: it fades in.
@@ -848,6 +890,7 @@ mod tests {
         assert!(Pose::still().is_still());
         let shaken = Pose {
             shift: -10,
+            down: 0,
             about: Point::from((300.0, 200.0)),
             ..Pose::still()
         };

@@ -3,15 +3,15 @@
 Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p docs/STATUS.md`), Entscheidungen in den ADRs, Messwerte in
 `~/hw-logs` (ältere gepackt in `archiv/`). Hier wird ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (30.12.2026)
+## Stand (31.12.2026)
 
-- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.168**.
+- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.169**.
 - **Fertig und am PC abgenommen:** Fenster, Animationen, Glas, Skalierung, Kontrollzentrum, Ton, Bluetooth, WLAN, Anmeldung, Sperre, Schlafen,
   Updates übers Internet, Dateidialog, Mitteilungen. Der Start („sehr schnell, das wollen wir behalten“): Greeter 4,7 s nach dem Kernel,
   Passwort → Desktop 0,6 bis 0,9 s; jede Änderung misst sich daran.
 - **Apps** (ADR 0039): Brave Origin und 1Password laufen, jede in ihrer Sandbox mit eigenem Netz, und sind gekoppelt. Will eine das Mikrofon hören oder
-  filmen, fragt Beize (§4); am PC noch nicht gesehen. Mit einer echten Kamera hat es noch niemand geprüft, der Besitzer hat keine (30.12.).
-- **Leistungsrunde: gebaut** (30.12.), am PC noch nicht gemessen. Mit 0.5.168 kamen 99,5 % der Bilder pünktlich.
+  filmen, fragt Beize (§4); am PC gut. Mit einer echten Kamera hat es noch niemand geprüft, der Besitzer hat keine (30.12.).
+- **Leistung:** Mit 0.5.169 war vor einem Video jedes hundertste Bild spät, mit 20 Fenstern in Alt+Tab jedes dritte (behoben, nicht gemessen).
 - **Der Hänger beim Schlafen und Neustart ist behoben** (Linux 7.3.11; `docs/berichte/haenger.md`, Nachtrag).
 - Bauen, Prüfen, CI: `docs/werkbank.md`. Upstream: `docs/upstream.md`. Eigenheiten des PCs: `docs/hardware.md`.
 
@@ -24,7 +24,7 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
-1. **Messbau** (unten): Seit 0.5.168 hat der PC vieles noch nicht gesehen. Während der Besitzer misst, geht es mit 2 weiter.
+1. **Messbau** (unten): Was 0.5.169 zeigte, ist gebaut; gemessen wird es mit dem nächsten. Bis dahin geht es mit 2 weiter.
 2. **Die Zwischenablage** (unten, „Offen an den Sperren“): die größte Lücke, die noch offen ist.
 3. **Mikrofon und Kamera zu Ende bringen:** in der Leiste zeigen, wer gerade zuhört oder filmt (unten, „Wer benutzt gerade“), und nach einem Nein
    sagen, warum nichts geht: Brave sagt der Webseite nichts, ein Videoanruf bleibt schwarz, und wer das Nein vergessen hat, sucht lange.
@@ -102,22 +102,20 @@ gestalten (Phase D). Was der Besitzer will, steht mit Datum dabei.
    - **Wer benutzt gerade Mikrofon, Kamera oder Bildschirm?** Ein Punkt gilt nur, wenn die App ihn weder unterdrücken noch umgehen kann, auch im Vollbild.
    - **Apps im Hintergrund:** wo man sie sieht und beendet (1Password läuft ohne Fenster weiter).
 4. **Suche** (26.12.; Vorbild Spotlight, Super-Taste, ADR 0028): vor Stufe 5, damit nicht jede App ins Dock muss. Zuerst nur Apps öffnen.
-5. **Maximierte Fenster und Titelleiste** (26.12.), vor Einstellungen und Sift: Drückt man Grün, stört oben der Streifen Hintergrund hinter der
-   Menüleiste und unten der um das Dock. Vollbild ist keine Antwort, man will die Uhr sehen. Vorbilder ansehen, erst als Bild.
-6. **Sift, danach Dateien auf dem Schreibtisch** (26.12.), eigenes ADR; Sift übernimmt die Liste des Dateidialogs.
-7. **AirDrop und AirPlay nativ** (2.12.), eigenes ADR mit Belegen: ohne App, eigene Dienste, Hardware bis ~20 € erlaubt, null Last ohne Nutzung. Erst AirDrop,
+5. **Sift, danach Dateien auf dem Schreibtisch** (26.12.), eigenes ADR; Sift übernimmt die Liste des Dateidialogs.
+6. **AirDrop und AirPlay nativ** (2.12.), eigenes ADR mit Belegen: ohne App, eigene Dienste, Hardware bis ~20 € erlaubt, null Last ohne Nutzung. Erst AirDrop,
    dann AirPlay senden, zuletzt empfangen. Nichts als „geht nicht“ abhaken: selbst belegen (Vorbild: Pixel 9/10).
    - AirDrop: BLE, AWDL, mDNS auf `awdl0`, HTTPS (`/Discover`, `/Ask`, `/Upload`). Zu belegen: was das iPhone bei „Jeder für 10 Minuten“ prüft; ob der AX211
      AWDL neben der Verbindung kann (sonst USB-Stick, mt76) und ob iOS 26 Wi-Fi Aware nutzt; BLE-Filter im Controller (`AdvertisementMonitor1`).
    - AirPlay senden: Suche nur bei offenem Ausgabe-Menü, Ziel als PipeWire-Ausgabe. Empfangen: Socket-Aktivierung, HomeKit-Pairing, PTP; Spiegeln braucht
      „fp-setup“ (rechtlich prüfen, Entscheidung des Besitzers).
-8. **Phase D, Facelift:** Auftrag und Wünsche in `docs/facelift.md`, eigener Chat; auch das Demo-Glas wird dort echtes Glas.
+7. **Phase D, Facelift:** Auftrag und Wünsche in `docs/facelift.md`, eigener Chat; auch das Demo-Glas wird dort echtes Glas.
    - **Greeter und Sperre:** Fassung A ist gebaut und am PC abgenommen (21.12.). Aus den Wünschen vom 17. und 19.12. offen oder dort zu prüfen: beim Abmelden ein
      Zeichen, dass der Klick ankam; mehr Gewicht im Übergang; später der Akku. Dazu: Kontrast von Weiß auf hellem Hintergrund; der Greeter
      kennt das Erscheinungsbild des Kontos nicht und ist hell; nach zu vielen Versuchen bleibt das Feld bedienbar und zählt nicht herunter. Vorbilder
      `~/hw-logs/stick-20261223/beize-ref/` (`Sperrbildschirm.jpg`, `sperrbildschirm-pinjpg.jpg`).
    - Frage dazu: Sichtbares gleich gestalten, wenn es gebaut wird (Vorbild, Entwurf, Freigabe, Code). Ersetzt das Phase D?
-9. **„Reset“** (27.12.), der Besitzer sagt, wann: Beize schlank, sauber und offensichtlich machen. Erst eine Seite zeigen (was es gibt, wozu, wie groß, was weg oder
+8. **„Reset“** (27.12.), der Besitzer sagt, wann: Beize schlank, sauber und offensichtlich machen. Erst eine Seite zeigen (was es gibt, wozu, wie groß, was weg oder
    zusammen kann), er entscheidet, dann umbauen. Kein Umbau nebenbei. Dazu: ein Eintrag im F8-Menü statt drei (UEFI OS, Beize, Fallback Beize), ohne den
    Rückfall zu verlieren; ein schlankeres Image; ein Programm für Shell, Terminal und Anmeldung (~4 MiB).
    **Beize baut Beize:** bauen, testen und Claude Code direkt auf Beize statt in WSL. Es fehlt: KVM im Kernel, eine Umgebung zum Bauen getrennt vom System,
@@ -142,19 +140,21 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 - **Schwache Karte:** nicht gemessen, bis `hw-test.sh intel` lief.
 - **Terminal, bunte Flächen:** 24,5 ms CPU je Bild bei 318 × 66 (alle Threads), 5,6 ms bei 80 × 24: zu viel, als Nächstes an der Last.
 - Offen: Hardware-Ebenen (F5, kein Direct Scanout); gemeinsamer Pipeline-Cache für den Start.
+- **Verdacht, nicht belegt:** Wird ein Bild verschoben (`Frame::Deferred`), hält nichts die Puffer der Fenster, die schon in eine Vorschau von Alt+Tab oder
+  eine Animation gezeichnet sind; eine App könnte zu früh wieder hineinschreiben. Kaum erreichbar. Halten müsste man sie bis zum nächsten Bild (`hold_read`).
 
 ## Nächster Messbau (Besitzer misst)
 
 0.5.169 gemessen am 30.12. (`~/hw-logs/results/results-20261230-231201`): kein Absturz, nichts rot außer späten Bildern. Gut: Ton und Bild in Brave, Mikrofon
-(Ton 0,07 s nach „Allow“, im Dock zurückgenommen sofort still), blauer Ring, Brave öffnet in 0,95 s, 1Password in 0,93 s (das erste Mal 1,7 s). Zu beheben:
-- **Dock halb weiß** (dunkel, weißes Fenster endet darüber): Das Glas liest 64 px um sich (`LIVE_MARGIN`, `backdrop.rs`) und mischt hinein, was nicht hinter ihm
-  liegt. Nur lesen, was dahinter liegt. Zusammen mit dem Maximieren (Stufe „Maximierte Fenster und Titelleiste“): Entwurf mit drei Varianten liegt beim Besitzer.
-- **Alt+Tab:** gehalten läuft es nicht von selbst weiter; bei zwei Fenstern sind die Bilder zu klein (höchstens 160 hoch); mit 20 Fenstern 1329 von 4143 Bildern
-  spät, die CPU braucht im Median 1,3 ms allein für den Schaden (sonst 0,05), 99 % 3,4 ms.
-- **AirPods:** Standen als „Connected“ da, ohne verbunden zu sein: Die Verbindung kam von ihnen (617 s), BlueZ' Profile scheiterten (`Connection refused`), und
-  `shown` in `bluetooth.rs` kennt nur einen eigenen gescheiterten Versuch. „Connected“ darf erst da stehen, wenn ein Profil steht. Danach
-  `br-connection-key-missing`, neu gekoppelt.
-- **Entsperren mit offener Liste:** Die Liste steht ohne Animation da, dann fliegt die Leiste herein. Sie sollen zusammen kommen. Spät: 4 bis 10 Bilder je Mal, ohne Liste 1 bis 3.
+(Ton 0,07 s nach „Allow“, im Dock zurückgenommen sofort still), blauer Ring, Brave öffnet in 0,95 s, 1Password in 0,93 s (das erste Mal 1,7 s). Was fehlte, ist
+alles gebaut (30.12.), am PC noch nicht gesehen. Zu prüfen mit dem nächsten:
+- **Maximiert** (ADR 0028 §2): Lenkt noch etwas ab? Kommt das Dock sofort, wenn man den Zeiger nach unten wirft und gleich klickt? Hell und dunkel.
+- **Dock-Glas** im dunklen Modus neben einem weißen Fenster: nicht mehr halb weiß.
+- **Alt+Tab:** Tab halten (Tempo?), zwei Fenster (groß genug?), 20 Fenster vor einem Video: 0.5.169 hatte 1329 von 4143 Bildern spät, die GPU brauchte dafür 4,1 bis
+  4,6 ms, der Schaden auf der CPU im Median 1,3 ms.
+- **AirPods:** „Connected“ steht erst da, wenn der Tonserver sie hat, vorher höchstens 10 s „Connecting…“. Warum sie in 0.5.169 von sich aus kamen und alle
+  Profile ablehnten (617 s, danach `br-connection-key-missing`), ist nicht erklärt; wohl waren sie am iPhone.
+- **Entsperren mit offener Liste:** Liste und Leiste landen zusammen. Späte Bilder dabei: 4 bis 10 je Mal in 0.5.169, ohne Liste 1 bis 3; nicht eigens angefasst.
 
 Beim nächsten Messbau zu prüfen (Ablauf in `docs/hardware.md`):
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.

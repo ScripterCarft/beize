@@ -53,6 +53,9 @@ impl State {
             let at = if fullscreen(&window) {
                 with_place(&window, |place| place.unplaced = true);
                 self.screen_area().loc
+            } else if maximized(&window) {
+                // As a browser closed so: it fills the dock's strip too.
+                self.maximized_area().loc + Point::from((0, bar_height(&window)))
             } else {
                 let fits = self.fit(&window, size);
                 self.place_anew(&window, fits)

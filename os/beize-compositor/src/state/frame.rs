@@ -183,6 +183,7 @@ impl State {
         self.backdrop_retry = None;
         self.live_glass.clear();
         self.panels_last.clear();
+        self.miniatures = Miniatures::default();
         self.decorations = Decorations::default();
         let windows = self.space.elements();
         for window in windows.chain(&self.unmapped).chain(&self.off_screen) {
@@ -210,8 +211,8 @@ impl State {
         }
         // An inhibitor shown until now takes a fade back before it draws.
         self.look_at_inhibitors();
-        // A window came to the front or left it: the panels over fullscreen,
-        // and what the pointer is over then.
+        // A window came to the front, left it or was maximized: the panels it
+        // hides, and what the pointer is over then.
         if self.reveal() {
             crate::input::refresh_pointer(self);
         }
@@ -223,8 +224,12 @@ impl State {
         let leaving = self.rest.as_ref().is_some_and(Rest::over_desktop);
         self.rest.take_if(|rest| rest.over());
         let locked = self.locked() && !leaving;
-        let hide_upper = self.fullscreen_in_front();
-        let revealed = self.revealed;
+        let shows_top = self.edge_shown(Side::Top);
+        // The same while locked: unlocked, the dock is where it belongs.
+        let dock_away = !self.edge_shown(Side::Bottom);
+        // The menu bar in one colour with a maximized window: nothing of the
+        // background is left to distract (ADR 0028 §2).
+        let plain = !self.fullscreen_in_front() && self.maximized_shows();
         // Over a fullscreen window, in front or behind, the menu bar lies on
         // live glass (`backdrop`), in place of any glass it asked for.
         let plate = self
@@ -233,7 +238,8 @@ impl State {
             .any(crate::windows::fullscreen)
             .then(|| self.band(Side::Top))
             .flatten()
-            .filter(|_| !locked && (!hide_upper || revealed == Some(Side::Top)));
+            .filter(|_| !locked && shows_top);
+        let (top, bottom) = (self.band(Side::Top), self.band(Side::Bottom));
         // The windows the switcher's overlay may show pictures of.
         let thumbnailed = if self.switcher.as_ref().is_some_and(|s| s.shown) {
             self.numbered_windows()
@@ -319,6 +325,8 @@ impl State {
         // 17.11. they were taken at when drawing began, a little early.
         let shown_at = gpu.aim().unwrap_or(began);
         self.animations.start(shown_at, refresh, scale);
+        let strips = self.animations.strips(dock_away, plain, shown_at, refresh);
+        let plain_band = top.filter(|_| !locked && strips.bar_plain > 0.0 && plate.is_none());
         // What the windows' pictures drew: shown with them (`animation`).
         let mut offscreen = RenderElementStates::default();
         let veil = self.opening.veil(shown_at);
@@ -454,22 +462,28 @@ impl State {
         // The panels as the shell drew them, or those kept of a shell that
         // failed; lent to this frame and taken back after it.
         if locked || self.kept.is_none() {
+            self.miniatures.begin();
             self.panels_last = scene::panels(
                 gpu.renderer(),
                 output,
                 scale,
                 self.backdrop.as_mut(),
-                plate,
+                plate.or(plain_band),
                 &thumbnailed,
                 &mut self.decorations,
                 &mut self.animations,
                 shown_at,
+                bottom.map(|strip| (strip, strips.dock_away)),
+                &mut self.miniatures,
                 match (locked, leaving) {
                     (true, _) => Whose::LockScreen,
                     (_, true) => Whose::Desktop,
                     _ => Whose::All,
                 },
             );
+            for (id, state) in self.miniatures.end().states {
+                offscreen.states.entry(id).or_insert(state);
+            }
         }
         let source = match &mut self.kept {
             Some(kept) if !locked => &mut kept.panels,
@@ -478,8 +492,10 @@ impl State {
         let shown = |panel: &scene::PanelFrame| {
             panel.overlay
                 || !panel.upper
-                || !hide_upper
-                || revealed == Some(side(area, panel.place))
+                || match side(area, panel.place) {
+                    Side::Top => shows_top,
+                    Side::Bottom => strips.dock_away < 1.0,
+                }
         };
         let upper = scene::lend(source, true, shown, &mut elements);
         let mut plated = false;
@@ -491,8 +507,23 @@ impl State {
             measuring |= backdrop.measure(gpu.renderer());
             let glass = plate.map(|band| backdrop.plate(band));
             plated = glass.is_some();
-            self.shell_windows.set_tone(backdrop.bar_tone(plated));
+            let ink = plated || plain_band.is_some() && strips.bar_plain > 0.5;
+            self.shell_windows.set_tone(backdrop.bar_tone(ink));
             elements.extend(glass.map(Element::Glass));
+        }
+        if let Some(band) = plain_band {
+            let (id, commit, last) = &mut self.plain_bar;
+            let look = Some((self.appearance, strips.bar_plain));
+            if *last != look {
+                *last = look;
+                commit.increment();
+            }
+            elements.push(scene::plain_bar(
+                (id, *commit),
+                crate::scale::rect(band, scale),
+                self.appearance,
+                strips.bar_plain,
+            ));
         }
         // Each window with its bar above it, front to back.
         let preview_shown = self.animations.preview_shown(began);
@@ -631,6 +662,8 @@ impl State {
                 warn!("a frame failed: {e:#}");
                 // It may have reached the GPU: all it could have read.
                 self.hold_read(None);
+                // Or not, and what was drawn into them is lost.
+                self.miniatures = Miniatures::default();
                 let lost = |g: &Gpu| g.renderer_ref().lost();
                 if self.gpu.as_ref().is_some_and(lost) {
                     self.recover_gpu();
@@ -1322,6 +1355,7 @@ impl State {
                 rest.over()
             });
             gpu.renderer().drop_canvases();
+            self.miniatures = Miniatures::default();
         }
         if matches!(self.opening, Opening::Fading(_))
             || self.light.is_some()

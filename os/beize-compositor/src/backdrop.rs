@@ -50,6 +50,17 @@ pub enum Appearance {
 }
 
 impl Appearance {
+    /// The colour of a window's title bar, encoded (sRGB) as the screen's
+    /// picture is: the compositor's quads are not linear, as the apps' are.
+    pub fn title_bar(self) -> [f32; 3] {
+        let bar = match self {
+            Appearance::Light => tokens::CHROME_LIGHT,
+            Appearance::Dark => tokens::CHROME_DARK,
+        }
+        .bar;
+        [bar.r, bar.g, bar.b].map(|c| f32::from(c) / 255.0)
+    }
+
     /// The one it is not: the background drawn ahead for it.
     pub fn other(self) -> Appearance {
         match self {
@@ -476,10 +487,11 @@ impl Backdrop {
         }
     }
 
-    /// The menu bar's ink: on glass over a fullscreen window (`plate`) as
-    /// the appearance has it, else as measured on the background.
-    pub fn bar_tone(&self, on_plate: bool) -> Tone {
-        if on_plate {
+    /// The menu bar's ink: `plain`, on glass over a fullscreen window
+    /// (`plate`) or in one colour with a maximized one, as the appearance has
+    /// it, else as measured on the background.
+    pub fn bar_tone(&self, plain: bool) -> Tone {
+        if plain {
             self.appearance.tone()
         } else {
             self.tone
@@ -578,7 +590,7 @@ impl Backdrop {
         });
         let ids = (drawn.id, drawn.commit, drawn.shadows);
         let (glass, shadows) = self.glass_of(surface, &state, own, ids, at, pose)?;
-        let parts = glass.split(crate::scale::pixels(LIVE_MARGIN, self.scale));
+        let parts = glass.split(crate::scale::pixels(NEAR, self.scale));
         Some((parts, shadows))
     }
 
@@ -1019,7 +1031,7 @@ pub struct Glass {
     covers: Rectangle<i32, Physical>,
     /// Live glass: what it lies below (`LiveGlass`).
     live: Option<Behind>,
-    /// Live glass: the glass and `LIVE_MARGIN` around (`LiveGlass::update`),
+    /// Live glass: what lies behind it (`LiveGlass::update`),
     /// its place in the frame – what lies there is drawn again when it is
     /// blurred.
     region: Option<Rectangle<i32, Physical>>,
@@ -1275,9 +1287,9 @@ impl<R: Effects> RenderElement<R> for Glass {
     }
 }
 
-/// Around live glass, what lies behind it is read this much further (in
-/// points), so the blur at its edge takes in what is beside it.
-const LIVE_MARGIN: i32 = 64;
+/// Pieces of glass nearer to each other than twice this (in points) are
+/// blurred as one (`parts`).
+const NEAR: i32 = 64;
 
 /// Where glass that moves, or a smoke, reads goes in steps of this many
 /// points: it grew by a pixel in each frame of an unlock, and each time was
@@ -1330,7 +1342,7 @@ struct Seen {
 /// the same over the background alone.
 pub struct LiveGlass {
     behind: Behind,
-    /// Where it reads, on the screen: the glass and `LIVE_MARGIN` around.
+    /// Where it reads, on the screen: what lies behind it, nothing beside.
     region: Option<Rectangle<i32, Physical>>,
     /// The appearance, material and scale it was blurred for last.
     look: Option<(Appearance, glass::Material, u64)>,
@@ -1432,29 +1444,17 @@ impl LiveGlass {
             return Ok(());
         }
         let s = glass.reads.unwrap_or(glass.bounds);
-        // A smoke blurs nothing where it ends: it reads no further.
-        let margin = if glass.is_smoke() {
-            0
-        } else {
-            crate::scale::pixels(LIVE_MARGIN, scale)
-        };
-        let on_screen = |margin: i32| {
-            Rectangle::new(
-                (s.loc.x - margin, s.loc.y - margin).into(),
-                (s.size.w + 2 * margin, s.size.h + 2 * margin).into(),
-            )
+        let least = s
             .intersection(Rectangle::from_size(screen))
-            .context("live glass off the screen")
-        };
-        let mut needed = on_screen(margin)?;
-        if glass.is_smoke() || glass.reads.is_some() {
+            .context("live glass off the screen")?;
+        let mut needed = least;
+        let moves = glass.is_smoke() || glass.reads.is_some();
+        if moves {
             let step = crate::scale::pixels(READ_STEP, scale);
             needed = stepped(needed, step)
                 .intersection(Rectangle::from_size(screen))
                 .unwrap_or(needed);
         }
-        // Half the margin does for a moment.
-        let least = on_screen(margin / 2)?;
         let seen_in = |region: Rectangle<i32, Physical>| -> Vec<Seen> {
             let mut covering = Covering::over(region);
             let mut seen: Vec<_> = behind
@@ -1482,7 +1482,8 @@ impl LiveGlass {
             .map_err(|_| error("live glass's blur poisoned"))?;
         let look = (appearance, glass.shows, scale.x.to_bits());
         let fresh = !blur.drawn || self.look != Some(look);
-        let mut region = blurred_region(self.region, needed, fresh);
+        // At rest exactly what lies behind it, without the steps it moved in.
+        let mut region = blurred_region(self.region, needed, fresh || !moves);
         let mut seen = seen_in(region);
         let reaches = |r: Rectangle<i32, Physical>| r.contains_rect(least);
         let last = self.region.filter(|last| !fresh && reaches(*last));
@@ -1626,13 +1627,13 @@ fn parts(pieces: &[Piece], margin: i32) -> Vec<Vec<usize>> {
 /// the screen does not, and is blurred where it is.
 const GROWTH: i64 = 2;
 
-/// Where live glass is blurred this frame: `needed`, the glass and its
-/// margin, or the `last` region, which still holds what lies behind if
+/// Where live glass that moves is blurred this frame: `needed`, or the
+/// `last` region, which still holds what lies behind if
 /// nothing there changed (`LiveGlass::update` checks). Glass that moves
 /// within the last region reads the last blur, as Windows' Mica and
 /// Hyprland's blur read one blurred picture; leaving it, the region grows
 /// to take both in, so a shake is blurred a few times, not once a frame.
-/// `fresh` (no blur yet, another look): only what is needed.
+/// `fresh` (no blur yet, another look, at rest): only what is needed.
 fn blurred_region(
     last: Option<Rectangle<i32, Physical>>,
     needed: Rectangle<i32, Physical>,

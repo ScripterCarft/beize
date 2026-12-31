@@ -11,11 +11,12 @@ impl Pose {
             about: Point::default(),
             opacity: 1.0,
             shift: 0,
+            down: 0,
         }
     }
 
     pub fn is_still(&self) -> bool {
-        self.scale == 1.0 && self.opacity == 1.0 && self.shift == 0
+        self.scale == 1.0 && self.opacity == 1.0 && self.shift == 0 && self.down == 0
     }
 
     /// Where `rect` shows: moved by the shift, scaled about the anchor moved
@@ -23,6 +24,7 @@ impl Pose {
     pub fn rect(&self, rect: Rectangle<i32, Physical>) -> Rectangle<i32, Physical> {
         let mut moved = rect;
         moved.loc.x += self.shift;
+        moved.loc.y += self.down;
         scaled(moved, self.origin().to_f64(), self.scale)
     }
 
@@ -31,7 +33,7 @@ impl Pose {
     pub fn origin(&self) -> Point<i32, Physical> {
         Point::from((
             (self.about.x + f64::from(self.shift)).round() as i32,
-            self.about.y.round() as i32,
+            (self.about.y + f64::from(self.down)).round() as i32,
         ))
     }
 }
@@ -141,6 +143,10 @@ impl Animations {
             before.started = true;
             before.shown.jump(0.0);
         }
+        if self.lands_with_the_desktop() {
+            info!("animation: control center lands with the desktop");
+            return;
+        }
         info!("animation: control center appears");
         self.stays_put(surface);
         self.dialogs.push(Dialog {
@@ -202,6 +208,7 @@ impl Animations {
             about: dialog.about.unwrap_or_else(|| centre(place, self.scale)),
             opacity: shown.min(1.0) as f32,
             shift,
+            down: 0,
         }
     }
 
@@ -320,6 +327,7 @@ impl Animations {
                 about,
                 opacity: shown as f32,
                 shift: 0,
+                down: 0,
             };
             let place = closing.picture.place();
             let picture = closing

@@ -428,13 +428,15 @@ impl State {
     /// last frame drew them, with the room they took from the windows,
     /// until a new shell is ready or its start failed, as macOS keeps the
     /// desktop while its Dock starts again. Kept, they no longer
-    /// change: their glass stays as it was.
+    /// change: their glass stays as it was, and a dock out of the way comes
+    /// with the new shell.
     pub fn keep_panels(&mut self) {
         // Locked, the last frame showed none of its panels.
         if self.locked() || self.kept.is_some() || self.panels_last.is_empty() {
             return;
         }
         let area = self.window_area();
+        let bands = [Side::Top, Side::Bottom].map(|edge| self.band(edge));
         let mut panels = std::mem::take(&mut self.panels_last);
         // A dialog or the switcher goes with the shell that asked for it.
         panels.retain(|panel| !panel.overlay);
@@ -452,6 +454,7 @@ impl State {
         self.kept = Some(Kept {
             panels,
             area,
+            bands,
             since: self.clock.now().into(),
         });
     }

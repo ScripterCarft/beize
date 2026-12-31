@@ -179,6 +179,30 @@ pub(super) fn switcher(
         let_go()
     })?;
     tap("beize-testclient")?;
+    // Tab held goes through by itself, round and round; let go, it stays.
+    show()?;
+    let stepped = || compositor_count(shell, "switcher selected [0-9]*");
+    let before = stepped()?;
+    hold(qmp, "tab", true)?;
+    // 1 for the press, the others by themselves.
+    let deadline = Instant::now() + SCREEN_TIMEOUT;
+    while stepped()? - before < 6 {
+        ensure!(
+            Instant::now() < deadline,
+            "Tab held went only {} windows on",
+            stepped()? - before
+        );
+        pause::look_again(Duration::from_millis(200));
+    }
+    hold(qmp, "tab", false)?;
+    // The release is read like any key: a moment, then nothing more comes.
+    pause::nothing_happens(Duration::from_millis(400));
+    let went = stepped()?;
+    pause::nothing_happens(Duration::from_millis(400));
+    ensure!(stepped()? == went, "Alt+Tab went on with Tab let go");
+    until_compositor_says(shell, "switcher hidden", || keys(qmp, &["esc"]))?;
+    let_go()?;
+    say!("  ok: Tab held went on by itself, and stayed once let go");
     // A click on the last tile chooses its terminal: once the shell's
     // switcher is on the screen (its first picture), not when the compositor
     // asked for it.
@@ -270,8 +294,25 @@ pub(super) fn switcher_with_many(
                 .write_png(&machine.screens.join(format!("switcher-{count}-{name}.png")))?;
         }
         said.push(format!("{show} of {count}"));
-        until_compositor_says(shell, "switcher hidden", || keys(qmp, &["esc"]))?;
+        until_compositor_says(shell, "miniatures: .*", || keys(qmp, &["esc"]))?;
         hold(qmp, "alt", false)?;
+        // Windows that stand still: each picture is drawn once, and once more
+        // for a title bar that changes. With every frame (0.5.169) it was
+        // dozens of times, up to 4.6 ms of the GPU each time on hardware.
+        let line = shell
+            .capture(
+                "journalctl --user -b -u beize-compositor -o cat | grep '^miniatures: ' | tail -n 1",
+            )?
+            .pop()
+            .context("no miniatures")?;
+        let numbers: Vec<usize> = line.split(' ').filter_map(|w| w.parse().ok()).collect();
+        let &[pictures, drawn] = &numbers[..] else {
+            bail!("what is this: {line:?}");
+        };
+        ensure!(
+            drawn <= 3 * pictures,
+            "Alt+Tab drew the pictures of windows that stood still again and again: {line}"
+        );
     }
     let gone = compositor_mark(shell, "destroyed beize-many")?;
     shell.capture("systemctl --user stop 'beize-many-*' || true")?;
@@ -401,7 +442,7 @@ pub(super) fn snap(
     let (top, high) = (MENU_BAR + MARGIN, area_h - 2 * MARGIN);
     let left = ((MARGIN, top), (room / 2, high));
     let right = ((2 * MARGIN + room / 2, top), (room - room / 2, high));
-    let whole = ((0, MENU_BAR), (screen.0, area_h));
+    let whole = ((0, MENU_BAR), (screen.0, screen.1 - MENU_BAR));
     let steps: [(&str, Window, &str); 8] = [
         ("meta_l+left", left, "snap-left"),
         ("meta_l+right", right, "snap-right"),
@@ -541,6 +582,81 @@ pub(super) fn edge_of_drag(
     grown: (usize, usize),
 ) -> Result<i32> {
     Ok(i32::try_from(moved.0 + grown.0)? - grip.0)
+}
+
+/// With the client's window `maximized` nothing of the background is left: the
+/// menu bar is of one colour, the dock out of the way. The pointer thrown to
+/// the bottom edge brings it, and a click right after, while it still comes, is
+/// on it; the pointer away, it goes.
+pub(super) fn dock_gives_way(
+    shell: &Shell,
+    machine: &Machine,
+    qmp: &Path,
+    screen: (usize, usize),
+    maximized: &Image,
+) -> Result<()> {
+    /// A title bar's colour, light (`tokens::CHROME_LIGHT`).
+    const PLAIN: [u8; 3] = [0xf3; 3];
+    let tile = tile(shell, screen, "beize-terminal")?;
+    let at = (usize::try_from(tile.0)?, usize::try_from(tile.1)?);
+    let pattern = |(x, y): (usize, usize)| expected(x, y - MENU_BAR, screen.0, screen.1 - MENU_BAR);
+    // Clear of the bar's text; the last row of the screen too.
+    for x in [screen.0 / 3, screen.0 / 2, screen.0 * 3 / 5] {
+        let p = maximized.pixel(x, MENU_BAR / 2);
+        ensure!(
+            same(p, PLAIN),
+            "the menu bar over a maximized window is not of one colour: {p:?} at {x}"
+        );
+    }
+    for spot in [at, (at.0, screen.1 - 1), (10, screen.1 - 1)] {
+        let p = maximized.pixel(spot.0, spot.1);
+        ensure!(
+            same(p, pattern(spot)),
+            "the maximized window does not reach the screen's bottom: {p:?} at {spot:?}"
+        );
+    }
+    let middle = (i32::try_from(screen.0 / 2)?, i32::try_from(screen.1 / 2)?);
+    let edge = (tile.0, i32::try_from(screen.1 - 1)?);
+    // Text marked down to the edge means no dock.
+    let came = || compositor_count(shell, "panels at an edge: Some(Bottom)");
+    let before = came()?;
+    button(qmp, screen, middle, true)?;
+    drag(qmp, screen, middle, edge, false)?;
+    drag(qmp, screen, edge, middle, false)?;
+    button(qmp, screen, middle, false)?;
+    until_compositor_says(shell, "panels at an edge: Some(Bottom)", || {
+        drag(qmp, screen, middle, edge, false)
+    })?;
+    ensure!(
+        came()? == before + 1,
+        "a held button at the bottom edge brought the dock"
+    );
+    menu(shell, || right_click(qmp, screen, tile))?;
+    let glass = |shown: &Image| shown.pixel(at.0, screen.1 - DOCK_MARGIN - 3);
+    let below = pattern((at.0, screen.1 - DOCK_MARGIN - 3));
+    wait_until_screen(machine, "maximized-dock", |shown| {
+        ensure!(
+            !same(glass(shown), below),
+            "the dock did not come at the bottom edge over the maximized window"
+        );
+        Ok(())
+    })?;
+    keys(qmp, &["esc"])?;
+    drag(qmp, screen, tile, middle, false)?;
+    wait_until_screen(machine, "maximized-dock-gone", |shown| {
+        ensure!(
+            same(glass(shown), below),
+            "the dock stayed over the maximized window with the pointer away"
+        );
+        Ok(())
+    })?;
+    park(qmp, screen)?;
+    say!(
+        "  ok: with a window maximized the menu bar is of one colour and the dock out of the way; \
+         at the bottom edge it comes and takes a click, not with a button held, and goes with the \
+         pointer"
+    );
+    Ok(())
 }
 
 /// Super+F gives the client's window (at `moved`, `grown`) the whole screen,
@@ -742,7 +858,7 @@ pub(super) fn framed(
     wait_for_pattern(shell, machine, moved, size, "framed-moved")?;
     click(qmp, screen, on_bar(moved)?, 2)?;
     park(qmp, screen)?;
-    let full = (screen.0, screen.1 - MENU_BAR - DOCK_ZONE - TITLE_BAR);
+    let full = (screen.0, screen.1 - MENU_BAR - TITLE_BAR);
     wait_for_configure(shell, UNIT, full)?;
     let below_bar = (0, MENU_BAR + TITLE_BAR);
     wait_for_pattern(shell, machine, below_bar, full, "framed-maximized")?;
@@ -806,12 +922,12 @@ pub(super) fn opened_maximized(
         "systemd-run --user --unit={UNIT} --collect -p SyslogIdentifier={UNIT} /run/t/beize-testclient --maximized"
     );
     shell.capture(&open)?;
-    let area = (screen.0, screen.1 - MENU_BAR - DOCK_ZONE);
+    let area = (screen.0, screen.1 - MENU_BAR);
     wait_for_pattern(shell, machine, (0, MENU_BAR), area, "opened-maximized")?;
     keys(qmp, &["meta_l+down"])?;
     let centred = (
         (screen.0 - CHOSEN.0) / 2,
-        MENU_BAR + (area.1 - CHOSEN.1) / 2,
+        MENU_BAR + (area.1 - DOCK_ZONE - CHOSEN.1) / 2,
     );
     wait_for_pattern(shell, machine, centred, CHOSEN, "off-maximized")?;
     // How often it was told that size, once it was so `times`.

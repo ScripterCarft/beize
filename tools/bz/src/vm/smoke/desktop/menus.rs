@@ -494,6 +494,8 @@ pub(super) fn context_menus(
 
     // The dock's tile: New Window, then Alt+F4 closes that window. Its menu
     // names the terminal after the shell's folder, from the next prompt on.
+    // Off its maximized place, which the dock gives way to.
+    keys(qmp, &["meta_l+down"])?;
     let count = terminals(shell)?.len();
     let tile = tile(shell, screen, "beize-terminal")?;
     keys(qmp, &german_presses("cd /usr")?)?;

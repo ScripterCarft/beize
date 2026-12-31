@@ -13,6 +13,9 @@
 //! and their strips stay where they are (no window moves); the pointer at
 //! the screen's top or bottom edge shows the panels along it until it
 //! leaves their strip, as macOS shows its menu bar and dock (`reveal`).
+//! With a maximized window on the screen the dock alone does so, and the
+//! window reaches the screen's bottom (ADR 0028 §2); at the first pixel of the
+//! edge and without a delay, for who throws the pointer down to click.
 //!
 //! When the shell fails, its panels stay as last drawn until a new shell
 //! is ready (`State::keep_panels`).
@@ -350,14 +353,34 @@ impl State {
             .is_some_and(crate::windows::fullscreen)
     }
 
+    /// Whether a maximized window is on the screen, whatever lies over it: a
+    /// dialog brings no dock.
+    pub fn maximized_shows(&self) -> bool {
+        self.space.elements().any(crate::windows::maximized)
+    }
+
+    /// Whether the panels above the windows along `edge` show only when
+    /// revealed.
+    fn hides(&self, edge: Side) -> bool {
+        self.fullscreen_in_front() || edge == Side::Bottom && self.maximized_shows()
+    }
+
+    /// Whether the panels above the windows along `edge` show now.
+    pub fn edge_shown(&self, edge: Side) -> bool {
+        !self.hides(edge) || self.revealed == Some(edge)
+    }
+
     /// Whether a panel above the windows at `place` shows now.
     pub fn panel_shown(&self, place: Rectangle<i32, Logical>) -> bool {
-        !self.fullscreen_in_front() || self.revealed == Some(side(self.screen_area(), place))
+        self.edge_shown(side(self.screen_area(), place))
     }
 
     /// The strip the panels above the windows along `edge` take, from the
     /// screen's edge across; None without such panels.
     pub fn band(&self, edge: Side) -> Option<Rectangle<i32, Logical>> {
+        if let Some(kept) = self.kept_band(edge) {
+            return kept;
+        }
         let output = self.output.as_ref()?;
         let screen = self.screen_area();
         let map = layer_map_for_output(output);
@@ -384,11 +407,14 @@ impl State {
         band
     }
 
-    /// With a fullscreen window in front: the pointer at the screen's top
-    /// or bottom edge shows the panels along it, until it leaves their
-    /// strip. True if what shows changed.
+    /// Where the panels hide (`hides`): the pointer at the screen's top or
+    /// bottom edge shows those along it, until it leaves their strip – not
+    /// with a button held, which drags a window or marks text down there. True
+    /// if what shows changed.
     pub fn reveal(&mut self) -> bool {
-        let front = self.fullscreen_in_front();
+        let edges = [Side::Top, Side::Bottom];
+        let hiding = edges.map(|edge| self.hides(edge));
+        let hides = |edge: &Side| hiding[*edge as usize];
         let at = self.pointer;
         let screen = self.screen_area().to_f64();
         // An open menu keeps the panels it belongs to, until it closes (as
@@ -404,26 +430,26 @@ impl State {
         } else {
             None
         };
-        let revealed = if !front {
-            None
-        } else if let Some(kept) = self.revealed.filter(|&edge| inside(edge)) {
-            Some(kept)
-        } else if !self.fullscreen_front {
-            // Fullscreen just came to the front – a click in the dock
-            // brought it: the panels under the pointer stay.
-            [Side::Top, Side::Bottom]
-                .into_iter()
-                .find(|&edge| inside(edge))
-                .or(at_edge)
-        } else {
-            at_edge
-        };
-        self.fullscreen_front = front;
+        let held = self
+            .seat
+            .get_pointer()
+            .is_some_and(|pointer| pointer.is_grabbed());
+        let revealed = self
+            .revealed
+            .filter(|edge| hides(edge) && inside(*edge))
+            .or_else(|| {
+                // The window just came – a click in the dock brought it: the
+                // panels under the pointer stay.
+                let new = |edge: &Side| hides(edge) && !self.hiding[*edge as usize];
+                edges.into_iter().find(|edge| new(edge) && inside(*edge))
+            })
+            .or(at_edge.filter(|edge| hides(edge) && !held));
+        self.hiding = hiding;
         if revealed == self.revealed {
             return false;
         }
         self.revealed = revealed;
-        info!("panels over fullscreen: {revealed:?}");
+        info!("panels at an edge: {revealed:?}");
         self.changed();
         true
     }

@@ -41,7 +41,7 @@ impl MoveGrab {
             .flatten();
         state.set_snap_preview(self.zone.map(|zone| match zone {
             Zone::Half(half) => half_frame(area, half),
-            Zone::Maximized => maximized_preview(area),
+            Zone::Maximized => maximized_preview(state.maximized_area()),
         }));
         let at = self.initial.loc.to_f64() + delta;
         let at = constrain_content(

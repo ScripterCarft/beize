@@ -45,7 +45,12 @@ pub(super) struct Arrival {
     started: bool,
     /// What appears on its own while they land: it stays in its place.
     stays: Vec<WlSurface>,
+    asked: Instant,
 }
+
+/// What opens this soon after an unlock belongs to the desktop that arrives:
+/// the list of notifications a person unlocked for (some 7 ms on hardware).
+const WITH_THE_DESKTOP: Duration = Duration::from_millis(100);
 
 impl Animations {
     /// The cover on `surface` comes, or goes, from its next frame.
@@ -81,7 +86,17 @@ impl Animations {
             held: false,
             started: false,
             stays: self.dialogs.iter().map(|d| d.surface.clone()).collect(),
+            asked: Instant::now(),
         });
+    }
+
+    /// Whether a popup that opens now lands with the panels, one of them.
+    /// Growing out of its button instead (0.5.168, 0.5.169), it was there
+    /// before the bar it hangs from.
+    pub(super) fn lands_with_the_desktop(&self) -> bool {
+        self.arrival
+            .as_ref()
+            .is_some_and(|a| !a.started || a.asked.elapsed() < WITH_THE_DESKTOP)
     }
 
     /// `surface` appears on its own: should the panels land meanwhile, it
@@ -158,6 +173,7 @@ impl Animations {
                 about: centre(place, self.scale),
                 opacity: shown as f32,
                 shift: 0,
+                down: 0,
             };
         }
         match &mut self.arrival {

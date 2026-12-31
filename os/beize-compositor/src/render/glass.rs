@@ -59,8 +59,8 @@ pub(super) fn glass_sizes(
 }
 
 /// What a pass reads: `part` of what holds the place `slot` in the texture
-/// array and is `whole` large. Past the part's edge it reads the edge, as the
-/// sampler does past a texture's.
+/// array and is `whole` large. Past the part's edge it reads the same mirrored
+/// (`backdrop.frag`).
 pub(super) struct Source {
     pub slot: u32,
     pub whole: Size<i32, Buffer>,

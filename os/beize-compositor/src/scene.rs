@@ -15,7 +15,6 @@ use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, render_elements_from_surface_tree,
 };
 use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
-use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::element::{Element as _, Id, Kind, RenderElementStates};
 use smithay::backend::renderer::utils::CommitCounter;
 use smithay::desktop::{PopupManager, Space, Window, layer_map_for_output};
@@ -29,6 +28,7 @@ use crate::animation::{Animations, Pose};
 use crate::backdrop::{Appearance, Backdrop, LiveGlass, Pace};
 use crate::corners::{Rounded, Shadow};
 use crate::decorations::Decorations;
+use crate::miniature::Miniatures;
 use crate::render::{VkRenderer, VkTexture};
 
 /// In a module of its own: the macro's code names `Result`, which here is
@@ -65,6 +65,7 @@ mod element {
         Bar=Rounded<TextureRenderElement<<R as RendererSuper>::TextureId>>,
         Picture=PictureElement,
         Mesh=MeshElement,
+        /// Only in a `Miniature`'s picture, as the next.
         Thumbnail=Rounded<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>,
         ThumbnailBar=Rounded<RescaleRenderElement<TextureRenderElement<<R as RendererSuper>::TextureId>>>,
         Shadow=Shadow,
@@ -299,6 +300,25 @@ pub fn veil_over(id: &Id, commit: CommitCounter, size: Size<i32, Physical>, alph
     ))
 }
 
+/// `band` in the colour of a window's title bar, below the menu bar with a
+/// maximized window on the screen, as far there as `shown`.
+pub fn plain_bar(
+    (id, commit): (&Id, CommitCounter),
+    band: Rectangle<i32, Physical>,
+    appearance: Appearance,
+    shown: f64,
+) -> Element {
+    let [r, g, b] = appearance.title_bar();
+    let a = shown as f32;
+    Element::Veil(SolidColorRenderElement::new(
+        id.clone(),
+        band,
+        commit,
+        [r * a, g * a, b * a, a],
+        Kind::Unspecified,
+    ))
+}
+
 /// The light of the start (`light`) in the middle of a screen of `size`
 /// pixels.
 pub fn light(
@@ -357,81 +377,8 @@ pub struct PanelFrame {
     pub elements: Vec<Element>,
 }
 
-/// `window`'s live picture, its title bar with it, scaled down to fit `place`
-/// and centred, added to `elements`. Its corners shrink with it: rounder ones
-/// would cut off more than the window's own do. By its geometry, so the shadow a GTK
-/// surface reaches past it for stays out. Its surfaces keep their ids: the
-/// damage tracker takes several instances of one, and they count as shown,
-/// which keeps a buffer read here held (`hold_read`) and its app's frames
-/// going while it shows.
-#[allow(clippy::too_many_arguments)]
-fn thumbnail(
-    renderer: &mut VkRenderer,
-    decorations: &mut Decorations,
-    window: &Window,
-    place: Rectangle<i32, Logical>,
-    scale: Scale<f64>,
-    opacity: f32,
-    elements: &mut Vec<Element>,
-) {
-    let Some(toplevel) = window.toplevel() else {
-        return;
-    };
-    let geometry = window.geometry();
-    let bar = crate::decorations::bar_height(window);
-    let (w, h) = (geometry.size.w, geometry.size.h + bar);
-    if w <= 0 || h <= 0 {
-        return;
-    }
-    let shrink = (f64::from(place.size.w) / f64::from(w))
-        .min(f64::from(place.size.h) / f64::from(h))
-        .min(1.0);
-    let shown = Size::<i32, Logical>::from((
-        (f64::from(w) * shrink).round() as i32,
-        (f64::from(h) * shrink).round() as i32,
-    ));
-    let frame = Rectangle::new(
-        Point::from((
-            place.loc.x + (place.size.w - shown.w) / 2,
-            place.loc.y + (place.size.h - shown.h) / 2,
-        )),
-        shown,
-    );
-    // Where its content's corner goes: everything scales about it.
-    let content_at = frame.loc + Point::from((0, (f64::from(bar) * shrink).round() as i32));
-    let origin = crate::scale::point(content_at, scale);
-    let rounded = Some(crate::scale::rect(frame, scale));
-    let radius = crate::corners::RADIUS as f32 * shrink as f32;
-    let surfaces: Vec<WaylandSurfaceRenderElement<VkRenderer>> = render_elements_from_surface_tree(
-        renderer,
-        toplevel.wl_surface(),
-        origin - crate::scale::point(geometry.loc, scale),
-        scale,
-        opacity,
-        Kind::Unspecified,
-    );
-    elements.extend(surfaces.into_iter().map(|surface| {
-        Element::Thumbnail(
-            Rounded::new(
-                RescaleRenderElement::from_element(surface, origin, shrink),
-                rounded,
-                scale,
-            )
-            .with_radius(radius),
-        )
-    }));
-    let at = Rectangle::new(content_at, geometry.size);
-    for (_, title) in decorations.elements(renderer, &[(window.clone(), at)], scale, opacity) {
-        elements.push(Element::ThumbnailBar(
-            Rounded::new(
-                RescaleRenderElement::from_element(title, origin, shrink),
-                rounded,
-                scale,
-            )
-            .with_radius(radius),
-        ));
-    }
-}
+/// How far past the screen's edge the dock goes, for its shadow, in points.
+const PAST_EDGE: i32 = 40;
 
 /// Whose panels a frame shows.
 #[derive(Clone, Copy, PartialEq)]
@@ -447,7 +394,8 @@ pub enum Whose {
 /// (with a `backdrop`; the menu bar's gives way to the `plate`), and on an
 /// overlay the windows' pictures it asked for (of `numbered`). Dialogs as
 /// they move at `at`, and in front of all those closed (`animations`). In
-/// pixels of a screen of `scale`.
+/// pixels of a screen of `scale`. `dock`: its strip and how far it is out of
+/// the way (`Animations::strips`).
 #[allow(clippy::too_many_arguments)]
 pub fn panels(
     renderer: &mut VkRenderer,
@@ -459,6 +407,8 @@ pub fn panels(
     decorations: &mut Decorations,
     animations: &mut Animations,
     at: Duration,
+    dock: Option<(Rectangle<i32, Logical>, f64)>,
+    miniatures: &mut Miniatures,
     whose: Whose,
 ) -> Vec<PanelFrame> {
     // Behind every panel above the windows: the bar's text stays sharp, and
@@ -516,7 +466,14 @@ pub fn panels(
                 &mut elements,
             );
         }
-        let pose = animations.pose(panel.wl_surface(), place, at);
+        let mut pose = animations.pose(panel.wl_surface(), place, at);
+        if let Some((strip, away)) = dock
+            && panel.layer() == Layer::Top
+            && strip.contains_rect(place)
+        {
+            let down = f64::from(strip.size.h + PAST_EDGE);
+            pose.down = (down * scale.y * away).round() as i32;
+        }
         // As far there as what they lie on: whole from the first frame on,
         // they stood alone while Alt+Tab faded in around them (0.5.168).
         if panel.layer() == Layer::Overlay && !numbered.is_empty() {
@@ -524,15 +481,9 @@ pub fn panels(
                 if let Some((_, window)) = numbered.iter().find(|(n, _)| *n == number) {
                     let place = Rectangle::new(place.loc + at.loc, at.size);
                     let opacity = pose.opacity;
-                    thumbnail(
-                        renderer,
-                        decorations,
-                        window,
-                        place,
-                        scale,
-                        opacity,
-                        &mut elements,
-                    );
+                    let small =
+                        miniatures.show(renderer, decorations, window, place, scale, opacity);
+                    elements.extend(small.map(Element::Picture));
                 }
             }
         }
@@ -605,6 +556,7 @@ fn surface_with_glass(
 ) {
     let mut place = crate::scale::point(at, scale);
     place.x += pose.shift;
+    place.y += pose.down;
     let surfaces: Vec<WaylandSurfaceRenderElement<VkRenderer>> = render_elements_from_surface_tree(
         renderer,
         surface,

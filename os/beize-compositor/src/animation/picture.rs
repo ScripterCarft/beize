@@ -65,8 +65,16 @@ impl Picture {
             .map_err(|e| error(format!("drawing a picture: {e:?}")))?;
         self.place = place;
         self.anchor = anchor;
-        self.commit.increment();
+        // Nothing drawn: the picture is the one shown already.
+        if drawn.damage.is_some() {
+            self.commit.increment();
+        }
         Ok(drawn.states)
+    }
+
+    /// Goes on whenever something is drawn into it.
+    pub fn commit(&self) -> CommitCounter {
+        self.commit
     }
 
     /// Where what it holds lay on the screen when it was drawn.

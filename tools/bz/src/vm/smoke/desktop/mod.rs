@@ -766,7 +766,7 @@ pub(super) fn desktop(
         &shell,
         &machine,
         (0, MENU_BAR),
-        (screen.0, screen.1 - MENU_BAR - DOCK_ZONE),
+        (screen.0, screen.1 - MENU_BAR),
         "maximized",
     )?;
     // Maximized and at rest, its corners are the screen's: square. Its
@@ -778,11 +778,12 @@ pub(super) fn desktop(
         maximized.pixel(0, MENU_BAR) == QUADRANTS[0],
         "the maximized window has a round corner"
     );
+    dock_gives_way(&shell, &machine, &qmp, screen, &maximized)?;
     keys(&qmp, &["m"])?;
     wait_for_pattern(&shell, &machine, moved, grown, "restored")?;
     say!(
-        "  ok: maximized the window filled the screen between the menu bar and the dock, and \
-         came back to its place and size"
+        "  ok: maximized the window filled the screen below the menu bar, and came back to its \
+         place and size"
     );
 
     screen_comes_back(&shell, &machine, moved, grown)?;
@@ -856,7 +857,7 @@ pub(super) fn desktop(
     )?;
     click(&qmp, screen, to, 2)?;
     park(&qmp, screen)?;
-    let full = (screen.0, screen.1 - MENU_BAR - DOCK_ZONE - TITLE_BAR);
+    let full = (screen.0, screen.1 - MENU_BAR - TITLE_BAR);
     wait_for_configure(&shell, "beize-ui-test", full)?;
     // On the maximized window's bar, away from its buttons.
     let bar = (

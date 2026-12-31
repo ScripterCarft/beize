@@ -48,6 +48,7 @@ mod light;
 mod lock;
 mod log;
 mod login;
+mod miniature;
 mod opening;
 mod output;
 mod pacing;

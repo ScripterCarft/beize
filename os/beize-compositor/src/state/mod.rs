@@ -118,6 +118,7 @@ use crate::gpu_events::{self, GpuEvent};
 use crate::idle::{Idle, Woken};
 use crate::keyboard::Layout;
 use crate::layers::{Side, side};
+use crate::miniature::Miniatures;
 use crate::opening::{Opening, Veil};
 use crate::output::{FLIP_TIMEOUT, Frame, Info, Moved};
 use crate::pacing::Parts;
@@ -289,6 +290,7 @@ pub struct State {
     /// The panels as the last frame drew them, and those of a shell that
     /// failed, kept until a new one is ready (`keep_panels`).
     panels_last: Vec<scene::PanelFrame>,
+    miniatures: Miniatures,
     kept: Option<Kept>,
     /// The shell's connections tell their end here (`shell_ended`).
     shell_ended: Sender<bool>,
@@ -305,10 +307,12 @@ pub struct State {
     /// The surface under it and where that lies, as the seat was told last
     /// (`input::follow_pointer`).
     pub pointer_under: Option<(WlSurface, Point<f64, Logical>)>,
-    /// The panels shown over a fullscreen window in front, and whether one
-    /// was in front when last looked (`layers`, `reveal`).
+    /// The panels shown where they hide (`layers`, `reveal`), and whether
+    /// those at the top and the bottom hid when last looked.
     pub revealed: Option<Side>,
-    pub fullscreen_front: bool,
+    pub hiding: [bool; 2],
+    /// The menu bar's colour with a maximized window (`scene::plain_bar`).
+    plain_bar: (Id, CommitCounter, Option<(Appearance, f64)>),
     cursor: Cursor,
     /// What an app's drag shows at the pointer, and where to it.
     dragged: Option<(WlSurface, Point<i32, Logical>)>,
@@ -572,6 +576,7 @@ impl State {
             veil_commit: CommitCounter::default(),
             veil_alpha: 1.0,
             panels_last: Vec::new(),
+            miniatures: Miniatures::default(),
             kept: None,
             shell_ended,
             gpu: None,
@@ -580,7 +585,8 @@ impl State {
             pointer: Point::default(),
             pointer_under: None,
             revealed: None,
-            fullscreen_front: false,
+            hiding: [false; 2],
+            plain_bar: (Id::new(), CommitCounter::default(), None),
             cursor: Cursor::new(crate::login::greeter()),
             dragged: None,
             _pointer_constraints: PointerConstraintsState::new::<State>(&display),
@@ -652,6 +658,14 @@ impl State {
         area
     }
 
+    /// What a maximized window fills: the window area and the dock's strip
+    /// below it, out of which the dock goes (`layers`).
+    pub fn maximized_area(&self) -> Rectangle<i32, Logical> {
+        let (mut area, screen) = (self.window_area(), self.screen_area());
+        area.size.h = screen.loc.y + screen.size.h - area.loc.y;
+        area
+    }
+
     /// Something on the screen changed; it is drawn at the deadline of the
     /// next vblank.
     pub fn changed(&mut self) {
@@ -707,6 +721,12 @@ impl State {
             .unwrap_or(Duration::from_millis(16))
     }
 
+    /// The strip of the panels kept of a shell that failed along `edge`; None
+    /// with none kept.
+    pub fn kept_band(&self, edge: crate::layers::Side) -> Option<Option<Rectangle<i32, Logical>>> {
+        self.kept.as_ref().map(|kept| kept.bands[edge as usize])
+    }
+
     /// The input clock now, in milliseconds as input events carry it.
     pub fn time_msec(&self) -> u32 {
         Duration::from(self.clock.now()).as_millis() as u32
@@ -718,6 +738,8 @@ impl State {
 struct Kept {
     panels: Vec<scene::PanelFrame>,
     area: Rectangle<i32, Logical>,
+    /// Their strips along the top and the bottom edge (`State::band`).
+    bands: [Option<Rectangle<i32, Logical>>; 2],
     since: Duration,
 }
 

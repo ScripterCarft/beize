@@ -186,7 +186,7 @@ impl State {
         if one_size(toplevel) {
             return;
         }
-        let area = self.window_area();
+        let area = self.maximized_area();
         let fullscreen =
             toplevel.with_pending_state(|state| state.states.contains(XdgState::Fullscreen));
         // From a half: the floating place it remembers already.
@@ -285,7 +285,7 @@ impl State {
         if !toplevel.with_pending_state(|state| state.states.contains(XdgState::Fullscreen)) {
             return;
         }
-        let area = self.window_area();
+        let (area, all) = (self.window_area(), self.maximized_area());
         let bar = bar_height(&window);
         let maximized =
             toplevel.with_pending_state(|state| state.states.contains(XdgState::Maximized));
@@ -301,7 +301,7 @@ impl State {
         toplevel.with_pending_state(|state| {
             state.states.unset(XdgState::Fullscreen);
             state.size = if maximized {
-                Some((area.size.w, area.size.h - bar).into())
+                Some((area.size.w, all.size.h - bar).into())
             } else if let Some(half) = half {
                 let frame = half_frame(area, half);
                 Some((frame.size.w, frame.size.h - bar).into())
@@ -448,7 +448,7 @@ impl State {
     /// The panels changed the window area: maximized windows fill it again,
     /// the others keep their place where it is still in reach.
     pub fn arrange_windows(&mut self) {
-        let area = self.window_area();
+        let (area, all) = (self.window_area(), self.maximized_area());
         let windows: Vec<Window> = self.space.elements().cloned().collect();
         for window in windows {
             let Some(toplevel) = window.toplevel() else {
@@ -485,7 +485,8 @@ impl State {
                 let screen = self.screen_area().size;
                 toplevel.with_pending_state(|state| state.size = Some(screen));
             } else if maximized {
-                toplevel.with_pending_state(|state| state.size = Some(content));
+                let filled = Size::from((all.size.w, all.size.h - bar));
+                toplevel.with_pending_state(|state| state.size = Some(filled));
             } else if let Some(geometry) = self.space.element_geometry(&window) {
                 let at = constrain_content(area, &window, geometry.size, geometry.loc);
                 if at != geometry.loc {
@@ -497,8 +498,21 @@ impl State {
             }
         }
         for window in &self.unmapped {
-            if let Some(toplevel) = window.toplevel() {
-                toplevel.with_pending_state(|state| state.bounds = Some(area.size));
+            let Some(toplevel) = window.toplevel() else {
+                continue;
+            };
+            let filled = Size::from((all.size.w, all.size.h - bar_height(window)));
+            let maximized = toplevel.with_pending_state(|state| {
+                state.bounds = Some(area.size);
+                let maximized = state.states.contains(XdgState::Maximized)
+                    && !state.states.contains(XdgState::Fullscreen);
+                if maximized {
+                    state.size = Some(filled);
+                }
+                maximized
+            });
+            if maximized && toplevel.is_initial_configure_sent() {
+                toplevel.send_pending_configure();
             }
         }
         // Minimized ones fit the area when they come back (`bring_back`).
@@ -514,7 +528,7 @@ impl State {
                     return;
                 }
                 if state.states.contains(XdgState::Maximized) {
-                    state.size = Some(content);
+                    state.size = Some((all.size.w, all.size.h - bar).into());
                 } else if let Some(half) = half_in(state) {
                     let frame = half_frame(area, half);
                     state.size = Some((frame.size.w, frame.size.h - bar).into());

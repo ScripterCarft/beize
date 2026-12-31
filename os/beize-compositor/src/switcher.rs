@@ -18,6 +18,7 @@
 use std::time::Duration;
 
 use smithay::desktop::{PopupUngrabStrategy, Window};
+use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -33,12 +34,20 @@ use crate::state::State;
 /// 0.5.168 with that wait it was there only 0.3 s after the key.
 const SHOW_AFTER: Duration = Duration::from_millis(90);
 
+/// Tab, or an arrow, held goes through the windows by itself: after
+/// `HELD_AFTER`, longer than a tap, then every `HELD_EVERY`, slow enough to
+/// follow the ring and let go on a window (20 of them in 1.6 s).
+const HELD_AFTER: Duration = Duration::from_millis(300);
+const HELD_EVERY: Duration = Duration::from_millis(80);
+
 pub struct Switcher {
     pub entries: Vec<Window>,
     pub selected: usize,
     /// The shell was told.
     pub shown: bool,
     timer: Option<RegistrationToken>,
+    /// The key held that goes on by itself.
+    held: Option<(Keycode, RegistrationToken)>,
 }
 
 /// What a key does while the switcher is open.
@@ -135,7 +144,38 @@ impl State {
             selected,
             shown: false,
             timer,
+            held: None,
         });
+    }
+
+    /// `code`, which goes `by`, is held from now on.
+    pub fn switcher_held(&mut self, code: Keycode, by: isize) {
+        self.switcher_let_go(None);
+        if self.switcher.is_none() {
+            return;
+        }
+        let timer =
+            self.handle
+                .insert_source(Timer::from_duration(HELD_AFTER), move |_, _, state| {
+                    state.switcher_key(SwitcherKey::Step(by));
+                    TimeoutAction::ToDuration(HELD_EVERY)
+                });
+        match (timer, &mut self.switcher) {
+            (Ok(timer), Some(switcher)) => switcher.held = Some((code, timer)),
+            (Ok(timer), None) => crate::sources::retire(&self.handle, timer),
+            (Err(e), _) => warn!("the switcher's held key: {}", e.error),
+        }
+    }
+
+    /// `code` was let go, or whichever was held.
+    pub fn switcher_let_go(&mut self, code: Option<Keycode>) {
+        let held = self
+            .switcher
+            .as_mut()
+            .and_then(|s| s.held.take_if(|(held, _)| code.is_none_or(|c| c == *held)));
+        if let Some((_, timer)) = held {
+            crate::sources::retire(&self.handle, timer);
+        }
     }
 
     /// The shell hears of it now, unless it is over already.
@@ -214,6 +254,7 @@ impl State {
 
     /// It is over, with no window chosen unless `switcher_choose` says.
     pub fn switcher_end(&mut self) {
+        self.switcher_let_go(None);
         let Some(switcher) = self.switcher.take() else {
             return;
         };

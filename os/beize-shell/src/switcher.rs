@@ -36,8 +36,10 @@ use crate::apps::App;
 
 /// From the glass's edge to the pictures, and from one to the next.
 const SPACE: f32 = tokens::RADIUS_SURFACE;
-/// The pictures' heights to try, largest first.
-const HEIGHTS: [f32; 4] = [160.0, 128.0, 96.0, 72.0];
+/// The pictures' heights to try, largest first: with few windows, in one
+/// row, they are larger (`ONE_ROW` and more).
+const HEIGHTS: [f32; 6] = [220.0, 190.0, 160.0, 128.0, 96.0, 72.0];
+const ONE_ROW: f32 = 190.0;
 /// How wide a picture gets, by its height: a window wider than that (one over
 /// an ultrawide screen) is less high than the others.
 const WIDEST: f32 = 2.4;
@@ -181,7 +183,9 @@ fn laid_out(sizes: &[(u32, u32)], room: (u32, u32)) -> Laid {
     let (height, pictures, widths, rows) = HEIGHTS
         .into_iter()
         .map(at)
-        .find(|(height, _, _, rows)| high(rows.len(), *height) <= deep)
+        .find(|(height, _, _, rows)| {
+            high(rows.len(), *height) <= deep && (*height < ONE_ROW || rows.len() <= 1)
+        })
         .unwrap_or_else(|| at(least));
     let step = step(height);
     let fit = (((deep - BELOW) / step).floor() as usize).clamp(1, rows.len().max(1));
@@ -547,7 +551,7 @@ mod tests {
             assert_eq!(pair[1].picture.x - end, SPACE);
         }
         let last = tiles[2].place;
-        assert_eq!((w, h), ((last.x + last.w + SPACE) as u32, 244));
+        assert_eq!((w, h), ((last.x + last.w + SPACE) as u32, 304));
     }
 
     /// Every count of windows from none to 60, on a small screen and a large.
@@ -585,6 +589,18 @@ mod tests {
         assert_eq!(eight((2560, 1360)), (2, 160.0));
         assert_eq!(eight((1920, 1000)), (2, 160.0));
         assert_eq!(eight((1280, 640)), (2, 128.0));
+    }
+
+    #[test]
+    fn few_windows_are_larger() {
+        let height = |count, room| {
+            let laid = laid_out(&vec![(1600, 1000); count], room);
+            (laid.rows, laid.tiles[0].picture.h)
+        };
+        let wide = [1, 2, 4, 5, 7].map(|count| height(count, (2560, 1360)));
+        assert_eq!(wide, [220.0, 220.0, 220.0, 220.0, 160.0].map(|h| (1, h)));
+        let small = [2, 3].map(|count| height(count, (1280, 700)));
+        assert_eq!(small, [220.0, 190.0].map(|h| (1, h)));
     }
 
     #[test]
@@ -632,11 +648,11 @@ mod tests {
         let [flat, strip, tiny, none] = [0, 1, 2, 3].map(|i| tiles[i]);
         assert_eq!(flat.picture.w, HEIGHTS[0] * WIDEST);
         assert!(flat.picture.h < HEIGHTS[0]);
-        assert_eq!((strip.picture.w, strip.place.w), (8.0, NARROWEST));
+        assert_eq!((strip.picture.w, strip.place.w), (11.0, NARROWEST));
         // Not enlarged, and in the middle.
         assert_eq!((tiny.picture.w, tiny.picture.h), (40.0, 30.0));
-        assert_eq!(tiny.picture.y, SPACE + 65.0);
-        assert_eq!(none.picture.w, 240.0);
+        assert_eq!(tiny.picture.y, SPACE + 95.0);
+        assert_eq!(none.picture.w, 330.0);
     }
 
     #[test]

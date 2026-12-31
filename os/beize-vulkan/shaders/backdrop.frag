@@ -115,10 +115,15 @@ float hash(uvec2 p) {
 
 // A texel of the source, linear: sources are encoded (the pictures and the
 // screen), the filter mixes them as stored. `clip` is the part to read, in
-// texels: past its edge the edge, or live glass, which reads the frame
-// where it lies, would take in what an earlier frame left beside it.
+// texels, what lies behind the glass: past its edge the same mirrored, as
+// Chromium's backdrop-filter. Reading on, the dock turned half white below a
+// white window that ended above it (0.5.169); with the edge drawn on, one row
+// of a window behind the glass would colour as much.
 vec3 tap(vec2 at) {
-    at = clamp(at, (clip.xy + 0.5) * texel, (clip.xy + clip.zw - 0.5) * texel);
+    vec2 low = clip.xy * texel;
+    vec2 high = (clip.xy + clip.zw) * texel;
+    at = high - abs(high - (low + abs(at - low)));
+    at = clamp(at, low + 0.5 * texel, high - 0.5 * texel);
     return decoded3(textureLod(sampler2D(textures[nonuniformEXT(texture)], linear), at, 0.0).rgb);
 }
 

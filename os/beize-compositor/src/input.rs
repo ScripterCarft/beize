@@ -10,7 +10,8 @@
 //! a screenshot (`screenshot`).
 //!
 //! While a fullscreen window is in front, the panels show only with the
-//! pointer at their edge of the screen (`State::reveal`).
+//! pointer at their edge of the screen, and the dock also while a maximized
+//! one is on it (`State::reveal`).
 
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
@@ -190,12 +191,23 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
         }
         Some(Action::Arrow(arrow)) if state.overlay_keyboard.is_none() => state.arrow_key(arrow),
         Some(Action::Close | Action::Arrow(_)) => {}
-        Some(Action::SwitcherStart(by)) => state.switcher_start(by),
-        Some(Action::Switcher(key)) => state.switcher_key(key),
+        Some(Action::SwitcherStart(by)) => {
+            state.switcher_start(by);
+            state.switcher_held(code, by);
+        }
+        Some(Action::Switcher(key)) => {
+            state.switcher_key(key);
+            if let SwitcherKey::Step(by) = key {
+                state.switcher_held(code, by);
+            }
+        }
         // Past fullscreen windows and dialogs, as macOS' volume keys.
         Some(Action::Volume(key)) => state.tell_volume_key(key),
         Some(Action::Media(key)) => state.tell_media_key(key),
         None => {}
+    }
+    if !pressed {
+        state.switcher_let_go(Some(code));
     }
     // Alt let go, which went to the window whole: the choice.
     if state.switcher.is_some() && !keyboard.modifier_state().alt {

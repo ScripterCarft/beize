@@ -77,6 +77,15 @@ pub fn fullscreen(window: &Window) -> bool {
         .is_some_and(|t| t.current_state().states.contains(XdgState::Fullscreen))
 }
 
+/// Whether `window` is maximized and not fullscreen, as its last commit
+/// acknowledged.
+pub fn maximized(window: &Window) -> bool {
+    window.toplevel().is_some_and(|t| {
+        let states = &t.current_state().states;
+        states.contains(XdgState::Maximized) && !states.contains(XdgState::Fullscreen)
+    })
+}
+
 /// Whether `window` is maximized or fullscreen: it fills its place and does
 /// not move or resize by dragging.
 pub(super) fn fills(window: &Window) -> bool {

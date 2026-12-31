@@ -24,7 +24,7 @@ const GONE: &str = "no notification on the screen";
 /// goes with how many frames the VM draws.
 fn unlocking_blurs_little(shell: &Shell, screen: (usize, usize)) -> Result<()> {
     let since = "journalctl --user -b -u beize-compositor.service -o cat | tac \
-                 | sed '/^animation: cover went$/q' | tac";
+                 | sed '/^animation: cover goes$/q' | tac";
     let lines = shell.capture(&format!(
         "for i in $(seq 100); do {since} | grep -q '^pacing: ' && break; sleep 0.2; \
          [ $i -lt 100 ]; done; {since} | grep '^pacing: ' | head -n 1"
@@ -602,9 +602,16 @@ pub(in crate::vm::smoke) fn notifications(paths: &Paths, installed: &Installed) 
     // One that means nothing to its app would go unread: the list shows it.
     let since = locks(&|| of_app(&shell, "chat", 21))?;
     presses_card(&shell, &qmp, screen, &since, "chat")?;
-    until_shell_says(&shell, "Notifications open", || {
-        unlock(&shell, &qmp, &since, 1)
-    })?;
+    // It is part of the desktop that lands, not there before the bar.
+    until_compositor_says(
+        &shell,
+        "animation: control center lands with the desktop",
+        || {
+            until_shell_says(&shell, "Notifications open", || {
+                unlock(&shell, &qmp, &since, 1)
+            })
+        },
+    )?;
     shot("list-unread-dark")?;
     until_shell_says(&shell, "Notifications closed", || keys(&qmp, &["esc"]))?;
     // Of several, their stack is open in the list, more than it has room for.

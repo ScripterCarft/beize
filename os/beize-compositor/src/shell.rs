@@ -387,18 +387,17 @@ pub fn unconstrain(state: &State, popup: &PopupSurface) {
         return;
     };
     // On the windows' area, clear of the panels, which lie in front of a
-    // window's popups; a fullscreen window and the shell's menus have the
-    // screen. The positioner works relative to the popup's parent.
-    let fills_screen = window_area.is_none()
-        || state
-            .space
-            .elements()
-            .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == &root))
-            .is_some_and(crate::windows::fullscreen);
-    let mut target = if fills_screen {
-        state.screen_area()
-    } else {
-        state.window_area()
+    // window's popups; a maximized window has the dock's strip, a fullscreen
+    // one and the shell's menus the screen. The positioner works relative to
+    // the popup's parent.
+    let window = state
+        .space
+        .elements()
+        .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == &root));
+    let mut target = match window {
+        Some(w) if crate::windows::maximized(w) => state.maximized_area(),
+        Some(w) if !crate::windows::fullscreen(w) => state.window_area(),
+        _ => state.screen_area(),
     };
     target.loc -= get_popup_toplevel_coords(&kind);
     target.loc -= root_at;
