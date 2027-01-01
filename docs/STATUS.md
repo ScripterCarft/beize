@@ -37,7 +37,9 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 6. **Glas und Alt+Tab: ein Agent sucht das Ausgetüftelte** (Besitzer 1.1.), läuft seit dem 1.1., Ergebnis in `~/scratch/glas/`. Sein Auftrag:
    > Finde für Alt+Tab, Dock, Menü und Kontrollzentrum ein Aussehen, das mindestens so hochwertig wirkt wie heute und auf einer UHD 770 höchstens ein Fünftel
    > kostet. Jede Methode ist erlaubt, auch ohne Unschärfe. Was heute gilt: ADR 0028 §6, 0033 §6, `docs/berichte/last-gpu.md`.
-   Zwei bis vier Vorschläge kommen als Bilder zum Besitzer, das heutige Glas ungenannt dabei. Er wählt nach dem Aussehen, dann hört er die Kosten; gebaut wird erst danach.
+   **Gewählt (Besitzer 1.1.): „Porzellan“ (D) ist die Grundlage,** ein Material für alle Flächen: deckend, nur Licht, Kante und Schatten, rund 0 % der Kosten von heute
+   (Kontrollzentrum 20 %), falls Beize das Verdeckte weglässt. Ihm ist es „sehr weiß“: Die zweite Runde zeigt D mit etwas Farbe des Hintergrundbilds und D mit
+   etwas Licht vom Rand, auch in Bewegung. Ist keine klar schöner, bleibt D. Gemessen ist nur im Browser auf der RTX; gebaut wird, wenn er die Bewegung gesehen hat.
 7. **Versteckte Last suchen, nach dem nächsten Messbau** (Besitzer 1.1.). Niemand hatte geahnt, dass die Dateiliste beim Scrollen 6 ms je Bild rechnet.
    - **Der Messbau misst mit:** CPU und Arbeitsspeicher von Shell, Anmeldung, Sperre, Compositor, Dateien und Terminal, in Ruhe und in Benutzung (bisher gibt es
      nur Zahlen aus VMs), dazu späte und zu frühe Bilder je Bereich; es zählt der schlechteste.
