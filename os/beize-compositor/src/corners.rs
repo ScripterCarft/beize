@@ -510,3 +510,15 @@ impl<R: Effects> RenderElement<R> for Shadow {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corners_are_as_round_at_every_scale() {
+        for (scale, pixels) in [(1.0, 16.0), (1.5, 24.0), (2.0, 32.0)] {
+            assert_eq!(radius(Scale::from(scale)), pixels, "at {scale}");
+        }
+    }
+}

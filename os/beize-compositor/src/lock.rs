@@ -53,6 +53,14 @@ fn has_picture(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
 }
 
+/// Whether what is to be seen last is on the screen: its frame is `drawn` and
+/// no longer `on_its_way` – it may still wait for the GPU or its vblank – and
+/// the lock screen has its picture, where there is to be one (`covered`).
+/// Without a screen there is nothing to wait for.
+fn last_shows(on_screen: bool, drawn: bool, covered: bool, on_its_way: bool) -> bool {
+    !on_screen || drawn && covered && !on_its_way
+}
+
 /// The bus went away: how long until it is tried again.
 pub const BUS_AGAIN: Duration = Duration::from_secs(5);
 
@@ -172,12 +180,11 @@ impl State {
     /// (`_syncInhibitor`). One that does not come holds sleep up no longer than
     /// logind allows (5 s).
     pub fn sleep_may_come(&mut self) {
-        // Drawn, it may still wait for the GPU or its vblank.
         let on_its_way = self.gpu.as_ref().is_some_and(|g| g.flip_since().is_some());
         let on_screen = self.on_screen();
         let covered = crate::login::greeter() || self.lock.cover().is_some_and(has_picture);
         if let Some(rest) = &mut self.rest
-            && (!on_screen || rest.drawn && covered && !on_its_way)
+            && last_shows(on_screen, rest.drawn, covered, on_its_way)
             && rest.let_go()
         {
             info!("locked before sleep");
@@ -215,8 +222,7 @@ impl State {
         let Some(down) = &mut self.down else {
             return;
         };
-        // Without a screen nothing is drawn.
-        if down.left || on_screen && (on_its_way || !down.drawn) {
+        if down.left || !last_shows(on_screen, down.drawn, true, on_its_way) {
             return;
         }
         down.left = on_screen;
@@ -437,5 +443,21 @@ impl State {
         }
         let what = self.lock.passed();
         self.lock_does(what);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A VM sleeps too slowly to show it: there the lock screen is there
+    /// before the black is (`desktop-lock` was green without the wait).
+    #[test]
+    fn the_computer_sleeps_once_all_of_it_shows() {
+        assert!(last_shows(true, true, true, false));
+        assert!(!last_shows(true, false, true, false), "not yet black");
+        assert!(!last_shows(true, true, false, false), "no lock screen yet");
+        assert!(!last_shows(true, true, true, true), "not yet shown");
+        assert!(last_shows(false, false, false, true), "no screen");
     }
 }

@@ -74,6 +74,32 @@ struct Bar {
     stale: bool,
 }
 
+impl Bar {
+    /// Takes what the bar is to show; whether its picture shows something
+    /// else, or was drawn for another size.
+    fn shows(
+        &mut self,
+        (width, pixels): (i32, Size<i32, Buffer>),
+        title: String,
+        active: bool,
+        maximized: bool,
+        appearance: Appearance,
+    ) -> bool {
+        let changed = self.stale
+            || self.width != width
+            || self.pixels != pixels
+            || self.bar.title != title
+            || self.bar.active != active
+            || self.bar.maximized != maximized
+            || self.bar.appearance != appearance;
+        self.bar.title = title;
+        self.bar.active = active;
+        self.bar.maximized = maximized;
+        self.bar.appearance = appearance;
+        changed
+    }
+}
+
 /// The bar's picture was the old device's (`State::recover_gpu`).
 pub fn forget(window: &Window) {
     with_bar(window, |bar| {
@@ -379,19 +405,8 @@ impl Decorations {
         let maximized = states.contains(XdgState::Maximized);
         let appearance = self.appearance;
         let changed = with_bar(window, |bar| {
-            let changed = bar.stale
+            bar.shows((width, pixels), title, active, maximized, appearance)
                 || bar.picture.is_none()
-                || bar.width != width
-                || bar.pixels != pixels
-                || bar.bar.title != title
-                || bar.bar.active != active
-                || bar.bar.maximized != maximized
-                || bar.bar.appearance != appearance;
-            bar.bar.title = title;
-            bar.bar.active = active;
-            bar.bar.maximized = maximized;
-            bar.bar.appearance = appearance;
-            changed
         });
         if !changed {
             return Ok(with_bar(window, |bar| bar.picture.clone()).map(|p| (p, pixels)));
@@ -495,5 +510,41 @@ impl State {
         if toplevel.is_initial_configure_sent() {
             toplevel.send_pending_configure();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_is_drawn_again_for_each_thing_it_shows() {
+        type Shows = (i32, i32, &'static str, bool, bool, Appearance);
+        fn shows(bar: &mut Bar, what: Shows) -> bool {
+            let (width, high, title, active, maximized, appearance) = what;
+            let size = (width, Size::from((width, high)));
+            bar.shows(size, title.to_owned(), active, maximized, appearance)
+        }
+        let first = (300, 36, "Notes", true, false, Appearance::Light);
+        let drawn = || {
+            let mut bar = Bar::default();
+            (bar.width, bar.pixels) = (300, Size::from((300, 36)));
+            assert!(shows(&mut bar, first), "never drawn");
+            assert!(!shows(&mut bar, first), "nothing changed");
+            bar
+        };
+        for other in [
+            (301, 36, "Notes", true, false, Appearance::Light),
+            (300, 54, "Notes", true, false, Appearance::Light),
+            (300, 36, "Mail", true, false, Appearance::Light),
+            (300, 36, "Notes", false, false, Appearance::Light),
+            (300, 36, "Notes", true, true, Appearance::Light),
+            (300, 36, "Notes", true, false, Appearance::Dark),
+        ] {
+            assert!(shows(&mut drawn(), other), "{other:?}");
+        }
+        let mut touched = drawn();
+        touched.stale = true;
+        assert!(shows(&mut touched, first), "the pointer changed it");
     }
 }
