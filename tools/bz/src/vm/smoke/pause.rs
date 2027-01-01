@@ -79,6 +79,40 @@ mod tests {
             .collect()
     }
 
+    /// How many fixed pauses the scenarios have. Only lower: what Beize does
+    /// after a time is tested without a VM, with a set clock (`os/beize-shell`,
+    /// `notes.rs`), and a VM waits for a sign. One that no sign can replace
+    /// raises the number in a commit that says why.
+    const PAUSES: usize = 81;
+    /// How many `sleep` of a second or more stand in the commands for a machine,
+    /// most of them a program that is meant to be slow.
+    const SLEEPS: usize = 17;
+
+    #[test]
+    fn no_pause_is_added_unseen() {
+        let pauses = smoke_lines_that(|line| {
+            line.contains("on_purpose(") || line.contains("nothing_happens(")
+        });
+        let sleeps = smoke_lines_that(|line| {
+            line.split("sleep ")
+                .skip(1)
+                .any(|rest| rest.starts_with(|c: char| ('1'..='9').contains(&c)))
+        });
+        for (found, usual, what) in [(pauses, PAUSES, "PAUSES"), (sleeps, SLEEPS, "SLEEPS")] {
+            assert!(
+                found.len() <= usual,
+                "{} fixed pauses, {usual} were there: wait for a sign, or test it without a VM \
+                 with a set clock; where neither goes, raise {what} and say why: {found:#?}",
+                found.len()
+            );
+            assert!(
+                found.len() == usual,
+                "fewer fixed pauses than there were: lower {what} to {}, so that none comes back",
+                found.len()
+            );
+        }
+    }
+
     /// A test's window stays until the test ends it. One that went by itself
     /// after a minute closed the control center in the middle of a slow run.
     #[test]
