@@ -50,7 +50,16 @@ erreicht ist, hält sich selbst:
 (neben den VMs 426 CPU-s, ohne neue Fassung 171). Wie lange eine Mitteilung bleibt, prüfen Tests ohne VM. Dabei gefunden, hilft auch dem PC: Scrollen in der
 Dateiliste mit langen Namen 6,0 → 0,2 ms je Bild, buntes Terminal 13,4 → 4,2 ms.
 
+**Eingebaute Fehler** (ein Agent, der die Tests nicht kannte): zuerst 4 von 20 gefunden. Für die 16 anderen gibt es jetzt Tests, zwölf davon ohne VM, und dieselben 20
+werden alle gefunden. Das belegt, dass diese Lücken zu sind, nicht wie viele es noch gibt: Die Tests entstanden in Kenntnis der Fehler. Woran es lag:
+- Die Entscheidung stand mitten in Code, der einen Bildschirm braucht. Herausgezogen (`last_shows`, `Bar::shows`, `gives_way`, `judge`) ist sie ohne VM prüfbar.
+- Bilder wurden gemacht, aber nicht verglichen: Das Musterfenster von Beize UI zeigt jetzt auch eine Dateiliste.
+- Die Wächter bewachte niemand: Drei solcher Fehler stehen jetzt in `ci/self-check.sh`.
+
+Was kein Test sieht: ob der Aufruf die richtigen Werte übergibt, etwa `sleep_may_come` das Bild des Sperrbildschirms. In der VM ist es immer vor dem Schwarz da.
+
 **Geprüft und gelassen,** nicht noch einmal versuchen:
+- Der Kern im Testprozess (Schritt 3): höchstens 5 s am Gate für einen Umbau an rund 160 Stellen; gerechnet, nicht gebaut.
 - Startlicht: auf freiem Rechner 0,14 CPU-s für 145 Bilder. Firmware: kein messbarer Posten.
 - Anmeldebildschirm: Die Szenarien starten schon mit gefülltem Shader-Speicher, der Rest ist echtes Zeichnen.
 - `animations` mit weniger Bildern: ginge nur über einen weiteren Schalter für Tests im Produkt.
