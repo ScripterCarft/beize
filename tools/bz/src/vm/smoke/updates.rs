@@ -13,6 +13,7 @@ use super::integrity::{damage_verity, failed_start};
 use super::{Installed, behind_the_machines};
 use crate::paths::Paths;
 use crate::say;
+use crate::stamp::{self, Fingerprint, Stamp};
 use crate::tree;
 use crate::vm::checks;
 use crate::vm::checks::{boot_healthy, check_blessed};
@@ -286,10 +287,10 @@ pub(super) fn update(
     // The next update replaces the oldest version, never the running one.
     // It comes from a USB stick, as on the owner's PC: Beize and Windows
     // share the computer, there is no other one to serve it.
-    let next = format!("{}.2", layout::OS_VERSION);
-    test_release(paths, keys, &next, &releases.join(&next))?;
+    let next = stick_version();
+    let release = test_release(paths, keys, &next)?;
     let stick = paths.variant_work.join("smoke-update-stick.img");
-    usb_stick(&releases.join(&next), &format!("beize-{next}"), &stick)?;
+    usb_stick(&release, &format!("beize-{next}"), &stick)?;
     machine.usb_stick = Some(stick.clone());
     let shell = Shell::boot(
         &machine,
@@ -621,21 +622,69 @@ pub(super) fn next_version() -> String {
     format!("{}.1", layout::OS_VERSION)
 }
 
-/// Writes the release of `version`, signed with the test keys `keys`, into
-/// `dir`; its output only if it fails.
+/// The version after that, which comes from a USB stick.
+fn stick_version() -> String {
+    format!("{}.2", layout::OS_VERSION)
+}
+
+/// Where the releases lie that the updates install. They are kept from run
+/// to run: packing /usr takes 127 s of CPU time, and most runs are for a
+/// change that is in none of them.
+fn kept_releases(paths: &Paths) -> PathBuf {
+    paths.variant_work.join("smoke-kept-releases")
+}
+
+/// Removes the releases kept for an earlier version of Beize.
+pub(super) fn forget_old_releases(paths: &Paths) -> Result<()> {
+    let dir = kept_releases(paths);
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let wanted = [next_version(), stick_version()];
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        if !wanted.iter().any(|v| entry.file_name() == v.as_str()) {
+            tree::remove(&entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// The release of `version`, signed with the test keys `keys`; what building
+/// it says only if that fails. It is made of what the disk image is made of,
+/// and made anew whenever that is. No scenario may change it: one that needs
+/// another changes a copy.
 pub(super) fn test_release(
     paths: &Paths,
     keys: &secureboot::Keys,
     version: &str,
-    dir: &Path,
-) -> Result<()> {
+) -> Result<PathBuf> {
+    let dir = kept_releases(paths).join(version);
+    let image = image::stamp_name(paths);
+    let made_of = Fingerprint::new()?
+        .file(&stamp::file(paths, &image))?
+        .text(version);
+    let stamp = Stamp::new(
+        paths,
+        &format!("{image}-release-{version}"),
+        made_of,
+        &[&dir],
+    );
+    if stamp.is_current() {
+        say!("  release {version} is up to date");
+        return Ok(dir);
+    }
+    stamp.clear()?;
+    fs::create_dir_all(kept_releases(paths))?;
     let (built, said) = behind_the_machines(|| {
-        util::capture(|| release::write(paths, keys, version, image::Target::Vm, dir))
+        util::capture(|| release::write(paths, keys, version, image::Target::Vm, &dir))
     })?;
     if built.is_err() {
         said.into_iter().for_each(util::say_line);
     }
-    built
+    built?;
+    stamp.write()?;
+    Ok(dir)
 }
 
 /// Installs the release in `dir` as the owner would, from a root shell over

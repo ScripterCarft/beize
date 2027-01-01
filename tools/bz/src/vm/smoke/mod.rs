@@ -36,13 +36,13 @@ use super::checks::{
 };
 use super::console::{
     Answers, CPU_TIME, LAST_CONSOLE, RECOVERY_KEY_SAVED_PROMPT, SETUP_ANSWERS, SETUP_STARTS_OVER,
-    SMOKE_USER, find_recovery_key,
+    SMOKE_USER, cpu_of_all, find_recovery_key,
 };
 use super::machine::{Machine, Room, clear_boot_logs, clear_machines, preemption_warning};
 use crate::paths::Paths;
 use crate::say;
 use crate::stamp::{self, Fingerprint, Stamp};
-use crate::{image, layout, secureboot, tree, util};
+use crate::{image, layout, secureboot, util};
 
 mod access;
 mod controls;
@@ -419,7 +419,8 @@ pub fn smoke(
     );
     clear_boot_logs(paths)?;
     clear_machines(&paths.variant_work)?;
-    let started = Instant::now();
+    updates::forget_old_releases(paths)?;
+    let (started, cpu) = (Instant::now(), cpu_of_all());
     let waiting = VecDeque::from([Install]);
     let smoke = Smoke {
         paths,
@@ -447,14 +448,13 @@ pub fn smoke(
             scope.spawn(|| smoke.work());
         }
     });
-    let red = smoke.summary(started.elapsed());
+    let red = smoke.summary(started.elapsed(), cpu_of_all().saturating_sub(cpu));
     if !red.is_empty() {
         return Err(RedScenarios(red).into());
     }
     if !quick && smoke.only.is_empty() {
         fs::write(times_file(paths), smoke.times())?;
     }
-    tree::remove(&next_release_dir(paths))?;
     Ok(smoke.times())
 }
 
@@ -630,11 +630,6 @@ fn behind_the_machines<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
     done.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-/// Where the release of the next version that the updates share lies.
-fn next_release_dir(paths: &Paths) -> PathBuf {
-    paths.variant_work.join("smoke-next-release")
-}
-
 /// The installation after its first two boots: what the scenarios that
 /// change something start from, each on its own copy.
 struct Installed {
@@ -755,9 +750,7 @@ impl Smoke<'_> {
     fn next_release(&self) -> Result<&Path> {
         self.next_release
             .get_or_init(|| {
-                let dir = next_release_dir(self.paths);
-                updates::test_release(self.paths, &self.test_keys, &updates::next_version(), &dir)
-                    .map(|()| dir)
+                updates::test_release(self.paths, &self.test_keys, &updates::next_version())
                     .map_err(|error| format!("{error:#}"))
             })
             .as_deref()
@@ -853,7 +846,7 @@ impl Smoke<'_> {
     }
 
     /// Lists every scenario with its duration; returns the failed ones.
-    fn summary(&self, took: Duration) -> Vec<Red> {
+    fn summary(&self, took: Duration, cpu: Duration) -> Vec<Red> {
         let mut state = self.lock();
         state.done.sort_by_key(|d| d.scenario);
         util::step("Summary");
@@ -887,15 +880,17 @@ impl Smoke<'_> {
                 say!("  {:<6}                  {}", "-", scenario.title());
             }
         }
+        let machines = state.done.iter().map(|d| d.cpu).sum();
         say!(
-            "  {} after {:.0}s; the machines took {:.0}s of CPU time",
+            "  {} after {:.0}s; CPU time: the machines {:.0}s, what ran beside them {:.0}s",
             if failed.is_empty() {
                 "passed"
             } else {
                 "FAILED"
             },
             took.as_secs_f64(),
-            state.done.iter().map(|d| d.cpu.as_secs_f64()).sum::<f64>()
+            Duration::as_secs_f64(&machines),
+            cpu.saturating_sub(machines).as_secs_f64()
         );
         // What a person needs first, last on the screen: what is red, why,
         // in which state, and where its log is.

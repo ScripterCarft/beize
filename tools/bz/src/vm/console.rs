@@ -85,14 +85,25 @@ thread_local! {
     pub(super) static CPU_TIME: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
 
-/// The CPU time in `stat`, as `/proc/PID/stat` has it: its fields 14 and 15,
-/// in ticks of 10 ms; a KVM guest's is in it.
-fn cpu_time(stat: &str) -> Option<Duration> {
+/// The CPU time in `stat`, as `/proc/PID/stat` has it: of the process
+/// itself, fields 14 and 15 in ticks of 10 ms (a KVM guest's is in it), and
+/// of those it started and waited for, the next two.
+fn cpu_time(stat: &str) -> Option<(Duration, Duration)> {
     // The name before them may hold anything, a `)` as well.
-    let mut fields = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
-    let user: u64 = fields.next()?.parse().ok()?;
-    let system: u64 = fields.next()?.parse().ok()?;
-    Some(Duration::from_millis((user + system) * 10))
+    let fields = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
+    let ticks: Vec<u64> = fields.take(4).map_while(|f| f.parse().ok()).collect();
+    let [user, system, waited_user, waited_system] = ticks[..] else {
+        return None;
+    };
+    let time = |ticks| Duration::from_millis(ticks * 10);
+    Some((time(user + system), time(waited_user + waited_system)))
+}
+
+/// What everything bz started and waited for took of the CPUs so far: the
+/// machines, and what runs beside them.
+pub(super) fn cpu_of_all() -> Duration {
+    let stat = fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    cpu_time(&stat).map_or(Duration::ZERO, |(_, waited)| waited)
 }
 
 /// How long a boot that was refused is watched on: it need not power off,
@@ -1113,7 +1124,7 @@ impl Session {
     fn status(&self) -> io::Result<Option<ExitStatus>> {
         let mut child = self.lock();
         let stat = fs::read_to_string(format!("/proc/{}/stat", child.id()));
-        if let Some(now) = stat.ok().and_then(|stat| cpu_time(&stat)) {
+        if let Some((now, _)) = stat.ok().and_then(|stat| cpu_time(&stat)) {
             let counted = self.counted.get();
             CPU_TIME.set(CPU_TIME.get() + now.saturating_sub(counted));
             self.counted.set(counted.max(now));
@@ -1483,8 +1494,9 @@ mod tests {
 
     #[test]
     fn reads_what_a_machine_computed() {
-        let stat = "4711 (qemu (x) 1) S 1 2 3 4 5 6 7 8 9 10 1234 66 0 0 20 0 9 0 100";
-        assert_eq!(cpu_time(stat), Some(Duration::from_secs(13)));
+        let stat = "4711 (qemu (x) 1) S 1 2 3 4 5 6 7 8 9 10 1234 66 150 50 20 0 9 0 100";
+        let (own, waited) = (Duration::from_secs(13), Duration::from_secs(2));
+        assert_eq!(cpu_time(stat), Some((own, waited)));
         assert_eq!(cpu_time("4711 (qemu) Z"), None);
         let own = fs::read_to_string("/proc/self/stat").unwrap();
         assert!(cpu_time(&own).is_some());
