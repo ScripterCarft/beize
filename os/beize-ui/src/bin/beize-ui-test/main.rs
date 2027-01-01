@@ -2,7 +2,8 @@
 //! the image). It draws a fixed sample: a dark half and a light one, each
 //! with text in Inter and JetBrains Mono, and the colour squares with a
 //! translucent bar across them, whose pixels are known exactly (storing in
-//! sRGB, blending in linear light).
+//! sRGB, blending in linear light); below the light half's text a list of
+//! files, one of them chosen.
 //!
 //! Without arguments it opens a window with the sample and redraws it on
 //! every configure, printing one line each: the GPU, the window's size,
@@ -18,7 +19,8 @@ use std::time::Instant;
 
 mod partial;
 
-use beize_ui::{App, Color, Family, Offscreen, Rect, Scene, Style, Text};
+use beize_ui::browse::{Item, Mode, Picture, View};
+use beize_ui::{App, Appearance, Color, Family, Offscreen, Rect, Scene, Style, Text};
 
 const DARK: Color = Color::rgb(0x1e1e1e);
 const LIGHT: Color = Color::rgb(0xf4f4f4);
@@ -36,6 +38,8 @@ const BAR: Color = Color {
     b: 0xff,
     a: 0x80,
 };
+/// How high the list is: its head and two rows.
+const LIST: f32 = 107.0;
 const OFFSCREEN: (u32, u32) = (640, 400);
 
 fn main() -> ExitCode {
@@ -113,7 +117,8 @@ fn offscreen(file: &str, (w, h): (u32, u32)) -> Result<(), String> {
 }
 
 /// The sample: the upper half dark, the lower light, text on both; the
-/// squares and the bar along the bottom of the dark half.
+/// squares and the bar along the bottom of the dark half, the list at that
+/// of the light one.
 fn sample(text: &mut Text, w: u32, h: u32) -> Scene {
     let (w, h) = (w as f32, h as f32);
     let half = (h / 2.0).floor();
@@ -157,6 +162,19 @@ fn sample(text: &mut Text, w: u32, h: u32) -> Scene {
         scene.fill(rect(16.0 + i as f32 * side, top, side, side), color);
     }
     scene.fill(rect(0.0, top, w, side / 2.0), BAR);
+    let area = rect(0.0, h - LIST, w, LIST);
+    let mut list = View::new(Mode::List, false);
+    let items = [("Budget.xlsx", "41 KB"), ("Invoice 2026-118.pdf", "1.2 MB")];
+    let items = items.map(|(name, size)| Item {
+        name: name.to_owned(),
+        picture: Picture::Symbol("file"),
+        modified: "1 January 2027".to_owned(),
+        size: size.to_owned(),
+        enabled: true,
+    });
+    list.set_items(items.into(), "");
+    list.choose(1, area);
+    list.draw(&mut scene, text, area, Appearance::Light);
     scene
 }
 
