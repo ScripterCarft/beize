@@ -35,8 +35,8 @@ use super::checks::{
     check_units, show_slowest_units,
 };
 use super::console::{
-    Answers, LAST_CONSOLE, RECOVERY_KEY_SAVED_PROMPT, SETUP_ANSWERS, SETUP_STARTS_OVER, SMOKE_USER,
-    find_recovery_key,
+    Answers, CPU_TIME, LAST_CONSOLE, RECOVERY_KEY_SAVED_PROMPT, SETUP_ANSWERS, SETUP_STARTS_OVER,
+    SMOKE_USER, find_recovery_key,
 };
 use super::machine::{Machine, Room, clear_boot_logs, clear_machines, preemption_warning};
 use crate::paths::Paths;
@@ -730,7 +730,11 @@ struct State {
 struct Done {
     scenario: Scenario,
     took: Duration,
+    /// What its machines took of the host's CPUs.
+    cpu: Duration,
     failed: Option<Failed>,
+    /// What it printed.
+    said: Vec<String>,
 }
 
 /// Why a scenario is red, and its console, kept.
@@ -770,6 +774,7 @@ impl Smoke<'_> {
         while let Some(scenario) = self.next() {
             let started = Instant::now();
             LAST_CONSOLE.set(None);
+            CPU_TIME.set(Duration::ZERO);
             let (mut why, mut kept) = (None, None);
             let (_, said) = util::capture(|| {
                 let result = panic::catch_unwind(AssertUnwindSafe(|| scenario.run(self)))
@@ -784,7 +789,13 @@ impl Smoke<'_> {
                 }
             });
             let failed = why.map(|why| Failed { why, log: kept });
-            self.done(scenario, started.elapsed(), failed, &said);
+            self.done(Done {
+                scenario,
+                took: started.elapsed(),
+                cpu: CPU_TIME.get(),
+                failed,
+                said,
+            });
         }
     }
 
@@ -806,12 +817,12 @@ impl Smoke<'_> {
         }
     }
 
-    fn done(&self, scenario: Scenario, took: Duration, failed: Option<Failed>, said: &[String]) {
-        let passed = failed.is_none();
+    fn done(&self, done: Done) {
+        let (scenario, passed) = (done.scenario, done.failed.is_none());
         let mut state = self.lock();
         // In one piece: other workers print only while holding the lock, too.
         util::step(scenario.title());
-        for line in said {
+        for line in &done.said {
             eprintln!("{line}");
         }
         if scenario == Install && !self.quick {
@@ -830,11 +841,7 @@ impl Smoke<'_> {
             state.waiting.extend(next);
         }
         state.running.retain(|s| *s != scenario);
-        state.done.push(Done {
-            scenario,
-            took,
-            failed,
-        });
+        state.done.push(done);
         self.changed.notify_all();
     }
 
@@ -854,13 +861,14 @@ impl Smoke<'_> {
         for done in &state.done {
             let title = done.scenario.title();
             say!(
-                "  {:<6} {:>4.0}s  {title}",
+                "  {:<6} {:>4.0}s {:>5.0}s CPU  {title}",
                 if done.failed.is_some() {
                     "FAILED"
                 } else {
                     "ok"
                 },
                 done.took.as_secs_f64(),
+                done.cpu.as_secs_f64(),
             );
             if let Some(red) = &done.failed {
                 failed.push(Red {
@@ -876,17 +884,18 @@ impl Smoke<'_> {
                 .into_iter()
                 .filter(|s| s.applies(self.paths) && s.needs_installation())
             {
-                say!("  {:<6}        {}", "-", scenario.title());
+                say!("  {:<6}                  {}", "-", scenario.title());
             }
         }
         say!(
-            "  {} after {:.0}s",
+            "  {} after {:.0}s; the machines took {:.0}s of CPU time",
             if failed.is_empty() {
                 "passed"
             } else {
                 "FAILED"
             },
-            took.as_secs_f64()
+            took.as_secs_f64(),
+            state.done.iter().map(|d| d.cpu.as_secs_f64()).sum::<f64>()
         );
         // What a person needs first, last on the screen: what is red, why,
         // in which state, and where its log is.

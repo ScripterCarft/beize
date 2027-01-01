@@ -1,13 +1,13 @@
 //! Headless boots: watching the serial console and answering its questions
 //! as the owner would.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::mem;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
@@ -80,6 +80,19 @@ static BOOTS: AtomicUsize = AtomicUsize::new(0);
 thread_local! {
     /// The console log of this thread's latest boot: shown when a check fails.
     pub(super) static LAST_CONSOLE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    /// What this thread's machines took of the host's CPUs so far: what a
+    /// scenario costs beside its time, also while it only waits.
+    pub(super) static CPU_TIME: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// The CPU time in `stat`, as `/proc/PID/stat` has it: its fields 14 and 15,
+/// in ticks of 10 ms; a KVM guest's is in it.
+fn cpu_time(stat: &str) -> Option<Duration> {
+    // The name before them may hold anything, a `)` as well.
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
+    let user: u64 = fields.next()?.parse().ok()?;
+    let system: u64 = fields.next()?.parse().ok()?;
+    Some(Duration::from_millis((user + system) * 10))
 }
 
 /// How long a boot that was refused is watched on: it need not power off,
@@ -890,6 +903,8 @@ pub(super) struct Session {
     events: mpsc::Receiver<ConsoleEvent>,
     reader: Option<thread::JoinHandle<Seen>>,
     started: Instant,
+    /// What of QEMU's CPU time is in [`CPU_TIME`] already.
+    counted: Cell<Duration>,
     /// The journal disk (see [`JOURNAL_DISK_SIZE`]), later the journal.
     journal: PathBuf,
     /// What QEMU itself said (stderr), its traces too.
@@ -989,6 +1004,7 @@ impl Session {
             events,
             reader: Some(reader),
             started,
+            counted: Cell::new(Duration::ZERO),
             journal,
             qemu_log,
             _tpm: tpm,
@@ -1008,7 +1024,7 @@ impl Session {
     pub(super) fn ended(&self) -> Option<String> {
         // The console closes a moment before the process is gone.
         for _ in 0..20 {
-            if let Some(status) = self.lock().try_wait().ok().flatten() {
+            if let Some(status) = self.status().ok().flatten() {
                 let said = fs::read_to_string(&self.qemu_log).unwrap_or_default();
                 let last: Vec<&str> = said.lines().rev().take(8).collect();
                 let last: Vec<&str> = last.into_iter().rev().collect();
@@ -1031,7 +1047,7 @@ impl Session {
 
     /// Whether QEMU ended with an error, not because the guest did.
     fn qemu_failed(&self) -> bool {
-        matches!(self.lock().try_wait(), Ok(Some(status)) if !status.success())
+        matches!(self.status(), Ok(Some(status)) if !status.success())
     }
 
     /// Whether the reader still follows the console.
@@ -1054,10 +1070,10 @@ impl Session {
     /// Returns whether the guest powered off and what its console showed.
     fn finish(mut self, grace: Duration) -> Result<(bool, Seen)> {
         let deadline = Instant::now() + grace;
-        while self.lock().try_wait()?.is_none() && Instant::now() < deadline {
+        while self.status()?.is_none() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(100));
         }
-        let powered_off = self.lock().try_wait()?.is_some();
+        let powered_off = self.status()?.is_some();
         self.stop();
         let mut seen = self
             .reader
@@ -1092,12 +1108,32 @@ impl Session {
         Ok((off, journal))
     }
 
-    fn stop(&mut self) {
+    /// How QEMU ended; none while it runs. What it computed until now is
+    /// counted first: once it was waited for, nothing says it any more.
+    fn status(&self) -> io::Result<Option<ExitStatus>> {
         let mut child = self.lock();
-        if matches!(child.try_wait(), Ok(None)) {
+        let stat = fs::read_to_string(format!("/proc/{}/stat", child.id()));
+        if let Some(now) = stat.ok().and_then(|stat| cpu_time(&stat)) {
+            let counted = self.counted.get();
+            CPU_TIME.set(CPU_TIME.get() + now.saturating_sub(counted));
+            self.counted.set(counted.max(now));
+        }
+        let status = child.try_wait()?;
+        if status.is_some() {
+            // Its number may be another process's now.
+            self.counted.set(Duration::MAX);
+        }
+        Ok(status)
+    }
+
+    fn stop(&mut self) {
+        let runs = matches!(self.status(), Ok(None));
+        let mut child = self.lock();
+        if runs {
             let _ = child.kill();
         }
         let _ = child.wait();
+        self.counted.set(Duration::MAX);
     }
 }
 
@@ -1443,6 +1479,15 @@ mod tests {
         let how = until_it_listens(&chunks, &mut pending, &mut watched);
         assert_eq!(how, "after a pause");
         drop(guest);
+    }
+
+    #[test]
+    fn reads_what_a_machine_computed() {
+        let stat = "4711 (qemu (x) 1) S 1 2 3 4 5 6 7 8 9 10 1234 66 0 0 20 0 9 0 100";
+        assert_eq!(cpu_time(stat), Some(Duration::from_secs(13)));
+        assert_eq!(cpu_time("4711 (qemu) Z"), None);
+        let own = fs::read_to_string("/proc/self/stat").unwrap();
+        assert!(cpu_time(&own).is_some());
     }
 
     /// `RUN0` in a real terminal, with a run0 that takes its time to hide the
