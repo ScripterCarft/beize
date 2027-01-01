@@ -308,6 +308,16 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
             .any(|l| l.ends_with(&format!(" {}s", WATCHDOG.as_secs()))),
         "the desktop's watchdog has another time, the sleep would prove nothing: {before:?}"
     );
+    let survived = || -> Result<()> {
+        let after = shell.capture(&format!(
+            "{ran}; journalctl --user -b -q -o cat | grep 'Watchdog timeout' | sed 's/^/BEIZE-DOG /'"
+        ))?;
+        ensure!(
+            before == after,
+            "the desktop did not survive a sleep longer than its watchdog: {before:?}, then {after:?}"
+        );
+        Ok(())
+    };
     let frozen = WATCHDOG.as_secs() + 3;
     shell.capture(&format!(
         "run0 sh -c 'echo {frozen} > /sys/module/suspend/parameters/pm_test_delay && \
@@ -349,6 +359,13 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
         shown <= locked && locked <= slept,
         "the computer slept at {slept} s, the lock screen was there at {shown} s and let it at {locked} s"
     );
+    // systemd ends it in the moment it wakes: said here, or what follows is
+    // red for a reason that is none.
+    shell.capture(
+        "for i in $(seq 150); do journalctl -b -q -o cat -u systemd-logind \
+         | grep -q \"Operation 'suspend' finished\" && break; sleep 0.2; [ $i -lt 150 ]; done",
+    )?;
+    survived()?;
     // The password typed and the button pressed before it was checked: it
     // unlocks nothing for whoever wakes the computer, though the answer comes
     // after that.
@@ -384,13 +401,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     unlock(shell, qmp, &since, 3)?;
     said("animation: desktop arrived", 3)?;
     // Its watchdog's last step is over by now, had it counted the sleep.
-    let after = shell.capture(&format!(
-        "{ran}; journalctl --user -b -q -o cat | grep 'Watchdog timeout' | sed 's/^/BEIZE-DOG /'"
-    ))?;
-    ensure!(
-        before == after,
-        "the desktop did not survive a sleep longer than its watchdog: {before:?}, then {after:?}"
-    );
+    survived()?;
     wait_for_panels(machine)?;
     // The Beize menu's entry.
     let (beize, _) = bar_buttons(shell)?;
