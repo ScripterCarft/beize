@@ -18,8 +18,9 @@ use crate::packages::BUILD_EPOCH;
 use crate::paths::Paths;
 use crate::say;
 use crate::stamp::{Fingerprint, Stamp};
+use crate::usr::{self, Packing};
 use crate::variant::Variant;
-use crate::{initrd, kernel, microcode, sbom, secureboot, stamp, tree, usr, util};
+use crate::{initrd, kernel, microcode, sbom, secureboot, stamp, tree, util};
 
 const SECTOR: u64 = 512;
 /// The ESP starts at 1 MiB; 1 MiB at the end holds the backup GPT.
@@ -250,7 +251,15 @@ pub fn build(paths: &Paths) -> Result<PathBuf> {
     }
     stamp.clear()?;
     let keys = secureboot::Keys::test(paths, PROFILE)?;
-    let disk = assemble(paths, &keys, layout::OS_VERSION, &paths.image, Target::Vm)?;
+    let version = layout::OS_VERSION;
+    let disk = assemble(
+        paths,
+        &keys,
+        version,
+        &paths.image,
+        Target::Vm,
+        Packing::Shipped,
+    )?;
     stamp.write()?;
     Ok(disk)
 }
@@ -261,7 +270,15 @@ pub fn sign(paths: &Paths, store: &secureboot::Store) -> Result<PathBuf> {
     let keys = secureboot::Keys::production(store, &secureboot::production_public_dir(paths))?;
     let out = production_dir(paths);
     fs::create_dir_all(&out)?;
-    assemble(paths, &keys, layout::OS_VERSION, &out, Target::Hardware)
+    let version = layout::OS_VERSION;
+    assemble(
+        paths,
+        &keys,
+        version,
+        &out,
+        Target::Hardware,
+        Packing::Shipped,
+    )
 }
 
 /// What boots one version of Beize, signed with one set of keys: `/usr`
@@ -279,6 +296,7 @@ pub fn boot_chain(
     keys: &secureboot::Keys,
     version: &str,
     target: Target,
+    packing: Packing,
     out: &Path,
 ) -> Result<BootChain> {
     let microcode = microcode::archive(paths);
@@ -297,7 +315,7 @@ pub fn boot_chain(
     let efi_dir = paths.sysroot.join("usr/lib/systemd/boot/efi");
     let boot_loader = out.join("systemd-bootx64.efi");
     keys.sign(paths, &efi_dir.join("systemd-bootx64.efi"), &boot_loader)?;
-    let usr = usr::pack(paths, keys, version, &boot_loader, out)?;
+    let usr = usr::pack(paths, keys, version, &boot_loader, packing, out)?;
 
     util::step("Building Unified Kernel Image");
     let os_release = out.join("os-release");
@@ -407,12 +425,13 @@ pub fn assemble(
     version: &str,
     out: &Path,
     target: Target,
+    packing: Packing,
 ) -> Result<PathBuf> {
     let BootChain {
         usr,
         uki,
         boot_loader,
-    } = boot_chain(paths, keys, version, target, out)?;
+    } = boot_chain(paths, keys, version, target, packing, out)?;
 
     util::step("Writing disk image");
     let disk_size = USR_VERITY_START * SECTOR + USR_VERITY_SLOT_SIZE + MIB;

@@ -17,7 +17,7 @@ use crate::layout;
 use crate::paths::Paths;
 use crate::secureboot::{self, Keys};
 use crate::tree;
-use crate::{say, sbom, util};
+use crate::{say, sbom, usr, util};
 
 /// The list of a release's files: `<sha256>  <name>` per line, as
 /// `sha256sum` writes it.
@@ -60,7 +60,7 @@ pub fn write(paths: &Paths, keys: &Keys, version: &str, target: Target, dir: &Pa
     tree::remove(dir)?;
     let work = PathBuf::from(format!("{}.work", dir.display()));
     tree::recreate(&work)?;
-    let chain = image::boot_chain(paths, keys, version, target, &work)?;
+    let chain = image::boot_chain(paths, keys, version, target, usr::Packing::Shipped, &work)?;
 
     util::step(&format!("Writing release {version}"));
     // Under its name once complete: `release` takes one that is there for

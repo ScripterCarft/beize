@@ -48,6 +48,17 @@ pub struct Packed {
     pub root_hash: String,
 }
 
+/// How hard `/usr` is packed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Packing {
+    /// As Beize ships it, and its size is checked. An update fetches little
+    /// only from an image packed like the one before it.
+    Shipped,
+    /// For an image that is made and booted once, in a test of something
+    /// else: 30 instead of 131 s of CPU time, and 4 % larger (1.1.2027).
+    Quick,
+}
+
 /// Builds the packages of the variant (ADR 0025) and assembles and checks
 /// its `/usr` tree ([`tree_dir`]). What differs between images of one
 /// variant – the version and the keys – comes in with [`pack`].
@@ -139,6 +150,7 @@ pub fn pack(
     keys: &Keys,
     version: &str,
     boot_loader: &Path,
+    packing: Packing,
     out: &Path,
 ) -> Result<Packed> {
     let tree = tree_dir(paths);
@@ -190,7 +202,11 @@ pub fn pack(
             // (fewer bytes); level 15 saves 3 MiB more for 26 s more packing,
             // lzma 6 MiB more but starts 0.45 s slower. Not `dedupe`: in
             // erofs-utils 1.9 it gave an impossibly small image.
-            .args(["-zzstd,9", "-C65536", "-Eztailpacking"])
+            .arg(match packing {
+                Packing::Shipped => "-zzstd,9",
+                Packing::Quick => "-zzstd,3",
+            })
+            .args(["-C65536", "-Eztailpacking"])
             .arg("--all-root")
             // No extended attributes: nothing in /usr needs one, and without
             // them no file can carry capabilities (ADR 0018).
@@ -207,7 +223,9 @@ pub fn pack(
     if size > layout::USR_SLOT_SIZE {
         bail!("the /usr image ({size} bytes) does not fit into a /usr slot");
     }
-    sizes::check_usr(paths, size)?;
+    if packing == Packing::Shipped {
+        sizes::check_usr(paths, size)?;
+    }
     ensure!(
         size % layout::VERITY_BLOCK_SIZE == 0,
         "the /usr image is not a multiple of the verity block size"
