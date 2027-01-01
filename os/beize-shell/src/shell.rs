@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 /// (`control_center`).
 const SCROLL_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
-use beize_app_client::Right;
 use beize_ui::{Motion, Spring};
 use control_center::{Level, Module, Opened};
 
 mod control;
 mod hud;
+mod in_use;
 mod notes;
 
 /// What one dispatch brought: each window's events and the watches ready.
@@ -49,7 +49,7 @@ struct Turn {
     asking: Option<beize_ui::Events>,
     switching: Option<beize_ui::Events>,
     hud: Option<beize_ui::Events>,
-    in_use_over: Option<beize_ui::Events>,
+    in_use: Option<beize_ui::Events>,
     notes: Option<beize_ui::Events>,
     auth: Option<beize_ui::Events>,
     question: Option<beize_ui::Events>,
@@ -233,13 +233,17 @@ pub(crate) struct Shell {
     auth: auth::Auth,
     /// An app wants to hear the microphone or to film (ADR 0039 §4).
     questions: questions::Questions,
-    /// Who hears or films, as the bar shows it, and the capsule over a window
-    /// that fills the screen and hides the bar.
-    in_use: questions::InUse,
-    /// 1 as a capsule, 0 as a dot.
-    in_use_wide: Motion,
-    in_use_over: Option<(WindowId, [bool; 2])>,
-    redraw_in_use_over: bool,
+    /// Who hears or films, its surface above all windows, and where that takes the
+    /// pointer, if it does (`in_use`).
+    in_use: crate::in_use::InUse,
+    in_use_over: Option<WindowId>,
+    in_use_takes: Option<(f32, f32)>,
+    redraw_in_use: bool,
+    /// The pointer near it, from the right and the top: on the bar, on its surface.
+    in_use_pointer: [Option<(f64, f64)>; 2],
+    /// Its menu was opened on its own surface, not on the bar.
+    in_use_by_itself: bool,
+    in_use_said: &'static str,
     /// It could not be shown: tried again then.
     in_use_again: Option<Duration>,
     /// The notifications (ADR 0040).
@@ -263,7 +267,13 @@ impl Shell {
             .map_err(|e| e.to_string())?;
         let mut known = HashMap::new();
         let installed = installed::Installed::new();
-        let dock = Dock::new(installed.apps(), &mut |id: &str| names(&mut known, id));
+        let slower = std::env::var("BEIZE_ANIMATIONS_SLOWER")
+            .ok()
+            .and_then(|factor| factor.trim().parse::<f64>().ok())
+            .filter(|factor| factor.is_finite() && *factor >= 1.0)
+            .unwrap_or(1.0);
+        let mut dock = Dock::new(installed.apps(), &mut |id: &str| names(&mut known, id));
+        dock.slower = slower;
         let dock_panel = app
             .panel(&Panel {
                 namespace: "dock",
@@ -331,11 +341,7 @@ impl Shell {
             bar_symbol: "speaker-high",
             bar_level: Motion::new(0.0, 0.001),
             since: Instant::now(),
-            slower: std::env::var("BEIZE_ANIMATIONS_SLOWER")
-                .ok()
-                .and_then(|factor| factor.trim().parse::<f64>().ok())
-                .filter(|factor| factor.is_finite() && *factor >= 1.0)
-                .unwrap_or(1.0),
+            slower,
             hover: None,
             rows_said: Vec::new(),
             controls_said: Vec::new(),
@@ -377,10 +383,13 @@ impl Shell {
             redraw_switching: false,
             auth: auth::Auth::new(),
             questions: questions::Questions::new(),
-            in_use: questions::InUse::default(),
-            in_use_wide: Motion::new(1.0, 0.002),
+            in_use: crate::in_use::InUse::new(slower),
             in_use_over: None,
-            redraw_in_use_over: false,
+            in_use_takes: None,
+            redraw_in_use: false,
+            in_use_pointer: [None; 2],
+            in_use_by_itself: false,
+            in_use_said: "",
             in_use_again: None,
             notes: notes::Notes::new(),
             watchdog: beize_ui::watchdog::Watchdog::new(),
@@ -508,7 +517,7 @@ impl Shell {
             asking: self.asking.as_ref().map(|(id, ..)| dispatched.take(*id)),
             switching: self.switching.as_ref().map(|(id, _)| dispatched.take(*id)),
             hud: self.hud.map(|id| dispatched.take(id)),
-            in_use_over: self.in_use_over.map(|(id, _)| dispatched.take(id)),
+            in_use: self.in_use_over.map(|id| dispatched.take(id)),
             notes: self.notes.window().map(|id| dispatched.take(id)),
             auth: self.auth.window().map(|id| dispatched.take(id)),
             question: self.questions.window().map(|id| dispatched.take(id)),
@@ -564,6 +573,7 @@ impl Shell {
             || turn.asking.as_ref().is_some_and(pressed)
             || turn.auth.as_ref().is_some_and(pressed)
             || turn.question.as_ref().is_some_and(pressed)
+            || turn.in_use.as_ref().is_some_and(pressed)
         {
             self.close_menu();
         }
@@ -618,6 +628,7 @@ impl Shell {
             self.paste_needs_keys(app);
         }
         self.bar_input(&turn, was, &mut opening);
+        self.in_use_input(&turn, was, &mut opening);
         // A press beside the control center or the notifications, which the
         // compositor took: it does nothing below them. From an open module
         // back to the grid, as macOS'; else they close.
@@ -689,6 +700,10 @@ impl Shell {
             if self.module_open.take().is_some() {
                 self.control_center_changed();
             }
+        }
+        if which == Open::InUse {
+            self.in_use.menu_shut(self.since.elapsed());
+            self.redraw_in_use = true;
         }
         self.on_menu = None;
         self.beize_menu = Menu::new(beize_menu_entries(self.updates.status()));
@@ -991,11 +1006,7 @@ impl Shell {
                         chosen = command_at(i);
                     }
                 },
-                Open::DockMenu
-                | Open::AppName
-                | Open::AppMenu(_)
-                | Open::WindowMenu
-                | Open::InUse => {
+                Open::DockMenu | Open::AppName | Open::AppMenu(_) | Open::WindowMenu => {
                     if let Some((menu, commands)) = &mut self.dock_menu {
                         match menu.input(input, width) {
                             Outcome::None => {}
@@ -1013,6 +1024,7 @@ impl Shell {
                         }
                     }
                 }
+                Open::InUse => close |= self.in_use_menu_input(input),
                 Open::Notifications => {
                     if self.sheet_input(input, id) {
                         close = true;
@@ -1131,7 +1143,8 @@ impl Shell {
             }
             Some(dock::Command::Start(app_id)) => {
                 start(app, self.dock_panel, &app_id);
-                self.dock.starts(&app_id, self.since.elapsed(), self.slower);
+                self.questions.opened(&app_id);
+                self.dock.starts(&app_id, self.since.elapsed());
                 self.redraw_dock = true;
             }
             Some(dock::Command::May(app_id, right, may)) => {
@@ -1343,15 +1356,19 @@ impl Shell {
                 .active
                 .as_ref()
                 .map(|window| window_menu(window, &self.dock)),
-            Open::InUse if !self.in_use.is_empty() => {
-                Some(in_use_menu(&self.in_use, &mut |id: &str| names(known, id)))
-            }
             _ => None,
         };
         let size = match (to, &commands) {
             (Open::ControlCenter, _) => Some(self.control_center.size()),
             (Open::Notifications, _) => Some(self.sheet_opens()),
             (Open::BeizeMenu, _) => Some(self.beize_menu.size(self.app.text())),
+            (Open::InUse, _) => {
+                self.redraw_in_use = true;
+                let now = self.since.elapsed();
+                let known = &mut self.known;
+                self.in_use
+                    .menu_opens(now, &mut |id: &str| names(known, id))
+            }
             (_, Some((entries, _))) => Some(Menu::new(entries.clone()).size(self.app.text())),
             // The bar still drawn for a window no longer active: nothing to
             // show, so no popup that would hold the keyboard.
@@ -1361,11 +1378,16 @@ impl Shell {
             self.close_menu();
             return;
         };
-        let popup = Popup {
-            anchor,
-            size,
-            align,
-            above: false,
+        let (parent, popup) = if to == Open::InUse {
+            (self.in_use_parent(), self.in_use_popup(size))
+        } else {
+            let popup = Popup {
+                anchor,
+                size,
+                align,
+                above: false,
+            };
+            (self.bar, popup)
         };
         if let Some((now, id)) = along {
             if let Some((sub_id, ..)) = self.submenu.take() {
@@ -1384,7 +1406,7 @@ impl Shell {
             }
             self.close_menu();
         }
-        match self.app.popup(self.bar, &popup) {
+        match self.app.popup(parent, &popup) {
             Ok(id) => {
                 info!("{to:?} open");
                 if to == Open::ControlCenter {
@@ -1392,7 +1414,7 @@ impl Shell {
                     // Out of its button (ADR 0032 §5).
                     self.app.mark_grows(id);
                 }
-                if to == Open::Notifications {
+                if matches!(to, Open::Notifications | Open::InUse) {
                     self.app.mark_grows(id);
                 }
                 if matches!(to, Open::ControlCenter | Open::Notifications) {
@@ -1404,12 +1426,21 @@ impl Shell {
                 self.redraw_open = false;
                 self.redraw_bar = true;
             }
-            Err(e) => warn!("opening {to:?}: {e}"),
+            Err(e) => {
+                warn!("opening {to:?}: {e}");
+                self.in_use.menu_shut(self.since.elapsed());
+            }
         }
     }
 
     /// Where to click in the open menu, `width` wide, for the tests.
-    fn say_menu_rows(&self, width: u32) {
+    fn say_menu_rows(&mut self, width: u32) {
+        if matches!(self.open, Some((Open::InUse, _))) {
+            if let Some(menu) = self.in_use.menu() {
+                info!("menu rows: {}", menu.places_said());
+            }
+            return;
+        }
         let menu = match self.open {
             Some((Open::BeizeMenu, _)) => Some(&self.beize_menu),
             Some((Open::ControlCenter | Open::Notifications, _)) | None => None,
@@ -1477,7 +1508,8 @@ impl Shell {
                     match self.dock.release() {
                         Some(Action::Start(app_id)) => {
                             let now = self.since.elapsed();
-                            self.dock.starts(&app_id, now, self.slower);
+                            self.questions.opened(&app_id);
+                            self.dock.starts(&app_id, now);
                             start(&mut self.app, self.dock_panel, &app_id);
                         }
                         Some(Action::Activate(windows)) => {
@@ -1535,16 +1567,18 @@ impl Shell {
                     self.beize_menu.draw(self.app.text(), size, appearance),
                 )),
                 // Opened only with its entries (`open_next`).
-                Open::DockMenu
-                | Open::AppName
-                | Open::AppMenu(_)
-                | Open::WindowMenu
-                | Open::InUse => self.dock_menu.as_ref().map(|(menu, _)| {
-                    (
-                        Menu::glass(size),
-                        menu.draw(self.app.text(), size, appearance),
-                    )
-                }),
+                Open::DockMenu | Open::AppName | Open::AppMenu(_) | Open::WindowMenu => {
+                    self.dock_menu.as_ref().map(|(menu, _)| {
+                        (
+                            Menu::glass(size),
+                            menu.draw(self.app.text(), size, appearance),
+                        )
+                    })
+                }
+                Open::InUse => self
+                    .in_use
+                    .menu()
+                    .map(|menu| (Menu::glass(size), menu.draw(self.app.text(), appearance))),
                 Open::Notifications => self.draw_sheet(size.1),
                 Open::ControlCenter => {
                     // Where to click, for the tests.
@@ -1656,7 +1690,7 @@ impl Shell {
         self.draw_switcher()?;
         self.draw_hud()?;
         self.draw_notes()?;
-        self.draw_in_use_over()?;
+        self.draw_in_use()?;
         if self.redraw_dock && self.app.ready(self.dock_panel) {
             self.redraw_dock = false;
             let size = self.app.size(self.dock_panel);
@@ -1664,9 +1698,9 @@ impl Shell {
             self.app
                 .show_dock_icons(self.dock_panel, &self.dock.icons());
             let now = self.since.elapsed();
-            self.redraw_dock = self.dock.moves(now);
             let text = self.app.text();
             let scene = self.dock.draw(text, size, self.appearance, now);
+            self.redraw_dock = self.dock.moving();
             self.app
                 .draw(self.dock_panel, &scene)
                 .map_err(|e| e.to_string())?;
@@ -1696,122 +1730,10 @@ impl Shell {
         Ok(())
     }
 
-    /// Who hears or films, in the bar, and over a window that hides the bar:
-    /// nothing an app does hides it.
-    fn in_use_changes(&mut self, turn: &Turn) {
-        let now = self.since.elapsed();
-        let has = self.questions.in_use(&self.sound);
-        let shown = !self.in_use.is_empty();
-        let changed = self.in_use.turn(now, &has, self.sound.wishes().known());
-        let wide = self.in_use.wide(now);
-        if !shown {
-            self.in_use_wide.jump(1.0);
-        } else if (self.in_use_wide.target() == 1.0) != wide {
-            let spring = Spring::new(0.4 * self.slower, 0.0);
-            self.in_use_wide.to(f64::from(u8::from(wide)), spring, now);
-            if !wide && !self.in_use.is_empty() {
-                info!("in use: a dot from here on");
-            }
-        }
-        if self.in_use_wide.moving() {
-            self.redraw_bar = true;
-            self.redraw_in_use_over = true;
-        }
-        if changed {
-            let said: Vec<String> = self
-                .in_use
-                .iter()
-                .map(|(id, right)| format!("{id} {}", right.name()))
-                .collect();
-            let said = if said.is_empty() {
-                "nothing".to_owned()
-            } else {
-                said.join(", ")
-            };
-            info!("in use: {said}");
-            self.redraw_bar = true;
-            // An open menu stays: an app that begins and ends would close it before
-            // the person reaches what stops it.
-        }
-        if let Some(events) = &turn.in_use_over {
-            self.redraw_in_use_over |= events.configured;
-            if events.closed
-                && let Some((id, _)) = self.in_use_over.take()
-            {
-                self.app.close(id);
-            }
-        }
-        if !self.app.menu_bar_covered() || self.in_use.is_empty() {
-            // Else its time, long past, would never let the turn wait.
-            self.in_use_again = None;
-        }
-        let shows = (self.app.menu_bar_covered() && !self.in_use.is_empty())
-            .then(|| [Right::Microphone, Right::Camera].map(|right| self.in_use.any(right)));
-        if self.in_use_over.map(|(_, what)| what) == shows {
-            return;
-        }
-        if let Some((id, _)) = self.in_use_over.take() {
-            self.app.close(id);
-        }
-        let Some([hears, films]) = shows else {
-            return;
-        };
-        if self.in_use_again.is_some_and(|again| now < again) {
-            return;
-        }
-        self.in_use_again = None;
-        let overlay = Overlay {
-            namespace: "in-use",
-            size: bar::in_use_size(hears, films),
-            keyboard: false,
-            // Out of the way of a game's map, a call's faces.
-            at: Place::Corner(6),
-        };
-        match self.app.overlay(&overlay) {
-            Ok(id) => {
-                // Clicks are the window's below.
-                self.app.set_input(id, Some(&[]));
-                self.in_use_over = Some((id, [hears, films]));
-                self.redraw_in_use_over = true;
-            }
-            Err(e) => {
-                warn!("who hears or films, over a fullscreen window: {e}");
-                self.in_use_again = Some(now + Duration::from_secs(1));
-            }
-        }
-    }
-
-    fn draw_in_use_over(&mut self) -> Result<(), String> {
-        let Some((id, [hears, films])) = self.in_use_over else {
-            return Ok(());
-        };
-        if !(self.redraw_in_use_over && self.app.ready(id)) {
-            return Ok(());
-        }
-        self.redraw_in_use_over = false;
-        let (w, h) = self.app.size(id);
-        let all = Rect {
-            x: 0.0,
-            y: 0.0,
-            w: w as f32,
-            h: h as f32,
-        };
-        let mut scene = Scene::new();
-        scene.clear(all);
-        let wide = self.in_use_wide.at(self.since.elapsed()) as f32;
-        self.redraw_in_use_over = self.in_use_wide.moving();
-        bar::in_use(&mut scene, all, hears, films, wide, true);
-        self.app.draw(id, &scene).map_err(|e| e.to_string())?;
-        if !self.redraw_in_use_over {
-            info!("in use: shown over the fullscreen window");
-        }
-        Ok(())
-    }
-
     fn draw_bar(&mut self) -> Result<(), String> {
         // The device's symbol coming or going: again once it is ready.
-        let wide = self.in_use_wide.at(self.since.elapsed()) as f32;
-        self.redraw_bar = self.bar_level.moving() || self.in_use_wide.moving();
+        let (room, moves) = self.in_use.room(self.since.elapsed());
+        self.redraw_bar = self.bar_level.moving() || moves;
         let size = self.app.size(self.bar);
         // On glass the ink follows the appearance, as the dock's.
         let behind = match self.look {
@@ -1827,7 +1749,6 @@ impl Shell {
             .as_ref()
             .map(|w| w.menus.iter().map(|m| m.title.clone()).collect())
             .unwrap_or_default();
-        let [hears, films] = [Right::Microphone, Right::Camera].map(|right| self.in_use.any(right));
         let (scene, drawn) = menu_bar(
             self.app.text(),
             size,
@@ -1836,9 +1757,7 @@ impl Shell {
                 menus: &menus,
                 time: self.shown_time.clone(),
                 network: self.network,
-                hears,
-                films,
-                wide,
+                room,
                 quiet: self.notes.quiet,
                 open: self.open.map(|(o, _)| o),
                 dot: self.updates.status().wants_attention(),
@@ -1861,12 +1780,6 @@ impl Shell {
         {
             let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
             info!("menu bar clock: {},{}", x as i32, y as i32);
-        }
-        if drawn.in_use != self.buttons.in_use
-            && let Some(r) = drawn.in_use
-        {
-            let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-            info!("menu bar in use: {},{}", x as i32, y as i32);
         }
         if drawn.along != self.buttons.along {
             // Where to click, for tests.

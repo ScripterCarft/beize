@@ -164,7 +164,8 @@ enden und den Compositor weiter wecken. Heute betrifft das schon die Startblende
 | Anmelden, Abmelden | der Greeter landet auf dem Hintergrund (aus 115 %) und zieht beim Anmelden am Betrachter vorbei; der Hintergrund steht dahinter 6 % näher und geht zurück; Leiste und Dock landen aus 108 % um die Bildschirmmitte (nicht, was währenddessen für sich erscheint: Die Liste der Mitteilungen sprang dabei, 0.5.168), über dem stehenden Bild der anderen Sitzung | kommt 0,7 / 0, geht 0,45 / 0, Hintergrund 1,2 / 0, Leisten 0,6 / 0 | iOS und macOS beim Entsperren (Anmutung; Apple nennt keine Werte) |
 | Passwortfeld des Greeters | kommt an die Stelle der leisen Zeile; falsch: schüttelt sich wie der Anmeldedialog, dazu kurz rot | 0,25 / 0; Schütteln 0,15 / 0,7; Rot 0,9 / 0 | macOS-Anmeldefenster; das Rot wünscht der Besitzer (20.12.) |
 
-Nachschwingen gibt es nur beim Schütteln. Kontrollzentrum (0,6 %) und Ring (0,5 %) schwangen
+Nachschwingen gibt es beim Schütteln und bei den Punkten: dem im Dock, wenn er blau wird (0,3 / 0,45), und dem
+für Mikrofon und Kamera, wenn er zur Kapsel wird (0,3 / 0,2, nur in der Breite; ADR 0039 §4). Kontrollzentrum (0,6 %) und Ring (0,5 %) schwangen
 bis 0.5.130 nach; auf Hardware sah der Besitzer das als Federn, deshalb ohne (27.11.).
 Messbau 0.5.131 hat die kürzeren Werte gezeigt, der Besitzer: „viel besser“.
 

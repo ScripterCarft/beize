@@ -66,6 +66,18 @@ impl Color {
         }
     }
 
+    /// On the way from this colour (0) to `other` (1).
+    pub fn mixed(self, other: Color, by: f32) -> Color {
+        let between =
+            |from: u8, to: u8| (f32::from(from) + (f32::from(to) - f32::from(from)) * by) as u8;
+        Color {
+            r: between(self.r, other.r),
+            g: between(self.g, other.g),
+            b: between(self.b, other.b),
+            a: between(self.a, other.a),
+        }
+    }
+
     /// Linear and premultiplied, as the shaders blend.
     pub fn linear(self) -> [f32; 4] {
         let a = f32::from(self.a) / 255.0;
@@ -175,6 +187,8 @@ struct Image {
     pub size: u32,
     pub x: f32,
     pub y: f32,
+    /// Not pixel for pixel at `x`, `y`, but scaled into this for a moment.
+    pub within: Option<Rect>,
 }
 
 /// A photo (`Scene::photo`) that fills `rect`.
@@ -195,6 +209,8 @@ struct Symbol {
     pub size: u32,
     pub x: f32,
     pub y: f32,
+    /// Not pixel for pixel at `x`, `y`, but scaled into this for a moment.
+    pub within: Option<Rect>,
 }
 
 /// A glyph of a run, at its pen position: `x` in pixels with fraction,
@@ -445,6 +461,7 @@ impl Scene {
             size,
             x: x.round(),
             y: y.round(),
+            within: None,
         });
         self.quads.push(Quad {
             color: color.linear(),
@@ -453,6 +470,17 @@ impl Scene {
         });
         self.blend.push(true);
         self.kinds.push(Kind::Placed);
+    }
+
+    /// The same symbol as `symbol` draws it in `size`, scaled into `rect`: for one that
+    /// moves, wherever that is between whole pixels.
+    #[cfg(feature = "icons")]
+    pub fn symbol_within(&mut self, name: &str, rect: Rect, size: u32, color: Color) {
+        self.symbol(name, rect.x, rect.y, size, color);
+        if let (Some(symbol), Some(quad)) = (self.symbols.last_mut(), self.quads.last_mut()) {
+            symbol.within = Some(rect);
+            quad.flags = MASK;
+        }
     }
 
     /// A stroke from `a` to `b`, `width` wide, its ends `cap`, in `color`:
@@ -489,6 +517,19 @@ impl Scene {
             2.0 * radius,
         ];
         quad.radius = radius;
+        self.quads.push(quad);
+        self.blend.push(true);
+        self.kinds.push(Kind::Circle);
+    }
+
+    /// `rect` round at its ends in `color`, wherever it lies, as `circle`: for what
+    /// moves and grows between whole pixels.
+    pub fn pill(&mut self, rect: Rect, color: Color) {
+        let (right, below) = (rect.x + rect.w, rect.y + rect.h);
+        let mut quad = self.shape_quad(&[[rect.x, rect.y], [right, below]], 0.0, color);
+        quad.flags = SOLID;
+        quad.clip = [rect.x, rect.y, rect.w, rect.h];
+        quad.radius = rect.w.min(rect.h) / 2.0;
         self.quads.push(quad);
         self.blend.push(true);
         self.kinds.push(Kind::Circle);
@@ -542,6 +583,7 @@ impl Scene {
             size,
             x: x.round(),
             y: y.round(),
+            within: None,
         });
         self.quads.push(Quad {
             color: [1.0; 4],
@@ -550,6 +592,17 @@ impl Scene {
         });
         self.blend.push(true);
         self.kinds.push(Kind::Placed);
+    }
+
+    /// The same icon as `image` draws it in `size`, scaled into `rect`: for one that
+    /// moves, which is not drawn anew at every size on its way.
+    #[cfg(feature = "icons")]
+    pub fn image_within(&mut self, files: &IconFiles, rect: Rect, size: u32) {
+        self.image(files, rect.x, rect.y, size);
+        if let (Some(image), Some(quad)) = (self.images.last_mut(), self.quads.last_mut()) {
+            image.within = Some(rect);
+            quad.flags = 0;
+        }
     }
 
     /// `photo` filling `rect` with corners of `radius`: scaled to cover it,
@@ -650,6 +703,7 @@ impl Scene {
             size: s.size,
             x: s.x,
             y: s.y + dy,
+            within: s.within.map(|r| Rect { y: r.y + dy, ..r }),
         }));
         #[cfg(feature = "icons")]
         self.images.extend(other.images.iter().map(|i| Image {
@@ -658,6 +712,7 @@ impl Scene {
             size: i.size,
             x: i.x,
             y: i.y + dy,
+            within: i.within.map(|r| Rect { y: r.y + dy, ..r }),
         }));
         #[cfg(feature = "icons")]
         self.photos.extend(other.photos.iter().map(|p| PlacedPhoto {
@@ -935,6 +990,9 @@ impl Scene {
             quad.uv = [placed.x as f32, placed.y as f32];
             quad.uv_x = [w, 0.0];
             quad.uv_y = [0.0, h];
+            if let Some(r) = symbol.within {
+                scaled_into(quad, r, scale);
+            }
             quad.texel = [texel, texel];
             quad.texture = slot;
         }
@@ -956,6 +1014,9 @@ impl Scene {
             quad.uv = [placed.x as f32, placed.y as f32];
             quad.uv_x = [w, 0.0];
             quad.uv_y = [0.0, h];
+            if let Some(r) = image.within {
+                scaled_into(quad, r, scale);
+            }
             quad.texel = [texel, texel];
             quad.texture = slot;
         }
@@ -985,6 +1046,17 @@ impl Scene {
     pub fn is_empty(&self) -> bool {
         self.quads.is_empty()
     }
+}
+
+/// `quad`, placed pixel for pixel, shows its texture in `rect` instead: from the middle of
+/// its first texel to that of its last, none of what lies beside it in the atlas.
+#[cfg(feature = "icons")]
+fn scaled_into(quad: &mut Quad, rect: Rect, scale: f32) {
+    quad.pos = [rect.x * scale, rect.y * scale];
+    quad.size = [rect.w * scale, rect.h * scale];
+    quad.uv = quad.uv.map(|at| at + 0.5);
+    quad.uv_x[0] -= 1.0;
+    quad.uv_y[1] -= 1.0;
 }
 
 /// `quad`, a `kind` of the scene's in points, in pixels at `scale`.

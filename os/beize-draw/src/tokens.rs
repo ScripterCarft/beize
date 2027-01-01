@@ -28,6 +28,9 @@ pub struct Palette {
     pub fill_chosen: Color,
     /// Choice and the main action; white on it.
     pub accent: Color,
+    /// The dot of an app in the dock with a window that waits for the person: lighter
+    /// than the accent, which so small is hard to tell from the ink.
+    pub waits: Color,
     /// Error text, a destructive action.
     pub danger: Color,
     /// A separator in menus and surfaces.
@@ -155,6 +158,7 @@ pub const LIGHT: Palette = Palette {
     fill: rgba(0x000000, 18),
     fill_chosen: rgba(0x000000, 31),
     accent: rgba(0x0064d2, 255),
+    waits: rgba(0x0a6cff, 255),
     danger: rgba(0xc4001a, 255),
     line: rgba(0x000000, 20),
     field: rgba(0xffffff, 200),
@@ -167,6 +171,7 @@ pub const DARK: Palette = Palette {
     fill: rgba(0xffffff, 20),
     fill_chosen: rgba(0xffffff, 41),
     accent: rgba(0x0064d2, 255),
+    waits: rgba(0x4a9dff, 255),
     danger: rgba(0xffb3ae, 255),
     line: rgba(0xffffff, 26),
     field: rgba(0xffffff, 20),
@@ -188,8 +193,6 @@ pub const FILMS: Color = rgba(0x1c7a35, 255);
 /// The dot the capsule becomes, macOS' own: nothing stands on it.
 pub const HEARS_DOT: Color = rgba(0xff9500, 255);
 pub const FILMS_DOT: Color = rgba(0x34c759, 255);
-/// Around it, so that it shows on any window.
-pub const DOT_EDGE: Color = rgba(0x000000, 90);
 
 /// White on the accent: 5.6 : 1 (the test).
 pub const ON_ACCENT: Color = rgba(0xffffff, 255);

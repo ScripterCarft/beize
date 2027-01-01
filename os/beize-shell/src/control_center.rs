@@ -1371,6 +1371,7 @@ fn faded(p: &Palette, alpha: f32) -> Palette {
         fill: fade(p.fill, alpha),
         fill_chosen: fade(p.fill_chosen, alpha),
         accent: fade(p.accent, alpha),
+        waits: fade(p.waits, alpha),
         danger: fade(p.danger, alpha),
         line: fade(p.line, alpha),
         field: fade(p.field, alpha),

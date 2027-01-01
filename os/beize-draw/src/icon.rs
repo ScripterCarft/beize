@@ -56,6 +56,21 @@ impl AppIcon {
             self.ink,
         );
     }
+
+    /// As `draw` in a square of `rest`, scaled into `rect` while it moves: form and motif
+    /// as one, not each rounded for itself.
+    pub fn draw_moving(&self, scene: &mut Scene, rect: Rect, rest: f32) {
+        scene.gradient(rect, rect.w * RADIUS, self.top, self.bottom);
+        let size = (rest * MOTIF).round();
+        let (large, from) = (rect.w / rest, ((rest - size) / 2.0).round());
+        let within = Rect {
+            x: rect.x + from * large,
+            y: rect.y + from * large,
+            w: size * large,
+            h: size * large,
+        };
+        scene.symbol_within(self.motif, within, size as u32, self.ink);
+    }
 }
 
 #[cfg(test)]

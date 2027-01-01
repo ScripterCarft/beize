@@ -37,6 +37,8 @@ mod brightness;
 mod clock;
 mod control_center;
 mod dock;
+mod dock_moves;
+mod in_use;
 mod installed;
 mod media;
 mod menus;

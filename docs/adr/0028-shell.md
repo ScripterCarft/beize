@@ -307,7 +307,10 @@ Punkt darunter, rechts der Papierkorb (kommt mit dem Dateimanager).
   Fenster, Dock und App-Symbole, alle aus einer Abstandsfunktion im Shader; Kreisbögen nur, wo
   die Kurve nicht passt (Punkte, Kapseln). Maße des Docks an Apples Bildern gemessen, für
   Beize größer (Besitzer, 25.10.; Werte in `beize-draw` `tokens`): 90 hoch, Symbole 56 px dicht
-  nebeneinander, ringsum 17 px zum Rand, Radius 24, der Punkt in der Tinte mittig darunter.
+  nebeneinander, ringsum 17 px zum Rand, Radius 24.
+- **Der Punkt darunter sagt, was die App tut** (Besitzer 1.1.2027, am Prototyp; `dock_moves.rs`): läuft sie, 5 px in der Tinte zu 60 %; wartet ein Fenster von ihr
+  hinter anderen, 8 px und blau. Beim Start hüpft das Symbol einmal wie ein Ball, 16 px hoch in 0,44 s (höher reicht das Dock nicht), und wo es aufkommt, pulsiert der
+  Punkt, bis das Fenster da ist, höchstens 30 s. Gedrückt gibt das Symbol auf 94 % nach.
 - Beizes Apps zeigen ihr Symbol (siehe 8), andere ihr Symbol aus hicolor, eine App ohne Symbol
   eine Kachel mit ihrem Anfangsbuchstaben. Das Dock liegt auf Beize-Glas mittlerer Dichte mit
   dem aufliegenden Schatten (siehe 6, ADR 0033 §7). Sein Rechtsklick-Menü hängt an seiner

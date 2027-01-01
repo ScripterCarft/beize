@@ -25,15 +25,18 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
    hätte mitlesen können. Den echten Klick auf eine Adresse in einem Eintrag sieht erst der Besitzer am nächsten Messbau.
 2. **Die Tests umbauen,** bevor 0.5.172 beginnt (Besitzer 1.1.): `docs/tests-umbau.md`. Schritt 1, die Suche, läuft seit dem 1.1.; der Besitzer sieht die Liste,
    bevor etwas gelöscht wird.
-3. **Punkt, Dock und Hüpfer wie im Entwurf bauen** (Besitzer 1.1.: „genauso“), als erster Teil von 0.5.172. Der Gestalter prüft danach am echten Beize, mit Bildern
-   und Aufnahmen. Anders als im Entwurf: Der graue Punkt bleibt 5 px groß und wird nur blasser; beim Fortschritt zieht sich der Punkt selbst zum Balken auf.
-   Später dazu: der orange Film als Hintergrundbild, und für Beizes eigene Apps Symbole in der Art des Entwurfs, Notes aber mit eigenem Motiv (es gleicht dem von Apple).
+3. **Punkt, Dock und Hüpfer wie im Entwurf** (Besitzer 1.1.: „genauso“), der erste Teil von 0.5.172: gebaut (ADR 0028 §4, 0039 §4), vom Gestalter an Aufnahmen
+   aus der VM geprüft. Erst am PC zu beurteilen: Hüpfer, Punkt und Fenster zusammen in echter Geschwindigkeit, und ob das Menü des Punkts stärker aufspringen
+   soll (Gestalter: von 94 % mit Feder 0,3 / 0,2; jetzt wie das Kontrollzentrum). Später dazu: der orange Film als Hintergrundbild, und für Beizes eigene
+   Apps Symbole in der Art des Entwurfs, Notes aber mit eigenem Motiv (es gleicht dem von Apple).
+4. **Danach ein neuer Chat für „Brave im Alltag“** (Besitzer 1.1.), den Rest von 0.5.172: erst wenn 2 und 3 fertig, hochgeladen und aufgeräumt sind (keine
+   liegengebliebenen Klone, Aufnahmen und Protokolle in `~/scratch`). Beim Fortschritt zieht sich der Punkt im Dock selbst zum Balken auf (`dock_moves.rs`).
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
 1. **Messbau 0.5.171** ist gemessen (unten). Der Rest von 4 kommt in 0.5.172 (Besitzer 31.12.: teilen, sonst findet man eine Ursache schwer).
 2. **Die Zwischenablage** ist gebaut und am PC gut (ADR 0039 §4).
-3. **Mikrofon und Kamera** sind gebaut (ADR 0039 §4), am PC gut bis auf das Aussehen des Punkts (unten); die Kamera ungeprüft.
+3. **Mikrofon und Kamera** sind gebaut (ADR 0039 §4), am PC gut; der neue Punkt und die Kamera sind dort ungeprüft.
 4. **Brave im Alltag** (unten, „Fehlt noch“): hell und dunkel sofort, Medien-Kachel, Bildschirm teilen.
    - **Neue Fenster nicht mehr immer mit der Tastatur nach vorn:** gebaut (ADR 0030), Links holen Brave nach vorn, auch wenn es schon läuft. Offen als
      Prüfstein am PC: `op` im Terminal; Minecraft kommt aus Prism nach vorn, aber nicht, wenn man inzwischen woanders ist.
@@ -193,10 +196,9 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 0.5.171 gemessen am 1.1. (`~/hw-logs/results/results-20270101-163946`): 12 grün, kein Absturz, keine Störung der Karte. Gut laut Besitzer: Einfügen und der
 Hinweis bei „Paste“, der Hinweis nach einem Nein, Tab halten, Minimieren, Scrollen mit dem Mausrad, 1Password neu öffnen; nichts kam ungewollt nach vorn. Offen daraus:
 - **Der Link aus 1Password** kam zweimal in Brave an, Brave blieb hinten: 1Passwords eigener Kern gibt kein Token mit (ADR 0030). Behoben, am PC noch zu sehen.
-- **Der blaue Punkt** im Dock (ein Fenster wartet dahinter) ist vom normalen kaum zu unterscheiden: blau lassen, deutlicher machen.
-- **Der Hüpfer** ist zu schnell vorbei und wirkt nicht (24 % der Symbolhöhe, Feder 0,45 s; Braves Fenster kam nach 0,98 s).
-- **Der Punkt für Mikrofon und Kamera:** Beim Darüberfahren soll er wieder zur Kapsel werden und danach klein. Im Vollbild ist er schlecht zu sehen und wirkt fremd,
-  und fährt man nach oben, steht er doppelt da, einmal in der Leiste. Neu entwerfen: nie zwei zugleich.
+- **Der blaue Punkt** im Dock (ein Fenster wartet dahinter) war vom normalen kaum zu unterscheiden: jetzt 8 px und kräftig blau, der normale 5 px und blasser.
+- **Der Hüpfer** war zu schnell vorbei: jetzt 16 px hoch in 0,44 s, mit einem kleinen zweiten.
+- **Der Punkt für Mikrofon und Kamera** ist neu gebaut: klein in der Ecke, unter der Maus eine Kapsel, im Vollbild am selben Platz, mit „Stop“.
 - **Nicht gemessen:** Brave im Alltag (der Teil dauerte 0,6 s), also auch Braves Grafikabsturz nicht; `op` (nicht eingerichtet); Webcam (keine da).
 - Wunsch, „später mal“, wenn die wichtigen Apps fertig sind: Tabs im Terminal, aber schlicht wie heute für den, der sie nicht braucht.
 

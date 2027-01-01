@@ -4,9 +4,8 @@
 //! behind that would have come to the front (ADR 0030). macOS' defaults: no
 //! magnification, not hidden.
 //!
-//! An app started here hops once, and if it still loads a moment later its dot
-//! pulses until its window is there (the owner, 31.12., on a prototype; macOS'
-//! goes on hopping).
+//! An app started here hops once, and where it comes down its dot pulses until its
+//! window is there (`dock_moves`; macOS' goes on hopping).
 //!
 //! A click starts an app that does not run (`beize_systemd::apps`), and
 //! otherwise brings its windows to the front, the one used last on top; a
@@ -32,12 +31,14 @@ use std::time::Duration;
 use crate::apps::App;
 use beize_app_client::Right;
 use beize_ui::DesktopPlace;
-use beize_ui::measures::{MACOS_TO_BEIZE, scaled};
+use beize_ui::measures::scaled;
 use beize_ui::menu::{Entry, Mark};
 use beize_ui::{
     AppIcon, Appearance, Color, Density, DesktopWindow, DesktopWindowId, Family, Glass, IconFiles,
-    Motion, Rect, Scene, Shadow, Spring, Style, Text, icon, tokens,
+    Rect, Scene, Shadow, Style, Text, icon, tokens,
 };
+
+use crate::dock_moves::{self, Look, Moves, Says};
 
 /// Pinned when the desktop starts (ADR 0028 §4), before what is installed
 /// (`Dock::installed`).
@@ -70,58 +71,17 @@ const RADIUS: f32 = tokens::DOCK_RADIUS;
 /// corners, other apps' icons filling the square.
 pub const ICON_PIXELS: u32 = (TILE as f32 * 824.0 / 1024.0 + 0.5) as u32;
 const ICON: f32 = ICON_PIXELS as f32;
-const ICON_RADIUS: f32 = ICON * icon::RADIUS;
 // Centred on whole points in the tile.
 const _: () = assert!((TILE - ICON_PIXELS).is_multiple_of(2));
-/// The dot below a running app: measured 4.0 pt; its middle 3.7 pt above
-/// the dock's bottom on macOS, higher in Beize, a small space below it (the
-/// owner, 25.10.): halfway between the icon and the dock's rim, whatever
-/// the padding.
-const DOT: f32 = 4.0 * MACOS_TO_BEIZE;
+/// The middle of the dot below an app: 3.7 pt above the dock's bottom on macOS,
+/// higher in Beize, a small space below it (the owner, 25.10.): halfway between the
+/// icon and the dock's rim, whatever the padding.
 const DOT_ABOVE: f32 = (PADDING as f32 + (TILE as f32 - ICON) / 2.0) / 2.0;
 /// An app's initial on its tile, when it has no icon: 22 on a tile of 48.
 const INITIAL_SIZE: f32 = 22.0 * TILE as f32 / 48.0;
 
 const TILE_COLOR: Color = Color::rgb(0x3a3a3c);
 const INITIAL: Color = Color::rgb(0xffffff);
-/// Over a tile while it is pressed: darker, as macOS shows it.
-const PRESSED: Color = Color {
-    a: 0x40,
-    ..Color::rgb(0x000000)
-};
-
-/// An app started hops as high, of its icon, in this time.
-const HOP: f64 = 0.24;
-const HOP_TAKES: f64 = 0.45;
-/// It loads if its window is not there after `LOADS_AFTER`; not longer than
-/// `LOADS_AT_MOST`, for some start without a window.
-const LOADS_AFTER: Duration = Duration::from_millis(400);
-const LOADS_AT_MOST: Duration = Duration::from_secs(30);
-/// How long the dot takes from full to faint and back, and how much is left.
-const PULSE: f64 = 1.3;
-const FAINT: f64 = 0.2;
-
-/// An app started here whose window is not there yet.
-struct Starting {
-    app_id: String,
-    at: Duration,
-    /// How far up its icon is, in points.
-    hop: Motion,
-}
-
-impl Starting {
-    /// How much of its dot shows `now`.
-    fn dot(&self, now: Duration) -> f32 {
-        let Some(loads) = now.checked_sub(self.at + LOADS_AFTER) else {
-            return 0.0;
-        };
-        // From nothing, softly, then on.
-        let wave = (loads.as_secs_f64() / PULSE * std::f64::consts::TAU).cos();
-        let full = FAINT + (1.0 - FAINT) * (0.5 - 0.5 * wave);
-        let begins = (loads.as_secs_f64() / 0.2).min(1.0);
-        (full * begins) as f32
-    }
-}
 
 /// What a click on the dock asks for.
 #[derive(Debug, PartialEq)]
@@ -177,6 +137,17 @@ impl Item {
     fn waits(&self) -> bool {
         self.windows.iter().any(|w| w.waits)
     }
+
+    /// What the dot below it says.
+    fn says(&self) -> Says {
+        if self.waits() {
+            Says::Waits
+        } else if self.windows.is_empty() {
+            Says::Nothing
+        } else {
+            Says::Runs
+        }
+    }
 }
 
 #[derive(Default)]
@@ -194,13 +165,17 @@ pub struct Dock {
     active: Option<DesktopWindowId>,
     pointer: Option<(f64, f64)>,
     pressed: Option<usize>,
-    starting: Vec<Starting>,
+    /// How each app's icon and dot move, by its id.
+    moves: HashMap<String, Moves>,
+    /// All of it so many times slower (`BEIZE_ANIMATIONS_SLOWER`).
+    pub slower: f64,
 }
 
 impl Dock {
     pub fn new(installed: Vec<String>, names: &mut impl FnMut(&str) -> App) -> Dock {
         let mut dock = Dock {
             installed,
+            slower: 1.0,
             ..Dock::default()
         };
         dock.update(&[], names);
@@ -259,35 +234,38 @@ impl Dock {
         if items.len() != self.items.len() {
             self.pressed = None;
         }
-        self.starting.retain(|s| {
-            items
-                .iter()
-                .any(|i| i.app_id == s.app_id && i.windows.is_empty())
-        });
+        self.moves
+            .retain(|id, _| items.iter().any(|i| i.app_id == *id));
         self.items = items;
     }
 
-    /// `app_id` was started here: it hops, all `slower` times slower. One that runs
-    /// has its dot already.
-    pub fn starts(&mut self, app_id: &str, now: Duration, slower: f64) {
-        let here = |i: &Item| i.app_id == app_id && i.windows.is_empty();
-        if !self.items.iter().any(here) || self.starting.iter().any(|s| s.app_id == app_id) {
-            return;
+    /// `app_id` was started here: it hops. One that runs has its dot already.
+    pub fn starts(&mut self, app_id: &str, now: Duration) {
+        if let Some(moves) = self.moves.get_mut(app_id) {
+            moves.starts(now);
         }
-        let spring = Spring::new(HOP_TAKES * slower, 0.0);
-        let mut hop = Motion::new(0.0, 0.05);
-        hop.kick(spring.kick_for(HOP * f64::from(ICON)), spring, now);
-        self.starting.push(Starting {
-            app_id: app_id.to_owned(),
-            at: now,
-            hop,
+    }
+
+    /// Each app's icon and dot as they are `now`.
+    fn looks(&mut self, now: Duration) -> Vec<Look> {
+        let over = self.pointer.and_then(|at| self.item_at(at));
+        let pressed = self.pressed.filter(|_| over == self.pressed);
+        let slower = self.slower;
+        let looks = self.items.iter().enumerate().map(|(i, item)| {
+            let moves = self
+                .moves
+                .entry(item.app_id.clone())
+                .or_insert_with(|| Moves::new(item.says(), slower));
+            moves.says(item.says(), now);
+            moves.pressed(pressed == Some(i), now);
+            moves.look(now)
         });
+        looks.collect()
     }
 
     /// Whether its next frame shows something new, though nobody did anything.
-    pub fn moves(&mut self, now: Duration) -> bool {
-        self.starting.retain(|s| now < s.at + LOADS_AT_MOST);
-        !self.starting.is_empty()
+    pub fn moving(&self) -> bool {
+        self.moves.values().any(Moves::moving)
     }
 
     /// The apps in it, for the log: `id`, `id running`, `id waits`.
@@ -518,8 +496,6 @@ impl Dock {
             w,
             h,
         });
-        // The dot below a running app: the ink, solid (the owner, 25.10.:
-        // blacker than macOS' 60 %).
         let palette = tokens::palette(appearance);
         let style = Style {
             family: Family::Sans,
@@ -527,57 +503,56 @@ impl Dock {
             weight: tokens::SEMIBOLD,
             color: INITIAL,
         };
-        let over = self.pointer.and_then(|at| self.item_at(at));
-        let pressed = self.pressed.filter(|_| over == self.pressed);
-        for (i, item) in self.items.iter().enumerate() {
-            let (mut tile, mut icon) = (Dock::tile(i), Dock::icon(i));
-            let mut starting = self.starting.iter_mut().find(|s| s.app_id == item.app_id);
-            if let Some(starting) = &mut starting {
-                let up = starting.hop.at(now) as f32;
-                (tile.y, icon.y) = (tile.y - up, icon.y - up);
-            }
+        for (i, look) in self.looks(now).into_iter().enumerate() {
+            let item = &self.items[i];
+            let tile = Dock::tile(i);
+            // Pressed it gives way towards the dock's bottom.
+            let rest = Dock::icon(i);
+            let side = rest.w * look.large;
+            let still = look.large == 1.0 && look.up == 0.0;
+            let icon = Rect {
+                x: rest.x + (rest.w - side) / 2.0,
+                y: rest.y + rest.h - side - look.up,
+                w: side,
+                h: side,
+            };
             if let Some(symbol) = AppIcon::of(&item.app_id) {
-                symbol.draw(&mut scene, icon);
+                if still {
+                    symbol.draw(&mut scene, icon);
+                } else {
+                    symbol.draw_moving(&mut scene, icon, rest.w);
+                }
             } else if let Some(file) = &item.icon {
-                let at = |start: f32, side: f32| start + (side - ICON_PIXELS as f32) / 2.0;
-                scene.image(file, at(tile.x, tile.w), at(tile.y, tile.h), ICON_PIXELS);
+                if still {
+                    scene.image(file, icon.x, icon.y, ICON_PIXELS);
+                } else {
+                    scene.image_within(file, icon, ICON_PIXELS);
+                }
             } else {
-                scene.rounded(icon, ICON_RADIUS, TILE_COLOR);
+                scene.rounded(icon, side * icon::RADIUS, TILE_COLOR);
                 let initial: String = item.name.chars().take(1).collect();
                 let layout = text.layout(&initial.to_uppercase(), &style, None);
                 scene.text(
                     &layout,
-                    (tile.x + (tile.w - layout.width()) / 2.0).round(),
-                    (tile.y + (tile.h - layout.height()) / 2.0).round(),
+                    (icon.x + (icon.w - layout.width()) / 2.0).round(),
+                    (icon.y + (icon.h - layout.height()) / 2.0).round(),
                 );
             }
-            if pressed == Some(i) {
-                scene.rounded(icon, ICON_RADIUS, PRESSED);
-            }
-            let dot = match starting {
-                Some(starting) => starting.dot(now),
-                None if item.windows.is_empty() => 0.0,
-                None => 1.0,
-            };
-            if dot > 0.0 {
-                let shown = dot;
-                // On whole points, as the icon.
-                let dot = Rect {
-                    x: (tile.x + (tile.w - DOT) / 2.0).round(),
-                    y: (h - DOT_ABOVE - DOT / 2.0).round(),
-                    w: DOT,
-                    h: DOT,
+            if look.shows > 0.0 {
+                // Each of the two sizes at rest on whole points, between them straight on.
+                let on = |middle: f32, size: f32| (middle - size / 2.0).round() + size / 2.0;
+                let (runs, waits) = (dock_moves::RUNS as f32, dock_moves::WAITS as f32);
+                let large = ((look.dot - runs) / (waits - runs)).clamp(0.0, 1.0);
+                let middle = |middle: f32| {
+                    let (from, to) = (on(middle, runs), on(middle, waits));
+                    from + (to - from) * large
                 };
-                let color = if item.waits() {
-                    palette.accent
-                } else {
-                    palette.ink
-                };
+                let centre = [middle(tile.x + tile.w / 2.0), middle(h - DOT_ABOVE)];
                 let color = Color {
-                    a: (f32::from(color.a) * shown).round() as u8,
-                    ..color
+                    a: (255.0 * look.shows).round() as u8,
+                    ..palette.ink.mixed(palette.waits, look.blue)
                 };
-                scene.rounded(dot, DOT / 2.0, color);
+                scene.circle(centre, look.dot / 2.0, color);
             }
         }
         scene
@@ -641,34 +616,26 @@ mod tests {
     }
 
     #[test]
-    fn an_app_started_hops_once_and_then_pulses_until_its_window_is_there() {
+    fn an_app_started_moves_until_its_window_is_there() {
         let at = Duration::from_millis;
         let mut dock = Dock::new(Vec::new(), &mut names);
-        dock.starts("beize-terminal", at(1000), 1.0);
-        assert!(dock.moves(at(1001)));
-        let starting = &mut dock.starting[0];
-        let up: Vec<f64> = (0..200)
-            .map(|t| starting.hop.at(at(1000 + 10 * t)))
-            .collect();
-        let highest = up.iter().copied().fold(0.0, f64::max);
-        assert!((highest - HOP * f64::from(ICON)).abs() < 0.5, "{highest}");
-        // Within the dock, and not below its place.
-        assert!(highest < f64::from(Dock::icon(0).y) && up.iter().all(|y| *y > -0.1));
-        assert!(!starting.hop.moving());
-        // Quick, it needs no dot; else it is faint and full in turn.
-        assert_eq!(starting.dot(at(1399)), 0.0);
-        let dots: Vec<f32> = (0..260).map(|t| starting.dot(at(1700 + 10 * t))).collect();
-        assert!(dots.iter().any(|d| *d > 0.99) && dots.iter().any(|d| *d < 0.21));
-        assert!(dots.iter().all(|d| *d > 0.19));
+        let moves = |dock: &mut Dock, ms: u64| {
+            dock.looks(at(ms));
+            dock.moving()
+        };
+        assert!(!moves(&mut dock, 0));
+        dock.starts("beize-terminal", at(1000));
+        assert!(moves(&mut dock, 1001) && moves(&mut dock, 4000));
+        // Within the dock.
+        let mut again = Moves::new(Says::Nothing, 1.0);
+        again.starts(at(1000));
+        let highest = (0..700).map(|ms| again.look(at(1000 + ms)).up);
+        assert!(highest.fold(0.0, f32::max) < Dock::icon(0).y);
         dock.update(&[window(0, "beize-terminal", true, false)], &mut names);
-        assert!(!dock.moves(at(5000)));
+        assert!(moves(&mut dock, 5000) && !moves(&mut dock, 8000));
         // It runs: another window is no start.
-        dock.starts("beize-terminal", at(6000), 1.0);
-        assert!(!dock.moves(at(6000)));
-        // One that never shows a window pulses not for ever.
-        dock.update(&[], &mut names);
-        dock.starts("beize-terminal", at(7000), 1.0);
-        assert!(dock.moves(at(36_999)) && !dock.moves(at(37_000)));
+        dock.starts("beize-terminal", at(9000));
+        assert!(!moves(&mut dock, 9000));
     }
 
     #[test]

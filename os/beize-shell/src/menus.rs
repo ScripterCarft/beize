@@ -200,27 +200,6 @@ pub(super) fn window_menu(
     (entries, commands)
 }
 
-/// Who hears the microphone or films, each with what ends it for now and from
-/// then on (the dock's menu lets it again).
-pub(super) fn in_use_menu(
-    in_use: &questions::InUse,
-    names: &mut dyn FnMut(&str) -> apps::App,
-) -> (Vec<Entry>, Vec<Option<dock::Command>>) {
-    let (mut entries, mut commands) = (Vec::new(), Vec::new());
-    for (id, right) in in_use.iter() {
-        if !entries.is_empty() {
-            entries.push(Entry::Separator);
-            commands.push(None);
-        }
-        let name = names(id).name;
-        entries.push(Entry::item(format!("{name} is using the {}", right.name())).enabled(false));
-        commands.push(None);
-        entries.push(Entry::item("Stop and Don\u{2019}t Allow"));
-        commands.push(Some(dock::Command::May(id.clone(), *right, false)));
-    }
-    (entries, commands)
-}
-
 /// Move & Resize's menu.
 pub(super) fn move_and_resize_menu(
     window: beize_ui::DesktopWindowId,

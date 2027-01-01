@@ -2,9 +2,9 @@
 //! app asks the portal as browsers do and films with the connection it gets,
 //! the kernel's own test camera (vivid). It finds the camera without a
 //! question, and no image reaches it before the person's answer; taken back in
-//! the dock's menu or the menu bar's, filming ends. While it films the bar says so,
-//! over a fullscreen window too. The question's pictures go to
-//! `build/gallery/camera`.
+//! the dock's menu or stopped in the dot's, filming ends. While it films a dot in the
+//! screen's corner says so, in the same place over a fullscreen window. The question's
+//! pictures go to `build/gallery/camera`.
 
 use super::gallery::set_dark;
 use super::vendor::{OLD, SANDBOX, catalog, ended, open, works};
@@ -102,8 +102,83 @@ impl<'a> Film<'a> {
     }
 }
 
-/// Let again in the dock's menu, it films, and the bar says so; over a fullscreen window
-/// the capsule stands alone. Its menu in the bar names the app and ends it.
+const CAPSULE: &str = "in use: a capsule";
+const DOT: &str = "in use: a dot";
+/// How long Beize lets a page that tries again right after the no go without a word.
+const TRIES_AGAIN: Duration = Duration::from_secs(5);
+
+/// What shows in the corner that an app films: from the screen's right edge to its
+/// middle, from the top to its middle, its width and height.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Seen {
+    middle: (usize, usize),
+    size: (usize, usize),
+}
+
+/// The dot stands in the middle of the 32 points in the corner; the capsule grows to the
+/// left of it.
+const AS_DOT: Seen = Seen {
+    middle: (16, 16),
+    size: (8, 8),
+};
+const AS_CAPSULE: Seen = Seen {
+    middle: (21, 16),
+    size: (34, 24),
+};
+
+/// The one green thing in the screen's upper right half: more green than red and blue,
+/// as nothing else there.
+fn seen(machine: &Machine, screen: (usize, usize)) -> Result<Option<Seen>> {
+    let shown = self::screen(machine, "camera-capsule")?;
+    let green: Vec<(usize, usize)> = (screen.0 / 2..screen.0)
+        .flat_map(|x| (0..80).map(move |y| (x, y)))
+        .filter(|&(x, y)| {
+            let [r, g, b] = shown.pixel(x, y);
+            g > 90 && g > r.saturating_add(50) && g > b.saturating_add(40)
+        })
+        .collect();
+    let ends = |of: fn(&(usize, usize)) -> usize| {
+        let all = || green.iter().map(of);
+        Some((all().min()?, all().max()? + 1))
+    };
+    Ok(ends(|p| p.0)
+        .zip(ends(|p| p.1))
+        .map(|((left, right), (top, below))| Seen {
+            middle: (
+                screen.0 - usize::midpoint(left, right),
+                usize::midpoint(top, below),
+            ),
+            size: (right - left, below - top),
+        }))
+}
+
+/// Alone in its place, as `wanted`; its edge may take a pixel more or less.
+fn is_seen(machine: &Machine, screen: (usize, usize), wanted: Seen, when: &str) -> Result<()> {
+    let near = |a: usize, b: usize| a.abs_diff(b) <= 1;
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let found = seen(machine, screen)?;
+        let fits = found.is_some_and(|f| {
+            near(f.middle.0, wanted.middle.0)
+                && near(f.middle.1, wanted.middle.1)
+                && near(f.size.0, wanted.size.0)
+                && near(f.size.1, wanted.size.1)
+        });
+        if fits {
+            return Ok(());
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "{when}, that an app films shows as {found:?}, not {wanted:?}"
+        );
+        pause::look_again(Duration::from_millis(100));
+    }
+}
+
+/// Let again in the dock's menu, it films, and the corner says so: a capsule, then a
+/// dot, which neither a fullscreen window nor the bar coming over that moves or doubles.
+/// Under the pointer it is the capsule, and its menu stops the app for now: it is asked
+/// about when it wants to again.
 fn says_who_films(
     shell: &Shell,
     machine: &Machine,
@@ -112,8 +187,11 @@ fn says_who_films(
     pictures: &Path,
 ) -> Result<()> {
     let shot = |name: &str| {
-        pause::on_purpose(Duration::from_millis(400), "it is drawn");
         self::screen(machine, "camera-in-use")?.write_png(&pictures.join(format!("{name}.png")))
+    };
+    let point = |from: usize, y: i32| -> Result<()> {
+        let at = (i32::try_from(screen.0 - from)?, y);
+        drag(qmp, screen, at, at, false)
     };
     let tile = tile(shell, screen, "test-app")?;
     let menu = shell_menu(shell, "DockMenu open", || right_click(qmp, screen, tile))?;
@@ -121,73 +199,86 @@ fn says_who_films(
         click(qmp, screen, menu.row("Camera")?, 1)
     })?;
     until_kept(shell, "camera allow")?;
-    let dot = shell_mark(shell, "in use: a dot from here on")?;
-    let film = until_shell_says(shell, IN_USE, || {
+    park(qmp, screen)?;
+    let dot = shell_mark(shell, DOT)?;
+    let film = until_shell_says(shell, CAPSULE, || {
         let film = Film::start(shell, "films-in-use", "film")?;
         film.sees()?;
         Ok(film)
     })?;
+    is_seen(machine, screen, AS_CAPSULE, "as it begins")?;
     shot("in-use")?;
-    until_shell_says(shell, "in use: shown over the fullscreen window", || {
-        keys(qmp, &["meta_l+f"])
-    })?;
-    let full = capsule(machine, screen, false)?;
-    shot("in-use-fullscreen")?;
-    keys(qmp, &["meta_l+f"])?;
-    ensure!(
-        full,
-        "over a fullscreen window nothing shows that an app films"
-    );
-    pause::on_purpose(
-        Duration::from_millis(600),
-        "the window is back in its place",
-    );
-    ensure!(
-        capsule(machine, screen, false)? && !capsule(machine, screen, true)?,
-        "out of fullscreen the capsule is not in the menu bar alone"
-    );
-    // Noticed, it is a dot, there and over a fullscreen window.
     dot.again()?;
+    is_seen(machine, screen, AS_DOT, "a moment later")?;
     shot("in-use-dot")?;
+
+    // Away from the edge that brings the bar.
+    point(200, 200)?;
     keys(qmp, &["meta_l+f"])?;
     pause::on_purpose(Duration::from_millis(600), "the window is over the bar");
-    let full = capsule(machine, screen, true)?;
-    shot("in-use-dot-fullscreen")?;
-    keys(qmp, &["meta_l+f"])?;
+    is_seen(machine, screen, AS_DOT, "over a fullscreen window")?;
+    shot("in-use-fullscreen")?;
+    // A click on the dot there is the window's.
+    let opened = shell_count(shell, "InUse open")?;
+    click(qmp, screen, (i32::try_from(screen.0)? - 16, 16), 1)?;
+    point(200, 200)?;
+    // With the bar over the window it is the same dot, and gets the pointer.
+    until_shell_says(shell, CAPSULE, || point(16, 0))?;
     ensure!(
-        full,
-        "as a dot, nothing over a fullscreen window shows that an app films"
+        shell_count(shell, "InUse open")? == opened,
+        "the dot took a click meant for the window below it"
     );
+    is_seen(machine, screen, AS_CAPSULE, "under the pointer")?;
+    shot("in-use-bar-over-fullscreen")?;
+    let at = (i32::try_from(screen.0)? - 16, 16);
+    shell_menu(shell, "InUse open", || click(qmp, screen, at, 1))?;
+    shot("in-use-menu-fullscreen")?;
+    until_shell_says(shell, "InUse closed", || keys(qmp, &["esc"]))?;
+    until_shell_says(shell, DOT, || point(200, 200))?;
+    keys(qmp, &["meta_l+f"])?;
     pause::on_purpose(
         Duration::from_millis(600),
         "the window is back in its place",
     );
+    is_seen(machine, screen, AS_DOT, "out of fullscreen")?;
     nothing_hides_it(shell, machine, screen)?;
-    let line = shell
-        .capture(
-            "journalctl --user -b -u beize-shell -o cat | grep -F 'menu bar in use: ' | tail -n 1",
-        )?
-        .pop()
-        .context("the shell never said where the capsule is")?;
-    let (x, y) = line
-        .rsplit_once(' ')
-        .and_then(|(_, at)| at.split_once(','))
-        .with_context(|| format!("no place: {line}"))?;
-    let at = (x.parse()?, y.parse()?);
+
     let menu = shell_menu(shell, "InUse open", || click(qmp, screen, at, 1))?;
     shot("in-use-menu")?;
+    let asked = shell_count(shell, ASKS)?;
+    let closed = shell_mark(shell, "InUse closed")?;
+    let gone = shell_mark(shell, "in use: nothing to be seen")?;
     until_shell_says(shell, NOT_IN_USE, || {
-        click(qmp, screen, menu.row("Stop and Don\u{2019}t Allow")?, 1)?;
+        click(qmp, screen, menu.row("Stop test-app")?, 1)?;
         film.until("ENDED")
     })?;
-    until_kept(shell, "camera deny")?;
+    let stopped = Instant::now();
+    shot("in-use-stopped")?;
+    // Trying again by itself it gets nothing, and nobody is asked.
+    Film::start(shell, "films-by-itself", "film")?.saw_nothing()?;
     ensure!(
-        !capsule(machine, screen, false)?,
-        "the capsule stays though nobody films"
+        stopped.elapsed() < TRIES_AGAIN && shell_count(shell, ASKS)? == asked,
+        "stopped, the app was asked about at once ({} ms later)",
+        stopped.elapsed().as_millis()
     );
+    closed.again().context("its menu stays with nobody in it")?;
+    gone.again()?;
+    ensure!(
+        seen(machine, screen)?.is_none(),
+        "the dot stays though nobody films"
+    );
+    until_kept(shell, "camera allow")?;
+    pause::on_purpose(
+        TRIES_AGAIN.saturating_sub(stopped.elapsed()),
+        "it is no try by itself any more",
+    );
+    let film = asks(shell, "films-stopped")?;
+    keys(qmp, &DENY)?;
+    film.saw_nothing()?;
+    until_kept(shell, "camera deny")?;
     say!(
-        "  ok: while an app films the menu bar says so, over a fullscreen window too, and its \
-         menu ends it"
+        "  ok: while an app films one dot says so, in one place, over a fullscreen window too; \
+         its menu stops the app, which is asked about the next time"
     );
     Ok(())
 }
@@ -195,7 +286,7 @@ fn says_who_films(
 /// Neither a window that says it leaves fullscreen and does not, nor one behind that
 /// goes over the screen, hides that an app films. A shell started anew shows it, too.
 fn nothing_hides_it(shell: &Shell, machine: &Machine, screen: (usize, usize)) -> Result<()> {
-    for (how, over) in [("stays", true), ("behind", false)] {
+    for how in ["stays", "behind"] {
         shell.capture(&format!(
             "systemd-run --user --quiet --collect --unit=covers-{how} \
                  -p SyslogIdentifier=covers-{how} /run/t/beize-testclient --covers {how}; \
@@ -203,42 +294,19 @@ fn nothing_hides_it(shell: &Shell, machine: &Machine, screen: (usize, usize)) ->
                  && break; sleep 0.2; [ $i -lt 50 ]; done"
         ))?;
         pause::on_purpose(Duration::from_millis(600), "the shell has heard of it");
-        ensure!(
-            capsule(machine, screen, false)?,
-            "nothing shows that an app films once a window {how}"
-        );
-        ensure!(
-            capsule(machine, screen, true)? == over,
-            "a window that {how}: the menu bar is there or is not, against what was expected"
-        );
+        is_seen(
+            machine,
+            screen,
+            AS_DOT,
+            &format!("with a window that {how}"),
+        )?;
         shell.capture(&format!("systemctl --user stop covers-{how}"))?;
     }
     say!("  ok: no window hides that an app films, by what it says or from behind");
-    until_shell_says(shell, IN_USE, || {
+    until_shell_says(shell, DOT, || {
         shell.capture("systemctl --user restart beize-shell")
     })?;
-    pause::on_purpose(Duration::from_secs(1), "the bar is drawn");
-    ensure!(
-        capsule(machine, screen, false)?,
-        "a shell started anew does not show that an app films"
-    );
-    Ok(())
-}
-
-/// Whether the green capsule, or the dot it becomes, shows at the screen's upper right, or in its very `corner`: more
-/// green than red and blue, as nothing else there.
-fn capsule(machine: &Machine, screen: (usize, usize), corner: bool) -> Result<bool> {
-    pause::on_purpose(Duration::from_millis(400), "it is drawn");
-    let shown = self::screen(machine, "camera-capsule")?;
-    let from = if corner { screen.0 - 60 } else { screen.0 / 2 };
-    let green = (from..screen.0)
-        .flat_map(|x| (0..80).map(move |y| (x, y)))
-        .filter(|&(x, y)| {
-            let [r, g, b] = shown.pixel(x, y);
-            g > 90 && g > r.saturating_add(50) && g > b.saturating_add(40)
-        })
-        .count();
-    Ok(green > 25)
+    is_seen(machine, screen, AS_DOT, "after a shell started anew")
 }
 
 /// Whether the camera is switched on (its light is): somebody has it open.

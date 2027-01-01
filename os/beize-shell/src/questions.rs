@@ -23,6 +23,7 @@ use tracing::{info, warn};
 
 use crate::answers::{About, Answers};
 use crate::apps;
+use crate::in_use::Use;
 use crate::sound::{Open, Sound, Whose, Wish};
 
 /// What it is about, and how much of its square that takes, in points.
@@ -44,85 +45,6 @@ const ANSWERS: [(&str, Answer); 3] = [
     ("Allow Once", Answer::Once),
     ("Don\u{2019}t Allow", Answer::Deny),
 ];
-
-/// An app, and what of the person's it has.
-pub type Use = (String, Right);
-
-/// Which apps hear or film, as it is shown.
-#[derive(Default)]
-pub struct InUse {
-    uses: BTreeMap<Use, Shown>,
-    /// Until then it is a capsule, to be noticed; then a dot, not to be in the way
-    /// for a whole call (the owner, 31.12.).
-    wide: Duration,
-}
-
-struct Shown {
-    /// It has it now.
-    has: bool,
-    /// Shown until then even if it has not: a recording of a moment is seen, too.
-    until: Duration,
-}
-
-impl InUse {
-    /// So long at least one is shown.
-    const LEAST: Duration = Duration::from_secs(3);
-    /// So long it is a capsule after something new began.
-    const WIDE: Duration = Duration::from_secs(5);
-
-    /// `has` have it `now`; whether that changes what is shown. As long as it is
-    /// not `known` who has it, those stay that were shown.
-    pub fn turn(&mut self, now: Duration, has: &BTreeSet<Use>, known: bool) -> bool {
-        let before: Vec<Use> = self.uses.keys().cloned().collect();
-        let until = now + Self::LEAST;
-        for (what, shown) in &mut self.uses {
-            let has = has.contains(what);
-            if !known || has && !shown.has {
-                shown.until = until;
-            }
-            shown.has = has;
-        }
-        for what in has {
-            self.uses.entry(what.clone()).or_insert_with(|| {
-                self.wide = now + Self::WIDE;
-                Shown { has: true, until }
-            });
-        }
-        self.uses.retain(|_, shown| shown.has || now < shown.until);
-        !self.uses.keys().eq(&before)
-    }
-
-    /// The person stopped it: it goes as soon as it has ended.
-    pub fn stopped(&mut self, what: &Use) {
-        if let Some(shown) = self.uses.get_mut(what) {
-            shown.until = Duration::ZERO;
-        }
-    }
-
-    /// How long until one goes that is only still shown, or the capsule is a dot.
-    pub fn timeout(&self, now: Duration) -> Option<Duration> {
-        let ended = self.uses.values().filter(|shown| !shown.has);
-        let ended = ended.map(|shown| shown.until.saturating_sub(now));
-        ended.chain(self.wide(now).then(|| self.wide - now)).min()
-    }
-
-    /// Whether it is a capsule still, not a dot.
-    pub fn wide(&self, now: Duration) -> bool {
-        !self.uses.is_empty() && now < self.wide
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.uses.is_empty()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &Use> {
-        self.uses.keys()
-    }
-
-    pub fn any(&self, right: Right) -> bool {
-        self.iter().any(|(_, r)| *r == right)
-    }
-}
 
 /// What apps want though the person said no, which they are told: the app shows
 /// nothing but a black picture, and who forgot the no looks for the reason for long.
@@ -153,6 +75,25 @@ impl Refused {
         if tell {
             self.tell.push(about);
         }
+    }
+}
+
+/// Whether an app may, if the person need not be asked: what they `said`, how long ago
+/// they `stopped` it, whether this stream `has` it from before, and whether it was asked
+/// about `enough`.
+fn decided(
+    said: Option<Answer>,
+    stopped: Option<Duration>,
+    has: bool,
+    enough: bool,
+) -> Option<bool> {
+    match (said, stopped) {
+        (Some(Answer::Deny), _) => Some(false),
+        // One that was let before the stop, and did not hear of it; and a page that tries
+        // again by itself right after.
+        (_, Some(ago)) if has || ago < Refused::ANSWERED => Some(false),
+        (Some(said), None) => Some(said.allows()),
+        _ => enough.then_some(false),
     }
 }
 
@@ -188,9 +129,15 @@ pub struct Questions {
     /// By PipeWire's number.
     streams: BTreeMap<u32, Stream>,
     asking: Option<Asking>,
-    /// What each start of an app has against it, for a right (`ENOUGH`).
+    /// What each start of an app has against it, for a right (`ENOUGH`, `counted`).
     against: HashMap<(String, Right), u32>,
     refused: Refused,
+    /// What the person stopped, and when: it is asked about anew, whatever they had said,
+    /// until they answer or open the app. Not by its start: an app starts itself anew
+    /// with a link.
+    stopped: HashMap<About, Duration>,
+    /// What the person let since it was last asked for (`take_allowed`).
+    allowed: Vec<About>,
     /// When this turn is.
     now: Duration,
 }
@@ -203,6 +150,8 @@ impl Questions {
             asking: None,
             against: HashMap::new(),
             refused: Refused::default(),
+            stopped: HashMap::new(),
+            allowed: Vec::new(),
             now: Duration::ZERO,
         }
     }
@@ -226,6 +175,11 @@ impl Questions {
         std::mem::take(&mut self.refused.tell)
     }
 
+    /// What the person has just let, once each.
+    pub fn take_allowed(&mut self) -> Vec<About> {
+        std::mem::take(&mut self.allowed)
+    }
+
     pub fn window(&self) -> Option<WindowId> {
         self.asking.as_ref().map(|a| a.window)
     }
@@ -243,6 +197,7 @@ impl Questions {
         if let Some(open) = sound.take_wishes() {
             self.wishes(&open, sound, installed);
         }
+        self.end_stopped(sound);
         if let Some(events) = events {
             self.input(app, sound, &events);
         }
@@ -250,8 +205,8 @@ impl Questions {
             let right = asking.right.name();
             if !self.streams.values().any(|s| s.waits && asking.is_about(s)) {
                 info!("{right}: {} waits no more", asking.app);
-                let (start, right) = (asking.start.clone(), asking.right);
-                self.count(start, right, TAKEN_BACK);
+                let (id, start) = (asking.app.clone(), asking.start.clone());
+                self.count(&id, start, asking.right, TAKEN_BACK);
                 self.close(app);
             } else if app.locked() {
                 info!("{right}: {} is asked about once unlocked", asking.app);
@@ -285,15 +240,23 @@ impl Questions {
         }
     }
 
-    fn count(&mut self, start: Option<String>, right: Right, points: u32) {
-        if let Some(start) = start {
-            *self.against.entry((start, right)).or_default() += points;
+    /// What the questions are counted by: the app's start, as the next is the person's;
+    /// after a stop the app itself, which may have started itself anew to ask again.
+    fn counted(&self, id: &str, start: Option<String>, right: Right) -> Option<(String, Right)> {
+        let stopped = self.stopped.contains_key(&(id.to_owned(), right));
+        let by = if stopped { Some(id.to_owned()) } else { start };
+        by.map(|by| (by, right))
+    }
+
+    fn count(&mut self, id: &str, start: Option<String>, right: Right, points: u32) {
+        if let Some(by) = self.counted(id, start, right) {
+            *self.against.entry(by).or_default() += points;
         }
     }
 
-    fn enough(&self, start: Option<String>, right: Right) -> bool {
-        start
-            .and_then(|start| self.against.get(&(start, right)))
+    fn enough(&self, id: &str, start: Option<String>, right: Right) -> bool {
+        self.counted(id, start, right)
+            .and_then(|by| self.against.get(&by))
             .is_some_and(|points| *points >= ENOUGH)
     }
 
@@ -327,10 +290,8 @@ impl Questions {
                 continue;
             };
             let start = self.answers.start(id);
-            let may = match self.answers.of(id, right) {
-                Some(answer) => Some(answer.allows()),
-                None => self.enough(start.clone(), right).then_some(false),
-            };
+            let has = sound.wishes().has(number, wish);
+            let may = self.may(id, start.as_ref(), right, has);
             info!("{}: {id} wants to have it: {may:?}", right.name());
             if let Some(may) = may {
                 sound.answer_wish(number, wish, may);
@@ -350,6 +311,52 @@ impl Questions {
         }
     }
 
+    /// Whether the app may, if the person need not be asked; `has` says that this stream
+    /// was let already.
+    fn may(&self, id: &str, start: Option<&String>, right: Right, has: bool) -> Option<bool> {
+        let stopped = self.stopped.get(&(id.to_owned(), right));
+        decided(
+            self.answers.of(id, right),
+            stopped.map(|at| self.now.saturating_sub(*at)),
+            has,
+            self.enough(id, start.cloned(), right),
+        )
+    }
+
+    /// The person stopped it for now: what has it ends. It is no no for ever: if the app
+    /// wants to again, they are asked, whatever they had said.
+    pub fn stop(&mut self, now: Duration, sound: &mut Sound, id: &str, right: Right) {
+        self.now = now;
+        info!("{}: {id}: stopped", right.name());
+        // Even without a stream now: one may come back, or nobody hears PipeWire.
+        self.stopped.insert((id.to_owned(), right), now);
+        self.against.remove(&(id.to_owned(), right));
+        self.answer_streams(sound, id, right, false);
+    }
+
+    /// The person opens the app: what they had said holds again. Not for another window of
+    /// one that runs.
+    pub fn opened(&mut self, id: &str) {
+        if self.answers.start(id).is_none() {
+            self.stopped.retain(|(app, _), _| app != id);
+        }
+    }
+
+    /// Streams let before a stop that did not reach them: heard of late, they wait for an
+    /// answer, and go on meanwhile. They end.
+    fn end_stopped(&mut self, sound: &mut Sound) {
+        for (&number, stream) in &mut self.streams {
+            let about = (stream.app.clone(), stream.wish.right);
+            if stream.waits
+                && self.stopped.contains_key(&about)
+                && sound.wishes().has(number, &stream.wish)
+            {
+                stream.waits = false;
+                sound.answer_wish(number, &stream.wish, false);
+            }
+        }
+    }
+
     /// Which apps hear the microphone or film now, for the menu bar. Not by
     /// their word: WirePlumber links no stream of an app that is not in here, and
     /// takes it out once the stream is gone. One that the shell before this one let
@@ -365,8 +372,14 @@ impl Questions {
     /// What the app was asked about and whether it may, for the dock's menu.
     pub fn rights(&self, id: &str) -> Vec<(Right, bool)> {
         let may = |right| match self.answers.of(id, right) {
-            Some(answer) => Some(answer.allows()),
-            None => self.enough(self.answers.start(id), right).then_some(false),
+            Some(answer) => {
+                let stopped = self.stopped.contains_key(&(id.to_owned(), right));
+                let silent = stopped && self.enough(id, self.answers.start(id), right);
+                Some(answer.allows() && !silent)
+            }
+            None => self
+                .enough(id, self.answers.start(id), right)
+                .then_some(false),
         };
         let rights = Right::ALL.into_iter();
         rights.filter_map(|r| Some((r, may(r)?))).collect()
@@ -390,6 +403,16 @@ impl Questions {
     ) {
         info!("{}: {id}: {}", right.name(), answer.name());
         self.refused.answered(self.now, (id.to_owned(), right));
+        self.stopped.remove(&(id.to_owned(), right));
+        if answer.allows() {
+            self.allowed.push((id.to_owned(), right));
+            // What the app had against it is forgiven.
+            let its = self.streams.values().filter(|s| s.app == id);
+            let starts = its.filter_map(|s| s.start.clone());
+            for start in starts.chain(self.answers.start(id)).chain([id.to_owned()]) {
+                self.against.remove(&(start, right));
+            }
+        }
         // Another start of the app is none of this "once": it asks anew.
         let once = answer == Answer::Once;
         for (&number, stream) in self.streams.iter_mut() {
@@ -492,7 +515,7 @@ impl Questions {
                 info!("{}: {id}: not now", right.name());
                 self.refused.answered(self.now, (id.clone(), right));
                 self.answer_streams(sound, &id, right, false);
-                self.count(start, right, NOT_NOW);
+                self.count(&id, start, right, NOT_NOW);
             }
         }
     }
@@ -530,6 +553,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_stopped_app_gets_no_new_questions_by_starting_itself_anew() {
+        let camera = Right::Camera;
+        let start = |n: u32| Some(format!("start{n}"));
+        let mut questions = Questions::new();
+        // Never answered: each start, which is the person's, has its own.
+        questions.count("brave", start(1), camera, ENOUGH);
+        assert!(questions.enough("brave", start(1), camera));
+        assert!(!questions.enough("brave", start(2), camera));
+        // Stopped: all its starts together, and only for what was stopped.
+        let stopped = ("brave".to_owned(), camera);
+        questions.stopped.insert(stopped, Duration::ZERO);
+        for n in 3..6 {
+            assert!(!questions.enough("brave", start(n), camera));
+            questions.count("brave", start(n), camera, NOT_NOW);
+        }
+        assert!(questions.enough("brave", start(7), camera));
+        assert!(!questions.enough("brave", start(7), Right::Microphone));
+        // The person opens it: it does not run, so it starts.
+        questions.opened("brave");
+        assert!(!questions.enough("brave", start(8), camera));
+    }
+
+    #[test]
+    fn what_was_stopped_is_asked_about_whatever_was_said() {
+        let ago = |secs| Some(Duration::from_secs(secs));
+        for said in [Some(Answer::Allow), Some(Answer::Once)] {
+            assert_eq!(decided(said, None, false, false), Some(true));
+            // By itself right after, then a question, and none once it was enough.
+            assert_eq!(decided(said, ago(4), false, false), Some(false));
+            assert_eq!(decided(said, ago(5), false, false), None);
+            assert_eq!(decided(said, ago(5), false, true), Some(false));
+            // It was let, and the stop did not reach it: it ends, and is not asked about
+            // while it goes on.
+            assert_eq!(decided(said, ago(60), true, false), Some(false));
+        }
+        assert_eq!(decided(None, None, false, false), None);
+        assert_eq!(decided(None, None, false, true), Some(false));
+        let deny = Some(Answer::Deny);
+        assert_eq!(decided(deny, None, false, false), Some(false));
+        assert_eq!(decided(deny, ago(60), false, false), Some(false));
+    }
+
+    #[test]
     fn an_app_told_no_is_told_about_once_however_often_it_tries() {
         let at = Duration::from_secs;
         let about = || ("brave".to_owned(), Right::Camera);
@@ -555,39 +621,5 @@ mod tests {
         // From before the shell started: nothing was said yet.
         refused.wants(at(0), ("other".to_owned(), Right::Camera));
         assert_eq!(refused.tell.len(), 1);
-    }
-
-    #[test]
-    fn who_heard_for_a_moment_is_shown_and_who_hears_never_goes() {
-        let at = Duration::from_millis;
-        let none = BTreeSet::new();
-        let hears = BTreeSet::from([("brave".to_owned(), Right::Microphone)]);
-        let mut shown = InUse::default();
-        assert!(shown.turn(at(0), &hears, true) && shown.any(Right::Microphone));
-        // Ended at once: shown for a while all the same, and longer once it hears again.
-        assert!(!shown.turn(at(50), &none, true));
-        assert_eq!(shown.timeout(at(50)), Some(at(2950)));
-        assert!(shown.wide(at(4999)) && !shown.wide(at(5000)));
-        assert!(!shown.turn(at(1000), &hears, true));
-        assert!(!shown.turn(at(1050), &none, true));
-        assert!(!shown.turn(at(3999), &none, true));
-        assert!(shown.turn(at(4000), &none, true) && shown.is_empty());
-        assert!(!shown.wide(at(4000)));
-        // It heard long enough to be seen: gone as it ends.
-        shown.turn(at(5000), &hears, true);
-        assert_eq!(shown.timeout(at(9000)), Some(at(1000)));
-        assert!(!shown.turn(at(60_000), &hears, true));
-        assert_eq!(shown.timeout(at(60_000)), None);
-        assert!(shown.turn(at(60_010), &none, true));
-        // The person stopped it: no longer than it takes to end.
-        shown.turn(at(61_000), &hears, true);
-        shown.stopped(&("brave".to_owned(), Right::Microphone));
-        assert!(!shown.turn(at(61_010), &hears, true));
-        assert!(shown.turn(at(61_020), &none, true));
-        // PipeWire cannot be heard: nobody knows that it ended.
-        shown.turn(at(70_000), &hears, true);
-        assert!(!shown.turn(at(80_000), &none, false));
-        assert!(!shown.turn(at(82_999), &none, true));
-        assert!(shown.turn(at(83_000), &none, true));
     }
 }
