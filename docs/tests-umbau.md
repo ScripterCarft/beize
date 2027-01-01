@@ -1,0 +1,54 @@
+# Auftrag: Tests, die springen statt warten
+
+Entschieden mit dem Besitzer am 1.1.2027, gedacht für einen eigenen Chat. Ist alles umgezogen, kommt das Bleibende nach `docs/werkbank.md` und diese Datei weg.
+
+**Ziel:** „Wir testen so, als ob das irgendein Benchmark ist, über den wir keine Kontrolle haben. Wir warten ganz brav, dabei ist alles von uns.“ Was Beize selbst
+entscheidet oder zeichnet, prüft ein Test ohne VM, mit einer Uhr, die er selbst stellt. In die VM kommt nur, was ein echtes System braucht. Alles läuft weiter vor
+jedem Push; nichts wird auf die Nacht verschoben (ausdrücklich nicht gewollt).
+
+## Was bekannt ist (gemessen am 1.1.)
+
+- Das Gate braucht 430 s, der Smoke davon 415 s. Die Szenarien dauern zusammen gut 37 min, rund sechs VMs laufen zugleich; mehr geht unter WSL nicht, ohne dass alle
+  stocken (`NESTED_MEMORY_MIB`). Jede Funktion macht es länger.
+- `animations` braucht 156 s, weil jede Feder 20-mal langsamer läuft (`SLOWER`): Nur so trifft der Test in einer VM sicher die Mitte einer Animation.
+- **Zeichnen ohne VM geht schon:** `beize-ui-test --offscreen` in `bwrap` mit `build/sysroot/usr` als `/usr` und `VK_ICD_FILENAMES` auf `lvp_icd.x86_64.json`:
+  0,5 s für das Beispielfenster, dreimal bitgleich. Der Baustein heißt `Offscreen` (`os/beize-ui/src/offscreen.rs`).
+- **Der Compositor hängt fest an der Hardware:** `State::new` verlangt `LibSeatSession` und `Libinput`. Grob gezählt: `session` 10 Stellen in 4 Dateien, `libinput` 3 in
+  einer, die GPU 78 in 16, die Uhr 53 in 11 (viele davon messen nur beim Zeichnen).
+- **Galerie** (nur auf Zuruf und nachts): 21 Zustände, hell und dunkel, auf drei Bildschirmen, also 126 Bilder; fünf weitere Ordner legen andere Szenarien daneben.
+- **Nicht noch einmal:** eine Auswahl der Tests nach geänderten Pfaden. Gebaut, gemessen, zurückgebaut (`docs/werkbank.md`): 79 % der Pushes brauchten alles.
+
+**Vorbilder:** niri (Rust und Smithay wie wir) startet seinen echten Kern im Testprozess, mit Wayland-Clients über ein Socketpaar und einem Ersatz für den
+Bildschirm; die Uhr stellt der Test, Animationen lassen sich auf einen Schlag beenden
+([Aufbau](https://raw.githubusercontent.com/niri-wm/niri/main/src/tests/fixture.rs), [Animationen](https://raw.githubusercontent.com/niri-wm/niri/main/src/tests/animations.rs)).
+Mutter und KWin testen ebenso ohne Bildschirm, Weston, Mutter, ChromeOS und Android vergleichen Bilder mit gespeicherten.
+
+## Schritte
+
+1. **Erst suchen, dann bauen.** Ein Agent, der diesen Plan kritisch liest und nicht nur bestätigt, geht jedes Szenario und jede Wartezeit durch: Was davon wartet nur,
+   obwohl wir die Uhr stellen könnten? Was braucht wirklich Kernel, TPM, systemd, logind oder Geräte? Was ist doppelt? Wo ginge es noch viel schneller: ein Start für
+   mehrere Szenarien, Wächterfristen und Sperrzeiten, Firmware, Anmeldung? Ergebnis ist eine Liste: bleibt in der VM, zieht um, zusammenlegen, weg. Der Besitzer sieht
+   sie, bevor etwas gelöscht wird.
+2. **Bilder:** Oberflächen direkt zeichnen und mit gespeicherten vergleichen. Ändert sich ein Pixel, zeigt der Test vorher, nachher und den Unterschied; ein neues Bild gilt
+   erst, wenn es angesehen wurde. Galerie aufräumen: alles in 1440p (Bildschirm des Besitzers), eine Handvoll in 4K, weil dort anders skaliert wird, HD fällt weg;
+   ein Ordner je Bereich.
+3. **Der Kern im Test, erst als Versuch:** Bildschirm, Eingabe und Uhr austauschbar, sonst derselbe Code wie ausgeliefert, kein Nachbau und kein Schalter für Tests im
+   fertigen System. Nur `animations` zieht um. Bringt es wenig oder macht es den Kern schlechter, dort aufhören und es dem Besitzer sagen.
+4. **Den Rest umziehen,** einen Bereich nach dem anderen, jeder ein eigener Commit. Die Tests in der VM bleiben solange das Netz.
+5. **Stoppuhr** (`smoke/usual.rs`): Wird das Ganze länger, sagt sie es nur. Gesperrt wird nur, wenn ein einzelnes Szenario auch allein deutlich langsamer ist.
+6. **Regel für Neues** in `CLAUDE.md` und `docs/werkbank.md`: zuerst ohne VM.
+
+## In der VM bleibt
+
+Start, Secure Boot, Verschlüsselung, Updates, Anmeldung und Sperre mit PAM und logind, Rechte, die Sandbox der Apps und was ein Angreifer versucht, WLAN, Bluetooth,
+Ton, der Weg über KMS auf den Bildschirm. Dazu ein Durchgang, ob der Desktop als Ganzes läuft. Fehler, die nur die echte Grafikkarte macht, findet weiter nur der PC.
+
+## Am Ende: taugen die Tests etwas?
+
+Der Besitzer will es bewiesen haben, nicht behauptet:
+- **Ein alter Test geht erst,** wenn der neue denselben eingebauten Fehler findet (Gegenprobe, `ci/counter-check.sh`).
+- **Ein zweiter Agent, der die neuen Tests nicht geschrieben hat, baut Fehler ein,** auch geschickte: um einen Pixel daneben, eine Ecke nur im Dunkeln falsch, Tastatur
+  beim falschen Fenster nur mitten in einer Animation, eine Animation, die nie endet, eine, die den Bildschirm wach hält, eine falsche Reihenfolge zweier Ereignisse,
+  nur in 4K sichtbar. Er schreibt vorher auf, welcher Test rot werden muss. Was durchrutscht, ist ein fehlender Test. Gezählt wird ehrlich: gefunden von eingebaut.
+- **Kein Zufall:** hundertmal hintereinander grün, auch wenn der Rechner nebenher arbeitet.
+- **Vorher und nachher** in Sekunden: Gate ganz und jeder umgezogene Teil.

@@ -20,12 +20,9 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 **Ziel (Besitzer 30.12.):** „Eine App, selbst wenn sie geheime Scripts hat, soll nie viel erreichen.“ Beize fragt wie Apple bei dem, was wichtig ist,
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
-**Zuerst (Stand 1.1.):** Auf `main` liegen örtlich Zwischenablage, Startlicht, Mikrofon und Kamera, Punkt, Fensterregel mit Dock und der Hinweis nach einem
-vergessenen Nein; nichts davon ist gepusht. Jeder Teil ist einzeln geprüft und gegengeprobt.
-1. Vor dem Push auf dem letzten Stand grün: `./bz gate`, dazu `--only brave`, `--only one-password` und `--only one-password-pair` (nicht im Gate; dort hängt
-   der Test der Links).
-2. Den Besitzer einmal um beide Pushes bitten: erst Smithay (`~/upstream/quellen/smithay`, Zweig `selection-can-receive`, `fff26874`) zu
-   `ScripterCarft/smithay`, denn Beize baut sonst in der CI nicht, dann `main`. CI ansehen, Messbau 0.5.171.
+**Zuerst (Stand 1.1.):** Zwischenablage, Startlicht, Mikrofon und Kamera, Punkt, Fensterregel mit Dock und der Hinweis nach einem vergessenen Nein sind auf `main`.
+1. **Messbau 0.5.171** (`~/beize-mess`): bauen, der Besitzer signiert und probiert es am PC (unten, „Danach gebaut, noch zu sehen“).
+2. **Danach, in einem eigenen Chat: die Tests umbauen**, bevor 0.5.172 beginnt (Besitzer 1.1.). Der ganze Auftrag steht in `docs/tests-umbau.md`.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
