@@ -314,7 +314,7 @@ impl Room {
         Self::of(cpus, memory_kib, nested())
     }
 
-    fn of(cpus: usize, memory_kib: Option<u64>, nested: bool) -> Self {
+    pub(super) fn of(cpus: usize, memory_kib: Option<u64>, nested: bool) -> Self {
         let memory_mib = memory_kib.map_or(u64::MAX, |kib| {
             (kib / 1024).saturating_sub(HOST_RESERVE_MIB)
         });

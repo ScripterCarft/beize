@@ -303,12 +303,14 @@ impl Scenario {
         )
     }
 
-    /// What its machine takes of the host (`Machine::drawing`).
+    /// Whether its machine is a large one (`Machine::drawing`).
+    fn draws(self) -> bool {
+        matches!(self, Desktop | Animations | Gallery | ControlCenter)
+    }
+
+    /// What its machine takes of the host.
     fn room(self) -> Room {
-        Room::of_vm(matches!(
-            self,
-            Desktop | Animations | Gallery | ControlCenter
-        ))
+        Room::of_vm(self.draws())
     }
 
     /// Whether it starts from a copy of the installation; the others
@@ -583,6 +585,25 @@ fn longest_first(scenarios: &mut [Scenario], times: &str) {
     scenarios.sort_by_key(|s| std::cmp::Reverse(took(*s)));
 }
 
+/// Which of `waiting` starts beside `running`: the first that fits into what
+/// they leave of `host`; alone, any does. A second large machine only if no
+/// small one fits: two of them take the room of three, and under WSL five ran
+/// instead of six for as long as both did.
+fn pick(waiting: &VecDeque<Scenario>, running: &[Scenario], host: Room) -> Option<usize> {
+    if running.is_empty() {
+        return (!waiting.is_empty()).then_some(0);
+    }
+    let left = running
+        .iter()
+        .try_fold(host, |left, s| left.without(s.room()))?;
+    let fits = |s: &Scenario| left.without(s.room()).is_some();
+    let drawn = running.iter().any(|s| s.draws());
+    waiting
+        .iter()
+        .position(|s| fits(s) && !(drawn && s.draws()))
+        .or_else(|| waiting.iter().position(fits))
+}
+
 /// Does `work`, building something, and what it starts with only the CPU time
 /// no test machine wants (SCHED_IDLE). Packing /usr takes every CPU for ten
 /// seconds, three times in a run; side by side with ten machines it left
@@ -770,15 +791,8 @@ impl Smoke<'_> {
     fn next(&self) -> Option<Scenario> {
         let mut state = self.lock();
         loop {
-            // The first that fits beside the running ones; alone, any does.
-            let left = state
-                .running
-                .iter()
-                .try_fold(self.host, |left, s| left.without(s.room()));
-            let fits = state.waiting.iter().position(|s| {
-                state.running.is_empty() || left.is_some_and(|l| l.without(s.room()).is_some())
-            });
-            if let Some(scenario) = fits.and_then(|i| state.waiting.remove(i)) {
+            let next = pick(&state.waiting, &state.running, self.host);
+            if let Some(scenario) = next.and_then(|i| state.waiting.remove(i)) {
                 state.running.push(scenario);
                 return Some(scenario);
             }
@@ -1146,6 +1160,41 @@ mod tests {
         assert_eq!(order, [Sound, EmergencyGate, DesktopLock, Wifi], "no times");
         longest_first(&mut order, "sound 53\nemergency-gate 9\ndesktop-lock 139\n");
         assert_eq!(order, [Wifi, DesktopLock, Sound, EmergencyGate]);
+    }
+
+    /// As on the owner's PC: six machines at once, one of them large, and the
+    /// second large one as soon as the first is done.
+    #[test]
+    fn two_large_machines_do_not_take_the_room_of_three() {
+        let wsl = Room::of(24, Some(16_214_988), true);
+        let mut waiting: VecDeque<Scenario> = [
+            Animations,
+            Desktop,
+            DesktopLock,
+            Notifications,
+            Wifi,
+            Sound,
+            Files,
+            Camera,
+        ]
+        .into();
+        let mut running = Vec::new();
+        while let Some(at) = pick(&waiting, &running, wsl) {
+            running.extend(waiting.remove(at));
+        }
+        assert_eq!(
+            running,
+            [Animations, DesktopLock, Notifications, Wifi, Sound, Files]
+        );
+        running.remove(0);
+        assert_eq!(pick(&waiting, &running, wsl), Some(0), "Desktop is next");
+        // With nothing small left, it waits for no one.
+        let waiting: VecDeque<Scenario> = [Desktop].into();
+        assert_eq!(pick(&waiting, &[Animations, Wifi], wsl), Some(0));
+        // A small host runs whatever comes first, alone.
+        let runner = Room::of(4, Some(16 * 1024 * 1024), true);
+        assert_eq!(pick(&waiting, &[], runner), Some(0));
+        assert_eq!(pick(&waiting, &[Wifi], runner), None);
     }
 
     /// A scenario in no share would never run in the CI's full test.
