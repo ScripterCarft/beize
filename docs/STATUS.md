@@ -21,7 +21,8 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
 **Zuerst (Stand 1.1.):** Zwischenablage, Startlicht, Mikrofon und Kamera, Punkt, Fensterregel mit Dock und der Hinweis nach einem vergessenen Nein sind auf `main`.
-1. **Messbau 0.5.171** (`~/beize-mess`): bauen, der Besitzer signiert und probiert es am PC (unten, „Danach gebaut, noch zu sehen“).
+1. **Messbau 0.5.171** (`~/beize-mess`) ist gebaut, alle Szenarien grün; `main` ist gepusht, die CI grün. Er wartet auf den Besitzer: `./bz release`, dann hier
+   `ci/measure.sh stick`, GitHub, PC (Ablauf in `docs/hardware.md`, was zu sehen ist unten, „Danach gebaut, noch zu sehen“).
 2. **Danach, in einem eigenen Chat: die Tests umbauen**, bevor 0.5.172 beginnt (Besitzer 1.1.). Der ganze Auftrag steht in `docs/tests-umbau.md`.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
