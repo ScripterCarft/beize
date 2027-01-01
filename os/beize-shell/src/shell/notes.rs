@@ -261,11 +261,18 @@ impl Notes {
             Some(server) => server.timeout(),
             None => self.retry.timeout(),
         };
-        let banners = self.banners.iter().filter_map(|b| b.until);
-        let banner = banners.min().map(|until| until.saturating_sub(now));
         let updated = self.updated.as_ref();
         let updated = updated.map(|_| SETTLED.saturating_sub(now));
-        bus.into_iter().chain(banner).chain(updated).min()
+        bus.into_iter()
+            .chain(self.next_goes(now))
+            .chain(updated)
+            .min()
+    }
+
+    /// How long until the next on the screen has been there long enough.
+    fn next_goes(&self, now: std::time::Duration) -> Option<std::time::Duration> {
+        let banners = self.banners.iter().filter_map(|b| b.until);
+        banners.min().map(|until| until.saturating_sub(now))
     }
 
     /// What the apps sent, if `ready` or due (as `Media::handle`).
@@ -334,6 +341,48 @@ impl Notes {
             return Some((banner.note.id, on.map_or(Part::Card, Part::Button)));
         }
         None
+    }
+
+    /// What is open at `now` and what has been there long enough, with
+    /// whether it is not to be kept: the time of each runs from its first
+    /// frame, `frames` being those of the window so far, and not while the
+    /// screen is `locked`.
+    fn time_goes(
+        &mut self,
+        now: std::time::Duration,
+        frames: u32,
+        locked: bool,
+        spring: Spring,
+    ) -> Vec<(Id, bool)> {
+        let over = self.under(now).map(|(id, _)| id);
+        let answered = self.answered();
+        let mut ended = Vec::new();
+        for banner in self.banners.iter_mut().filter(|b| !b.goes) {
+            // One that is answered stays as if under the pointer.
+            let here = over == Some(banner.note.id) || answered == Some(banner.note.id);
+            let open = if here && !banner.note.notice.buttons.is_empty() {
+                1.0
+            } else {
+                0.0
+            };
+            if banner.opens.target() != open {
+                banner.opens.to(open, spring, now);
+                self.redraw = true;
+            }
+            // Behind the lock screen a frame comes now and then too.
+            if locked {
+                banner.until = None;
+                continue;
+            }
+            let seen = frames > banner.came;
+            if !banner.note.stays && seen && (banner.until.is_none() || here) {
+                banner.until = Some(now + STAYS);
+            }
+            if banner.until.is_some_and(|until| now >= until) {
+                ended.push((banner.note.id, banner.note.notice.transient));
+            }
+        }
+        ended
     }
 
     /// Where each belongs, the newest above.
@@ -542,36 +591,8 @@ impl Shell {
         };
         self.notes.top = top;
         let frames = self.notes.window.map_or(0, |id| self.app.frames(id).1);
-        let over = self.notes.under(now).map(|(id, _)| id);
-        let answered = self.notes.answered();
         let spring = Spring::new(MOVES * self.slower, 0.0);
-        let locked = self.app.locked();
-        let mut ended = Vec::new();
-        for banner in self.notes.banners.iter_mut().filter(|b| !b.goes) {
-            // One that is answered stays as if under the pointer.
-            let here = over == Some(banner.note.id) || answered == Some(banner.note.id);
-            let open = if here && !banner.note.notice.buttons.is_empty() {
-                1.0
-            } else {
-                0.0
-            };
-            if banner.opens.target() != open {
-                banner.opens.to(open, spring, now);
-                self.notes.redraw = true;
-            }
-            // Behind the lock screen a frame comes now and then too.
-            if locked {
-                banner.until = None;
-                continue;
-            }
-            let seen = frames > banner.came;
-            if !banner.note.stays && seen && (banner.until.is_none() || here) {
-                banner.until = Some(now + STAYS);
-            }
-            if banner.until.is_some_and(|until| now >= until) {
-                ended.push((banner.note.id, banner.note.notice.transient));
-            }
-        }
+        let ended = self.notes.time_goes(now, frames, self.app.locked(), spring);
         for (id, transient) in ended {
             self.banner_goes(id);
             if transient {
@@ -1517,6 +1538,122 @@ mod tests {
         assert!((fingers.speed(at(322)) - 1000.0).abs() < 20.0);
         // They rested before they left.
         assert_eq!(fingers.speed(at(420)), 0.0);
+    }
+
+    /// One of an app's, come before the window's second frame, at its rest.
+    fn banner(id: u32, y: f64) -> Banner {
+        let mut note = cards::tests::note(id, "mail", None);
+        note.notice.buttons = vec![("inline-reply".to_owned(), "Reply".to_owned())];
+        Banner {
+            note,
+            words: Words::high(60.0),
+            y: Motion::new(y, 0.1),
+            shows: Motion::new(1.0, 0.002),
+            opens: Motion::new(0.0, 0.002),
+            came: 1,
+            until: None,
+            goes: false,
+        }
+    }
+
+    /// Two on the screen, the second far below the first.
+    fn two() -> Notes {
+        let mut notes = Notes::new();
+        notes.banners = vec![banner(1, 0.0), banner(2, 300.0)];
+        notes
+    }
+
+    /// Those that go at `ms`, of the window's `frames`.
+    fn go(notes: &mut Notes, ms: u64, frames: u32, locked: bool) -> Vec<Id> {
+        let ended = notes.time_goes(at(ms), frames, locked, Spring::SMOOTH);
+        ended.into_iter().map(|(id, _)| id).collect()
+    }
+
+    const ONE: Id = Id::App(1);
+    const TWO: Id = Id::App(2);
+    /// On the first card, on the second, and beside both.
+    const ON_ONE: Option<(f64, f64)> = Some((100.0, 30.0));
+    const ON_TWO: Option<(f64, f64)> = Some((100.0, 330.0));
+    const BESIDE: Option<(f64, f64)> = Some((100.0, 200.0));
+
+    #[test]
+    fn one_goes_five_seconds_after_it_was_seen() {
+        let mut notes = two();
+        // However long its first frame takes, no time goes before it.
+        assert_eq!(go(&mut notes, 60_000, 1, false), []);
+        assert_eq!(go(&mut notes, 60_100, 2, false), []);
+        assert_eq!(notes.next_goes(at(60_100)), Some(STAYS));
+        assert_eq!(go(&mut notes, 65_099, 300, false), []);
+        assert_eq!(go(&mut notes, 65_100, 300, false), [ONE, TWO]);
+    }
+
+    #[test]
+    fn under_the_pointer_one_stays_and_then_as_long_as_a_new_one() {
+        let mut notes = two();
+        go(&mut notes, 0, 2, false);
+        for (pointer, stays) in [(ON_ONE, ONE), (ON_TWO, TWO)] {
+            let mut notes = two();
+            go(&mut notes, 0, 2, false);
+            notes.pointer = pointer;
+            go(&mut notes, 4_999, 300, false);
+            let goes = if stays == ONE { TWO } else { ONE };
+            assert_eq!(go(&mut notes, 5_000, 300, false), [goes]);
+            notes.banners.retain(|b| b.note.id == stays);
+            // The shell looks again when it must, and a minute on it is there.
+            let mut now = 5_000;
+            while now < 65_000 {
+                assert_eq!(go(&mut notes, now, 300, false), [], "{now}");
+                let wait = notes.next_goes(at(now)).unwrap();
+                assert!(!wait.is_zero(), "{now}");
+                now += wait.as_millis() as u64;
+            }
+            assert_eq!(go(&mut notes, now, 300, false), []);
+            notes.pointer = BESIDE;
+            assert_eq!(go(&mut notes, now + 4_999, 300, false), []);
+            assert_eq!(go(&mut notes, now + 5_000, 300, false), [stays]);
+        }
+    }
+
+    #[test]
+    fn one_that_is_answered_stays_wherever_the_pointer_is() {
+        let mut notes = two();
+        go(&mut notes, 0, 2, false);
+        notes.reply = Some(Reply {
+            id: TWO,
+            field: Field::plain(""),
+            listed: false,
+            paste: None,
+        });
+        notes.pointer = BESIDE;
+        go(&mut notes, 4_000, 300, false);
+        assert_eq!(go(&mut notes, 5_000, 300, false), [ONE]);
+        notes.banners.remove(0);
+        assert_eq!(go(&mut notes, 8_000, 300, false), []);
+        // Answered in the list, the one on the screen is as any other.
+        notes.reply.as_mut().unwrap().listed = true;
+        assert_eq!(go(&mut notes, 12_999, 300, false), []);
+        assert_eq!(go(&mut notes, 13_000, 300, false), [TWO]);
+    }
+
+    #[test]
+    fn locked_no_time_goes() {
+        let mut notes = two();
+        go(&mut notes, 0, 2, false);
+        assert_eq!(go(&mut notes, 4_000, 100, true), []);
+        assert_eq!(go(&mut notes, 3_600_000, 900, true), []);
+        assert_eq!(notes.next_goes(at(3_600_000)), None);
+        // Seen again, each has all of its time.
+        assert_eq!(go(&mut notes, 3_600_001, 901, false), []);
+        assert_eq!(go(&mut notes, 3_605_000, 950, false), []);
+        assert_eq!(go(&mut notes, 3_605_001, 950, false), [ONE, TWO]);
+    }
+
+    #[test]
+    fn what_stays_until_it_is_closed_has_no_time() {
+        let mut notes = two();
+        notes.banners[0].note.stays = true;
+        go(&mut notes, 0, 2, false);
+        assert_eq!(go(&mut notes, 3_600_000, 900, false), [TWO]);
     }
 
     #[test]
