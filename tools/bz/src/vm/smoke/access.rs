@@ -12,8 +12,8 @@ use crate::say;
 use crate::vm::checks::{Findings, boot_healthy, check_units, damage_root_file_system, note};
 use crate::vm::console::{
     Answers, ConsoleEvent, EMERGENCY_HEADLINE, EMERGENCY_SHELL_STARTS, EMERGENCY_WRONG_KEY,
-    OWNER_CONSOLE_CREDENTIALS, PASSWORD_PAUSE, RECOVERY_HEADLINE, SMOKE_CREDENTIALS,
-    SMOKE_PASSWORD, SMOKE_USER, Session, strip_ansi,
+    OWNER_CONSOLE_CREDENTIALS, RECOVERY_HEADLINE, SMOKE_CREDENTIALS, SMOKE_PASSWORD, SMOKE_USER,
+    Session, strip_ansi,
 };
 use crate::vm::debug::Shell;
 use crate::vm::machine::boot_once;
@@ -370,7 +370,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
 
     let started = Instant::now();
     let (status, lines) = shell.attempt(&through_file("echo BEIZE-UID-$(id -u)"))?;
-    let run0_ms = started.elapsed().saturating_sub(PASSWORD_PAUSE).as_millis();
+    let run0_ms = started.elapsed().as_millis();
     ensure!(
         status == 0 && lines.iter().any(|l| l.contains("BEIZE-UID-0")),
         "run0 with the owner's password did not run as root (exit status {status}): {lines:?}"
@@ -388,7 +388,7 @@ pub(super) fn privileges(paths: &Paths, installed: &Installed) -> Result<()> {
     say!("  ok: run0 runs as root with the owner's password");
     say!(
         "  measured: login {login_ms} ms (getty to shell), run0 with the password \
-         {run0_ms} ms (without typing)"
+         {run0_ms} ms (typed at once)"
     );
     // Nobody logs in as root: no password matches its entry.
     let lines = shell.capture(&through_file("getent shadow root"))?;

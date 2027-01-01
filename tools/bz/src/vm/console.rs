@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::mem;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
@@ -138,8 +139,36 @@ pub(super) const OWNER_CONSOLE_CREDENTIALS: [&str; 2] = [
 
 /// The password question of PAM, here asked by polkit's agent (run0).
 pub(super) const PASSWORD_PROMPT: &str = "Password:";
-/// How long the owner takes to start typing a password.
-pub(super) const PASSWORD_PAUSE: Duration = Duration::from_millis(500);
+/// How long the owner takes to start typing a password, where nothing says
+/// that the question listens already (`HIDDEN`).
+const PASSWORD_PAUSE: Duration = Duration::from_millis(500);
+/// Until `HIDDEN` has to come, once `WATCHED` said it will: an emergency
+/// brake, no measure.
+const HIDDEN_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// What the console's `run0` ([`RUN0`]) says before it asks: it watches the
+/// terminal. An OSC, which `strip_ansi` takes out of what the tests read.
+const WATCHED: &[u8] = b"\x1b]beize;watched\x07";
+/// Then, once: the terminal hides what is typed. pkttyagent prints its
+/// question first and hides the input after it (TCSAFLUSH), and the kernel
+/// throws away what was typed before it changes the terminal
+/// (`set_termios`): typed after this, nothing is lost, however slow the
+/// machine is.
+const HIDDEN: &[u8] = b"\x1b]beize;hidden\x07";
+
+/// run0 on the console's shell, with a look beside it for the moment its
+/// question listens. Hidden but in whole lines is that question alone: bash's
+/// own line editor and run0's forwarding read single keys (`-icanon`). The
+/// look ends with its word, with run0 or after ten seconds. Started in a
+/// command substitution, it is no job of the shell (`leaves_a_job`).
+pub(super) const RUN0: &str = concat!(
+    "run0() { local look status; printf '\\033]beize;watched\\007' > /dev/tty; look=$({ n=0; ",
+    "while [ $((n += 1)) -lt 1000 ]; do case \" $(stty -F /dev/tty -a) \" in ",
+    "*' -icanon '*) ;; ",
+    "*' -echo '*) printf '\\033]beize;hidden\\007' > /dev/tty; break;; ",
+    "esac; sleep 0.01; done; } > /dev/null 2>&1 & echo $!); ",
+    "command run0 \"$@\"; status=$?; kill \"$look\" 2> /dev/null; return $status; }",
+);
 
 /// Typed as an answer: Ctrl+C alone, without Enter.
 pub(super) const CTRL_C: &str = "\u{3}";
@@ -1104,10 +1133,53 @@ fn echo(log: &mut File, line: &str) {
     }
 }
 
+/// What `stdout` gives, piece by piece, so that its reader can also wait for
+/// a time; ends with it.
+fn chunks_of(mut stdout: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
+    let (send, chunks) = mpsc::channel();
+    thread::spawn(move || {
+        let mut chunk = [0u8; 4096];
+        while let Ok(n @ 1..) = stdout.read(&mut chunk) {
+            if send.send(chunk[..n].to_vec()).is_err() {
+                return;
+            }
+        }
+    });
+    chunks
+}
+
+fn holds(text: &[u8], sign: &[u8]) -> bool {
+    text.windows(sign.len()).any(|at| at == sign)
+}
+
+/// Until the password question at the end of `pending` takes what is typed:
+/// until it says so (`HIDDEN`) if the guest watches it, which it does once
+/// for each run0; else for the time a person takes to begin. What the
+/// console says meanwhile is added to `pending`. Returns which it was, for the log.
+fn until_it_listens(
+    chunks: &mpsc::Receiver<Vec<u8>>,
+    pending: &mut Vec<u8>,
+    watched: &mut bool,
+) -> &'static str {
+    let told = mem::take(watched) || holds(pending, WATCHED);
+    if !told {
+        thread::sleep(PASSWORD_PAUSE);
+        return "after a pause";
+    }
+    let deadline = Instant::now() + HIDDEN_TIMEOUT;
+    while !holds(pending, HIDDEN) {
+        match chunks.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(chunk) => pending.extend(chunk),
+            Err(_) => return "though it never said it listens",
+        }
+    }
+    "it listens"
+}
+
 /// The reader thread: logs every console line, answers the console's
 /// questions and passes the lines on until QEMU closes the console.
 fn read_console(
-    mut stdout: ChildStdout,
+    stdout: ChildStdout,
     mut log: File,
     stdin: &Mutex<ChildStdin>,
     answers: &Answers,
@@ -1129,13 +1201,16 @@ fn read_console(
     // keyboard ends without a newline on the serial console.
     let mut prompts_in_line = 0;
     let mut pending = Vec::new();
-    let mut chunk = [0u8; 4096];
-    while let Ok(n @ 1..) = stdout.read(&mut chunk) {
-        pending.extend_from_slice(&chunk[..n]);
+    // Whether the guest will say when its question listens.
+    let mut watched = false;
+    let chunks = chunks_of(stdout);
+    while let Ok(chunk) = chunks.recv() {
+        pending.extend(chunk);
         while let Some(end) = pending.iter().position(|&b| b == b'\n') {
             line_answered = false;
             prompts_in_line = 0;
             let raw: Vec<u8> = pending.drain(..=end).collect();
+            watched |= holds(&raw, WATCHED);
             let line = String::from_utf8_lossy(&raw);
             let line = line.trim_end_matches(['\r', '\n']);
             echo(&mut log, line);
@@ -1188,9 +1263,8 @@ fn read_console(
         }
         if answers.owner && !line_answered && shown.contains(PASSWORD_PROMPT) {
             line_answered = true;
-            // As below: hidden input begins after the question is shown.
-            thread::sleep(PASSWORD_PAUSE);
-            echo(&mut log, "(typing the owner's password)");
+            let how = until_it_listens(&chunks, &mut pending, &mut watched);
+            echo(&mut log, &format!("(typing the owner's password, {how})"));
             answer(SMOKE_PASSWORD);
         }
         for ((prompt, typed), replied) in replies.iter().zip(&mut replied) {
@@ -1209,11 +1283,11 @@ fn read_console(
                     let _ = stdin.flush();
                 }
             } else if *prompt == PASSWORD_PROMPT && !answers.passwords.is_empty() {
-                // pkttyagent prints the question before it switches the
-                // terminal to hidden input, which discards what was typed
-                // already; a person never types that fast.
-                thread::sleep(PASSWORD_PAUSE);
-                echo(&mut log, &format!("(typing a password at \"{prompt}\")"));
+                let how = until_it_listens(&chunks, &mut pending, &mut watched);
+                echo(
+                    &mut log,
+                    &format!("(typing a password at \"{prompt}\", {how})"),
+                );
                 answer(reply);
             } else if *prompt == EMERGENCY_KEY_PROMPT {
                 echo(&mut log, &format!("(typing a key at \"{prompt}\")"));
@@ -1341,7 +1415,75 @@ pub(super) fn strip_ansi(line: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use super::*;
+
+    /// The sign in two pieces, and after a while longer than the pause: a
+    /// password typed before it would be lost.
+    #[test]
+    fn types_only_once_the_question_listens() {
+        let (send, chunks) = mpsc::channel();
+        let guest = thread::spawn(move || {
+            thread::sleep(PASSWORD_PAUSE * 2);
+            send.send(HIDDEN[..5].to_vec()).unwrap();
+            send.send(HIDDEN[5..].to_vec()).unwrap();
+            send
+        });
+        let started = Instant::now();
+        let mut pending = b"Password: ".to_vec();
+        let mut watched = true;
+        let how = until_it_listens(&chunks, &mut pending, &mut watched);
+        assert_eq!(how, "it listens");
+        assert!(started.elapsed() >= PASSWORD_PAUSE * 2);
+        assert_eq!(strip_ansi(&String::from_utf8_lossy(&pending)), "Password:");
+        // It said so for this question, not for the next.
+        assert!(!watched);
+        let mut pending = b"Password: ".to_vec();
+        let how = until_it_listens(&chunks, &mut pending, &mut watched);
+        assert_eq!(how, "after a pause");
+        drop(guest);
+    }
+
+    /// `RUN0` in a real terminal, with a run0 that takes its time to hide the
+    /// input: the sign comes after that, and what run0 gives is passed on.
+    /// In a VM that gap is too short to lose a password but once in a while.
+    #[test]
+    fn a_question_listens_once_its_input_is_hidden() {
+        let dir = std::env::temp_dir().join(format!("bz-run0-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let run0 = dir.join("run0");
+        fs::write(
+            &run0,
+            "#!/bin/sh\nprintf 'Password: '; sleep 0.5; printf HIDES; stty -echo; \
+             sleep 0.5; stty echo; echo \"GOT $*\"; exit 7\n",
+        )
+        .unwrap();
+        fs::set_permissions(&run0, fs::Permissions::from_mode(0o755)).unwrap();
+        let said = std::process::Command::new("python3")
+            .args([
+                "-c",
+                "import pty, sys; pty.spawn(sys.argv[1:])",
+                "bash",
+                "-c",
+            ])
+            .arg(format!(
+                "{RUN0}; run0 a 'b c' > /dev/tty; echo \"STATUS $?\""
+            ))
+            .env(
+                "PATH",
+                format!("{}:{}", dir.display(), std::env::var("PATH").unwrap()),
+            )
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let said = String::from_utf8_lossy(&said.stdout).replace('\r', "");
+        assert_eq!(
+            said,
+            "\u{1b}]beize;watched\u{7}Password: HIDES\u{1b}]beize;hidden\u{7}GOT a b c\nSTATUS 7\n"
+        );
+    }
 
     #[test]
     fn a_silent_machines_cpus_say_where_they_are() {

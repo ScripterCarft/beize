@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail, ensure};
 
 use super::console::{
-    self, Answers, ConsoleEvent, PASSWORD_PROMPT, REPORT_TIMEOUT, Session, strip_ansi,
+    self, Answers, ConsoleEvent, PASSWORD_PROMPT, REPORT_TIMEOUT, RUN0, Session, strip_ansi,
 };
 use super::machine::{Machine, clear_boot_logs};
 use super::run::{self, DEBUG_CONSOLE_CREDENTIALS};
@@ -215,9 +215,9 @@ impl Shell {
         // `found`: what grep finds, nothing as well (its status 1), while a
         // grep that cannot look fails. So a test asks before the first line
         // is there and says itself what it misses (`smoke/sources.rs`).
-        shell.capture(
-            "export SYSTEMD_PAGER=cat PAGER=cat; found() { grep \"$@\" || [ $? = 1 ]; }",
-        )?;
+        shell.capture(&format!(
+            "export SYSTEMD_PAGER=cat PAGER=cat; found() {{ grep \"$@\" || [ $? = 1 ]; }}; {RUN0}"
+        ))?;
         Ok(shell)
     }
 
