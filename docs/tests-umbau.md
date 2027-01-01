@@ -39,6 +39,23 @@ trägt der PC nicht (Besitzer 1.1.: bleibt fest).
 Reihenfolge deshalb: Regel für Neues, schnelle Gewinne (Passwörter, Verteiler, Fristen), Mitteilungen und Fragen mit gestellter Uhr, der Versuch mit dem Kern,
 Bilder, kurze Reste zusammenlegen.
 
+## Was seitdem gilt (1.1.)
+
+**Rechenzeit zählt wie Zeit** (Besitzer: „Wenn etwas kaum Zeit einsparen würde aber das ganze plötzlich 5x weniger kostet ist das ein sehr großer Erfolg“), und was
+erreicht ist, hält sich selbst:
+- `smoke/usual.txt` hat je Szenario Sekunden und CPU-Sekunden; deutlich mehr hält den Push an.
+- `pause.rs` zählt die festen Pausen: Eine mehr ist rot, eine weniger senkt die Zahl.
+
+**Gemacht:** Das Passwort kommt, sobald die Frage zuhört. Die Fassungen für die Updates bleiben von Lauf zu Lauf; vorher wurde `/usr` dreimal je Lauf gepackt
+(neben den VMs 426 CPU-s, ohne neue Fassung 171). Wie lange eine Mitteilung bleibt, prüfen Tests ohne VM. Dabei gefunden, hilft auch dem PC: Scrollen in der
+Dateiliste mit langen Namen 6,0 → 0,2 ms je Bild, buntes Terminal 13,4 → 4,2 ms.
+
+**Geprüft und gelassen,** nicht noch einmal versuchen:
+- Startlicht: auf freiem Rechner 0,14 CPU-s für 145 Bilder. Firmware: kein messbarer Posten.
+- Anmeldebildschirm: Die Szenarien starten schon mit gefülltem Shader-Speicher, der Rest ist echtes Zeichnen.
+- `animations` mit weniger Bildern: ginge nur über einen weiteren Schalter für Tests im Produkt.
+- Die langen Pausen in `notifications` (dreimal 7 s): Sie prüfen, ob Zeiger und Sperre bei der Zeitrechnung ankommen; ohne sie wäre das Gate 3 s schneller.
+
 ## Schritte
 
 1. **Erst suchen, dann bauen** (fertig, oben). Ein Agent, der diesen Plan kritisch liest und nicht nur bestätigt, geht jedes Szenario und jede Wartezeit durch: Was davon wartet nur,
