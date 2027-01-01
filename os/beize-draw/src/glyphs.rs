@@ -371,6 +371,18 @@ mod tests {
         assert_eq!(quarter(-0.1), (0.0, 0));
     }
 
+    /// Who keeps where a glyph lies asks for this: kept beyond it, other
+    /// glyphs stand in its place.
+    #[test]
+    fn an_atlas_that_starts_over_says_so_each_time() {
+        let mut glyphs = Glyphs::new();
+        let first = glyphs.generation();
+        glyphs.clear();
+        let second = glyphs.generation();
+        glyphs.clear();
+        assert!(first != second && second != glyphs.generation());
+    }
+
     #[test]
     fn a_full_atlas_says_so() {
         let mut atlas = Atlas::new(16);

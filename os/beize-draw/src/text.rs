@@ -61,6 +61,12 @@ pub struct Text {
 /// weight, colour and room, the numbers as bits.
 type Asked = (String, Family, [u32; 3], Color);
 
+/// What a line is kept by: all that it is set with.
+fn asked(text: &str, style: &Style, room: f32) -> Asked {
+    let numbers = [style.size, style.weight, room].map(f32::to_bits);
+    (text.to_owned(), style.family, numbers, style.color)
+}
+
 /// The lines set lately, in two halves: once the newer is full, the older
 /// goes and the newer takes its place. What is drawn in each frame so stays,
 /// without a count of frames.
@@ -159,8 +165,7 @@ impl Text {
     /// that are drawn again in each frame while they scroll. Not for what
     /// someone types: it stays in memory for a while.
     pub fn line(&mut self, text: &str, style: &Style, room: f32) -> Arc<Layout<Color>> {
-        let numbers = [style.size, style.weight, room].map(f32::to_bits);
-        let asked = (text.to_owned(), style.family, numbers, style.color);
+        let asked = asked(text, style, room);
         if let Some(line) = self.lines.get(&asked) {
             return line;
         }
@@ -494,10 +499,12 @@ mod tests {
         assert!(unseen("👩\u{200D}💻 \u{200F}שלום", 0).is_none());
     }
 
-    fn asked(text: &str, room: f32, color: u32) -> Asked {
-        let numbers = [13.0, 400.0, room].map(f32::to_bits);
-        (text.to_owned(), Family::Sans, numbers, Color::rgb(color))
-    }
+    const PLAIN: Style = Style {
+        family: Family::Sans,
+        size: 13.0,
+        weight: 400.0,
+        color: Color::rgb(0),
+    };
 
     /// A row in sight is set once, however many scroll past it, and what
     /// scrolled past does not pile up.
@@ -505,25 +512,58 @@ mod tests {
     fn a_line_drawn_in_each_frame_is_kept_and_others_go() {
         let mut lines = Lines::default();
         let line = Arc::new(Layout::default());
-        lines.keep(asked("in sight", 80.0, 0), line.clone());
+        lines.keep(asked("in sight", &PLAIN, 80.0), line.clone());
         for i in 0..5 * Lines::HALF {
-            lines.keep(asked(&i.to_string(), 80.0, 0), Arc::default());
-            let kept = lines.get(&asked("in sight", 80.0, 0));
+            lines.keep(asked(&i.to_string(), &PLAIN, 80.0), Arc::default());
+            let kept = lines.get(&asked("in sight", &PLAIN, 80.0));
             assert!(kept.is_some_and(|k| Arc::ptr_eq(&k, &line)), "gone at {i}");
             assert!(lines.newer.len() + lines.older.len() <= 2 * Lines::HALF);
         }
-        assert!(lines.get(&asked("0", 80.0, 0)).is_none());
+        assert!(lines.get(&asked("0", &PLAIN, 80.0)).is_none());
     }
 
-    /// Chosen, a name is drawn in another colour; in a narrower window it
-    /// is cut anew.
+    /// Chosen, a name is drawn in another colour and heavier; in a narrower
+    /// window it is cut anew.
     #[test]
-    fn a_line_is_kept_for_its_colour_and_its_room() {
+    fn a_line_is_kept_for_all_it_is_set_with() {
         let mut lines = Lines::default();
-        lines.keep(asked("a", 80.0, 0), Arc::default());
-        assert!(lines.get(&asked("a", 80.0, 0)).is_some());
-        assert!(lines.get(&asked("a", 80.0, 0xffffff)).is_none());
-        assert!(lines.get(&asked("a", 79.0, 0)).is_none());
+        lines.keep(asked("a", &PLAIN, 80.0), Arc::default());
+        assert!(lines.get(&asked("a", &PLAIN, 80.0)).is_some());
+        let other = |style: Style| asked("a", &style, 80.0);
+        for (what, asked) in [
+            ("text", asked("b", &PLAIN, 80.0)),
+            ("room", asked("a", &PLAIN, 79.0)),
+            (
+                "colour",
+                other(Style {
+                    color: Color::rgb(0xffffff),
+                    ..PLAIN
+                }),
+            ),
+            (
+                "weight",
+                other(Style {
+                    weight: 500.0,
+                    ..PLAIN
+                }),
+            ),
+            (
+                "size",
+                other(Style {
+                    size: 11.0,
+                    ..PLAIN
+                }),
+            ),
+            (
+                "family",
+                other(Style {
+                    family: Family::Mono,
+                    ..PLAIN
+                }),
+            ),
+        ] {
+            assert!(lines.get(&asked).is_none(), "another {what}");
+        }
     }
 
     /// The ST100's name as its firmware says it (0.5.139, `usb 1-10.4.1`).

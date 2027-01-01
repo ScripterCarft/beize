@@ -385,6 +385,27 @@ impl Notes {
         ended
     }
 
+    /// Which one on the screen goes as `note` comes: of an app only one is
+    /// there, and of more than `AT_ONCE` the oldest that may go makes room.
+    fn gives_way(&self, note: &Note) -> Option<Id> {
+        let answered = self.answered();
+        let app = |other: &Note| {
+            answered != Some(other.id)
+                && matches!((note.id, other.id), (Id::App(_), Id::App(_)))
+                && other.app == note.app
+        };
+        let mut here = self.banners.iter().filter(|b| !b.goes);
+        if let Some(same) = here.clone().find(|b| app(&b.note)) {
+            return Some(same.note.id);
+        }
+        if here.clone().count() < AT_ONCE {
+            return None;
+        }
+        let may = |b: &&Banner| !b.note.stays && answered != Some(b.note.id);
+        let oldest = here.clone().rev().find(may);
+        oldest.or(here.next_back()).map(|b| b.note.id)
+    }
+
     /// Where each belongs, the newest above.
     fn arrange(&mut self, now: std::time::Duration, spring: Spring) {
         let mut y = self.top;
@@ -718,21 +739,7 @@ impl Shell {
             banner.note = note;
             return;
         }
-        // One of an app; the oldest that may go makes room.
-        let answered = self.notes.answered();
-        let app = |other: &Note| {
-            answered != Some(other.id)
-                && matches!((note.id, other.id), (Id::App(_), Id::App(_)))
-                && other.app == note.app
-        };
-        let mut here = self.notes.banners.iter().filter(|b| !b.goes);
-        let mut gives_way = here.clone().find(|b| app(&b.note)).map(|b| b.note.id);
-        if gives_way.is_none() && here.clone().count() >= AT_ONCE {
-            let may = |b: &&Banner| !b.note.stays && answered != Some(b.note.id);
-            let oldest = here.clone().rev().find(may);
-            gives_way = oldest.or(here.next_back()).map(|b| b.note.id);
-        }
-        if let Some(id) = gives_way {
+        if let Some(id) = self.notes.gives_way(&note) {
             self.banner_goes(id);
         }
         let mut shows = Motion::new(0.0, 0.002);
@@ -1654,6 +1661,64 @@ mod tests {
         notes.banners[0].note.stays = true;
         go(&mut notes, 0, 2, false);
         assert_eq!(go(&mut notes, 3_600_000, 900, false), [TWO]);
+    }
+
+    /// The shell sleeps until then: too late, and the older one stays as
+    /// long as the newer.
+    #[test]
+    fn the_shell_looks_again_when_the_first_of_them_goes() {
+        let mut notes = two();
+        // The newer one has its first frame two seconds after the other.
+        notes.banners[0].came = 10;
+        go(&mut notes, 0, 2, false);
+        go(&mut notes, 2_000, 11, false);
+        assert_eq!(notes.next_goes(at(3_000)), Some(at(2_000)));
+        assert_eq!(go(&mut notes, 5_000, 300, false), [TWO]);
+        notes.banners.remove(1);
+        assert_eq!(notes.next_goes(at(5_000)), Some(at(2_000)));
+    }
+
+    /// The window has room for three (`SIZE`).
+    #[test]
+    fn the_oldest_of_three_makes_room_and_an_app_has_one() {
+        // The newest first, as they lie.
+        let shown = |ids: &[u32]| {
+            let mut notes = Notes::new();
+            notes.banners = ids.iter().map(|&id| banner(id, 0.0)).collect();
+            for banner in &mut notes.banners {
+                banner.note.app = Some(format!("{:?}", banner.note.id));
+            }
+            notes
+        };
+        let new = cards::tests::note(9, "new", None);
+        assert_eq!(shown(&[]).gives_way(&new), None);
+        assert_eq!(shown(&[2, 1]).gives_way(&new), None);
+        assert_eq!(shown(&[3, 2, 1]).gives_way(&new), Some(ONE));
+        // One that goes already takes no room.
+        let mut notes = shown(&[3, 2, 1]);
+        notes.banners[1].goes = true;
+        assert_eq!(notes.gives_way(&new), None);
+        // Not one that stays, unless they all do.
+        let mut notes = shown(&[3, 2, 1]);
+        notes.banners[2].note.stays = true;
+        assert_eq!(notes.gives_way(&new), Some(TWO));
+        for banner in &mut notes.banners {
+            banner.note.stays = true;
+        }
+        assert_eq!(notes.gives_way(&new), Some(ONE));
+        // Not one that is answered.
+        let mut notes = shown(&[3, 2, 1]);
+        notes.reply = Some(Reply {
+            id: ONE,
+            field: Field::plain(""),
+            listed: false,
+            paste: None,
+        });
+        assert_eq!(notes.gives_way(&new), Some(TWO));
+        // The same app's, however few there are.
+        let mut notes = shown(&[2, 1]);
+        notes.banners[0].note.app = new.app.clone();
+        assert_eq!(notes.gives_way(&new), Some(TWO));
     }
 
     #[test]
