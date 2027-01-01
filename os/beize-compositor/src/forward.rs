@@ -119,7 +119,8 @@ pub fn sandboxed(window: &Window) -> Option<Arc<str>> {
     app_of(window.toplevel()?.wl_surface())
 }
 
-fn app_of(surface: &WlSurface) -> Option<Arc<str>> {
+/// The app in whose sandbox the client of `surface` is.
+pub fn app_of(surface: &WlSurface) -> Option<Arc<str>> {
     let client = surface.client()?;
     let data = client.get_data::<ClientState>()?;
     Some(data.sandboxed.as_ref()?.app.clone())
@@ -251,7 +252,7 @@ impl State {
     /// Beize itself has the keys: an overlay of the shell, Alt+Tab, or a
     /// menu of the shell still grabbing.
     pub fn beize_holds_keyboard(&self) -> bool {
-        self.overlay_keyboard.is_some() || self.switcher.is_some() || self.shell_menu_grabs()
+        self.overlay_keyboard.top().is_some() || self.switcher.is_some() || self.shell_menu_grabs()
     }
 }
 

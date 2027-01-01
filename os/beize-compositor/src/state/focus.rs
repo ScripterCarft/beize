@@ -79,7 +79,7 @@ impl State {
         self.let_go_of(&grab);
         // An overlay that has the keyboard has it back: opened while the
         // menu's grab held it, or before that menu.
-        let active = self.overlay_keyboard.clone().or_else(|| {
+        let active = self.overlay_keyboard.top().cloned().or_else(|| {
             self.active_window()
                 .and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()))
         });
@@ -118,10 +118,12 @@ impl State {
     }
 
     /// The active window left: the top one takes over. An overlay with the
-    /// keyboard keeps it: an app's window ending must not send the next
-    /// Return past a dialog to what lies behind it.
+    /// keyboard, or a menu of the shell's, keeps it: an app's window ending must
+    /// not send the next Return past a dialog to what lies behind it. Nor for a
+    /// moment: a window that gets the keyboard hears which keys are down, and an
+    /// app that puts its windows away in turn would read the password.
     pub fn activate_next(&mut self) {
-        let overlay = self.overlay_keyboard.clone();
+        let beizes = self.overlay_keyboard.top().is_some() || self.shell_menu_grabs();
         // Not one that opened behind and waits, if there is another: the keys
         // typed on would be its.
         let windows = || self.space.elements().rev();
@@ -129,10 +131,7 @@ impl State {
             .find(|w| !self.waits_with(w))
             .or_else(|| windows().next());
         let next = next.cloned();
-        self.focus(next);
-        if let Some(overlay) = overlay {
-            self.give_overlay_keyboard(overlay);
-        }
+        self.activate_window(next, beizes);
     }
 
     /// The surface a menu's `grab` started from: a panel of the shell or an
@@ -195,9 +194,17 @@ impl State {
     /// it (`shell::committed`): the protocol sends none before the
     /// client's initial commit.
     pub fn focus(&mut self, window: Option<Window>) {
+        self.activate_window(window, false);
+    }
+
+    /// The same, but if the keyboard is Beize's it stays there: the window has it once
+    /// Beize lets go of it.
+    fn activate_window(&mut self, window: Option<Window>, beizes: bool) {
         let window = window.map(|window| self.asking_over(&window));
-        self.focus_ends_popup_grab(window.as_ref());
-        self.overlay_keyboard = None;
+        if !beizes {
+            self.focus_ends_popup_grab(window.as_ref());
+            self.overlay_keyboard.clear();
+        }
         for other in self.space.elements().chain(&self.off_screen) {
             if Some(other) != window.as_ref() {
                 other.set_activated(false);
@@ -223,7 +230,9 @@ impl State {
                 toplevel.send_pending_configure();
             }
         }
-        self.set_keyboard(surface);
+        if !beizes {
+            self.set_keyboard(surface);
+        }
         self.refresh_listing();
         self.changed();
     }

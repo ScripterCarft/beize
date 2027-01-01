@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use beize_apps::place::{self, Launch};
 use beize_apps::recipe::CATALOG;
 use beize_apps::{INTERFACE, Refused, SOCKET, documents, error, names, pair, valid_id};
+use beize_systemd::apps::LINK_FROM;
 use beize_systemd::bus::Bus;
 use beize_varlink::client::call;
 use beize_varlink::json::{self, Json, Object};
@@ -353,6 +354,13 @@ fn link(mut stream: UnixStream, id: &str) {
     let opened = match Launch::read(&mut stream) {
         Ok(Launch { token, args, .. }) => match args.as_slice() {
             [address] => {
+                // Not every app gives one: 1Password does for a link on its pages, and not for
+                // an address in an item. The compositor knows whether the app is in front.
+                let token = if token.is_empty() {
+                    token_for(&format!("{LINK_FROM}{id}"))
+                } else {
+                    token
+                };
                 // None would be the person's own start, in the terminal, which brings the
                 // other app to the front.
                 let token = if token.is_empty() {
@@ -398,7 +406,7 @@ fn run(id: &str, what: &[&str]) -> Result<(), Refused> {
     let launch = Launch {
         lock: false,
         dark: dark(&home),
-        token: std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_else(|_| start_token(id)),
+        token: std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_else(|_| token_for(id)),
         args: what.iter().map(|w| (*w).to_owned()).collect(),
     };
     // Too much for it is known before anybody is asked.
@@ -646,13 +654,14 @@ fn stay(stream: &UnixStream, links: &UnixListener, id: &str) -> Result<(), Refus
     }
 }
 
-/// In place of a token, from an app that has none.
+/// In place of a token, when there is none to be had.
 const NO_TOKEN: &str = "none";
 
 /// The token with which the app `id`, started without one, comes to the front if it
 /// runs already: outside of every sandbox the compositor takes this program's word
-/// that the person wants it. Without it the app opens all the same.
-fn start_token(id: &str) -> String {
+/// that the person wants it. Or, after [`LINK_FROM`], the one for a link of that app:
+/// whether it counts the compositor decides (its `activation`). Without a token the app opens all the same.
+fn token_for(id: &str) -> String {
     let asked = || -> Result<String, Refused> {
         let (globals, mut queue) = compositor()?;
         let handle = queue.handle();

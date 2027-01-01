@@ -21,10 +21,13 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
 **Zuerst (Stand 1.1., nach der Messung von 0.5.171):**
-1. **Der Link aus 1Password holt Brave nicht nach vorn** (unten, „Nächster Messbau“): Ursache belegen, beheben, Test dazu.
+1. **Der Link aus 1Password holt Brave nicht nach vorn:** behoben (ADR 0030, „Ein Link ohne Token“), dazu drei Lücken, durch die eine App Teile eines Passworts
+   hätte mitlesen können. Den echten Klick auf eine Adresse in einem Eintrag sieht erst der Besitzer am nächsten Messbau.
 2. **Die Tests umbauen,** bevor 0.5.172 beginnt (Besitzer 1.1.): `docs/tests-umbau.md`. Schritt 1, die Suche, läuft seit dem 1.1.; der Besitzer sieht die Liste,
    bevor etwas gelöscht wird.
-3. **Was man am Dock und am Punkt sieht** (drei Befunde, unten), erst als Bild, dann als erster Teil von 0.5.172.
+3. **Punkt, Dock und Hüpfer wie im Entwurf bauen** (Besitzer 1.1.: „genauso“), als erster Teil von 0.5.172. Der Gestalter prüft danach am echten Beize, mit Bildern
+   und Aufnahmen. Anders als im Entwurf: Der graue Punkt bleibt 5 px groß und wird nur blasser; beim Fortschritt zieht sich der Punkt selbst zum Balken auf.
+   Später dazu: der orange Film als Hintergrundbild, und für Beizes eigene Apps Symbole in der Art des Entwurfs, Notes aber mit eigenem Motiv (es gleicht dem von Apple).
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
@@ -71,6 +74,9 @@ Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine
 **Offen an den Sperren** (was Apps weiter sehen: ADR 0039 §3):
 - **Zwischenablage** (ADR 0039 §4): Apps lesen nur, was die Person bei ihnen mit Strg+V einfügt. Offen: Gezogenen Text liest jede App unter dem Zeiger (nicht zu
   schließen, ohne das Ziehen nach Brave kaputt zu machen, gemessen). In die Prüf-App: Tasten, Zwischenablage, ein Fenster genau vor dem Einfügen (ADR 0030).
+- **Eine Bluetooth-Frage mitten im Tippen** (Fund des Prüfers 1.1.): Wer die Adresse des PCs kennt, kann jederzeit „Pair with …?“ auslösen, auch über einem
+  Passwortdialog, und Return heißt dort „Pair“. Zu bauen: Sie wartet wie die Frage nach dem Mikrofon (`Shell::may_ask`), und Return zählt erst, wenn man sie
+  lesen konnte (`Dialog::for_something_else`, heute nur für Fragen mit Auswahl).
 - **Wiedererkennen** (Besitzer 31.12.): Beize ist ein Alltagssystem mit sehr guter Sicherheit, kein Hochsicherheitssystem. Gemacht wird, was einfach geht
   und nichts kaputt macht: die Tongeräte (unten), und der Anmeldename, falls daran nichts hängt (jede App bekommt denselben Pfad als Home). Die UUID des
   Dateisystems bleibt sichtbar: Sie ginge nur mit einem Kernel-Patch. Ebenso bleibt, was Funktionen braucht: Zeitzone, Sprache, Grafikkarte, Bildschirm.
@@ -189,9 +195,7 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 0.5.171 gemessen am 1.1. (`~/hw-logs/results/results-20270101-163946`): 12 grün, kein Absturz, keine Störung der Karte. Gut laut Besitzer: Einfügen und der
 Hinweis bei „Paste“, der Hinweis nach einem Nein, Tab halten, Minimieren, Scrollen mit dem Mausrad, 1Password neu öffnen; nichts kam ungewollt nach vorn. Offen daraus:
-- **Der Link aus 1Password** kam zweimal in Brave an (252 und 266 s), Brave blieb hinten. Der Compositor schrieb weder „activated“ noch „refused“: Es kam kein
-  Token an, das er kennt. Ein unbekanntes verwirft Smithay still, auch das Dock zeigt dann nichts. Nicht belegt, ob 1Password keines gab, Beize es beim Ausstellen ablehnte
-  oder Brave es nicht einlöste. Der Smoke klickt nur „Sign in on 1Password.com“ ohne Konto, der Besitzer eine Adresse in einem Eintrag.
+- **Der Link aus 1Password** kam zweimal in Brave an, Brave blieb hinten: 1Passwords eigener Kern gibt kein Token mit (ADR 0030). Behoben, am PC noch zu sehen.
 - **Der blaue Punkt** im Dock (ein Fenster wartet dahinter) ist vom normalen kaum zu unterscheiden: blau lassen, deutlicher machen.
 - **Der Hüpfer** ist zu schnell vorbei und wirkt nicht (24 % der Symbolhöhe, Feder 0,45 s; Braves Fenster kam nach 0,98 s).
 - **Der Punkt für Mikrofon und Kamera:** Beim Darüberfahren soll er wieder zur Kapsel werden und danach klein. Im Vollbild ist er schlecht zu sehen und wirkt fremd,

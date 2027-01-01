@@ -196,6 +196,19 @@ fn opens_a_page(
     })?;
     say!("  ok: and the next one brings the Brave that runs to the front");
 
+    // An address in an item, which needs an account: 1Password's core runs `xdg-open`
+    // for it, and not the part that gives a token (8.12.50).
+    until_shell_says(shell, "menu bar: 1Password", || {
+        click(qmp, screen, tile(shell, screen, APP)?, 1)
+    })?;
+    until_shell_says(shell, "menu bar: Brave Origin", || {
+        shell.capture(
+            "BEIZE_LINKS=$XDG_RUNTIME_DIR/beize-apps/1password/beize-links \
+                 xdg-open https://1password.com/",
+        )
+    })?;
+    say!("  ok: and so does a link it gives no token for, as of an address in an item");
+
     // And back, as signing in there ends: from within Brave's sandbox.
     // It knows no such address and shows nothing: that it is started with it.
     shell.capture(

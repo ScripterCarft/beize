@@ -389,14 +389,132 @@ fn opens_behind(shell: &Shell, machine: &Machine, pictures: &Path) -> Result<()>
         })
     };
     to_the_app()?;
+    minimize_the_app(shell, qmp, screen)?;
+    sneaks_nowhere(shell, qmp, screen)?;
+    to_the_app()?;
+    shell.capture("systemctl --user stop in-front")?;
+    brings_by_link(shell, qmp, screen)
+}
+
+/// A link the app opens without a token, as 1Password does for an address in an item,
+/// brings the app it opens in to the front, though that runs: while the app has the
+/// keyboard, and until the person goes on (ADR 0030).
+fn brings_by_link(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    const CAME: &str = "activated beize-testclient";
+    const NOT_ACTIVE: &str = "a token does not count (link from test-app): not from the active app";
+    // What opens such links hands the token on only when the test says so.
+    shell.capture(
+        "mkdir -p ~/.local/share/applications; \
+         printf '[Desktop Entry]\\nType=Application\\nName=Links\\nExec=sh %s %%u\\nMimeType=x-scheme-handler/bz-test;\\n' \
+             ~/keeps-token > ~/.local/share/applications/bz-links.desktop; \
+         echo 'printf %s \"$XDG_ACTIVATION_TOKEN\" > ~/token.new; mv ~/token.new ~/token.kept' > ~/keeps-token",
+    )?;
+    let run = |unit: &str, what: &str| {
+        shell.capture(&format!(
+            "systemd-run --user --quiet --collect --unit={unit} -p SyslogIdentifier={unit} {what}"
+        ))
+    };
+    let link = || {
+        shell.capture(
+            "BEIZE_LINKS=$XDG_RUNTIME_DIR/beize-apps/test-app/beize-links xdg-open bz-test://x && \
+             for i in $(seq 50); do [ -e ~/token.kept ] && break; sleep 0.2; [ $i -lt 50 ]; done",
+        )
+    };
+    let hand_on = || shell.capture("mv ~/token.kept ~/token");
+    let to_the_app = || {
+        until_shell_says(shell, "menu bar: Test App", || {
+            click(qmp, screen, tile(shell, screen, "test-app")?, 1)
+        })
+    };
+    until_session_says(shell, FOCUS, || {
+        run(
+            "linked",
+            "/run/t/beize-testclient --linked /home/smoke/token",
+        )
+    })?;
+    to_the_app()?;
+    link()?;
+    until_session_says(shell, FOCUS, || until_compositor_says(shell, CAME, hand_on))
+        .context("a link without a token did not bring the app that opens it to the front")?;
+    say!("  ok: a link the app gave no token for brings what opens it to the front");
+
+    // That has the keyboard now: the app is behind.
+    until_compositor_says(shell, NOT_ACTIVE, link).context("a link of an app behind counts")?;
+    shell.capture("rm ~/token.kept")?;
+    to_the_app()?;
+    link()?;
+    keys(qmp, &["a"])?;
+    until_compositor_says(
+        shell,
+        "activation of beize-testclient refused: the person went on since",
+        hand_on,
+    )
+    .context("a link took the person away who typed on")?;
+    say!("  ok: not one of an app behind, nor once the person typed on");
+
+    // Its window goes before it opens what was chosen there, as 1Password's Quick Access.
+    // No other window of the app is there to come instead.
+    minimize_the_app(shell, qmp, screen)?;
+    until_session_says(shell, FOCUS, || run("over", "/run/t/beize-testclient"))?;
+    let chosen_in = || {
+        until_compositor_says(shell, BEHIND, || {
+            run(
+                "chosen-in",
+                &format!("{INSIDE} /run/t/beize-testclient --linked /home/smoke/goes"),
+            )
+        })?;
+        until_session_says(shell, FOCUS, to_the_app)
+    };
+    // By itself, not as an app that ends.
+    let goes = || shell.capture("touch ~/goes");
+    chosen_in()?;
+    until_session_says(shell, FOCUS, goes)?;
+    link()?;
+    until_compositor_says(shell, CAME, hand_on)
+        .context("a link of an app whose window in front just went did not count")?;
+    say!("  ok: one the app opens as its window goes counts, too");
+
+    chosen_in()?;
+    until_session_says(shell, FOCUS, goes)?;
+    keys(qmp, &["a"])?;
+    until_compositor_says(shell, NOT_ACTIVE, link)
+        .context("a link of an app counts though its window went and the person typed on")?;
+    shell.capture("rm ~/token.kept")?;
+
+    // So does Alt+Tab here, and the dialog that asks for a password.
+    chosen_in()?;
+    until_compositor_says(shell, "switcher shown", || {
+        hold(qmp, "alt", true)?;
+        keys(qmp, &["tab"])
+    })?;
+    let held = until_compositor_says(shell, "destroyed test-app", goes)
+        .and_then(|_| link())
+        .and_then(|_| {
+            until_compositor_says(
+                shell,
+                "beize-testclient stays behind: Beize holds the keyboard",
+                hand_on,
+            )
+        })
+        .context("a link of an app took the keyboard from Beize");
+    let let_go = keys(qmp, &["esc"]).and(hold(qmp, "alt", false));
+    held?;
+    let_go?;
+    say!("  ok: not once the person typed elsewhere, nor while Beize has the keyboard");
+    shell.capture(
+        "systemctl --user stop over linked; rm ~/.local/share/applications/bz-links.desktop ~/keeps-token",
+    )?;
+    to_the_app()?;
+    Ok(())
+}
+
+/// Puts the app's window in front away, as the person does in the menu bar.
+fn minimize_the_app(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
     let bar = gallery::bar_menus(shell)?;
     let window = *bar.last().context("the bar has no Window menu")?;
     let row =
         shell_menu(shell, "WindowMenu open", || click(qmp, screen, window, 1))?.row("Minimize")?;
     until_compositor_says(shell, "minimized test-app", || click(qmp, screen, row, 1))?;
-    sneaks_nowhere(shell, qmp, screen)?;
-    to_the_app()?;
-    shell.capture("systemctl --user stop in-front")?;
     Ok(())
 }
 

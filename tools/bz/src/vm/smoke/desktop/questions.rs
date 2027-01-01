@@ -184,7 +184,43 @@ pub(super) fn asked(shell: &Shell, machine: &Machine, pictures: &Path) -> Result
         "  ok: an app that wants the microphone hears silence; Return says nothing, Escape sends it away"
     );
 
-    let recording = asks(shell, "hears-second")?;
+    // The dialog for a password, over the question and before it.
+    const AUTHENTICATION: &str = "polkit asks: org.freedesktop.systemd1.manage-units";
+    let dialog = |unit: &str| -> Result<()> {
+        until_shell_says(shell, AUTHENTICATION, || {
+            shell.capture(&format!(
+                "systemd-run --user --quiet --collect --unit={unit} -p SyslogIdentifier={unit} run0 true"
+            ))
+        })?;
+        pause::on_purpose(AHEAD, "the dialog is there");
+        Ok(())
+    };
+    let cancel = || until_shell_says(shell, "authentication: cancelled", || keys(qmp, &["esc"]));
+    let recording = asks(shell, "hears-below")?;
+    dialog("over-the-question")?;
+    cancel()?;
+    until_shell_says(shell, "microphone: test-app: not now", || {
+        keys(qmp, &["esc"])
+    })
+    .context("the keyboard did not go back to the question below the dialog")?;
+    recording.ends()?;
+    dialog("before-the-question")?;
+    let asked = shell_mark(shell, ASKS)?;
+    let recording = until_shell_says(shell, "microphone: test-app wants to have it: None", || {
+        Recording::start(shell, "hears-second")
+    })?;
+    recording.is_silent()?;
+    ensure!(
+        !asked.heard()?,
+        "an app had Beize ask for it over the dialog for a password"
+    );
+    cancel()?;
+    asked.again()?;
+    pause::on_purpose(AHEAD, "the question takes no key yet");
+    say!(
+        "  ok: a question waits for the dialog for a password, and has the keyboard after one over it"
+    );
+
     ensure!(
         shell_count(shell, IN_USE)? == 0,
         "the bar says that an app hears that waits for its answer"

@@ -175,7 +175,8 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
         // No app runs at the greeter (ADR 0036 §1.3).
         Some(Action::OpenTerminal) if crate::login::greeter() => {}
         Some(Action::OpenTerminal) => apps::open_terminal(),
-        Some(Action::App(..)) if crate::login::greeter() || state.overlay_keyboard.is_some() => {}
+        Some(Action::App(..))
+            if crate::login::greeter() || state.overlay_keyboard.top().is_some() => {}
         Some(Action::App(app, action)) => {
             crate::app_keys::AppKeys::run(&app, &action);
         }
@@ -188,17 +189,19 @@ fn key<B: InputBackend>(state: &mut State, event: &B::KeyboardKeyEvent) {
             }
         }
         // Not past a dialog with the keyboard, as below.
-        Some(Action::BeizeMenu) if state.overlay_keyboard.is_none() => state.tell_beize_menu(),
+        Some(Action::BeizeMenu) if state.overlay_keyboard.top().is_none() => {
+            state.tell_beize_menu()
+        }
         Some(Action::BeizeMenu) => {}
         Some(Action::Screenshot) => state.screenshot(),
         Some(Action::Lock) => state.lock(),
         // Not past a dialog with the keyboard: to what lies behind it.
-        Some(Action::Close) if state.overlay_keyboard.is_none() => {
+        Some(Action::Close) if state.overlay_keyboard.top().is_none() => {
             if let Some(window) = state.active_window() {
                 state.close(&window);
             }
         }
-        Some(Action::Arrow(arrow)) if state.overlay_keyboard.is_none() => {
+        Some(Action::Arrow(arrow)) if state.overlay_keyboard.top().is_none() => {
             state.asked.went_on();
             state.arrow_key(arrow);
         }

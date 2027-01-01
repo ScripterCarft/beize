@@ -186,7 +186,7 @@ impl XdgShellHandler for State {
             .active_window()
             .and_then(|w| Some(w.toplevel()?.wl_surface().client()?.id()));
         // Nor beside a dialog of Beize's that has the keyboard.
-        let may = self.overlay_keyboard.is_none() && in_front == client;
+        let may = self.overlay_keyboard.top().is_none() && in_front == client;
         if !shell && !(may && (answers || submenu)) {
             surface.send_popup_done();
             return;

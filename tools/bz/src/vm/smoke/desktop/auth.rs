@@ -19,6 +19,42 @@ const ASKS: (&str, &str) = (
     " | Enter your password to allow this.",
 );
 
+/// A menu of the shell's keeps the keyboard, whatever an app does with its windows: it
+/// would close it, and hear what is typed next.
+fn menu_keeps_keyboard(shell: &Shell, qmp: &Path, screen: (usize, usize)) -> Result<()> {
+    const FOCUS: &str = "keyboard focus";
+    let start = |unit: &str| {
+        until_session_says(shell, FOCUS, || {
+            shell.capture(&format!(
+                "systemd-run --user --quiet --collect --unit={unit} -p SyslogIdentifier={unit} \
+                     /run/t/beize-testclient"
+            ))
+        })
+    };
+    start("menu-next")?;
+    start("menu-front")?;
+    let (beize, _) = super::menus::bar_buttons(shell)?;
+    until_shell_says(shell, "BeizeMenu open", || click(qmp, screen, beize, 1))?;
+    let closed = shell_mark(shell, "BeizeMenu closed")?;
+    let focus = session_mark(shell, FOCUS)?;
+    until_compositor_says(shell, "destroyed beize-testclient", || {
+        shell.capture("systemctl --user stop menu-front")
+    })?;
+    pause::nothing_happens(Duration::from_millis(500));
+    ensure!(
+        !focus.heard()? && !closed.heard()?,
+        "a window that went closed Beize's menu, or the next took the keyboard from it"
+    );
+    keys(qmp, &["esc"])?;
+    closed.again()?;
+    focus
+        .again()
+        .context("the next window did not get the keyboard after the menu")?;
+    shell.capture("systemctl --user stop menu-next")?;
+    say!("  ok: Beize's menu keeps the keyboard when the window in front goes");
+    Ok(())
+}
+
 /// How often the shell said it asks for the terminal's run0.
 fn asked(shell: &Shell) -> Result<usize> {
     let lines = shell.capture(SHELL_SAID)?;
@@ -47,6 +83,7 @@ pub(super) fn authentication(
     qmp: &Path,
     screen: (usize, usize),
 ) -> Result<()> {
+    menu_keeps_keyboard(shell, qmp, screen)?;
     // The agent is the display session's: the desktop's, on a VT of its
     // own (ADR 0036), not the greeter's VT 1.
     let agent = wait_for_shell_line(shell, |l| l.starts_with("polkit agent for session "))?;
@@ -172,6 +209,13 @@ pub(super) fn authentication(
     types(&format!("bash {SCRIPT}-later"))?;
     let held = |line: &str| session_mark(shell, &format!("held menu: {line}"));
     let window = held("window")?;
+    // Below it another, which is next when it goes.
+    until_session_says(shell, "keyboard focus", || {
+        shell.capture(
+            "systemd-run --user --quiet --collect --unit=auth-next -p SyslogIdentifier=auth-next \
+                 /run/t/beize-testclient",
+        )
+    })?;
     shell.capture(
         "systemd-run --user --quiet --collect --unit=auth-held -p SyslogIdentifier=auth-held \
              /run/t/beize-testclient --open-menu",
@@ -193,7 +237,19 @@ pub(super) fn authentication(
         !key.heard()?,
         "a key typed into the dialog went to an app's open menu"
     );
-    shell.capture("systemctl --user stop auth-held")?;
+    // Not for a moment either: with the keyboard it would hear which keys are down.
+    until_compositor_says(shell, "destroyed beize-testclient", || {
+        shell.capture("systemctl --user stop auth-held")
+    })?;
+    pause::nothing_happens(Duration::from_millis(500));
+    let lines = shell.capture(
+        "echo FOCUS $(journalctl --user -b -t auth-next -o cat | grep -cx 'keyboard focus'); \
+         systemctl --user stop auth-next",
+    )?;
+    ensure!(
+        lines.iter().any(|l| l == "FOCUS 1"),
+        "the window below the one that went had the keyboard during the dialog: {lines:?}"
+    );
     let behind = |shell: &Shell| -> Result<usize> {
         let lines = shell.capture(&format!(
             "journalctl --user -b -u beize-compositor.service -o cat | grep -c '{BEHIND}' \

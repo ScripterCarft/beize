@@ -196,6 +196,9 @@ pub struct State {
     pub activation: XdgActivationState,
     /// The apps whose window the person waits for (`forward`).
     pub asked: crate::forward::Asked,
+    /// What was said of activation tokens that do not count, since the person went on
+    /// last (`Asked::times`).
+    pub token_refused: (u64, Vec<String>),
     _idle_inhibit: IdleInhibitManagerState,
     pub idle_notifier: IdleNotifierState<State>,
     /// When it was last told of input.
@@ -231,8 +234,8 @@ pub struct State {
     pub menu_press: Option<crate::input::MenuPress>,
     /// Alt+Tab, while it is open (`switcher`).
     pub switcher: Option<crate::switcher::Switcher>,
-    /// The overlay with the keyboard (`layers`).
-    pub overlay_keyboard: Option<WlSurface>,
+    /// The overlay with the keyboard, and those below that have it next (`layers`).
+    pub overlay_keyboard: crate::layers::Overlays<WlSurface>,
     /// The session is locked, and what is its lock screen (`lock`).
     pub lock: crate::lock::Lock,
     /// The computer goes to sleep, or just woke (`State::sleep_may_come`).
@@ -529,6 +532,7 @@ impl State {
             xdg_foreign: XdgForeignState::new::<State>(&display),
             activation: XdgActivationState::new::<State>(&display),
             asked: crate::forward::Asked::default(),
+            token_refused: (0, Vec::new()),
             // Video players and presentations keep the screen on (`idle`).
             _idle_inhibit: IdleInhibitManagerState::new::<State>(&display),
             // Apps that do something when nobody is there: 1Password locks.
@@ -550,7 +554,7 @@ impl State {
             taken_buttons: Vec::new(),
             menu_press: None,
             switcher: None,
-            overlay_keyboard: None,
+            overlay_keyboard: crate::layers::Overlays::default(),
             lock: crate::lock::unlocked(),
             rest: None,
             keyboard_rested: None,

@@ -64,12 +64,27 @@ gebaut.
    - nur einmal einlösbar,
    - für eine App in der Sandbox nur, bis die Person weiterarbeitet: Wer nach dem Klick auf einen Link weitertippt, wird nicht unterbrochen.
 
+   **Ein Link ohne Token** zählt wie einer mit, wenn die App vorn ist, die ihn öffnet, und bis die Person weiterarbeitet (1.1.2027). `beize-app`, das ihn
+   draußen annimmt, sagt dem Compositor, von welcher App er kommt; die App selbst kann das nicht behaupten. Der Grund ist 1Password (8.12.50, am Paket gelesen): „Sign in on 1Password.com“ öffnet Electron und gibt ein Token mit, eine Adresse in einem Eintrag
+   öffnet der eigene Kern der App mit `xdg-open` und gibt keines mit. Auch gleich nachdem das vordere Fenster von selbst verschwand, zählt er, wie dann auch
+   ein neues Fenster der App käme: So schließt sich die Schnellsuche, bevor sie öffnet, was man dort wählt.
+
+   **Hält Beize selbst die Tastatur, holt kein Token ein Fenster nach vorn** (1.1.2027, Fund des Prüfers): Eine App könnte sonst, während der Dialog nach
+   dem Passwort fragt, ihr Fenster schließen und mit einem Link oder einem aufgehobenen Token vom Start den Rest des Passworts in ein anderes lenken.
+
    Dasselbe gilt für den Wunsch nach Vollbild. Ohne Token bleibt das Fenster, wo es ist. Ein Token vom Start (Dock, `beize-app`) holt ein Fenster einer App
    aus der Sandbox nur, solange die Person auf sie wartet: Aufheben und später einlösen geht nicht.
 3. **Vorne hat immer die Tastatur.** Hält Beize selbst die Tastatur (Menü, Alt+Tab, ein
    Overlay der Shell), öffnet ein neues Fenster hinter dem aktiven, ohne Tastatur, und der
    Compositor meldet das. Ein Fenster steht also nie vorne, während die Tasten an ein anderes
    gehen. Öffnet Beize einen Dialog mit Tastatur, schließt er das offene Menü einer App: Sie läse sonst das Passwort mit.
+
+   **Was Beize hat, gibt nur die Person oder Beize selbst wieder her** (Ausnahme unter „Offen“; 1.1.2027, drei Lücken, beim Durchgehen und vom Prüfer gefunden):
+   - Geht das vordere Fenster, während ein Dialog oder ein Menü von Beize die Tastatur hat, wird das nächste nur das aktive. Vorher bekam es die Tastatur für
+     einen Augenblick und erfuhr dabei, welche Tasten gerade unten sind; ein Menü von Beize schloss sich sogar.
+   - Liegen zwei Dialoge übereinander und der obere geht, hat der darunter wieder die Tastatur, nicht das Fenster (`Overlays` in `layers.rs`). Eine App
+     konnte sonst während der Passworteingabe nach dem Mikrofon fragen lassen, die Frage zurückziehen und den Rest lesen.
+   - Die Frage nach Mikrofon und Kamera wartet, solange ein Dialog für ein Passwort offen ist. Bis dahin hört und sieht die App nichts.
 4. **Ersatzlos entfallen:** `come-forward`, der Zähler „erwartet“ und die cgroup der Clients
    (gebraucht wird sie nur noch, um die Shell zu erkennen).
 
@@ -81,8 +96,10 @@ gebaut.
   der Besitzer auf Hardware (1Password ist für die Automatisierung tabu).
 - Ein Programm ohne Sandbox kann wie unter GNOME und KDE aus dem Hintergrund mit einem neuen Fenster die Tastatur
   übernehmen. Der Besitzer nimmt das bewusst in Kauf (15.11.).
-- **Offen:** Gibt eine App bei einem Link kein Token mit, öffnet der Browser ihn still dahinter; läuft er schon, ohne Punkt im Dock. 1Password gibt eines mit;
-  JetBrains und Prism prüfen, wenn sie dran sind. Ohne Elternfenster kommt der Dateidialog einer App im Hintergrund nach vorn; blind Getipptes nimmt er nicht an.
+- **Offen:** Öffnet eine App einen Link, ohne vorn zu sein, bleibt der Browser still dahinter; läuft er schon, ohne Punkt im Dock. Warum, steht im Journal
+  („a token does not count“). Ohne Elternfenster kommt der Dateidialog einer App im Hintergrund nach vorn; blind Getipptes nimmt er nicht an.
+- **Offen:** Verschwindet der Dialog selbst, während man tippt, geht der Rest an das Fenster dahinter: wenn polkit die Frage zurückzieht, weil der Fragende
+  weg ist, oder wenn die Shell abstürzt. Von den Apps in der Sandbox darf nur 1Password polkit fragen, Programme ohne Sandbox dürfen es alle.
 - Schutz für Passwortfelder (wie Secure Event Input bei macOS): erst mit dem
   Eingabeprotokoll (text-input), das Beize noch nicht hat.
 - Systemauthentifizierung (polkit) bekommt einen eigenen Dialog der Shell, eigenes ADR.

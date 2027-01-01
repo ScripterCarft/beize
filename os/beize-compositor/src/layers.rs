@@ -80,11 +80,7 @@ impl WlrLayerShellHandler for State {
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
         let gone = surface.wl_surface();
         let locks = self.lock_surface_gone(gone);
-        if self.overlay_keyboard.as_ref() == Some(gone) {
-            self.overlay_keyboard = None;
-            let active = self.active_window();
-            self.focus(active);
-        }
+        self.overlay_done(gone);
         let Some(output) = self.output.clone() else {
             return;
         };
@@ -161,12 +157,7 @@ pub fn committed(state: &mut State, surface: &WlSurface) {
     }
     match (takes_keyboard_now(&output, surface), new) {
         (Some(true), _) => state.give_overlay_keyboard(surface.clone()),
-        // It has done with it: back to the window.
-        (Some(false), false) if state.overlay_keyboard.as_ref() == Some(surface) => {
-            state.overlay_keyboard = None;
-            let active = state.active_window();
-            state.focus(active);
-        }
+        (Some(false), false) => state.overlay_done(surface),
         _ => {}
     }
     panel_shown(&output, surface);
@@ -254,6 +245,38 @@ fn takes_keyboard(output: &Output, surface: &WlSurface) -> bool {
         .is_some_and(|l| l.layer() == Layer::Overlay && l.can_receive_keyboard_focus())
 }
 
+/// The overlays that want the keyboard, the one that has it last.
+pub struct Overlays<T>(Vec<T>);
+
+impl<T> Default for Overlays<T> {
+    fn default() -> Overlays<T> {
+        Overlays(Vec::new())
+    }
+}
+
+impl<T: PartialEq> Overlays<T> {
+    pub fn top(&self) -> Option<&T> {
+        self.0.last()
+    }
+
+    fn takes(&mut self, overlay: T) {
+        self.0.retain(|o| *o != overlay);
+        self.0.push(overlay);
+    }
+
+    /// `overlay` wants it no more; whether it had it.
+    fn done(&mut self, overlay: &T) -> bool {
+        let had = self.top() == Some(overlay);
+        self.0.retain(|o| o != overlay);
+        had
+    }
+
+    /// The person went to a window.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// Whether an overlay took the keyboard, as last seen.
 struct TookKeyboard(std::sync::atomic::AtomicBool);
 
@@ -316,7 +339,7 @@ impl State {
     /// when the grab ends (`popup_grab_ended`).
     pub fn give_overlay_keyboard(&mut self, surface: WlSurface) {
         if !crate::lock::is_locks(&surface) {
-            self.overlay_keyboard = Some(surface.clone());
+            self.overlay_keyboard.takes(surface.clone());
             self.end_apps_menus();
         } else if self.locked() {
             self.lock_screen_takes_keyboard(&surface);
@@ -325,6 +348,22 @@ impl State {
             return;
         }
         self.set_keyboard(Some(surface));
+    }
+
+    /// The overlay `surface` has done with the keyboard, or is gone: back to the one
+    /// below it, and only without any to the window. An app that has Beize ask for its
+    /// microphone over the dialog for the password, and then no more, would read the
+    /// rest of that.
+    fn overlay_done(&mut self, surface: &WlSurface) {
+        if !self.overlay_keyboard.done(surface) {
+            return;
+        }
+        if let Some(below) = self.overlay_keyboard.top().cloned() {
+            self.set_keyboard(Some(below));
+        } else {
+            let active = self.active_window();
+            self.focus(active);
+        }
     }
 
     /// A press at `at` on an overlay that takes the keyboard gives it back.
@@ -502,4 +541,31 @@ pub fn surface_under(
                 .map(|(surface, offset)| (surface, (offset + place.loc).to_f64()))
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keyboard_goes_back_to_the_dialog_below() {
+        let mut overlays = Overlays::default();
+        overlays.takes("password");
+        overlays.takes("question");
+        assert_eq!(overlays.top(), Some(&"question"));
+        assert!(overlays.done(&"question"));
+        assert_eq!(overlays.top(), Some(&"password"));
+        // One below goes: the one above has it still, and no window after it.
+        overlays.takes("question");
+        assert!(!overlays.done(&"password"));
+        assert_eq!(overlays.top(), Some(&"question"));
+        // Clicked again it is on top, once.
+        overlays.takes("password");
+        overlays.takes("question");
+        assert!(overlays.done(&"question") && overlays.done(&"password"));
+        assert_eq!(overlays.top(), None);
+        overlays.takes("password");
+        overlays.clear();
+        assert!(overlays.top().is_none() && !overlays.done(&"password"));
+    }
 }

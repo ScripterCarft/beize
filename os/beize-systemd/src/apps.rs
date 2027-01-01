@@ -21,6 +21,11 @@ use tracing::{info, warn};
 
 use crate::{Manager, Property, desktop};
 
+/// Before the id of an app in a sandbox, in place of an app's id on an activation
+/// token `beize-app` asks for: for a link that app opens, without a token of its own.
+/// No id has a space in it.
+pub const LINK_FROM: &str = "link from ";
+
 /// Starts a new instance of the app `app_id` (its desktop file's name, as
 /// in `xdg_toplevel.app_id`), with the activation `token` its first window
 /// shows with, if one was made for it.

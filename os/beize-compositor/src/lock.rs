@@ -323,7 +323,7 @@ impl State {
             info!("the computer sleeps: locked again");
             return self.lock();
         }
-        let back = self.overlay_keyboard.clone().or_else(|| {
+        let back = self.overlay_keyboard.top().cloned().or_else(|| {
             self.active_window()
                 .and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()))
         });

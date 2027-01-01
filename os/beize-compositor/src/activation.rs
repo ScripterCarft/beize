@@ -18,11 +18,22 @@
 //! sandbox to the front only while the person waits for the app
 //! (`forward::Asked`): one kept for later is no way there.
 //!
+//! A link of an app in a sandbox that gave no token of its own (1Password gives none for
+//! an address in an item) has one of `beize-app`'s, which says whose link it is
+//! ([`LinkFrom`]). It counts if that app is in front, as one of its own would, or if the
+//! person waits for it, whose next window would come, too: one to search in goes before
+//! the app opens what was chosen there. And only until the person goes on.
+//!
+//! None takes the keyboard from Beize itself: while the dialog asks for a password, the
+//! window waits behind.
+//!
 //! A refused request leaves the window where it is, and the dock shows that it
 //! waits; not for a token that did not count as it was made: Smithay forgets it.
 
 use std::cell::Cell;
+use std::sync::Arc;
 
+use beize_systemd::apps::LINK_FROM;
 use smithay::delegate_xdg_activation;
 use smithay::desktop::Window;
 use smithay::input::Seat;
@@ -55,6 +66,9 @@ fn shells(data: &XdgActivationTokenData) -> bool {
 /// `beize-app`, run in the terminal. It may be gone when the token is used.
 struct Starts;
 
+/// On a token of a program outside of a sandbox for a link of this app, in one.
+struct LinkFrom(Arc<str>);
+
 /// On every token: how often the person had gone on when it was made (`Asked::times`).
 struct MadeAt(u64);
 
@@ -86,6 +100,14 @@ pub fn take_from_dock(window: &Window) -> bool {
 }
 
 impl State {
+    /// The app in whose sandbox this client is.
+    fn sandbox_of(&self, client: Option<&ClientId>) -> Option<String> {
+        let display = self.display.backend_handle();
+        let data = display.get_client_data(client?.clone()).ok()?;
+        let data = data.downcast_ref::<ClientState>()?;
+        Some(data.sandboxed.as_ref()?.app.to_string())
+    }
+
     /// Whether this client is there and in no sandbox.
     fn outside(&self, client: Option<&ClientId>) -> bool {
         let display = self.display.backend_handle();
@@ -99,6 +121,9 @@ impl State {
     fn refusal(&self, data: &XdgActivationTokenData) -> Option<&'static str> {
         if shells(data) {
             return None;
+        }
+        if let Some(LinkFrom(app)) = data.user_data.get() {
+            return self.link_refusal(app, data);
         }
         let Some((serial, seat)) = &data.serial else {
             return Some("no event's serial");
@@ -115,6 +140,22 @@ impl State {
             _ => Some("the focus moved since"),
         }
     }
+
+    /// The same for one of a link of `app`, which has no event of the app's.
+    fn link_refusal(&self, app: &str, data: &XdgActivationTokenData) -> Option<&'static str> {
+        if self.went_on_since(data) {
+            return Some("the person went on since");
+        }
+        let focus = self.keyboard.current_focus();
+        let in_front = focus.and_then(|surface| crate::forward::app_of(&surface));
+        (in_front.as_deref() != Some(app) && !self.asked.for_app(app))
+            .then_some("not from the active app")
+    }
+
+    /// Whether the person went on since the token was made.
+    fn went_on_since(&self, data: &XdgActivationTokenData) -> bool {
+        data.user_data.get::<MadeAt>().map(|made| made.0) != Some(self.asked.times())
+    }
 }
 
 impl XdgActivationHandler for State {
@@ -123,10 +164,11 @@ impl XdgActivationHandler for State {
     }
 
     /// Tokens that cannot count are dropped at once; so are those the focus
-    /// left behind, which never will again, and those that start an app
+    /// left behind, which never will again, a link's once the person went on, and those that start an app
     /// (`starts`) beyond the newest `SHELL_TOKENS`.
     fn token_created(&mut self, _: XdgActivationToken, data: XdgActivationTokenData) -> bool {
         let entered = self.keyboard.last_enter();
+        let times = self.asked.times();
         let mut shell_tokens: Vec<_> = self
             .activation
             .tokens()
@@ -142,20 +184,44 @@ impl XdgActivationHandler for State {
             if starts(d) {
                 return oldest_kept.is_none_or(|oldest| d.timestamp >= oldest);
             }
+            if d.user_data.get::<LinkFrom>().is_some() {
+                return d.user_data.get::<MadeAt>().map(|made| made.0) == Some(times);
+            }
             d.serial
                 .as_ref()
                 .zip(entered)
                 .is_some_and(|((serial, _), entered)| serial.is_no_older_than(&entered))
         });
-        let times = self.asked.times();
         data.user_data.insert_if_missing(|| MadeAt(times));
+        let mut of = None;
         if let Some(app) = &data.app_id
             && (shells(&data) || self.outside(data.client_id.as_ref()))
         {
-            data.user_data.insert_if_missing(|| Starts);
-            self.asked.asked(app);
+            of = Some(app.clone());
+            if let Some(from) = app.strip_prefix(LINK_FROM) {
+                data.user_data.insert_if_missing(|| LinkFrom(from.into()));
+            } else {
+                data.user_data.insert_if_missing(|| Starts);
+                self.asked.asked(app);
+            }
         }
-        starts(&data) || self.refusal(&data).is_none()
+        let refusal = self.refusal(&data).filter(|_| !starts(&data));
+        // Smithay forgets it: when it is used, nobody would hear of it. Once until the
+        // person goes on: an app may ask without end.
+        if let Some(why) = refusal {
+            let of = of.or_else(|| self.sandbox_of(data.client_id.as_ref()));
+            let of = of.as_deref().unwrap_or("an app");
+            let said = format!("a token does not count ({of}): {why}");
+            if self.token_refused.0 != times {
+                self.token_refused = (times, Vec::new());
+            }
+            // A program outside a sandbox may make up any number of names.
+            if self.token_refused.1.len() < 32 && !self.token_refused.1.contains(&said) {
+                info!("{said}");
+                self.token_refused.1.push(said);
+            }
+        }
+        refusal.is_none()
     }
 
     fn request_activation(
@@ -175,8 +241,7 @@ impl XdgActivationHandler for State {
         let sandboxed = crate::forward::sandboxed(&window);
         let started = starts(&data) && sandboxed.is_some();
         // The person typed on in the app that gave it: as with one started (`Asked`).
-        let made = data.user_data.get::<MadeAt>().map(|made| made.0);
-        let late = (sandboxed.is_some() && made != Some(self.asked.times()))
+        let late = (sandboxed.is_some() && self.went_on_since(&data))
             .then_some("the person went on since");
         if let Some(why) = self.refusal(&data).or(late).filter(|_| !started) {
             info!("activation of {app} refused: {why}");
@@ -185,9 +250,15 @@ impl XdgActivationHandler for State {
             }
             return;
         }
-        info!("activated {app}");
         let placed = self.space.elements().any(|w| *w == window);
         let put_away = self.off_screen.contains(&window);
+        // One new is as any other then (`takes_forward`).
+        if (placed || put_away) && self.beize_holds_keyboard() {
+            info!("{app} stays behind: Beize holds the keyboard");
+            self.waits_behind(&window);
+            return;
+        }
+        info!("activated {app}");
         if shells(&data) && !put_away {
             // Not yet shown: it grows out of its symbol when it is. Just
             // shown, its growing in place not yet under way: out of its

@@ -71,6 +71,10 @@
 //! A roundtrip after each request tells whether the window got the
 //! keyboard, one line each: `activation <case>: granted` or `refused`.
 //!
+//! `--linked FILE` has its window come forward with each token that appears in FILE,
+//! which goes then: as a browser that runs already, given a link by a second start. An
+//! empty FILE has it close its window.
+//!
 //! `--inhibit` keeps the screen on while its window shows, as a video
 //! player does (zwp_idle_inhibit_v1), until it ends.
 //!
@@ -104,6 +108,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt as _;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -231,6 +236,7 @@ struct Options {
     maximized: bool,
     lock_pointer: bool,
     activation: bool,
+    linked: Option<PathBuf>,
     inhibit: bool,
     syncobj: bool,
     grabs: bool,
@@ -265,6 +271,7 @@ fn options() -> Result<Options> {
         maximized: false,
         lock_pointer: false,
         activation: false,
+        linked: None,
         inhibit: false,
         syncobj: false,
         grabs: false,
@@ -274,6 +281,11 @@ fn options() -> Result<Options> {
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
+        if arg == "--linked" {
+            let file = args.next().ok_or("--linked needs a file")?;
+            options.linked = Some(file.into());
+            continue;
+        }
         let mut value = || -> Result<u64> {
             args.next()
                 .and_then(|v| v.parse().ok())
@@ -579,6 +591,14 @@ fn run() -> Result<()> {
     } else {
         None
     };
+    let linked = if let Some(file) = options.linked.clone() {
+        let manager: XdgActivationV1 = globals
+            .bind(&qh, 1..=1, ())
+            .map_err(missing("xdg_activation_v1"))?;
+        Some((file, manager))
+    } else {
+        None
+    };
     let fifo = match options.pace {
         Pace::Fifo => {
             let manager: WpFifoManagerV1 = globals
@@ -685,6 +705,15 @@ fn run() -> Result<()> {
         .seconds
         .map(|s| Instant::now() + Duration::from_secs(s));
     while app.running && !(options.until_hidden && waits_hidden(&app.frame_times)) {
+        if let Some((file, manager)) = &linked
+            && let Ok(token) = std::fs::read_to_string(file)
+        {
+            std::fs::remove_file(file).map_err(|e| e.to_string())?;
+            if token.is_empty() {
+                break;
+            }
+            manager.activate(token, &app.surface);
+        }
         // Without an end it only looks again.
         let left = deadline.map_or(Some(Duration::from_secs(60)), |end| {
             end.checked_duration_since(Instant::now())
@@ -692,7 +721,8 @@ fn run() -> Result<()> {
         let Some(left) = left else {
             break;
         };
-        dispatch(&mut queue, &mut app, left)?;
+        let look = linked.as_ref().map(|_| Duration::from_millis(50));
+        dispatch(&mut queue, &mut app, look.map_or(left, |l| l.min(left)))?;
     }
     if options.frames > 0 {
         report_frames(&app.frame_times, options.frames);

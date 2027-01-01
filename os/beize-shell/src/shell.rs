@@ -482,6 +482,8 @@ impl Shell {
             self.devices.timeout(),
             self.wifi.timeout(),
             self.brightness.timeout(),
+            // What a question waited for went after the questions' turn.
+            (self.questions.wait() && self.may_ask()).then_some(Duration::ZERO),
         ]
         .into_iter()
         .flatten()
@@ -597,8 +599,14 @@ impl Shell {
             &mut self.sound,
             || installed.apps(),
             turn.question.take(),
-            &mut |id: &str| names(known, id),
         );
+        if self.may_ask() {
+            let known = &mut self.known;
+            self.questions
+                .ask_next(&mut self.app, &mut self.sound, &mut |id: &str| {
+                    names(known, id)
+                });
+        }
         self.in_use_changes(&turn);
         for (id, right) in self.questions.take_lost() {
             self.answer_lost(id, right);
@@ -646,6 +654,15 @@ impl Shell {
             }
         }
         self.draw()
+    }
+
+    /// Whether an app's wish may become a question now: not over the lock screen, nor a
+    /// dialog the person may be typing a password into.
+    fn may_ask(&self) -> bool {
+        !self.app.locked()
+            && self.auth.window().is_none()
+            && self.wifi.window().is_none()
+            && self.bluetooth.window().is_none()
     }
 
     /// Closes the open menu with its submenu; the bar draws its button

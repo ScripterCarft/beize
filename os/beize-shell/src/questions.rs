@@ -238,7 +238,6 @@ impl Questions {
         sound: &mut Sound,
         installed: impl FnOnce() -> Vec<String>,
         events: Option<Events>,
-        names: &mut dyn FnMut(&str) -> apps::App,
     ) {
         self.now = now;
         if let Some(open) = sound.take_wishes() {
@@ -259,8 +258,22 @@ impl Questions {
                 self.close(app);
             }
         }
+    }
+
+    /// Something waits that the person was not asked about yet.
+    pub fn wait(&self) -> bool {
+        self.asking.is_none() && self.streams.values().any(|s| s.waits)
+    }
+
+    /// Asks about what waits, if nothing is asked already. Until then it hears and sees
+    /// nothing.
+    pub fn ask_next(
+        &mut self,
+        app: &mut App,
+        sound: &mut Sound,
+        names: &mut dyn FnMut(&str) -> apps::App,
+    ) {
         if self.asking.is_none()
-            && !app.locked()
             && let Some(waits) = self.streams.values().find(|s| s.waits)
         {
             let (id, start, right) = (waits.app.clone(), waits.start.clone(), waits.wish.right);
