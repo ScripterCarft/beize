@@ -34,6 +34,12 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 5. **Ungeklärt: eine abgelehnte Verbindung im Gate** (1.1., `update-by-itself`, „Could not connect to server“). 18000 nachgestellte, die Hälfte unter voller
    Last, gingen alle durch. Beize versucht es seither noch einmal und nennt den Fehler des Systems; kommt es wieder vor, steht er als „note“ im Lauf.
 
+6. **Versteckte Last suchen, nach dem nächsten Messbau** (Besitzer 1.1.: „Ich will einfach versteckte last finden“, „sehr sehr gute quote verspäteter BIlder“).
+   Niemand hatte geahnt, dass die Dateiliste beim Scrollen 6 ms je Bild rechnet; gefunden hat es das Messen, nicht das Schätzen.
+   - **Der Messbau misst mit:** CPU und Arbeitsspeicher von Shell, Anmeldung, Sperre, Compositor, Dateien und Terminal, in Ruhe und in Benutzung (bisher gibt es
+     nur Zahlen aus VMs), und späte und zu frühe Bilder je Handlung: Scrollen in Dateien (Liste, Kacheln), buntes Terminal, Alt+Tab, Kontrollzentrum, Dock, Sperre.
+   - **Danach liest ein Agent** Messung und Code zusammen und sucht, was ungewöhnlich viel braucht. Jeder Fund mit Messung vorher und nachher, das Bild bitgleich.
+
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
 1. **Messbau 0.5.171** ist gemessen (unten). Der Rest von 4 kommt in 0.5.172 (Besitzer 31.12.: teilen, sonst findet man eine Ursache schwer).
