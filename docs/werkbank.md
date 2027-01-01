@@ -122,6 +122,10 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: n
 Muster zum Abschreiben: `key_while_menu_fades` (`desktop/animations.rs`) und `greyed_network`
 (`sound.rs`). Regeln mit **(baut nicht)** oder **(Test)** hält das Testsystem selbst ein.
 
+0. **Braucht es die VM?** Was Beize entscheidet (wann ein Punkt zum Balken wird, wie lange eine Mitteilung bleibt, wer die Tastatur bekommt), prüft ein
+   Unit-Test, dem man die Zeit übergibt: `now` als Parameter, nie `Instant::now()` in der Entscheidung. In die VM kommt nur der Weg durch Kernel,
+   systemd, PAM, Busse, Geräte, Rechte und Bildschirm, und davon ein Durchgang, nicht jeder Fall. `app-from-vendor` wuchs so in zwei Tagen von 29 auf
+   157 s. Muss eine Frist in der VM ablaufen, stellt das Szenario sie kürzer und prüft vorher den ausgelieferten Wert (Muster: `shorter_watchdogs`).
 1. **Tun und warten ist eins:** `until_shell_says`, `until_compositor_says`, `until_session_says`. Liegt
    etwas dazwischen: `shell_mark`/`compositor_mark`, danach `again()`. Nie „zum dritten Mal“ **(baut nicht)**.
 2. **Klicken nach Namen** (`controls.rs`): `control`, `slider`, `rows`, `menu`, `shell_menu`, `tile`,

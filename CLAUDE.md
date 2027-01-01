@@ -27,7 +27,8 @@ nicht geht. Der Besitzer will ihn täglich benutzen, danach andere. Daran misst 
 
 ## Jede Änderung
 
-1. `./bz check`. Eine neue Prüfung zählt erst mit **Gegenprobe**: ohne den Fix aus dem richtigen Grund rot.
+1. `./bz check`. Eine neue Prüfung zählt erst mit **Gegenprobe**: ohne den Fix aus dem richtigen Grund rot. Sie läuft **ohne VM**, wenn Beize
+   selbst entscheidet, rechnet oder zeichnet; in die VM kommt nur, was ein echtes System braucht (`docs/werkbank.md`).
 2. Commit mit Begründung (`Fixes #N`).
 3. **`./bz gate`** vor jedem Push auf `main`, außer bei Doku. Nicht pushen, solange dort ein Lauf der CI eines Pushes
    läuft; danach die CI ansehen, zu Beginn der Arbeit den Nachtlauf.

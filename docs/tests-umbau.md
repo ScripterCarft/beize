@@ -23,9 +23,25 @@ Bildschirm; die Uhr stellt der Test, Animationen lassen sich auf einen Schlag be
 ([Aufbau](https://raw.githubusercontent.com/niri-wm/niri/main/src/tests/fixture.rs), [Animationen](https://raw.githubusercontent.com/niri-wm/niri/main/src/tests/animations.rs)).
 Mutter und KWin testen ebenso ohne Bildschirm, Weston, Mutter, ChromeOS und Android vergleichen Bilder mit gespeicherten.
 
+## Was die Suche ergab (1.1., Schritt 1 ist fertig)
+
+36 Szenarien im Gate, zusammen 2222 s. **Keines fällt weg.** Da sechs VMs nebeneinander laufen, zählt die Summe: 20 s weniger in einem sparen 3 s am Gate. Mehr VMs
+trägt der PC nicht (Besitzer 1.1.: bleibt fest).
+- **Teilen** (Logik und Bilder ohne VM, ein kurzer Rest bleibt): `app-from-vendor`, `animations`, `notifications`, `desktop`, `desktop-menus`, `files`, `camera`.
+- **Frist stellen:** `desktop-lock`, `desktop-crash`, `greeter-broken`, `greeter-waits` (nur mit Änderung am Produkt: `START_BOUND_USEC` steht fest im Programm); zu
+  prüfen `hanging-restart`, `hanging-sleep`. Die übrigen 23 bleiben, wie sie sind.
+- **`animations`:** Von elf Prüfungen kommen höchstens vier ohne die Shell aus (`key_while_opening`, `closing`, `click_while_snapping`, ein Teil von
+  `click_while_minimizing`). Mit ihnen beginnt der Versuch; erst danach entscheidet sich, ob auch die Shell in den Test kommt.
+- **Bilder erst nach dem Kern:** Das Glas zeichnet der Compositor (`glass.rs`), ein Bild der Shell allein hätte keines.
+- **Fünf Schalter für Tests stecken im fertigen System** (`BEIZE_ANIMATIONS_SLOWER`, `BEIZE_VBLANKS_LATE`, `BEIZE_SCREEN_OFF_AFTER`, `BEIZE_SCREEN_FADE`,
+  `BEIZE_LOSE_DEVICE`): keine neuen, und mit dem Umzug so viele wie möglich weg.
+
+Reihenfolge deshalb: Regel für Neues, schnelle Gewinne (Passwörter, Verteiler, Fristen), Mitteilungen und Fragen mit gestellter Uhr, der Versuch mit dem Kern,
+Bilder, kurze Reste zusammenlegen.
+
 ## Schritte
 
-1. **Erst suchen, dann bauen.** Ein Agent, der diesen Plan kritisch liest und nicht nur bestätigt, geht jedes Szenario und jede Wartezeit durch: Was davon wartet nur,
+1. **Erst suchen, dann bauen** (fertig, oben). Ein Agent, der diesen Plan kritisch liest und nicht nur bestätigt, geht jedes Szenario und jede Wartezeit durch: Was davon wartet nur,
    obwohl wir die Uhr stellen könnten? Was braucht wirklich Kernel, TPM, systemd, logind oder Geräte? Was ist doppelt? Wo ginge es noch viel schneller: ein Start für
    mehrere Szenarien, Wächterfristen und Sperrzeiten, Firmware, Anmeldung? Ergebnis ist eine Liste: bleibt in der VM, zieht um, zusammenlegen, weg. Der Besitzer sieht
    sie, bevor etwas gelöscht wird.
@@ -36,7 +52,7 @@ Mutter und KWin testen ebenso ohne Bildschirm, Weston, Mutter, ChromeOS und Andr
    fertigen System. Nur `animations` zieht um. Bringt es wenig oder macht es den Kern schlechter, dort aufhören und es dem Besitzer sagen.
 4. **Den Rest umziehen,** einen Bereich nach dem anderen, jeder ein eigener Commit. Die Tests in der VM bleiben solange das Netz.
 5. **Stoppuhr** (`smoke/usual.rs`): Wird das Ganze länger, sagt sie es nur. Gesperrt wird nur, wenn ein einzelnes Szenario auch allein deutlich langsamer ist.
-6. **Regel für Neues** in `CLAUDE.md` und `docs/werkbank.md`: zuerst ohne VM.
+6. **Regel für Neues** in `CLAUDE.md` und `docs/werkbank.md`: zuerst ohne VM (fertig).
 
 ## In der VM bleibt
 
