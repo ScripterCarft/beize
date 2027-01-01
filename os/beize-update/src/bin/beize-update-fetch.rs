@@ -20,6 +20,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use beize_service::http::{self, Miss};
 use beize_update::blocks::{self, Range};
@@ -39,6 +40,9 @@ const AT_ONCE: usize = 6;
 /// The largest piece: each is held in memory until those before it are
 /// written.
 const PIECE: u64 = 1024 * 1024;
+/// A piece whose connection does not come about is asked for again after each of these:
+/// an update takes up to 256 connections, and one refused for a moment ended all of it.
+const AGAIN: [Duration; 2] = [Duration::from_millis(300), Duration::from_secs(2)];
 
 fn main() -> ExitCode {
     beize_update::serve(FETCH_INTERFACE, |method, params, caller| match method {
@@ -310,6 +314,33 @@ impl Write for Piece<'_> {
     }
 }
 
+/// What came of `piece`, and how that ended. Only one of which nothing came is asked for
+/// again: one cut short ends the download, which goes on from there the next time.
+fn piece_of<'a>(
+    url: &str,
+    client: &mut http::Client,
+    piece: &Range,
+    ended: &'a AtomicBool,
+) -> (Piece<'a>, Result<(), Miss>) {
+    let mut waits = AGAIN.iter();
+    loop {
+        let data = Vec::new();
+        let mut came = Piece { data, ended };
+        let done = client.get(url, piece.start, Some(piece.len), piece.len, &mut came);
+        let refused = matches!(&done, Err(Miss::Refused(Refused(error::UNREACHABLE, _))));
+        if !refused || !came.data.is_empty() || ended.load(Ordering::Relaxed) {
+            return (came, done);
+        }
+        let Some(wait) = waits.next() else {
+            return (came, done);
+        };
+        if let Err(Miss::Refused(Refused(_, why))) = &done {
+            eprintln!("once more: {why}");
+        }
+        std::thread::sleep(*wait);
+    }
+}
+
 /// Fetches `pieces` of `url`, `AT_ONCE` at a time, and writes them in their
 /// order: `out` holds what was asked for from its start on without a gap, so
 /// that a download cut short goes on. Each of the connections has every
@@ -344,9 +375,7 @@ fn at_once(
             come.push(receiver);
             scope.spawn(move || {
                 for piece in rest.iter().skip(i).step_by(count) {
-                    let data = Vec::new();
-                    let mut came = Piece { data, ended };
-                    let done = client.get(url, piece.start, Some(piece.len), piece.len, &mut came);
+                    let (came, done) = piece_of(url, &mut client, piece, ended);
                     let all = came.data.len() as u64 == piece.len;
                     let done = done.and_then(|()| all.then_some(()).ok_or_else(early));
                     let failed = done.is_err();
@@ -678,6 +707,60 @@ mod tests {
         fs::remove_file(&part).unwrap();
     }
 
+    /// Answers each request on a connection of its own, and hangs up on the `bad`
+    /// connections from the second on without a word. How many came.
+    fn hangs_up(file: Vec<u8>, bad: usize) -> (String, std::sync::Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let count = std::sync::Arc::new(AtomicUsize::new(0));
+        let told = count.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = BufReader::new(stream.unwrap());
+                let n = count.fetch_add(1, Ordering::SeqCst);
+                let (mut line, mut range) = (String::new(), (0, 0));
+                while stream.read_line(&mut line).unwrap_or(0) > 2 {
+                    if let Some(rest) = line.strip_prefix("Range: bytes=") {
+                        let (a, b) = rest.trim().split_once('-').unwrap();
+                        range = (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap());
+                    }
+                    line.clear();
+                }
+                if (1..=bad).contains(&n) {
+                    continue;
+                }
+                let body = &file[range.0..=range.1];
+                let head = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream
+                    .get_mut()
+                    .write_all(&[head.as_bytes(), body].concat());
+            }
+        });
+        (base, told)
+    }
+
+    #[test]
+    fn one_connection_that_fails_does_not_end_the_download() {
+        let (base, count) = hangs_up(file(), 1);
+        let mut source = Source::parse(&base).unwrap();
+        let there = part("hangs-up", b"");
+        fetch(&mut source, "file", &RANGES, 1000, &there, &mut |_| true).unwrap();
+        assert_eq!(fs::read(&there).unwrap(), wanted());
+        assert_eq!(count.load(Ordering::SeqCst), RANGES.len() + 1);
+        // A server that is gone ends it, and what came before stays.
+        fs::write(&there, b"").unwrap();
+        let (base, count) = hangs_up(file(), usize::MAX - 1);
+        let mut source = Source::parse(&base).unwrap();
+        let gone = fetch(&mut source, "file", &RANGES, 1000, &there, &mut |_| true).unwrap_err();
+        assert_eq!(gone.0, error::UNREACHABLE);
+        assert_eq!(fs::read(&there).unwrap(), wanted()[..20]);
+        assert!(count.load(Ordering::SeqCst) <= 1 + 2 * (1 + AGAIN.len()));
+        fs::remove_file(&there).unwrap();
+    }
+
     #[test]
     fn a_long_range_comes_in_pieces() {
         let ranges = [
@@ -734,9 +817,9 @@ mod tests {
         }
         assert!(matches!(source.small("none", 10), Err(Miss::Absent)));
         let mut gone = Source::parse("http://127.0.0.1:1").unwrap();
-        assert!(matches!(
-            gone.small("x", 10),
-            Err(Miss::Refused(Refused(error::UNREACHABLE, _)))
-        ));
+        let Err(Miss::Refused(Refused(error::UNREACHABLE, why))) = gone.small("x", 10) else {
+            panic!("nobody listens there");
+        };
+        assert!(why.contains("Connection refused"), "{why}");
     }
 }

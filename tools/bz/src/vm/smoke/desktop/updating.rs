@@ -95,6 +95,10 @@ fn says_it_was_updated(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<(
     Ok(())
 }
 
+/// What the fetcher says of a connection it makes again (`AGAIN` there): on 2027-01-01 one of
+/// a gate was refused at once, and 18000 made for it since were not.
+const ONCE_MORE: &str = "run0 journalctl -b -q -o cat -t beize-update-fetch | found '^once more: '";
+
 /// The timer's check finds nothing, and says so nowhere. Then a version is
 /// there: About Beize finds and installs it, fetching only what is new; the
 /// mark has its dot, the menu says "Update and Restart…", and that starts it,
@@ -209,6 +213,12 @@ pub(in crate::vm::smoke) fn update_by_itself(
     })?;
     let took = clicked.elapsed();
     let (part, all) = fetched(&shell.capture(&format!("run0 {UPDATER_SAID}"))?)?;
+    // Not a fault of the updater's, but of this test's network, and its cause unknown.
+    for again in shell.capture(ONCE_MORE)? {
+        if let Some(why) = again.strip_prefix("once more: ") {
+            say!("  note: a connection of the download failed and was made again: {why}");
+        }
+    }
     ensure!(
         part * 10 < all,
         "the update should have fetched little: {part} of {all} KiB"

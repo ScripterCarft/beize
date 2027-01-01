@@ -31,6 +31,8 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
    Apps Symbole in der Art des Entwurfs, Notes aber mit eigenem Motiv (es gleicht dem von Apple).
 4. **Danach ein neuer Chat für „Brave im Alltag“** (Besitzer 1.1.), den Rest von 0.5.172: erst wenn 2 und 3 fertig, hochgeladen und aufgeräumt sind (keine
    liegengebliebenen Klone, Aufnahmen und Protokolle in `~/scratch`). Beim Fortschritt zieht sich der Punkt im Dock selbst zum Balken auf (`dock_moves.rs`).
+5. **Ungeklärt: eine abgelehnte Verbindung im Gate** (1.1., `update-by-itself`, „Could not connect to server“). 18000 nachgestellte, die Hälfte unter voller
+   Last, gingen alle durch. Beize versucht es seither noch einmal und nennt den Fehler des Systems; kommt es wieder vor, steht er als „note“ im Lauf.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 

@@ -57,7 +57,8 @@ Version mit bekannter Lücke), oder Datenmüll in den Slot schreiben lassen.
   - `/usr` wird ohne `fragments` gepackt: 12 MB größer, aber zwischen denselben zwei Ständen sind 17,6
     statt 26,3 MB zu holen, weil die Dateienden nicht in einem gemeinsamen Block wandern. Der Start blieb
     gleich (3,9 s in der VM, 24.12.).
-  - Ein abgebrochener Download geht dort weiter, wo er aufhörte.
+  - Ein abgebrochener Download geht dort weiter, wo er aufhörte. Kommt eine einzelne Verbindung gar nicht zustande, versucht
+    Beize das Stück nach 0,3 und 2 s noch einmal: Ein Update braucht bis zu 256, und eine abgelehnte beendete es bisher ganz.
 - **Quelle:** GitHub Releases des Repos (`releases/latest/download`), kein eigener Server. Signieren
   und Veröffentlichen bleibt beim Besitzer (`bz release`). Ohne Release (404) gibt es kein Update,
   keinen Fehler. `run0 beize-update install <Quelle>` nimmt weiter ein Verzeichnis oder eine URL,

@@ -39,6 +39,7 @@ const CURLOPT_CONNECTTIMEOUT: c_int = 78;
 const CURLOPT_NOSIGNAL: c_int = 99;
 const CURL_GLOBAL_DEFAULT: c_long = 3;
 const CURLINFO_EFFECTIVE_URL: c_int = 0x10_0001;
+const CURLINFO_OS_ERRNO: c_int = 0x20_0000 + 25;
 const CURLINFO_RESPONSE_CODE: c_int = 0x20_0002;
 /// The server answered with an error (400 and above).
 const CURLE_HTTP_RETURNED_ERROR: c_int = 22;
@@ -276,11 +277,24 @@ impl Client {
                     }
                     _ => error::UNREACHABLE,
                 };
-                Refused(kind, format!("{address}: {text}")).into()
+                // libcurl's text is the same for every way a connection fails.
+                let why = match os_errno(self.handle) {
+                    0 => String::new(),
+                    errno => format!(" ({})", std::io::Error::from_raw_os_error(errno)),
+                };
+                Refused(kind, format!("{address}: {text}{why}")).into()
             }
         };
         Err((miss, status))
     }
+}
+
+/// Why the system refused the last transfer's connection, 0 if it did not.
+fn os_errno(handle: *mut c_void) -> c_int {
+    let mut errno: c_long = 0;
+    // SAFETY: the handle is alive, and libcurl writes one long.
+    unsafe { curl_easy_getinfo(handle, CURLINFO_OS_ERRNO, &raw mut errno) };
+    c_int::try_from(errno).unwrap_or(0)
 }
 
 impl Drop for Client {
