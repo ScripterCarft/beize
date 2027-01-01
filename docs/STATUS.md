@@ -34,26 +34,15 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 5. **Ungeklärt: eine abgelehnte Verbindung im Gate** (1.1., `update-by-itself`, „Could not connect to server“). 18000 nachgestellte, die Hälfte unter voller
    Last, gingen alle durch. Beize versucht es seither noch einmal und nennt den Fehler des Systems; kommt es wieder vor, steht er als „note“ im Lauf.
 
-6. **Versteckte Last suchen, nach dem nächsten Messbau** (Besitzer 1.1.: „Ich will einfach versteckte last finden“, „sehr sehr gute quote verspäteter BIlder“).
-   Niemand hatte geahnt, dass die Dateiliste beim Scrollen 6 ms je Bild rechnet; gefunden hat es das Messen, nicht das Schätzen.
+6. **Glas und Alt+Tab: ein Agent sucht das Ausgetüftelte** (Besitzer 1.1.), sobald 2 fertig ist, ohne Messbau. Sein Auftrag:
+   > Finde für Alt+Tab, Dock, Menü und Kontrollzentrum ein Aussehen, das mindestens so hochwertig wirkt wie heute und auf einer UHD 770 höchstens ein Fünftel
+   > kostet. Jede Methode ist erlaubt, auch ohne Unschärfe. Was heute gilt: ADR 0028 §6, 0033 §6, `docs/berichte/last-gpu.md`.
+   Zwei bis vier Vorschläge kommen als Bilder zum Besitzer, das heutige Glas ungenannt dabei. Er wählt nach dem Aussehen, dann hört er die Kosten; gebaut wird erst danach.
+7. **Versteckte Last suchen, nach dem nächsten Messbau** (Besitzer 1.1.). Niemand hatte geahnt, dass die Dateiliste beim Scrollen 6 ms je Bild rechnet.
    - **Der Messbau misst mit:** CPU und Arbeitsspeicher von Shell, Anmeldung, Sperre, Compositor, Dateien und Terminal, in Ruhe und in Benutzung (bisher gibt es
-     nur Zahlen aus VMs), und späte und zu frühe Bilder je Handlung: Scrollen in Dateien (Liste, Kacheln), buntes Terminal, Alt+Tab, Kontrollzentrum, Dock, Sperre.
-   - **Maßstab ist schwache Hardware** (Besitzer 1.1.: „ziel ist eigentlich auf UHD grafik also intel integrated gut zu performen“, „cool wenn Beize auf CPU gut
-     rendern könnte“), ohne dass es schlechter aussieht. Die CPU ist die härteste Probe und läuft in jeder VM mit (`pacing:` in `desktop` und `animations`): Mit 12
-     Fenstern, die pausenlos zeichnen, sind bei 1280×800 und 60 Hz 5 bis 14 % der Bilder spät. Ob es auf Intel gut läuft, sagt erst ein echtes Gerät.
-   - **Intel vorher und nachher:** `hw-test.sh intel` einmal im Messbau von 0.5.172, nach „Brave im Alltag“, und wieder im Messbau nach der Optimierung. Ziel
-     (Besitzer 1.1.): 1440p bei 240 Hz auch auf der UHD 770. Jeder Bereich hat seine eigene Zahl, es zählt der schlechteste.
-   - **Ideen für Glas und Alt+Tab, schon vor dem Messbau** (Besitzer 1.1.: „er kann alles denken“): Ein Agent, frei in Technik und Gestaltung, sucht, wie Alt+Tab mit
-     vielen Fenstern und das Glas gut aussehen und fast nichts kosten. Er liest zuerst ADR 0028 §6, 0033 §6 und `docs/berichte/last-gpu.md`, prüft, wie macOS, KWin
-     und Windows es machen, und liefert wenige Vorschläge mit Aussehen, Kosten und Risiko. Gebaut wird erst, wenn der Besitzer es gesehen hat.
-     **Maßstab:** „Guck mal das Design, sieht gut aus? Ja? Es kostet 1/5 vom anderen beize, willste wissen wie.“ Gesucht ist das Ausgetüftelte ohne Nachteil,
-     nicht das Naheliegende (Hintergrund einfrieren, Vorschauen seltener erneuern): Das nimmt etwas weg. Der Besitzer sieht erst die Bilder nebeneinander, ohne
-     zu wissen, welches das billige ist, dann die Kosten. Schlechteres Aussehen scheidet aus, auch auf schwacher Hardware; kein zweites, ärmeres Design für sie.
-     Gedacht für heutige schwache PCs (UHD 770), nicht für Rechner von 2008.
-     **Nicht auf Unschärfe festgelegt** (Besitzer 1.1.: „mit allen methoden moderner UI Und UX und effekten“ einverstanden, „muss halt gut aussehen“). Erst viele
-     Ideen, dann streng sieben: Zwei bis vier kommen als Bild zum Besitzer, hell und dunkel, in Alt+Tab, Dock, Menü und Kontrollzentrum, denn es muss überall
-     zusammenpassen. Der Rest steht mit einem Satz dabei, warum nicht.
-   - **Danach liest ein Agent** Messung und Code zusammen und sucht, was ungewöhnlich viel braucht. Jeder Fund mit Messung vorher und nachher, das Bild bitgleich.
+     nur Zahlen aus VMs), dazu späte und zu frühe Bilder je Bereich; es zählt der schlechteste.
+   - **`hw-test.sh intel`** im Messbau von 0.5.172 und wieder nach der Optimierung. Ziel: 1440p bei 240 Hz auch auf der UHD 770, und so gut es geht auf der CPU allein.
+   - **Danach liest ein Agent** Messung und Code zusammen. Jeder Fund mit Messung vorher und nachher, das Bild bitgleich.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
