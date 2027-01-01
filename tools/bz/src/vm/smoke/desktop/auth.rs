@@ -156,6 +156,9 @@ pub(super) fn authentication(
     // With the verdict it shook, and the shake ended (ADR 0032).
     wait_for_compositor_line(shell, "animation: dialog shakes")?;
     wait_for_compositor_line(shell, "animation: dialog shook")?;
+    // Open as it is, it draws nothing: the same picture, drawn anew at every
+    // refresh, looks still and keeps the GPU busy.
+    super::animations::frames_stop_after(shell, "animation: dialog shook")?;
     pause::until_still(machine)?;
     self::screen(machine, "auth-failed")?.write_png(&machine.screens.join("auth-failed.png"))?;
     ensure!(

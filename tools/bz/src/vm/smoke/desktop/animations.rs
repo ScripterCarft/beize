@@ -186,17 +186,29 @@ fn closing(shell: &Shell) -> Result<()> {
     wait_for_compositor_line(shell, "animation: beize-testclient stopped opening")?;
     wait_for_compositor_line(shell, "animation: beize-testclient closes")?;
     wait_for_compositor_line(shell, "animation: beize-testclient closed")?;
-    // Then still: the run of frames ends, summed up, not every 30 s.
-    let lines = shell.capture(
-        "for i in $(seq 300); do journalctl --user -b -u beize-compositor.service -o cat \
-         | sed -n '/^animation: beize-testclient closed$/,$p' | grep -q '^pacing: ' && break; \
-         sleep 0.2; [ $i -lt 300 ]; done; journalctl --user -b -u beize-compositor.service -o cat \
-         | sed -n '/^animation: beize-testclient closed$/,$p' | grep '^pacing: ' | head -n 1",
-    )?;
+    let pacing = frames_stop_after(shell, "animation: beize-testclient closed")?;
+    say!(
+        "  ok: a window closed while it opened, its picture faded from there and ended, and \
+         the frames stopped: {pacing}"
+    );
+    Ok(())
+}
+
+/// Once the compositor said `line`, the last of an animation, nothing draws:
+/// the run of frames ends, summed up, not every 30 s. Returns the summary.
+pub(super) fn frames_stop_after(shell: &Shell, line: &str) -> Result<String> {
+    let after = format!(
+        "journalctl --user -b -u beize-compositor.service -o cat \
+         | sed -n '/^{line}$/,$p' | grep '^pacing: ' | head -n 1"
+    );
+    let lines = shell.capture(&format!(
+        "for i in $(seq 300); do [ -n \"$({after})\" ] && break; \
+         sleep 0.2; [ $i -lt 300 ]; done; {after}"
+    ))?;
     let pacing = lines
         .iter()
         .find(|l| l.starts_with("pacing: "))
-        .with_context(|| "the frames did not stop once the closing ended".to_owned())?;
+        .with_context(|| format!("the frames did not stop after \"{line}\""))?;
     let seconds: f64 = pacing
         .split(" in ")
         .nth(1)
@@ -205,13 +217,9 @@ fn closing(shell: &Shell) -> Result<()> {
         .with_context(|| format!("no length in the summary: {pacing}"))?;
     ensure!(
         seconds < PIECE - 1.0,
-        "the frames went on after the closing ended: {pacing}"
+        "the frames went on after \"{line}\": {pacing}"
     );
-    say!(
-        "  ok: a window closed while it opened, its picture faded from there and ended, and \
-         the frames stopped: {pacing}"
-    );
-    Ok(())
+    Ok(pacing.clone())
 }
 
 /// Starts the test client in the unit `unit`, in the compositor's frame,
@@ -221,7 +229,7 @@ fn opened_window(shell: &Shell, unit: &str) -> Result<Window> {
 }
 
 /// As `opened_window`, the client with `more` of its options.
-fn opened_with(shell: &Shell, unit: &str, more: &str) -> Result<Window> {
+pub(super) fn opened_with(shell: &Shell, unit: &str, more: &str) -> Result<Window> {
     let opened = compositor_mark(shell, "animation: beize-testclient opened")?;
     let (status, lines) = shell.attempt(&format!(
         "systemd-run --user --unit={unit} -p SyslogIdentifier={unit} /run/t/beize-testclient --server-side {more}"
@@ -234,7 +242,7 @@ fn opened_with(shell: &Shell, unit: &str, more: &str) -> Result<Window> {
     last_placed(shell, "beize-testclient")
 }
 
-/// A click while a window goes into its symbol in the dock reaches the
+/// A key and a click while a window goes into its symbol in the dock reach the
 /// window below: minimized, the window is gone from the screen at once,
 /// only its picture moves (ADR 0032 §2). Then it goes into its symbol, and
 /// the dock brings it back out of it, its shadow with it, though nothing moves
@@ -263,12 +271,18 @@ fn click_while_minimizing(shell: &Shell, machine: &Machine, screen: (usize, usiz
     );
     click(qmp, screen, minimize, 1)?;
     wait_for_compositor_line(shell, "animation: beize-testclient minimizes")?;
+    // The key first: the click gives the window the keyboard by itself.
+    keys(qmp, &["a"])?;
     click(qmp, screen, over_both, 1)?;
     let lines = shell.capture(
         "for i in $(seq 300); do journalctl --user -t animations-below -o cat \
          | grep -q '^button 0x110 pressed' && break; sleep 0.2; [ $i -lt 300 ]; done; \
-         journalctl --user -t animations-below -o cat | found '^button '",
+         journalctl --user -t animations-below -o cat | found '^button \\|^key '",
     )?;
+    ensure!(
+        lines.iter().any(|l| l == "key 30 pressed"),
+        "a key while the window went into the dock did not reach the window below: {lines:?}"
+    );
     let minimized = compositor_count(shell, "animation: beize-testclient minimized")?;
     ensure!(
         lines.iter().any(|l| l == "button 0x110 pressed"),
@@ -279,16 +293,19 @@ fn click_while_minimizing(shell: &Shell, machine: &Machine, screen: (usize, usiz
         "the window was in the dock before the click reached the one below: the check did not \
          run while it went"
     );
-    let lines =
-        shell.capture("journalctl --user -t animations-front -o cat | grep '^button ' || true")?;
+    let lines = shell.capture(
+        "journalctl --user -t animations-front -o cat | grep '^button \\|^key ' || true",
+    )?;
     ensure!(
-        !lines.iter().any(|l| l == "button 0x110 pressed"),
-        "the click while the window went into the dock reached it: {lines:?}"
+        !lines
+            .iter()
+            .any(|l| l == "button 0x110 pressed" || l == "key 30 pressed"),
+        "what was typed or clicked while the window went into the dock reached it: {lines:?}"
     );
     wait_for_compositor_line(shell, "animation: beize-testclient minimized")?;
     say!(
-        "  ok: a click while a window went into the dock reached the window below, then it was \
-         in its symbol"
+        "  ok: a key and a click while a window went into the dock reached the window below, then \
+         it was in its symbol"
     );
     // With the other window gone, the dock brings the minimized one back.
     // Stopped, its client is gone at once: its window goes without an

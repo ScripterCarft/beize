@@ -1007,7 +1007,16 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
     );
 
     // A window with an idle inhibitor keeps it from fading, for twice the
-    // time; ended, the screen fades and goes off.
+    // time; ended, the screen fades and goes off – though another that wants
+    // it on is in the dock, where nobody sees it.
+    let ((x, y), _) = super::animations::opened_with(shell, "beize-testclient-video", "--inhibit")?;
+    let minimize = (
+        i32::try_from(x + CLOSE_X + CIRCLE_STEP)?,
+        i32::try_from(y.saturating_sub(TITLE_BAR / 2))?,
+    );
+    let minimized = compositor_mark(shell, "minimized beize-testclient")?;
+    click(qmp, screen_size(machine)?, minimize, 1)?;
+    minimized.again()?;
     let lines = shell.capture(
         "systemd-run --user --unit=beize-testclient-inhibit -p SyslogIdentifier=beize-testclient-inhibit /run/t/beize-testclient --inhibit; \
          for i in $(seq 300); do journalctl --user -t beize-testclient-inhibit \
@@ -1018,6 +1027,8 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
         lines.iter().any(|l| l.starts_with("configure ")),
         "the test client with an idle inhibitor got no window: {lines:?}"
     );
+    // One that began before the windows were there counts with the others.
+    let fades = said(FADES, 0, Duration::ZERO)?;
     pause::nothing_happens(2 * SCREEN_OFF_AFTER + SCREEN_OFF_SLACK / 5);
     let faded = said(FADES, 0, Duration::ZERO)?;
     ensure!(
@@ -1034,9 +1045,10 @@ pub(super) fn screen_goes_off(shell: &Shell, machine: &Machine, qmp: &Path) -> R
     );
     say!(
         "  ok: a window with an idle inhibitor kept the screen on for {} s; once it ended, the \
-         screen faded and went off (DPMS Off)",
+         screen faded and went off (DPMS Off), though one in the dock had an inhibitor, too",
         2 * after
     );
+    shell.capture("systemctl --user stop beize-testclient-video || true")?;
 
     // Off, the screen is gone for clients: one drawing as Mesa's FIFO does
     // may draw as hidden windows do, not in the screen's pace.
