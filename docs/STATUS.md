@@ -50,6 +50,9 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
      nicht das Naheliegende (Hintergrund einfrieren, Vorschauen seltener erneuern): Das nimmt etwas weg. Der Besitzer sieht erst die Bilder nebeneinander, ohne
      zu wissen, welches das billige ist, dann die Kosten. Schlechteres Aussehen scheidet aus, auch auf schwacher Hardware; kein zweites, ärmeres Design für sie.
      Gedacht für heutige schwache PCs (UHD 770), nicht für Rechner von 2008.
+     **Nicht auf Unschärfe festgelegt** (Besitzer 1.1.: „mit allen methoden moderner UI Und UX und effekten“ einverstanden, „muss halt gut aussehen“). Erst viele
+     Ideen, dann streng sieben: Zwei bis vier kommen als Bild zum Besitzer, hell und dunkel, in Alt+Tab, Dock, Menü und Kontrollzentrum, denn es muss überall
+     zusammenpassen. Der Rest steht mit einem Satz dabei, warum nicht.
    - **Danach liest ein Agent** Messung und Code zusammen und sucht, was ungewöhnlich viel braucht. Jeder Fund mit Messung vorher und nachher, das Bild bitgleich.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
