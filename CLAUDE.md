@@ -29,6 +29,7 @@ nicht geht. Der Besitzer will ihn täglich benutzen, danach andere. Daran misst 
 
 1. `./bz check`. Eine neue Prüfung zählt erst mit **Gegenprobe**: ohne den Fix aus dem richtigen Grund rot. Sie läuft **ohne VM**, wenn Beize
    selbst entscheidet, rechnet oder zeichnet; in die VM kommt nur, was ein echtes System braucht (`docs/werkbank.md`).
+   Ein Test baut nichts, was es schon gibt, und wartet auf ein Zeichen statt auf die Uhr; das Gate misst Zeit **und Rechenzeit** und hält den Push an.
 2. Commit mit Begründung (`Fixes #N`).
 3. **`./bz gate`** vor jedem Push auf `main`, außer bei Doku. Nicht pushen, solange dort ein Lauf der CI eines Pushes
    läuft; danach die CI ansehen, zu Beginn der Arbeit den Nachtlauf.

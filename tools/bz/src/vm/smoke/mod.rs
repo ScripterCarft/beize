@@ -404,7 +404,8 @@ impl Scenario {
 /// The whole test; with `only`, the installation and just those scenarios
 /// (their names as `bz smoke --only` lists them), for a quick look at one
 /// change. A push needs the whole (`bz gate`). Returns
-/// what each scenario took, a name and its seconds per line.
+/// what each scenario took, a name, its seconds and its seconds
+/// of CPU time per line.
 pub fn smoke(
     paths: &Paths,
     quick: bool,
@@ -421,6 +422,7 @@ pub fn smoke(
     clear_machines(&paths.variant_work)?;
     updates::forget_old_releases(paths)?;
     let (started, cpu) = (Instant::now(), cpu_of_all());
+    let made = updates::releases_made();
     let waiting = VecDeque::from([Install]);
     let smoke = Smoke {
         paths,
@@ -448,14 +450,20 @@ pub fn smoke(
             scope.spawn(|| smoke.work());
         }
     });
-    let red = smoke.summary(started.elapsed(), cpu_of_all().saturating_sub(cpu));
+    let beside = cpu_of_all()
+        .saturating_sub(cpu)
+        .saturating_sub(smoke.cpu_of_machines());
+    let red = smoke.summary(started.elapsed(), beside);
+    // What was changed decides whether a release is made anew.
+    let made = usual::of_releases(updates::releases_made() - made);
+    let times = smoke.times(beside.saturating_sub(Duration::from_secs(made)));
     if !red.is_empty() {
         return Err(RedScenarios(red).into());
     }
     if !quick && smoke.only.is_empty() {
-        fs::write(times_file(paths), smoke.times())?;
+        fs::write(times_file(paths), &times)?;
     }
-    Ok(smoke.times())
+    Ok(times)
 }
 
 /// The error of a smoke test whose scenarios ran and were red.
@@ -577,9 +585,9 @@ fn longest_first(scenarios: &mut [Scenario], times: &str) {
         let name = name(scenario);
         times
             .lines()
-            .filter_map(|line| line.split_once(' '))
-            .find(|(known, _)| *known == name)
-            .and_then(|(_, seconds)| seconds.parse::<u64>().ok())
+            .map(|line| line.split(' '))
+            .find_map(|mut words| (words.next() == Some(&name)).then(|| words.next())?)
+            .and_then(|seconds| seconds.parse::<u64>().ok())
             .unwrap_or(u64::MAX)
     };
     scenarios.sort_by_key(|s| std::cmp::Reverse(took(*s)));
@@ -838,15 +846,25 @@ impl Smoke<'_> {
         self.changed.notify_all();
     }
 
-    /// What [`times_file`] keeps of this run.
-    fn times(&self) -> String {
+    /// What [`times_file`] keeps of this run; `beside` is the CPU
+    /// time of what ran beside the machines, but for releases made anew.
+    fn times(&self, beside: Duration) -> String {
         let state = self.lock();
-        let line = |d: &Done| format!("{} {}\n", name(d.scenario), d.took.as_secs());
-        state.done.iter().map(line).collect()
+        let line = |name: &str, took: Duration, cpu: Duration| {
+            format!("{name} {} {}\n", took.as_secs(), cpu.as_secs())
+        };
+        let done = state.done.iter();
+        done.map(|d| line(&name(d.scenario), d.took, d.cpu))
+            .chain([line(usual::BESIDE, Duration::ZERO, beside)])
+            .collect()
     }
 
-    /// Lists every scenario with its duration; returns the failed ones.
-    fn summary(&self, took: Duration, cpu: Duration) -> Vec<Red> {
+    fn cpu_of_machines(&self) -> Duration {
+        self.lock().done.iter().map(|d| d.cpu).sum()
+    }
+
+    /// Lists every scenario with its duration and CPU time; returns the failed ones.
+    fn summary(&self, took: Duration, beside: Duration) -> Vec<Red> {
         let mut state = self.lock();
         state.done.sort_by_key(|d| d.scenario);
         util::step("Summary");
@@ -880,7 +898,7 @@ impl Smoke<'_> {
                 say!("  {:<6}                  {}", "-", scenario.title());
             }
         }
-        let machines = state.done.iter().map(|d| d.cpu).sum();
+        let machines: Duration = state.done.iter().map(|d| d.cpu).sum();
         say!(
             "  {} after {:.0}s; CPU time: the machines {:.0}s, what ran beside them {:.0}s",
             if failed.is_empty() {
@@ -889,8 +907,8 @@ impl Smoke<'_> {
                 "FAILED"
             },
             took.as_secs_f64(),
-            Duration::as_secs_f64(&machines),
-            cpu.saturating_sub(machines).as_secs_f64()
+            machines.as_secs_f64(),
+            beside.as_secs_f64()
         );
         // What a person needs first, last on the screen: what is red, why,
         // in which state, and where its log is.

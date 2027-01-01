@@ -1,37 +1,39 @@
-total 408
-animations 156
-app-from-vendor 157
-bluetooth 72
-broken-update 79
-camera 56
-changed-boot 13
-corrupted-usr 15
-desktop 130
-desktop-crash 84
-desktop-lock 130
-desktop-menus 100
-desktop-session 109
-emergency-gate 9
-files 59
-foreign-db 23
-greeter-broken 98
-greeter-start 49
-greeter-waits 72
-hanging-restart 79
-hanging-sleep 34
-install 24
-interrupted-update 37
-key-not-confirmed 24
-notifications 137
-other-tpm 29
-owner-keys 69
-privileges 33
-recovery 14
-secure-boot-off 16
-secure-boot-update 23
-sound 42
-unsigned-uki 12
-update 62
-update-by-itself 73
-wifi 69
-without-additions 15
+total 388 1730
+beside 0 75
+release 0 128
+animations 158 150
+app-from-vendor 158 90
+bluetooth 84 54
+broken-update 75 71
+camera 52 36
+changed-boot 15 8
+corrupted-usr 18 14
+desktop 126 134
+desktop-crash 68 50
+desktop-lock 118 80
+desktop-menus 108 64
+desktop-session 106 102
+emergency-gate 10 6
+files 58 48
+foreign-db 28 36
+greeter-broken 69 39
+greeter-start 45 42
+greeter-waits 74 25
+hanging-restart 82 38
+hanging-sleep 37 37
+install 24 26
+interrupted-update 40 50
+key-not-confirmed 26 30
+notifications 130 76
+other-tpm 35 48
+owner-keys 71 36
+privileges 36 26
+recovery 16 18
+secure-boot-off 18 20
+secure-boot-update 26 24
+sound 42 37
+unsigned-uki 13 12
+update 62 71
+update-by-itself 68 70
+wifi 73 40
+without-additions 18 20

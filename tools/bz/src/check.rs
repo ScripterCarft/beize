@@ -90,7 +90,7 @@ pub fn gate(paths: &Paths) -> Result<()> {
     let smoke = Instant::now();
     let times = vm::smoke(paths, false, &[], 1, None)?;
     let took = smoke.elapsed().as_secs();
-    let slow = still_slow(took, vm::slower(&times), |name| {
+    let slow = still_slow(took, &times, |name| {
         util::step(&format!("Once more, alone: {name} was slower than usual"));
         vm::smoke(paths, false, &[name.to_owned()], 1, None)
     })?;
@@ -118,20 +118,22 @@ pub fn gate(paths: &Paths) -> Result<()> {
 /// matter of theirs, and the whole slower beyond them is none either.
 fn still_slow(
     took: u64,
-    slow: Vec<vm::Slow>,
+    times: &str,
     mut again: impl FnMut(&str) -> Result<String>,
 ) -> Result<Vec<vm::Slow>> {
     const A_FEW: usize = 3;
+    let slow = vm::slower(times);
     if slow.is_empty() {
-        return Ok(vm::slower_whole(took).into_iter().collect());
+        return Ok(vm::slower_whole(took, times));
     }
-    // The installation is every run's, and none on its own.
-    let again_alone = |s: &vm::Slow| s.scenario.as_deref() != Some("install");
-    if slow.len() > A_FEW || !slow.iter().all(again_alone) {
+    // Once each, also if it took both longer and more CPU time.
+    let mut names: Vec<&str> = slow.iter().filter_map(|s| s.scenario.as_deref()).collect();
+    names.dedup();
+    if names.len() > A_FEW || !slow.iter().all(vm::Slow::runs_alone) {
         return Ok(slow);
     }
     let mut still = Vec::new();
-    for name in slow.iter().filter_map(|s| s.scenario.as_deref()) {
+    for name in names {
         let times = again(name)?;
         let same = |s: &vm::Slow| s.scenario.as_deref() == Some(name);
         still.extend(vm::slower(&times).into_iter().filter(same));
@@ -139,7 +141,7 @@ fn still_slow(
     // By chance only, and the whole is slower all the same: not by those.
     if still.is_empty() {
         let theirs: u64 = slow.iter().map(vm::Slow::over).sum();
-        still.extend(vm::slower_whole(took.saturating_sub(theirs)));
+        still.extend(vm::slower_whole(took.saturating_sub(theirs), times));
     }
     Ok(still)
 }
@@ -271,23 +273,37 @@ mod tests {
     fn only_what_is_slow_twice_holds_the_push() {
         let run = |took, times: &str, alone: &str| {
             let mut asked = Vec::new();
-            let still = still_slow(took, vm::slower(times), |name| {
+            let still = still_slow(took, times, |name| {
                 asked.push(name.to_owned());
                 Ok(alone.to_owned())
             });
             (still.unwrap().len(), asked.join(" "))
         };
-        assert_eq!(run(300, "wifi 70\n", ""), (0, String::new()));
-        assert_eq!(run(300, "wifi 200\n", "wifi 60\n"), (0, "wifi".into()));
-        assert_eq!(run(300, "wifi 200\n", "wifi 190\n"), (1, "wifi".into()));
+        assert_eq!(run(300, "wifi 70 20\n", ""), (0, String::new()));
+        assert_eq!(
+            run(300, "wifi 200 20\n", "wifi 60 20\n"),
+            (0, "wifi".into())
+        );
+        assert_eq!(
+            run(300, "wifi 200 20\n", "wifi 190 20\n"),
+            (1, "wifi".into())
+        );
         // None on its own, but all of it.
-        assert_eq!(run(900, "wifi 70\n", ""), (1, String::new()));
+        assert_eq!(run(900, "wifi 70 20\n", ""), (1, String::new()));
         // One by chance hides nothing of the whole.
-        assert_eq!(run(900, "wifi 200\n", "wifi 60\n"), (1, "wifi".into()));
+        assert_eq!(
+            run(900, "wifi 200 20\n", "wifi 60 20\n"),
+            (1, "wifi".into())
+        );
+        // No longer, but it computes more; once more, not twice.
+        assert_eq!(run(300, "wifi 70 200\n", "wifi 60 20\n").0, 0);
+        let both = run(300, "wifi 200 200\n", "wifi 190 190\n");
+        assert_eq!(both, (2, "wifi".into()));
         // What every run does is not repeated.
-        assert_eq!(run(300, "install 90\n", ""), (1, String::new()));
+        assert_eq!(run(300, "beside 0 900\n", ""), (1, String::new()));
+        assert_eq!(run(300, "install 90 20\n", ""), (1, String::new()));
         // Many at once: not theirs, and not repeated one by one.
-        let many = "wifi 200\nsound 200\nfiles 200\nupdate 200\n";
+        let many = "wifi 200 1\nsound 200 1\nfiles 200 1\nupdate 200 1\n";
         assert_eq!(run(300, many, ""), (4, String::new()));
     }
 }

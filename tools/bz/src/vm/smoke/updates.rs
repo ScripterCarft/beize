@@ -5,6 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
@@ -634,6 +635,14 @@ fn kept_releases(paths: &Paths) -> PathBuf {
     paths.variant_work.join("smoke-kept-releases")
 }
 
+/// How many releases were made since bz started.
+static MADE: AtomicU64 = AtomicU64::new(0);
+
+/// How many releases [`test_release`] had to make since bz started.
+pub(super) fn releases_made() -> u64 {
+    MADE.load(Ordering::Relaxed)
+}
+
 /// Removes the releases kept for an earlier version of Beize.
 pub(super) fn forget_old_releases(paths: &Paths) -> Result<()> {
     let dir = kept_releases(paths);
@@ -683,6 +692,7 @@ pub(super) fn test_release(
         said.into_iter().for_each(util::say_line);
     }
     built?;
+    MADE.fetch_add(1, Ordering::Relaxed);
     stamp.write()?;
     Ok(dir)
 }

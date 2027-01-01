@@ -96,7 +96,11 @@ ci/self-check.sh                          # das Testsystem prüft sich selbst: n
 - **Langsamer wird gesagt:** Das Gate nennt Prüfen, Bauen und Smoke getrennt; gebaut wird, was sich
   geändert hat. **Zu langsam hält den Push an** (Besitzer 30.12.): Braucht das Ganze über ein Zehntel oder ein Szenario über ein Drittel und 10 s länger als
   in `smoke/usual.txt`, läuft das langsame Szenario noch einmal allein. Ist es wieder so langsam, ist der Push trotz Grün gesperrt, bis jemand nachgesehen hat: `./bz gate --slower "URSACHE"` (gesammelt in
-  `logs/slower.txt`). Die Zahlen dort höher nur mit Grund im Commit. Mehr Funktionen heißen mehr Szenarien; sie laufen nebeneinander, die längsten zuerst
+  `logs/slower.txt`). Die Zahlen dort höher nur mit Grund im Commit.
+  **Dasselbe gilt für die Rechenzeit** (Besitzer 1.1.), zweite Zahl je Zeile: je Szenario die seiner VMs, `beside` alles neben den VMs, das Ganze
+  ab einem Fünftel mehr. Die Dauer verschweigt sie: Bis 1.1. packte jeder Lauf `/usr` dreimal neu (je 130 s), auch wenn sich nur ein Test geändert
+  hatte, und niemand sah es. Deshalb: **Was ein Test braucht und schon gebaut ist, nimmt er** (Stempel, `test_release` in `smoke/updates.rs`); was er nur
+  einmal startet, packt er schnell (`Packing::Quick`). Mehr Funktionen heißen mehr Szenarien; sie laufen nebeneinander, die längsten zuerst
   (nach den Zeiten des letzten ganzen Laufs, `smoke-times`; bis 24.12. fest gereiht, das längste lief 55 s allein: 291 statt 240 s). Die
   Dauer ist die Summe aller Szenarien durch die Plätze. Davon sind je Start 5 bis 13 s Firmware; wer kürzen will, spart Starts, und
   was alle Desktop-Szenarien brauchen (`sign_in`), prüft nur eines (`sign_in_checked`).
