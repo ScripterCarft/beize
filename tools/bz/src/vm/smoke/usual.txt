@@ -1,12 +1,12 @@
-total 375
-animations 134
-app-from-vendor 112
+total 408
+animations 156
+app-from-vendor 157
 bluetooth 72
 broken-update 79
-camera 42
+camera 56
 changed-boot 13
 corrupted-usr 15
-desktop 116
+desktop 130
 desktop-crash 84
 desktop-lock 130
 desktop-menus 100

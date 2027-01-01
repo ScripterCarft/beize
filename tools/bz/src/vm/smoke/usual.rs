@@ -2,7 +2,7 @@
 //! over it is green and still holds the push until somebody looked why
 //! (`check::looked_at`): a word at the end of a green run was read over.
 
-/// Seconds, of a whole run that was looked at (30.12.2026): `total`, then by
+/// Seconds, of a whole run that was looked at (1.1.2027): `total`, then by
 /// name. Fixed, as the sizes in `sizes.toml`: measured against the last runs,
 /// it grew with every bit that was added and nobody heard of it. Higher only
 /// in a commit that says what the time is for. The total was 240 until
