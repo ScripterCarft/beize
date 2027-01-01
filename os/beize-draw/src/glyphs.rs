@@ -48,10 +48,15 @@ pub struct Face {
     pub coords: Vec<i16>,
 }
 
+/// A face the atlas knows (`Glyphs::face`): its number, so that no glyph's
+/// look-up copies and hashes the face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FaceId(usize);
+
 /// One glyph as rasterized: a face, the glyph, the quarter pixel.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Key {
-    face: Face,
+    face: FaceId,
     glyph: u32,
     subpixel: u8,
 }
@@ -73,7 +78,9 @@ pub struct Placed {
 /// The glyphs in the atlas, and what the GPU's copy still lacks.
 pub struct Glyphs {
     placed: HashMap<Key, Placed>,
-    hinting: HashMap<Face, Option<HintingInstance>>,
+    /// The faces so far with their fonts and hinting; they stay when the
+    /// atlas starts over.
+    faces: Vec<(FontData, Face, Option<HintingInstance>)>,
     atlas: Atlas,
     /// Rasterized since the last `take_uploads`: their place and coverage.
     uploads: Vec<(Placed, Vec<u8>)>,
@@ -98,7 +105,7 @@ impl Glyphs {
     pub fn new() -> Glyphs {
         Glyphs {
             placed: HashMap::new(),
-            hinting: HashMap::new(),
+            faces: Vec::new(),
             atlas: Atlas::new(ATLAS_SIZE),
             uploads: Vec::new(),
             #[cfg(feature = "icons")]
@@ -107,29 +114,30 @@ impl Glyphs {
         }
     }
 
-    /// The glyph `glyph` of `font` with its pen at `x` (pixels, any
+    /// The number of `font` in `face`, for `get`.
+    pub fn face(&mut self, font: &FontData, face: &Face) -> FaceId {
+        let known = self.faces.iter().position(|(_, f, _)| f == face);
+        FaceId(known.unwrap_or_else(|| {
+            self.faces
+                .push((font.clone(), face.clone(), hinting(font, face)));
+            self.faces.len() - 1
+        }))
+    }
+
+    /// The glyph `glyph` of `face` with its pen at `x` (pixels, any
     /// fraction): rasterized if new. Returns where it lies and the whole
     /// pixel its placement counts from.
-    pub fn get(
-        &mut self,
-        font: &FontData,
-        face: &Face,
-        glyph: u32,
-        x: f32,
-    ) -> Result<(Placed, i32), Full> {
+    pub fn get(&mut self, face: FaceId, glyph: u32, x: f32) -> Result<(Placed, i32), Full> {
         let (whole, subpixel) = quarter(x);
         let key = Key {
-            face: face.clone(),
+            face,
             glyph,
             subpixel,
         };
         if let Some(placed) = self.placed.get(&key) {
             return Ok((*placed, whole as i32));
         }
-        let hinting = self
-            .hinting
-            .entry(face.clone())
-            .or_insert_with(|| hinting(font, face));
+        let (font, face, hinting) = &self.faces[face.0];
         let placed = match rasterize(font, face, hinting.as_ref(), glyph, subpixel) {
             Some((coverage, mut placed)) if placed.w > 0 && placed.h > 0 => {
                 let (x, y) = self.atlas.place(placed.w, placed.h).ok_or(Full)?;

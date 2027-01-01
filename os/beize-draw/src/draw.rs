@@ -18,6 +18,8 @@
 //! other `quads` puts every edge on one. An image is drawn from the file
 //! for its size in pixels (`IconFiles`).
 
+use std::sync::LazyLock;
+
 use beize_vulkan::pipeline::{
     EXACT, GRADIENT, MASK, Quad, RING, ROUND, SHADOW, SOLID, STROKE, TRIANGLE,
 };
@@ -26,7 +28,7 @@ use tracing::debug;
 
 #[cfg(feature = "icons")]
 use crate::glyphs::Photo;
-use crate::glyphs::{ATLAS_SIZE, Face, Full, Glyphs};
+use crate::glyphs::{ATLAS_SIZE, Face, FaceId, Full, Glyphs};
 #[cfg(feature = "icons")]
 use crate::icon_files::IconFiles;
 use crate::text::Cells;
@@ -90,14 +92,20 @@ impl Color {
     }
 }
 
-/// sRGB's transfer function, inverted (IEC 61966-2-1).
+/// sRGB's transfer function, inverted (IEC 61966-2-1). Looked up: each quad's
+/// colour goes through it, a terminal has tens of thousands a frame.
 pub(crate) fn decode(channel: u8) -> f32 {
-    let c = f32::from(channel) / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
+    static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|channel| {
+            let c = channel as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    LINEAR[usize::from(channel)]
 }
 
 /// sRGB's transfer function (IEC 61966-2-1).
@@ -223,8 +231,8 @@ struct Glyph {
     pub y: f32,
     /// Cut at these left and right edges, in points (`text_within`).
     pub within: Option<(f32, f32)>,
-    /// Of a grid (`cell_glyph`).
-    grid: bool,
+    /// Of a grid: what its cell is filled with (`cell_glyph`).
+    on: Option<Color>,
 }
 
 /// A strip text is drawn within (`Scene::text_within`), as a line that
@@ -412,7 +420,7 @@ impl Scene {
                     continue;
                 };
                 let run = glyphs.run();
-                let index = self.run(run.font(), face(run));
+                let index = self.run(run.font(), &face(run));
                 let color = glyphs.style().brush;
                 for glyph in glyphs.positioned_glyphs() {
                     self.glyph(index, glyph.id, x + glyph.x, y + glyph.y, color);
@@ -430,7 +438,7 @@ impl Scene {
                     continue;
                 };
                 let run = glyphs.run();
-                let index = self.run(run.font(), face(run));
+                let index = self.run(run.font(), &face(run));
                 let color = glyphs.style().brush;
                 for glyph in glyphs.positioned_glyphs() {
                     let at = x + glyph.x;
@@ -633,22 +641,24 @@ impl Scene {
     }
 
     /// The glyph `id` of a grid's font (a terminal's cell) with its pen at
-    /// `x` and its baseline at `y`. Light on dark it stays as strong as the
-    /// GPU blends it, a quarter more than elsewhere (ADR 0027 §9).
-    pub fn cell_glyph(&mut self, cells: &Cells, id: u32, x: f32, y: f32, color: Color) {
-        let index = self.run(&cells.font, cells.face.clone());
-        self.glyph(index, id, x, y, color);
+    /// `x` and its baseline at `y`, in a cell filled with `on`: the grid knows
+    /// it, where elsewhere the fills below are searched (`ground`). Light on
+    /// dark it stays as strong as the GPU blends it, a quarter more than
+    /// elsewhere (ADR 0027 §9).
+    pub fn cell_glyph(&mut self, cells: &Cells, id: u32, at: [f32; 2], color: Color, on: Color) {
+        let index = self.run(&cells.font, &cells.face);
+        self.glyph(index, id, at[0], at[1], color);
         if let Some(glyph) = self.glyphs.last_mut() {
-            glyph.grid = true;
+            glyph.on = Some(on);
         }
     }
 
     /// The index of the run of `font` in `face`, new if it is.
-    fn run(&mut self, font: &FontData, face: Face) -> usize {
-        match self.runs.iter().position(|(_, f)| *f == face) {
+    fn run(&mut self, font: &FontData, face: &Face) -> usize {
+        match self.runs.iter().position(|(_, f)| f == face) {
             Some(i) => i,
             None => {
-                self.runs.push((font.clone(), face));
+                self.runs.push((font.clone(), face.clone()));
                 self.runs.len() - 1
             }
         }
@@ -663,7 +673,7 @@ impl Scene {
             // Baselines on whole pixels, where hinting put the stems.
             y: y.round(),
             within: None,
-            grid: false,
+            on: None,
         });
         self.quads.push(Quad {
             color: color.linear(),
@@ -694,7 +704,7 @@ impl Scene {
             x: g.x,
             y: g.y + dy,
             within: g.within,
-            grid: g.grid,
+            on: g.on,
         }));
         #[cfg(feature = "icons")]
         self.symbols.extend(other.symbols.iter().map(|s| Symbol {
@@ -827,26 +837,35 @@ impl Scene {
     /// Tells each glyph and symbol what it lies on (`MASK`): the fills below
     /// its pen or its middle. Shadows, rings and images count for nothing.
     fn ground(&self, quads: &mut [Quad]) {
-        let mut placed: Vec<(usize, [f32; 2], bool)> = Vec::new();
-        placed.extend(self.glyphs.iter().map(|g| {
+        let luminance = |[r, g, b, _]: [f32; 4]| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let mut placed: Vec<(usize, [f32; 2])> = Vec::new();
+        for g in &self.glyphs {
+            if let Some(on) = g.on {
+                let (on, quad) = (on.linear(), &mut quads[g.quad]);
+                let below = luminance(on) / on[3].max(1e-6);
+                if luminance(quad.color) <= below {
+                    quad.bottom = [encoded(below), on[3], 0.0, 0.0];
+                }
+                continue;
+            }
             // A little up and right from its pen, where its ink is.
             let size = f32::from_bits(self.runs[g.run].1.size);
-            (g.quad, [g.x + size * 0.25, g.y - size * 0.25], g.grid)
-        }));
+            placed.push((g.quad, [g.x + size * 0.25, g.y - size * 0.25]));
+        }
         #[cfg(feature = "icons")]
         placed.extend(self.symbols.iter().map(|s| {
             let half = s.size as f32 / 2.0;
-            (s.quad, [s.x + half, s.y + half], false)
+            (s.quad, [s.x + half, s.y + half])
         }));
         placed.sort_unstable_by_key(|(quad, ..)| *quad);
         // The fills so far, back to front, by the bands of the height they
         // reach: a terminal has thousands, and few of them at a glyph's.
         const BAND: f32 = 32.0;
         let band = |y: f32| (y.max(0.0) / BAND) as usize;
-        let ends = placed.iter().map(|(_, at, _)| band(at[1]) + 1).max();
+        let ends = placed.iter().map(|(_, at)| band(at[1]) + 1).max();
         let mut fills: Vec<Vec<usize>> = vec![Vec::new(); ends.unwrap_or(0)];
         let mut next = 0;
-        for (i, at, grid) in placed {
+        for (i, at) in placed {
             for q in (next..i).filter(|&q| quads[q].flags & (SOLID | RING) == SOLID) {
                 let (top, high) = (quads[q].pos[1], quads[q].size[1]);
                 for fills in fills.iter_mut().take(band(top + high) + 1).skip(band(top)) {
@@ -880,13 +899,8 @@ impl Scene {
                     break;
                 }
             }
-            let [r, g, b, a] = light;
-            let luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / a.max(1e-6);
-            let [r, g, b, _] = quads[i].color;
-            if grid && 0.2126 * r + 0.7152 * g + 0.0722 * b > luminance {
-                continue;
-            }
-            quads[i].bottom = [encoded(luminance), a, 0.0, 0.0];
+            let a = light[3];
+            quads[i].bottom = [encoded(luminance(light) / a.max(1e-6)), a, 0.0, 0.0];
         }
     }
 
@@ -911,21 +925,22 @@ impl Scene {
     ) -> Result<(), Full> {
         let texel = 1.0 / ATLAS_SIZE as f32;
         // Each face at its size in pixels.
-        let faces: Vec<Face> = self
+        let faces: Vec<FaceId> = self
             .runs
             .iter()
-            .map(|(_, face)| match scale {
-                1.0 => face.clone(),
-                _ => Face {
-                    size: (f32::from_bits(face.size) * scale).to_bits(),
-                    ..face.clone()
-                },
+            .map(|(font, face)| {
+                let size = (f32::from_bits(face.size) * scale).to_bits();
+                glyphs.face(
+                    font,
+                    &Face {
+                        size,
+                        ..face.clone()
+                    },
+                )
             })
             .collect();
         for glyph in &self.glyphs {
-            let font = &self.runs[glyph.run].0;
-            let face = &faces[glyph.run];
-            let (placed, whole) = glyphs.get(font, face, glyph.id, glyph.x * scale)?;
+            let (placed, whole) = glyphs.get(faces[glyph.run], glyph.id, glyph.x * scale)?;
             let quad = &mut quads[glyph.quad];
             let (w, h) = (placed.w as f32, placed.h as f32);
             // The baseline on a whole pixel, where hinting put the stems.
@@ -1229,6 +1244,52 @@ mod tests {
         );
         // Cleared again.
         assert_eq!(ground(&|s| s.clear(at(200.0, 0.0, 200.0, 100.0))).1, 0.0);
+    }
+
+    /// A grid names what its cells are filled with: the same as the search
+    /// finds, but for light on dark, which stays as strong as it is.
+    #[test]
+    fn a_cells_glyph_lies_on_what_the_grid_says() {
+        let face = |size: f32| Face {
+            blob: 0,
+            index: 0,
+            size: size.to_bits(),
+            coords: Vec::new(),
+        };
+        let font = FontData::new(Vec::new().into(), 0);
+        let cells = Cells {
+            font: font.clone(),
+            face: face(14.0),
+            glyphs: Default::default(),
+            width: 8.0,
+            height: 18.0,
+            baseline: 14.0,
+        };
+        let cell = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 8.0,
+            h: 18.0,
+        };
+        for (ink, on, stays) in [
+            (0x000000, 0xffffff, false),
+            (0x1e1e1e, 0xc0bfbc, false),
+            (0x808080, 0x808080, false),
+            (0xffffff, 0x1e1e1e, true),
+        ] {
+            let (ink, on) = (Color::rgb(ink), Color::rgb(on));
+            let mut scene = Scene::new();
+            scene.fill(cell, on);
+            let run = scene.run(&font, &cells.face);
+            scene.glyph(run, 1, 0.0, 14.0, ink);
+            scene.cell_glyph(&cells, 1, [0.0, 14.0], ink, on);
+            let mut quads = scene.quads.clone();
+            scene.ground(&mut quads);
+            let searched = quads[1].bottom;
+            assert_eq!(searched[1], 1.0);
+            let wanted = if stays { [0.0; 4] } else { searched };
+            assert_eq!(quads[2].bottom, wanted, "{ink:?} on {on:?}");
+        }
     }
 
     #[test]

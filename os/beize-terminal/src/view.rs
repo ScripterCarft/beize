@@ -218,12 +218,12 @@ pub fn draw<T: EventListener>(
                 boxed.push((cell.c, x, top, width as f32 * cw, fg));
             } else {
                 let y = top + cells.baseline;
-                glyphs.push((font.glyph(cell.c), bold, x, y, fg));
+                glyphs.push((font.glyph(cell.c), bold, [x, y], fg, bg));
                 // Combining marks attach behind their base, where its
                 // advance ends: the font places them from there.
                 let after = x + width as f32 * cw;
                 for &mark in cell.zerowidth().unwrap_or_default() {
-                    glyphs.push((font.glyph(mark), bold, after, y, fg));
+                    glyphs.push((font.glyph(mark), bold, [after, y], fg, bg));
                 }
             }
         }
@@ -252,9 +252,9 @@ pub fn draw<T: EventListener>(
         }
     }
     flush(&mut scene, &mut run);
-    for (id, bold, x, y, fg) in glyphs {
+    for (id, bold, at, fg, bg) in glyphs {
         let font = if bold { &fonts.bold } else { &fonts.regular };
-        scene.cell_glyph(font, id, x, y, color(fg));
+        scene.cell_glyph(font, id, at, color(fg), color(bg));
     }
     for (line, fg) in lines {
         scene.fill(line, color(fg));

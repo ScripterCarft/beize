@@ -4,7 +4,7 @@
 //! itself. Inter is the sans-serif and the interface's face, JetBrains Mono
 //! the monospace.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -187,6 +187,7 @@ impl Text {
         Ok(Cells {
             font: run.font().clone(),
             face: face(run),
+            glyphs: characters(run.font()),
             // Whole pixels: backgrounds and the cursor fill cells edge to
             // edge; the glyphs keep their quarter pixels.
             width: advance.round().max(1.0),
@@ -287,6 +288,9 @@ fn invisible(c: char) -> bool {
 pub struct Cells {
     pub(crate) font: FontData,
     pub(crate) face: Face,
+    /// The font's character map, read once: a grid asks for each cell of
+    /// each frame.
+    pub(crate) glyphs: HashMap<char, u32>,
     /// A cell's size in whole pixels.
     pub width: f32,
     pub height: f32,
@@ -298,11 +302,19 @@ impl Cells {
     /// The glyph of `c`; the font's box for missing characters (.notdef)
     /// where it has none, until there is a fallback font (ADR 0027 §9).
     pub fn glyph(&self, c: char) -> u32 {
-        FontRef::from_index(self.font.data.as_ref(), self.font.index)
-            .ok()
-            .and_then(|font| font.charmap().map(c))
-            .map_or(0, |id| id.to_u32())
+        self.glyphs.get(&c).copied().unwrap_or(0)
     }
+}
+
+/// Every character `font` has a glyph for, with it.
+fn characters(font: &FontData) -> HashMap<char, u32> {
+    let Ok(font) = FontRef::from_index(font.data.as_ref(), font.index) else {
+        return HashMap::new();
+    };
+    font.charmap()
+        .mappings()
+        .filter_map(|(c, id)| Some((char::from_u32(c)?, id.to_u32())))
+        .collect()
 }
 
 /// The font files under `dir`, recursively.
