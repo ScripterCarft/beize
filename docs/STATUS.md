@@ -20,11 +20,11 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 **Ziel (Besitzer 30.12.):** „Eine App, selbst wenn sie geheime Scripts hat, soll nie viel erreichen.“ Beize fragt wie Apple bei dem, was wichtig ist,
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
-**Zuerst (Stand 31.12. abends):** Auf `main` liegen örtlich Zwischenablage, Startlicht, Mikrofon und Kamera, Punkt, Fensterregel mit Dock; nichts davon
-ist gepusht. `./bz check` ist grün, jeder Teil einzeln geprüft und gegengeprobt. Der Gate wurde mittendrin angehalten und muss ganz laufen.
-1. `./bz gate`, dazu auf dem letzten Stand `--only brave`, `--only one-password` und `--only one-password-pair` (nicht im Gate; dort hängt der Test der Links).
-2. 3 unten: nach einem Nein sagen, warum nichts geht. Danach der Gate noch einmal.
-3. Den Besitzer einmal um beide Pushes bitten: erst Smithay (`~/upstream/quellen/smithay`, Zweig `selection-can-receive`, `fff26874`) zu
+**Zuerst (Stand 1.1.):** Auf `main` liegen örtlich Zwischenablage, Startlicht, Mikrofon und Kamera, Punkt, Fensterregel mit Dock und der Hinweis nach einem
+vergessenen Nein; nichts davon ist gepusht. Jeder Teil ist einzeln geprüft und gegengeprobt.
+1. Vor dem Push auf dem letzten Stand grün: `./bz gate`, dazu `--only brave`, `--only one-password` und `--only one-password-pair` (nicht im Gate; dort hängt
+   der Test der Links).
+2. Den Besitzer einmal um beide Pushes bitten: erst Smithay (`~/upstream/quellen/smithay`, Zweig `selection-can-receive`, `fff26874`) zu
    `ScripterCarft/smithay`, denn Beize baut sonst in der CI nicht, dann `main`. CI ansehen, Messbau 0.5.171.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
@@ -32,8 +32,7 @@ Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine
 1. **Messbau 0.5.170** ist gemessen und gut (unten). Der nächste, 0.5.171, kommt nach 2, 3 und dem, was an 4 gebaut ist;
    der Rest von 4 kommt in 0.5.172 (Besitzer 31.12.: teilen, sonst findet man eine Ursache schwer).
 2. **Die Zwischenablage** ist gebaut (ADR 0039 §4) und wartet auf den PC (unten, Messbau).
-3. **Mikrofon und Kamera zu Ende bringen:** Wer gerade zuhört oder filmt, steht in der Leiste (ADR 0039 §4). Fehlt: nach einem Nein sagen, warum nichts
-   geht: Brave sagt der Webseite nichts, ein Videoanruf bleibt schwarz, und wer das Nein vergessen hat, sucht lange.
+3. **Mikrofon und Kamera** sind gebaut (ADR 0039 §4) und warten auf den PC (unten, Messbau): wer zuhört oder filmt, und nach einem vergessenen Nein der Grund.
 4. **Brave im Alltag** (unten, „Fehlt noch“): hell und dunkel sofort, Medien-Kachel, Bildschirm teilen.
    - **Neue Fenster nicht mehr immer mit der Tastatur nach vorn:** gebaut (ADR 0030), Links holen Brave nach vorn, auch wenn es schon läuft. Offen als
      Prüfstein am PC: `op` im Terminal; Minecraft kommt aus Prism nach vorn, aber nicht, wenn man inzwischen woanders ist.
@@ -202,6 +201,7 @@ Mal (0.5.169: 1 bis 10), ihm fiel nichts auf. Danach gebaut, noch zu sehen:
 - **Neue Fenster:** `op` im Terminal holt 1Password nach vorn; ein Link aus 1Password holt Brave; klickt man nach dem Start einer App woanders weiter, geht sie dahinter
   auf, mit blauem Punkt.
 - **Mikrofon und Kamera:** erst 5 s die Kapsel, dann der Punkt, auch im Vollbild: Fällt er genug auf, stört er?
+- **Ein vergessenes Nein:** Mikrofon für Brave verbieten, später einen Anruf versuchen: Beize sagt, warum er still bleibt.
 
 Beim nächsten Messbau zu prüfen (Ablauf in `docs/hardware.md`):
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.

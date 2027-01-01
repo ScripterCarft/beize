@@ -52,6 +52,8 @@ pub enum Own {
     Memory(u64),
     /// What the person let this app do could not be kept (`answer_lost`).
     Answer(u64),
+    /// This app may not hear or film, and wanted to (`was_refused`).
+    Refused(u64),
     /// This app did not get what was copied (`paste_needs_keys`).
     Paste(u64),
 }
@@ -74,6 +76,19 @@ pub fn answer_lost(app: String, right: Right, name: &str, icon: Icon, at: u64) -
     about(Own::Answer, app, icon, title, text, at)
 }
 
+/// `app`, called `name`, wanted `right` and may not, which it does not say itself. No
+/// button that allows it: it would come whenever the app likes, under a click meant
+/// for something else.
+pub fn was_refused(app: String, right: Right, name: &str, icon: Icon, at: u64) -> Note {
+    // Short, as a card cuts it: what it is about is never cut off.
+    let title = match right {
+        Right::Microphone => "Microphone not allowed",
+        Right::Camera => "Camera not allowed",
+    };
+    let text = format!("To let {name} use it, right-click its icon in the dock.");
+    about(Own::Refused, app, icon, title.to_owned(), text, at)
+}
+
 /// `app`, called `name`, asked for what was copied without the keys that
 /// paste.
 pub fn paste_needs_keys(app: String, name: &str, icon: Icon, at: u64) -> Note {
@@ -91,8 +106,7 @@ fn about(
     at: u64,
 ) -> Note {
     let mut which = DefaultHasher::new();
-    app.hash(&mut which);
-    text.hash(&mut which);
+    (&app, &title, &text).hash(&mut which);
     Note {
         id: Id::Own(own(which.finish())),
         app: Some(app),
@@ -142,7 +156,7 @@ impl Own {
                 vec![],
                 true,
             ),
-            Own::Firewall | Own::Memory(_) | Own::Answer(_) | Own::Paste(_) => (
+            Own::Firewall | Own::Memory(_) | Own::Answer(_) | Own::Refused(_) | Own::Paste(_) => (
                 "shield-warning-fill",
                 "The firewall is off",
                 "It did not start. A restart usually brings it back.".to_owned(),
@@ -606,6 +620,13 @@ pub mod tests {
             at: 0,
             stays: false,
         }
+    }
+
+    #[test]
+    fn a_call_refused_both_says_both() {
+        let icon = || Icon::Symbol("app-window-fill");
+        let id = |right| was_refused("brave".to_owned(), right, "Brave", icon(), 0).id;
+        assert_ne!(id(Right::Microphone), id(Right::Camera));
     }
 
     fn ids(list: &List) -> Vec<Id> {

@@ -592,6 +592,7 @@ impl Shell {
         );
         let installed = &self.installed;
         self.questions.handle(
+            self.since.elapsed(),
             &mut self.app,
             &mut self.sound,
             || installed.apps(),
@@ -601,6 +602,9 @@ impl Shell {
         self.in_use_changes(&turn);
         for (id, right) in self.questions.take_lost() {
             self.answer_lost(id, right);
+        }
+        for (id, right) in self.questions.take_refused() {
+            self.was_refused(id, right);
         }
         for app in self.app.take_pastes_without_keys() {
             self.paste_needs_keys(app);
@@ -1080,6 +1084,7 @@ impl Shell {
         tile_command: Option<dock::Command>,
         chosen: Option<Command>,
     ) -> Result<(), String> {
+        let mut allowed = None;
         let app = &mut self.app;
         let mut about = None;
         match tile_command {
@@ -1113,8 +1118,12 @@ impl Shell {
                 self.redraw_dock = true;
             }
             Some(dock::Command::May(app_id, right, may)) => {
-                self.questions.set(&mut self.sound, &app_id, right, may);
-                if !may {
+                let now = self.since.elapsed();
+                self.questions
+                    .set(now, &mut self.sound, &app_id, right, may);
+                if may {
+                    allowed = Some((app_id, right));
+                } else {
                     self.in_use.stopped(&(app_id, right));
                 }
             }
@@ -1149,6 +1158,9 @@ impl Shell {
             if show_dialog(&mut self.app, &mut self.asking, dialog, None) {
                 self.redraw_asking = false;
             }
+        }
+        if let Some((app_id, right)) = allowed {
+            self.is_allowed(app_id, right);
         }
         Ok(())
     }

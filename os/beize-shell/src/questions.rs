@@ -124,6 +124,38 @@ impl InUse {
     }
 }
 
+/// What apps want though the person said no, which they are told: the app shows
+/// nothing but a black picture, and who forgot the no looks for the reason for long.
+#[derive(Default)]
+struct Refused {
+    /// Until when nothing is said about it, and whether it was said.
+    quiet: HashMap<About, (Duration, bool)>,
+    tell: Vec<About>,
+}
+
+impl Refused {
+    /// An app that goes on trying is told about once: again only after it left off
+    /// for so long.
+    const AGAIN: Duration = Duration::from_secs(600);
+    /// A page that tries again by itself right after the no is no news.
+    const ANSWERED: Duration = Duration::from_secs(5);
+
+    fn answered(&mut self, now: Duration, about: About) {
+        self.quiet.insert(about, (now + Self::ANSWERED, false));
+    }
+
+    fn wants(&mut self, now: Duration, about: About) {
+        let quiet = self.quiet.entry(about.clone()).or_default();
+        let tell = now >= quiet.0;
+        if tell || quiet.1 {
+            *quiet = (now + Self::AGAIN, true);
+        }
+        if tell {
+            self.tell.push(about);
+        }
+    }
+}
+
 struct Stream {
     wish: Wish,
     app: String,
@@ -158,6 +190,9 @@ pub struct Questions {
     asking: Option<Asking>,
     /// What each start of an app has against it, for a right (`ENOUGH`).
     against: HashMap<(String, Right), u32>,
+    refused: Refused,
+    /// When this turn is.
+    now: Duration,
 }
 
 impl Questions {
@@ -167,6 +202,8 @@ impl Questions {
             streams: BTreeMap::new(),
             asking: None,
             against: HashMap::new(),
+            refused: Refused::default(),
+            now: Duration::ZERO,
         }
     }
 
@@ -184,6 +221,11 @@ impl Questions {
         self.answers.take_lost()
     }
 
+    /// What the person is to be told that their no is the reason for, once each.
+    pub fn take_refused(&mut self) -> Vec<About> {
+        std::mem::take(&mut self.refused.tell)
+    }
+
     pub fn window(&self) -> Option<WindowId> {
         self.asking.as_ref().map(|a| a.window)
     }
@@ -191,12 +233,14 @@ impl Questions {
     /// One turn: what wants to record or film now, and what the person did.
     pub fn handle(
         &mut self,
+        now: Duration,
         app: &mut App,
         sound: &mut Sound,
         installed: impl FnOnce() -> Vec<String>,
         events: Option<Events>,
         names: &mut dyn FnMut(&str) -> apps::App,
     ) {
+        self.now = now;
         if let Some(open) = sound.take_wishes() {
             self.wishes(&open, sound, installed);
         }
@@ -277,6 +321,10 @@ impl Questions {
             info!("{}: {id} wants to have it: {may:?}", right.name());
             if let Some(may) = may {
                 sound.answer_wish(number, wish, may);
+                // Not one that only asked too often: to that nobody said no.
+                if self.answers.of(id, right) == Some(Answer::Deny) {
+                    self.refused.wants(self.now, (id.clone(), right));
+                }
             }
             let stream = Stream {
                 wish: wish.clone(),
@@ -313,7 +361,8 @@ impl Questions {
 
     /// The person says in the dock's menu whether the app may: at once for all
     /// of it that has it or wants to, and from then on.
-    pub fn set(&mut self, sound: &mut Sound, id: &str, right: Right, may: bool) {
+    pub fn set(&mut self, now: Duration, sound: &mut Sound, id: &str, right: Right, may: bool) {
+        self.now = now;
         let answer = if may { Answer::Allow } else { Answer::Deny };
         self.answered(sound, id, right, answer, None);
     }
@@ -327,6 +376,7 @@ impl Questions {
         start: Option<&str>,
     ) {
         info!("{}: {id}: {}", right.name(), answer.name());
+        self.refused.answered(self.now, (id.to_owned(), right));
         // Another start of the app is none of this "once": it asks anew.
         let once = answer == Answer::Once;
         for (&number, stream) in self.streams.iter_mut() {
@@ -427,6 +477,7 @@ impl Questions {
             Some(answer) => self.answered(sound, &id, right, answer, start.as_deref()),
             None => {
                 info!("{}: {id}: not now", right.name());
+                self.refused.answered(self.now, (id.clone(), right));
                 self.answer_streams(sound, &id, right, false);
                 self.count(start, right, NOT_NOW);
             }
@@ -464,6 +515,34 @@ impl Questions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_told_no_is_told_about_once_however_often_it_tries() {
+        let at = Duration::from_secs;
+        let about = || ("brave".to_owned(), Right::Camera);
+        let mut refused = Refused::default();
+        let mut told = |now: u64, answered: bool| {
+            if answered {
+                refused.answered(at(now), about());
+            } else {
+                refused.wants(at(now), about());
+            }
+            std::mem::take(&mut refused.tell).len()
+        };
+        // Right after the no the page tries again by itself; then the person does.
+        assert_eq!(told(0, true), 0);
+        assert_eq!(told(1, false), 0);
+        assert_eq!(told(6, false), 1);
+        // Every five minutes, for hours.
+        for i in 1..50 {
+            assert_eq!(told(6 + 300 * i, false), 0);
+        }
+        // The next call, the day after.
+        assert_eq!(told(100_000, false), 1);
+        // From before the shell started: nothing was said yet.
+        refused.wants(at(0), ("other".to_owned(), Right::Camera));
+        assert_eq!(refused.tell.len(), 1);
+    }
 
     #[test]
     fn who_heard_for_a_moment_is_shown_and_who_hears_never_goes() {

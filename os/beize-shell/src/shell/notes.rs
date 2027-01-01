@@ -360,6 +360,25 @@ impl Shell {
         });
     }
 
+    /// The app wanted to hear or film, and the person had said no.
+    pub(super) fn was_refused(&mut self, app: String, right: Right) {
+        self.note_about(app, |app, name, icon, at| {
+            cards::was_refused(app, right, name, icon, at)
+        });
+    }
+
+    /// The person allows it now: that it may not is no longer said.
+    pub(super) fn is_allowed(&mut self, app: String, right: Right) {
+        let known = names(&mut self.known, &app);
+        let icon = Icon::of(Some(&app), known.icon);
+        let id = cards::was_refused(app, right, &known.name, icon, 0).id;
+        if self.notes.list.take(id).is_some() {
+            info!("{}: that it is refused is no longer said", right.name());
+            self.banner_goes(id);
+            self.sheet_changed();
+        }
+    }
+
     /// The app wanted to read what was copied, and may not by itself.
     pub(super) fn paste_needs_keys(&mut self, app: String) {
         info!("{app} is told to paste with the keys");
@@ -947,7 +966,11 @@ impl Shell {
                 );
                 match key.as_deref() {
                     Some(cards::RESTART) => self.confirm(Command::Power(Power::Restart), false),
-                    None if matches!(own, Own::Memory(_) | Own::Answer(_) | Own::Paste(_)) => {
+                    None if matches!(
+                        own,
+                        Own::Memory(_) | Own::Answer(_) | Own::Refused(_) | Own::Paste(_)
+                    ) =>
+                    {
                         if let Some(app) = &note.app {
                             self.bring(app);
                         }

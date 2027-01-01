@@ -236,13 +236,35 @@ pub(super) fn asked_again(shell: &Shell, machine: &Machine) -> Result<()> {
     recording.ends()?;
     until_kept(shell, "microphone deny")?;
     let asked = shell_count(shell, ASKS)?;
+    // Forgotten, the no is a riddle: the next time the person is told.
+    pause::on_purpose(
+        Duration::from_secs(6),
+        "right after the no nobody is told of it",
+    );
+    const REFUSED: &str = "notification Refused([0-9]*) from Beize: shown";
+    let told = session_mark(shell, REFUSED)?;
     let recording = Recording::start(shell, "hears-fifth")?;
+    told.again()
+        .context("the person was not told why the app hears nothing")?;
+    pause::on_purpose(Duration::from_secs(1), "a picture of it, slid in");
+    self::screen(machine, "question")?.write_png(&machine.screens.join("refused.png"))?;
     recording.ends()?;
     let (_, loud) = recording.heard()?;
     ensure!(
         loud == 0 && shell_count(shell, ASKS)? == asked,
         "told no for good, the app heard {loud} bytes or was asked about again"
     );
+    let told = session_mark(shell, REFUSED)?;
+    let tries = session_mark(shell, "microphone: test-app wants to have it: Some(false)")?;
+    let recording = Recording::start(shell, "hears-nothing")?;
+    tries.again()?;
+    recording.ends()?;
+    pause::nothing_happens(Duration::from_secs(1));
+    ensure!(
+        !told.heard()?,
+        "an app that goes on trying is told about again and again"
+    );
+    say!("  ok: the next time it wants to, the person is told that they had said no, once");
     say!(
         "  ok: opened anew it asks again; after \"Don't Allow\" it hears nothing and does not ask"
     );
@@ -255,7 +277,11 @@ pub(super) fn asked_again(shell: &Shell, machine: &Machine) -> Result<()> {
             click(qmp, screen, menu.row("Microphone")?, 1)
         })
     };
-    switch()?;
+    until_shell_says(
+        shell,
+        "microphone: that it is refused is no longer said",
+        switch,
+    )?;
     until_kept(shell, "microphone allow")?;
     app_sound::speaks(shell)?;
     let recording = Recording::start(shell, "hears-sixth")?;
