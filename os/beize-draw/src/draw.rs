@@ -49,7 +49,7 @@ pub(crate) fn face(run: &Run<'_, Color>) -> Face {
 
 /// A colour in sRGB, 8 bits a channel, alpha straight (not premultiplied).
 /// The default is transparent.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Color {
     pub r: u8,
     pub g: u8,

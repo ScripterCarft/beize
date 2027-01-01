@@ -566,13 +566,12 @@ impl View {
             weight,
             color: ink,
         };
-        let name = crate::menu::fitted(text, &item.name, &style, modified - NAME_GAP - x);
-        let layout = text.layout(&name, &style, None);
+        let layout = text.line(&item.name, &style, modified - NAME_GAP - x);
         scene.text(&layout, x, centred(layout.height()));
         let style = small(weight, second);
-        let layout = text.layout(&item.modified, &style, None);
+        let layout = text.line(&item.modified, &style, f32::INFINITY);
         scene.text(&layout, modified, centred(layout.height()));
-        let layout = text.layout(&item.size, &style, None);
+        let layout = text.line(&item.size, &style, f32::INFINITY);
         scene.text(
             &layout,
             (right - layout.width()).round(),
@@ -635,8 +634,7 @@ impl View {
             _ => palette.ink,
         };
         let style = small(tokens::MEDIUM, ink);
-        let name = crate::menu::fitted(text, &item.name, &style, tile.w - 2.0 * NAME_PADDING);
-        let layout = text.layout(&name, &style, None);
+        let layout = text.line(&item.name, &style, tile.w - 2.0 * NAME_PADDING);
         let w = (layout.width() + 2.0 * NAME_PADDING).ceil();
         let below = Rect {
             x: (tile.x + (tile.w - w) / 2.0).round(),

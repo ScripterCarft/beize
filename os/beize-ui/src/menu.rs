@@ -198,33 +198,9 @@ pub enum Outcome {
 
 /// `title`, cut with an ellipsis to fit `room` points.
 pub fn fitted(text: &mut Text, title: &str, style: &Style, room: f32) -> String {
-    if text.layout(title, style, None).width() <= room {
-        return title.to_owned();
-    }
-    if title.is_empty() {
-        return String::new();
-    }
-    // Halved, not letter by letter: a program may send a name of any length.
-    let ends: Vec<usize> = title
-        .char_indices()
-        .map(|(at, _)| at)
-        .take(LETTERS)
-        .collect();
-    let cut = |letters: usize| title[..ends[letters]].to_owned() + "…";
-    let (mut fits, mut over) = (0, ends.len());
-    while over - fits > 1 {
-        let middle = usize::midpoint(fits, over);
-        if text.layout(&cut(middle), style, None).width() <= room {
-            fits = middle;
-        } else {
-            over = middle;
-        }
-    }
-    cut(fits)
+    text.fitted(title, style, room)
 }
 
-/// More letters than any line on a screen has.
-const LETTERS: usize = 1000;
 /// Between a button and its menu, so that the ring of the keys shows whole.
 const BUTTON_GAP: f32 = 6.0;
 

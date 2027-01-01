@@ -29,7 +29,10 @@ pub const FONTS: [&str; 2] = ["/usr/share/fonts/inter", "/usr/share/fonts/jetbra
 const SANS: &str = "Inter Variable";
 const MONO: &str = "JetBrains Mono";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// More letters than any line on a screen has.
+const LETTERS: usize = 1000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
     /// Inter: the interface's face.
     Sans,
@@ -51,6 +54,41 @@ pub struct Style {
 pub struct Text {
     fonts: FontContext,
     layouts: LayoutContext<Color>,
+    lines: Lines,
+}
+
+/// A line as it was asked for (`Text::line`): its text, family, size,
+/// weight, colour and room, the numbers as bits.
+type Asked = (String, Family, [u32; 3], Color);
+
+/// The lines set lately, in two halves: once the newer is full, the older
+/// goes and the newer takes its place. What is drawn in each frame so stays,
+/// without a count of frames.
+#[derive(Default)]
+struct Lines {
+    newer: HashMap<Asked, Arc<Layout<Color>>>,
+    older: HashMap<Asked, Arc<Layout<Color>>>,
+}
+
+impl Lines {
+    /// More than any window shows at once.
+    const HALF: usize = 512;
+
+    fn get(&mut self, asked: &Asked) -> Option<Arc<Layout<Color>>> {
+        if let Some(line) = self.newer.get(asked) {
+            return Some(line.clone());
+        }
+        let (asked, line) = self.older.remove_entry(asked)?;
+        self.keep(asked, line.clone());
+        Some(line)
+    }
+
+    fn keep(&mut self, asked: Asked, line: Arc<Layout<Color>>) {
+        if self.newer.len() >= Self::HALF {
+            self.older = std::mem::take(&mut self.newer);
+        }
+        self.newer.insert(asked, line);
+    }
 }
 
 impl Text {
@@ -108,12 +146,55 @@ impl Text {
                 source_cache: SourceCache::default(),
             },
             layouts: LayoutContext::new(),
+            lines: Lines::default(),
         })
     }
 
     /// `text` set in `style`, broken into lines no wider than `width`.
     pub fn layout(&mut self, text: &str, style: &Style, width: Option<f32>) -> Layout<Color> {
         self.spaced(text, style, width, 0.0)
+    }
+
+    /// `text` on one line, cut to fit `room` (`fitted`), and kept: for rows
+    /// that are drawn again in each frame while they scroll. Not for what
+    /// someone types: it stays in memory for a while.
+    pub fn line(&mut self, text: &str, style: &Style, room: f32) -> Arc<Layout<Color>> {
+        let numbers = [style.size, style.weight, room].map(f32::to_bits);
+        let asked = (text.to_owned(), style.family, numbers, style.color);
+        if let Some(line) = self.lines.get(&asked) {
+            return line;
+        }
+        let shown = self.fitted(text, style, room);
+        let line = Arc::new(self.layout(&shown, style, None));
+        self.lines.keep(asked, line.clone());
+        line
+    }
+
+    /// `title`, cut with an ellipsis to fit `room` points.
+    pub fn fitted(&mut self, title: &str, style: &Style, room: f32) -> String {
+        if self.layout(title, style, None).width() <= room {
+            return title.to_owned();
+        }
+        if title.is_empty() {
+            return String::new();
+        }
+        // Halved, not letter by letter: a program may send a name of any length.
+        let ends: Vec<usize> = title
+            .char_indices()
+            .map(|(at, _)| at)
+            .take(LETTERS)
+            .collect();
+        let cut = |letters: usize| title[..ends[letters]].to_owned() + "…";
+        let (mut fits, mut over) = (0, ends.len());
+        while over - fits > 1 {
+            let middle = usize::midpoint(fits, over);
+            if self.layout(&cut(middle), style, None).width() <= room {
+                fits = middle;
+            } else {
+                over = middle;
+            }
+        }
+        cut(fits)
     }
 
     /// `text` broken at `width`, each of its lines in the middle of it.
@@ -411,6 +492,38 @@ mod tests {
         assert!(unseen("Joe’s iPhone – 100 %\nnext line", 0).is_none());
         // An emoji sequence's joiner, a right-to-left mark: not invisible.
         assert!(unseen("👩\u{200D}💻 \u{200F}שלום", 0).is_none());
+    }
+
+    fn asked(text: &str, room: f32, color: u32) -> Asked {
+        let numbers = [13.0, 400.0, room].map(f32::to_bits);
+        (text.to_owned(), Family::Sans, numbers, Color::rgb(color))
+    }
+
+    /// A row in sight is set once, however many scroll past it, and what
+    /// scrolled past does not pile up.
+    #[test]
+    fn a_line_drawn_in_each_frame_is_kept_and_others_go() {
+        let mut lines = Lines::default();
+        let line = Arc::new(Layout::default());
+        lines.keep(asked("in sight", 80.0, 0), line.clone());
+        for i in 0..5 * Lines::HALF {
+            lines.keep(asked(&i.to_string(), 80.0, 0), Arc::default());
+            let kept = lines.get(&asked("in sight", 80.0, 0));
+            assert!(kept.is_some_and(|k| Arc::ptr_eq(&k, &line)), "gone at {i}");
+            assert!(lines.newer.len() + lines.older.len() <= 2 * Lines::HALF);
+        }
+        assert!(lines.get(&asked("0", 80.0, 0)).is_none());
+    }
+
+    /// Chosen, a name is drawn in another colour; in a narrower window it
+    /// is cut anew.
+    #[test]
+    fn a_line_is_kept_for_its_colour_and_its_room() {
+        let mut lines = Lines::default();
+        lines.keep(asked("a", 80.0, 0), Arc::default());
+        assert!(lines.get(&asked("a", 80.0, 0)).is_some());
+        assert!(lines.get(&asked("a", 80.0, 0xffffff)).is_none());
+        assert!(lines.get(&asked("a", 79.0, 0)).is_none());
     }
 
     /// The ST100's name as its firmware says it (0.5.139, `usb 1-10.4.1`).
