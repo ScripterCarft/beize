@@ -38,6 +38,9 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
    Niemand hatte geahnt, dass die Dateiliste beim Scrollen 6 ms je Bild rechnet; gefunden hat es das Messen, nicht das Schätzen.
    - **Der Messbau misst mit:** CPU und Arbeitsspeicher von Shell, Anmeldung, Sperre, Compositor, Dateien und Terminal, in Ruhe und in Benutzung (bisher gibt es
      nur Zahlen aus VMs), und späte und zu frühe Bilder je Handlung: Scrollen in Dateien (Liste, Kacheln), buntes Terminal, Alt+Tab, Kontrollzentrum, Dock, Sperre.
+   - **Maßstab ist schwache Hardware** (Besitzer 1.1.: „ziel ist eigentlich auf UHD grafik also intel integrated gut zu performen“, „cool wenn Beize auf CPU gut
+     rendern könnte“), ohne dass es schlechter aussieht. Die CPU ist die härteste Probe und läuft in jeder VM mit (`pacing:` in `desktop` und `animations`): Mit 12
+     Fenstern, die pausenlos zeichnen, sind bei 1280×800 und 60 Hz 5 bis 14 % der Bilder spät. Ob es auf Intel gut läuft, sagt erst ein echtes Gerät.
    - **Danach liest ein Agent** Messung und Code zusammen und sucht, was ungewöhnlich viel braucht. Jeder Fund mit Messung vorher und nachher, das Bild bitgleich.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
