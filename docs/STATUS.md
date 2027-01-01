@@ -24,7 +24,8 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 1. **Der Link aus 1Password holt Brave nicht nach vorn:** behoben (ADR 0030, „Ein Link ohne Token“), dazu drei Lücken, durch die eine App Teile eines Passworts
    hätte mitlesen können. Den echten Klick auf eine Adresse in einem Eintrag sieht erst der Besitzer am nächsten Messbau.
 2. **Die Tests umbauen,** bevor 0.5.172 beginnt (Besitzer 1.1.): `docs/tests-umbau.md`. Fertig: Suche, Fristen, Mitteilungen mit gestellter Uhr, und was nur
-   Rechenzeit kostete, und die Lücken aus den 20 eingebauten Fehlern (erst 4 gefunden, jetzt alle). Offen: die Bilder (Schritt 2).
+   Rechenzeit kostete, und die Lücken aus den 20 eingebauten Fehlern (erst 4 gefunden, jetzt alle). Unabhängig geprüft,
+   auch unter Last wiederholt. Offen: die Bilder (Schritt 2).
 3. **Punkt, Dock und Hüpfer wie im Entwurf** (Besitzer 1.1.: „genauso“), der erste Teil von 0.5.172: gebaut (ADR 0028 §4, 0039 §4), vom Gestalter an Aufnahmen
    aus der VM geprüft. Erst am PC zu beurteilen: Hüpfer, Punkt und Fenster zusammen in echter Geschwindigkeit, und ob das Menü des Punkts stärker aufspringen
    soll (Gestalter: von 94 % mit Feder 0,3 / 0,2; jetzt wie das Kontrollzentrum). Später dazu: der orange Film als Hintergrundbild, und für Beizes eigene

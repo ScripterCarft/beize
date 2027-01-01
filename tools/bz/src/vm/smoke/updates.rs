@@ -635,10 +635,15 @@ fn kept_releases(paths: &Paths) -> PathBuf {
     paths.variant_work.join("smoke-kept-releases")
 }
 
-/// How many releases were made since bz started.
+/// What they are packed for. Part of what they are made of: one packed for
+/// something else would be kept as the old one.
+const KEPT_FOR: image::Target = image::Target::Vm;
+
+/// How many releases were made since bz started, for which there was a reason.
 static MADE: AtomicU64 = AtomicU64::new(0);
 
-/// How many releases [`test_release`] had to make since bz started.
+/// How many releases [`test_release`] had to make since bz started, of
+/// something new: one made again of the same counts as time lost.
 pub(super) fn releases_made() -> u64 {
     MADE.load(Ordering::Relaxed)
 }
@@ -660,9 +665,21 @@ pub(super) fn forget_old_releases(paths: &Paths) -> Result<()> {
 }
 
 /// What the release of `version` is made of: all that the disk image is.
-fn made_of(paths: &Paths, version: &str) -> Result<Fingerprint> {
+fn made_of(paths: &Paths, version: &str, target: image::Target) -> Result<Fingerprint> {
     let image = stamp::file(paths, &image::stamp_name(paths));
-    Ok(Fingerprint::new()?.file(&image)?.text(version))
+    Ok(Fingerprint::new()?
+        .file(&image)?
+        .text(version)
+        .text(&format!("{target:?}")))
+}
+
+/// Whether what was just made of `of` was made of the same the last time, by
+/// `record`, which then says `of`. Apart from the stamp: it is to notice when
+/// the stamp or what it stands for does not last.
+fn made_again(record: &Path, of: &str) -> Result<bool> {
+    let again = fs::read_to_string(record).is_ok_and(|last| last == of);
+    fs::write(record, of)?;
+    Ok(again)
 }
 
 /// The release of `version`, signed with the test keys `keys`; what building
@@ -675,13 +692,9 @@ pub(super) fn test_release(
     version: &str,
 ) -> Result<PathBuf> {
     let dir = kept_releases(paths).join(version);
-    let image = image::stamp_name(paths);
-    let stamp = Stamp::new(
-        paths,
-        &format!("{image}-release-{version}"),
-        made_of(paths, version)?,
-        &[&dir],
-    );
+    let step = format!("{}-release-{version}", image::stamp_name(paths));
+    let of = || made_of(paths, version, KEPT_FOR);
+    let stamp = Stamp::new(paths, &step, of()?, &[&dir]);
     if stamp.is_current() {
         say!("  release {version} is up to date");
         return Ok(dir);
@@ -689,14 +702,28 @@ pub(super) fn test_release(
     stamp.clear()?;
     fs::create_dir_all(kept_releases(paths))?;
     let (built, said) = behind_the_machines(|| {
-        util::capture(|| release::write(paths, keys, version, image::Target::Vm, &dir))
+        util::capture(|| release::write(paths, keys, version, KEPT_FOR, &dir))
     })?;
     if built.is_err() {
         said.into_iter().for_each(util::say_line);
     }
     built?;
-    MADE.fetch_add(1, Ordering::Relaxed);
     stamp.write()?;
+    ensure!(
+        Stamp::new(paths, &step, of()?, &[&dir]).is_current(),
+        "release {version} does not count as made right after it was: every run would pack it anew"
+    );
+    if made_again(
+        &stamp::file(paths, &format!("{step}-last")),
+        &of()?.finish(),
+    )? {
+        say!(
+            "  note: release {version} was made again of what it was made of before: what was \
+             kept is gone. Every run that does so packs /usr for nothing"
+        );
+    } else {
+        MADE.fetch_add(1, Ordering::Relaxed);
+    }
     Ok(dir)
 }
 
@@ -941,12 +968,27 @@ mod tests {
         fs::create_dir_all(image.parent().unwrap()).unwrap();
         let of = |built: &str, version: &str| {
             fs::write(&image, built).unwrap();
-            made_of(&paths, version).unwrap().finish()
+            made_of(&paths, version, KEPT_FOR).unwrap().finish()
         };
         let first = of("one", "1");
         assert_eq!(of("one", "1"), first);
         assert_ne!(of("two", "1"), first, "another image");
         assert_ne!(of("one", "2"), first, "another version");
+        of("one", "1");
+        let trial = made_of(&paths, "1", image::Target::Trial).unwrap();
+        assert_ne!(trial.finish(), first, "packed for something else");
         fs::remove_dir_all(&work).unwrap();
+    }
+
+    /// Only what is new is taken off the CPU time of a run.
+    #[test]
+    fn a_release_made_again_of_the_same_is_noticed() {
+        let record = std::env::temp_dir().join(format!("bz-made-{}", std::process::id()));
+        let again = |of: &str| made_again(&record, of).unwrap();
+        assert!(!again("one"), "the first");
+        assert!(again("one"));
+        assert!(!again("two"), "something new");
+        assert!(again("two"));
+        fs::remove_file(&record).unwrap();
     }
 }

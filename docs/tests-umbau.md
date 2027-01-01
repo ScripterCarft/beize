@@ -44,7 +44,9 @@ Bilder, kurze Reste zusammenlegen.
 **Rechenzeit zählt wie Zeit** (Besitzer: „Wenn etwas kaum Zeit einsparen würde aber das ganze plötzlich 5x weniger kostet ist das ein sehr großer Erfolg“), und was
 erreicht ist, hält sich selbst:
 - `smoke/usual.txt` hat je Szenario Sekunden und CPU-Sekunden; deutlich mehr hält den Push an.
-- `pause.rs` zählt die festen Pausen: Eine mehr ist rot, eine weniger senkt die Zahl.
+- Eine aufbewahrte Testfassung, die ohne neuen Inhalt noch einmal gepackt wird, steht als „note“ im Lauf, und ihre Rechenzeit gilt als Mehrverbrauch.
+- `pause.rs` zählt die festen Pausen: Eine mehr ist rot, eine weniger senkt die Zahl. Dazu gehören `sleep` ab 0,3 s in Befehlen und Skripten; ein Blick in einer
+  Schleife (`look_again`) zählt nicht, muss aber in einer stehen und höchstens 0,5 s dauern. Nicht gesehen wird eine Pause, die nur länger wird.
 
 **Gemacht:** Das Passwort kommt, sobald die Frage zuhört. Die Fassungen für die Updates bleiben von Lauf zu Lauf; vorher wurde `/usr` dreimal je Lauf gepackt
 (neben den VMs 426 CPU-s, ohne neue Fassung 171). Wie lange eine Mitteilung bleibt, prüfen Tests ohne VM. Dabei gefunden, hilft auch dem PC: Scrollen in der

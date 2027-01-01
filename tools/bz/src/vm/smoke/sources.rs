@@ -6,12 +6,25 @@ use std::path::Path;
 
 /// The scenarios' files: where they are, and their text.
 pub(super) fn all() -> Vec<(String, String)> {
-    fn read(dir: &Path, into: &mut Vec<(String, String)>) {
+    let files = of_kind("rs");
+    assert!(files.len() > 10, "only {} files read", files.len());
+    files
+}
+
+/// The scripts they bring into a machine, likewise.
+pub(super) fn scripts() -> Vec<(String, String)> {
+    let files = of_kind("sh");
+    assert!(!files.is_empty(), "no script read");
+    files
+}
+
+fn of_kind(kind: &str) -> Vec<(String, String)> {
+    fn read(dir: &Path, kind: &str, into: &mut Vec<(String, String)>) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                read(&path, into);
-            } else if path.extension().is_some_and(|e| e == "rs") {
+                read(&path, kind, into);
+            } else if path.extension().is_some_and(|e| e == kind) {
                 into.push((
                     path.display().to_string(),
                     fs::read_to_string(&path).unwrap(),
@@ -21,8 +34,7 @@ pub(super) fn all() -> Vec<(String, String)> {
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/vm/smoke");
     let mut files = Vec::new();
-    read(&dir, &mut files);
-    assert!(files.len() > 10, "only {} files read", files.len());
+    read(&dir, kind, &mut files);
     files
 }
 

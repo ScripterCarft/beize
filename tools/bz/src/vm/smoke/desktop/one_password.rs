@@ -262,7 +262,7 @@ fn quick_access(shell: &Shell, qmp: &Path) -> Result<()> {
         )?;
         keys(qmp, &["alt+f4"])?;
         // Closed, it goes on running, and the next press reaches that one.
-        pause::look_again(Duration::from_secs(1));
+        pause::nothing_happens(Duration::from_secs(1));
         shell.capture("pgrep -f ^/opt/1Password/1password > /dev/null")?;
     }
     say!("  ok: Ctrl+Shift+Space calls 1Password with the keyboard in Brave");

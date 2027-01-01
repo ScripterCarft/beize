@@ -117,9 +117,12 @@ pub fn slower(times: &str) -> Vec<Slow> {
     slow
 }
 
-/// The seconds of CPU time `made` releases made anew usually take.
+/// The seconds of CPU time `made` releases made anew take at most: a fifth
+/// over the usual, as much as the whole may differ ([`slower_whole`]). Two of
+/// them take four times what is left of [`BESIDE`] without them, and nothing
+/// runs that alone to see whether it was chance.
 pub(super) fn of_releases(made: u64) -> u64 {
-    usual(RELEASE).map_or(0, |(_, cpu)| cpu * made)
+    usual(RELEASE).map_or(0, |(_, cpu)| cpu * made * 12 / 10)
 }
 
 fn usual(name: &str) -> Option<(u64, u64)> {
@@ -192,10 +195,14 @@ mod tests {
     #[test]
     fn a_release_packed_for_nothing_is_said() {
         let (_, beside) = usual(BESIDE).unwrap();
-        let once_more = beside + of_releases(1);
+        let (_, release) = usual(RELEASE).unwrap();
+        let once_more = beside + release;
         assert!(slower(&format!("{BESIDE} 0 {beside}\n")).is_empty());
         let slow = slower(&format!("{BESIDE} 0 {once_more}\n"));
         assert_eq!(names(&slow), [BESIDE]);
         assert!(!slow[0].runs_alone());
+        // Both for a reason, on a full host.
+        let left = (beside + 2 * release * 115 / 100).saturating_sub(of_releases(2));
+        assert!(slower(&format!("{BESIDE} 0 {left}\n")).is_empty());
     }
 }

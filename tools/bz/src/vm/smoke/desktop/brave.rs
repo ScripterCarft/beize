@@ -64,9 +64,12 @@ fn quiet_menu(
     let mut seen = [0; 3];
     for _ in 0..6 {
         right_click(qmp, screen, at(tab)?)?;
-        pause::look_again(Duration::from_secs(1));
+        pause::on_purpose(
+            Duration::from_secs(1),
+            "Brave draws its menu, and says nothing",
+        );
         move_to(qmp, screen, at(row)?)?;
-        pause::look_again(Duration::from_secs(1));
+        pause::on_purpose(Duration::from_secs(1), "it draws the row, and says nothing");
         let shown = self::screen(machine, "brave-menu")?;
         // The menu opens at the pointer: this is the space before its text.
         let column = tab.0 + 7;

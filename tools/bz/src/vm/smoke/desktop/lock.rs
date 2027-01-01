@@ -205,7 +205,7 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     // taken back until it did, once the run with the wrong password's dots and
     // shake has ended, a quarter of a second after its last frame.
     pause::until_still(machine)?;
-    pause::look_again(RUN_ENDS);
+    pause::on_purpose(RUN_ENDS, "a run of frames ends by time alone");
     let summed = compositor_mark(shell, "pacing: .*")?;
     let mut rounds = 0;
     while !summed.heard()? {
