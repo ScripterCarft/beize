@@ -375,13 +375,13 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     );
     unlock(shell, qmp, &since, 3)?;
     said("animation: desktop arrived", 3)?;
-    // Its watchdog's last step is over by now, had it counted the 25 s.
+    // Its watchdog's last step is over by now, had it counted the sleep.
     let after = shell.capture(&format!(
         "{ran}; journalctl --user -b -q -o cat | grep 'Watchdog timeout' | sed 's/^/BEIZE-DOG /'"
     ))?;
     ensure!(
         before == after,
-        "the desktop did not survive a sleep that took 25 s: {before:?}, then {after:?}"
+        "the desktop did not survive a sleep longer than its watchdog: {before:?}, then {after:?}"
     );
     wait_for_panels(machine)?;
     // The Beize menu's entry.

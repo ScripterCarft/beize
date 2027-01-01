@@ -648,7 +648,7 @@ fn breaks_the_greeters_screen(shell: &Shell) -> Result<()> {
     wait_for_login_status(shell, "the greeter shows")?;
     let (status, lines) = shell.attempt(
         "run0 sh -c 'mkdir -p /etc/systemd/user/beize-login-ui.service.d \
-         && printf \"[Service]\\nTimeoutStartSec=3\\nExecStart=\\nExecStart=/usr/bin/sleep infinity\\n\" \
+         && printf \"[Service]\\nTimeoutStartSec=1\\nExecStart=\\nExecStart=/usr/bin/sleep infinity\\n\" \
          > /etc/systemd/user/beize-login-ui.service.d/broken.conf'",
     )?;
     ensure!(
@@ -660,8 +660,9 @@ fn breaks_the_greeters_screen(shell: &Shell) -> Result<()> {
 
 /// The greeter's screen hangs before its password field, in each start:
 /// the desktop's background shows, which is no way in. Each greeter's start
-/// takes four of the screen's start timeouts (3 s here): four greeters fit
-/// in no short time window, and count all the same. Each is a start of its
+/// takes four of the screen's start timeouts (1 s here, which nothing that
+/// runs is held to) and the seconds between them: four greeters fit in no
+/// short time window, and count all the same. Each is a start of its
 /// own – the last one's compositor went with it. Then the console's login
 /// takes VT 1, and the boot is none to keep a version for.
 fn screen_never_ready(shell: &Shell) -> Result<()> {
