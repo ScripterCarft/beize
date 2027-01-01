@@ -83,7 +83,7 @@ const WITHOUT_ADDITIONS_PARAMETERS: &str = "systemd.unit=multi-user.target";
 /// The VM's serial port says everything all the same: the tests read it.
 fn picture_parameters(target: Target) -> &'static str {
     match target {
-        Target::Vm => "quiet systemd.show_status=yes",
+        Target::Vm | Target::Trial => "quiet systemd.show_status=yes",
         Target::Hardware => "quiet loglevel=2",
     }
 }
@@ -103,10 +103,22 @@ pub enum Target {
     /// QEMU in `bz smoke`/`bz run`: the serial port is the console the tests
     /// read, and test hooks arrive as credentials (SMBIOS type 11).
     Vm,
+    /// As `Vm`, for an image that is made and booted once, in a test of
+    /// something else than what it holds.
+    Trial,
     /// Real hardware: the screen is the console – where systemd asks for the
     /// recovery key – and no credentials are imported: SMBIOS OEM strings can
     /// be rewritten from another operating system on some boards.
     Hardware,
+}
+
+impl Target {
+    fn packing(self) -> Packing {
+        match self {
+            Target::Vm | Target::Hardware => Packing::Shipped,
+            Target::Trial => Packing::Quick,
+        }
+    }
 }
 
 /// The kernel command line, sealed into the signed UKI. `usrhash=` pins
@@ -139,7 +151,7 @@ fn kernel_cmdline(root_hash: &str, target: Target) -> String {
          panic=10 systemd.crash_action=reboot watchdog.stop_on_reboot=0"
     );
     match target {
-        Target::Vm => format!(
+        Target::Vm | Target::Trial => format!(
             "{common} console=tty0 console=ttyS0,115200 \
              systemd.tty.columns.console=80 systemd.tty.rows.console=24 \
              systemd.tty.columns.ttyS0=80 systemd.tty.rows.ttyS0=24 \
@@ -252,14 +264,7 @@ pub fn build(paths: &Paths) -> Result<PathBuf> {
     stamp.clear()?;
     let keys = secureboot::Keys::test(paths, PROFILE)?;
     let version = layout::OS_VERSION;
-    let disk = assemble(
-        paths,
-        &keys,
-        version,
-        &paths.image,
-        Target::Vm,
-        Packing::Shipped,
-    )?;
+    let disk = assemble(paths, &keys, version, &paths.image, Target::Vm)?;
     stamp.write()?;
     Ok(disk)
 }
@@ -271,14 +276,7 @@ pub fn sign(paths: &Paths, store: &secureboot::Store) -> Result<PathBuf> {
     let out = production_dir(paths);
     fs::create_dir_all(&out)?;
     let version = layout::OS_VERSION;
-    assemble(
-        paths,
-        &keys,
-        version,
-        &out,
-        Target::Hardware,
-        Packing::Shipped,
-    )
+    assemble(paths, &keys, version, &out, Target::Hardware)
 }
 
 /// What boots one version of Beize, signed with one set of keys: `/usr`
@@ -296,7 +294,6 @@ pub fn boot_chain(
     keys: &secureboot::Keys,
     version: &str,
     target: Target,
-    packing: Packing,
     out: &Path,
 ) -> Result<BootChain> {
     let microcode = microcode::archive(paths);
@@ -315,7 +312,7 @@ pub fn boot_chain(
     let efi_dir = paths.sysroot.join("usr/lib/systemd/boot/efi");
     let boot_loader = out.join("systemd-bootx64.efi");
     keys.sign(paths, &efi_dir.join("systemd-bootx64.efi"), &boot_loader)?;
-    let usr = usr::pack(paths, keys, version, &boot_loader, packing, out)?;
+    let usr = usr::pack(paths, keys, version, &boot_loader, target.packing(), out)?;
 
     util::step("Building Unified Kernel Image");
     let os_release = out.join("os-release");
@@ -425,13 +422,12 @@ pub fn assemble(
     version: &str,
     out: &Path,
     target: Target,
-    packing: Packing,
 ) -> Result<PathBuf> {
     let BootChain {
         usr,
         uki,
         boot_loader,
-    } = boot_chain(paths, keys, version, target, packing, out)?;
+    } = boot_chain(paths, keys, version, target, out)?;
 
     util::step("Writing disk image");
     let disk_size = USR_VERITY_START * SECTOR + USR_VERITY_SLOT_SIZE + MIB;
@@ -571,6 +567,15 @@ fn write_at(disk: &Path, offset: u64, content: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An update fetches little only from an image packed like the one before,
+    /// and only such a one has its size checked.
+    #[test]
+    fn what_ships_and_what_stands_for_it_are_packed_alike() {
+        assert_eq!(Target::Hardware.packing(), Packing::Shipped);
+        assert_eq!(Target::Vm.packing(), Packing::Shipped);
+        assert_eq!(Target::Trial.packing(), Packing::Quick);
+    }
 
     /// The images for VM tests and real hardware must differ in nothing but
     /// the console order and the credential import: what the tests check is

@@ -16,7 +16,7 @@ use crate::vm::console::{Answers, REFUSED, REPORT_TIMEOUT, TAMPER_TIMEOUT, watch
 use crate::vm::debug::POWER_OFF_TIMEOUT;
 use crate::vm::machine::{Machine, edit_firmware, new_tpm};
 use crate::vm::report::{BootReport, REPORT_MARKER};
-use crate::{image, layout, secureboot, usr, util};
+use crate::{image, layout, secureboot, util};
 
 /// Like a firmware whose SMBIOS OEM strings were rewritten from another OS:
 /// systemd-stub appends these kernel parameters even under Secure Boot.
@@ -217,9 +217,8 @@ pub(super) fn owner_workflow(paths: &Paths) -> Result<()> {
             let out = dir.join("out");
             fs::create_dir_all(&out)?;
             // The keys are what is tested, not how small it is.
-            let packing = usr::Packing::Quick;
             let version = layout::OS_VERSION;
-            image::assemble(paths, &keys, version, &out, image::Target::Vm, packing)
+            image::assemble(paths, &keys, version, &out, image::Target::Trial)
         })
     })?;
     if disk.is_err() {
