@@ -3,9 +3,9 @@
 Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p docs/STATUS.md`), Entscheidungen in den ADRs, Messwerte in
 `~/hw-logs` (ältere gepackt in `archiv/`). Hier wird ersetzt, nicht angehängt; Erledigtes wird gelöscht, nur was daraus offen bleibt, steht hier.
 
-## Stand (31.12.2026)
+## Stand (1.1.2027)
 
-- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.170**.
+- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.171**.
 - **Fertig und am PC abgenommen:** Fenster, Animationen, Glas, Skalierung, Kontrollzentrum, Ton, Bluetooth, WLAN, Anmeldung, Sperre, Schlafen,
   Updates übers Internet, Dateidialog, Mitteilungen. Der Start („sehr schnell, das wollen wir behalten“): Greeter 4,7 s nach dem Kernel,
   Passwort → Desktop 0,6 bis 0,9 s; jede Änderung misst sich daran.
@@ -20,17 +20,17 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 **Ziel (Besitzer 30.12.):** „Eine App, selbst wenn sie geheime Scripts hat, soll nie viel erreichen.“ Beize fragt wie Apple bei dem, was wichtig ist,
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
-**Zuerst (Stand 1.1.):** Zwischenablage, Startlicht, Mikrofon und Kamera, Punkt, Fensterregel mit Dock und der Hinweis nach einem vergessenen Nein sind auf `main`.
-1. **Messbau 0.5.171** (`~/beize-mess`) ist gebaut, alle Szenarien grün; `main` ist gepusht, die CI grün. Er wartet auf den Besitzer: `./bz release`, dann hier
-   `ci/measure.sh stick`, GitHub, PC (Ablauf in `docs/hardware.md`, was zu sehen ist unten, „Danach gebaut, noch zu sehen“).
-2. **Danach, in einem eigenen Chat: die Tests umbauen**, bevor 0.5.172 beginnt (Besitzer 1.1.). Der ganze Auftrag steht in `docs/tests-umbau.md`.
+**Zuerst (Stand 1.1., nach der Messung von 0.5.171):**
+1. **Der Link aus 1Password holt Brave nicht nach vorn** (unten, „Nächster Messbau“): Ursache belegen, beheben, Test dazu.
+2. **Die Tests umbauen,** bevor 0.5.172 beginnt (Besitzer 1.1.): `docs/tests-umbau.md`. Schritt 1, die Suche, läuft seit dem 1.1.; der Besitzer sieht die Liste,
+   bevor etwas gelöscht wird.
+3. **Was man am Dock und am Punkt sieht** (drei Befunde, unten), erst als Bild, dann als erster Teil von 0.5.172.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
-1. **Messbau 0.5.170** ist gemessen und gut (unten). Der nächste, 0.5.171, kommt nach 2, 3 und dem, was an 4 gebaut ist;
-   der Rest von 4 kommt in 0.5.172 (Besitzer 31.12.: teilen, sonst findet man eine Ursache schwer).
-2. **Die Zwischenablage** ist gebaut (ADR 0039 §4) und wartet auf den PC (unten, Messbau).
-3. **Mikrofon und Kamera** sind gebaut (ADR 0039 §4) und warten auf den PC (unten, Messbau): wer zuhört oder filmt, und nach einem vergessenen Nein der Grund.
+1. **Messbau 0.5.171** ist gemessen (unten). Der Rest von 4 kommt in 0.5.172 (Besitzer 31.12.: teilen, sonst findet man eine Ursache schwer).
+2. **Die Zwischenablage** ist gebaut und am PC gut (ADR 0039 §4).
+3. **Mikrofon und Kamera** sind gebaut (ADR 0039 §4), am PC gut bis auf das Aussehen des Punkts (unten); die Kamera ungeprüft.
 4. **Brave im Alltag** (unten, „Fehlt noch“): hell und dunkel sofort, Medien-Kachel, Bildschirm teilen.
    - **Neue Fenster nicht mehr immer mit der Tastatur nach vorn:** gebaut (ADR 0030), Links holen Brave nach vorn, auch wenn es schon läuft. Offen als
      Prüfstein am PC: `op` im Terminal; Minecraft kommt aus Prism nach vorn, aber nicht, wenn man inzwischen woanders ist.
@@ -187,19 +187,17 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 ## Nächster Messbau (Besitzer misst)
 
-0.5.170 gemessen am 31.12. (`~/hw-logs/results/results-20261231-104549`): kein Absturz, keine Störung der Karte. Gut laut Besitzer: maximiert, das Dock (sofort da,
-jeder Klick traf), Dock-Glas, Alt+Tab mit 2 und 20 Fenstern, Entsperren mit Mitteilungen, „Connected“ erst mit Ton. Entsperren hatte 4 bis 13 späte Bilder je
-Mal (0.5.169: 1 bis 10), ihm fiel nichts auf. Danach gebaut, noch zu sehen:
-- **Tab halten** beginnt langsam und wird schneller (200 bis 80 ms): Passt es?
-- **Minimieren**, während ein anderes Fenster maximiert ist: Es verschwindet ganz am unteren Rand.
-- **Brave: mit gedrücktem Mausrad scrollen** (Mittelklick, dann Zeiger bewegen), mit dem Zeiger dazu.
-- **Einfügen:** Strg+V in Brave und 1Password, auch Text aus dem Terminal und ein Passwort aus 1Password; „Paste“ im Menü von Brave zeigt bei fremdem Text
-  „Press Ctrl+V to paste“, einmal je Kopie.
-- **Dock beim Start:** ein Hüpfer, danach pulsiert der Punkt, bis das Fenster da ist: Passen Höhe und Takt?
-- **Neue Fenster:** `op` im Terminal holt 1Password nach vorn; ein Link aus 1Password holt Brave; klickt man nach dem Start einer App woanders weiter, geht sie dahinter
-  auf, mit blauem Punkt.
-- **Mikrofon und Kamera:** erst 5 s die Kapsel, dann der Punkt, auch im Vollbild: Fällt er genug auf, stört er?
-- **Ein vergessenes Nein:** Mikrofon für Brave verbieten, später einen Anruf versuchen: Beize sagt, warum er still bleibt.
+0.5.171 gemessen am 1.1. (`~/hw-logs/results/results-20270101-163946`): 12 grün, kein Absturz, keine Störung der Karte. Gut laut Besitzer: Einfügen und der
+Hinweis bei „Paste“, der Hinweis nach einem Nein, Tab halten, Minimieren, Scrollen mit dem Mausrad, 1Password neu öffnen; nichts kam ungewollt nach vorn. Offen daraus:
+- **Der Link aus 1Password** kam zweimal in Brave an (252 und 266 s), Brave blieb hinten. Der Compositor schrieb weder „activated“ noch „refused“: Es kam kein
+  Token an, das er kennt. Ein unbekanntes verwirft Smithay still, auch das Dock zeigt dann nichts. Nicht belegt, ob 1Password keines gab, Beize es beim Ausstellen ablehnte
+  oder Brave es nicht einlöste. Der Smoke klickt nur „Sign in on 1Password.com“ ohne Konto, der Besitzer eine Adresse in einem Eintrag.
+- **Der blaue Punkt** im Dock (ein Fenster wartet dahinter) ist vom normalen kaum zu unterscheiden: blau lassen, deutlicher machen.
+- **Der Hüpfer** ist zu schnell vorbei und wirkt nicht (24 % der Symbolhöhe, Feder 0,45 s; Braves Fenster kam nach 0,98 s).
+- **Der Punkt für Mikrofon und Kamera:** Beim Darüberfahren soll er wieder zur Kapsel werden und danach klein. Im Vollbild ist er schlecht zu sehen und wirkt fremd,
+  und fährt man nach oben, steht er doppelt da, einmal in der Leiste. Neu entwerfen: nie zwei zugleich.
+- **Nicht gemessen:** Brave im Alltag (der Teil dauerte 0,6 s), also auch Braves Grafikabsturz nicht; `op` (nicht eingerichtet); Webcam (keine da).
+- Wunsch, „später mal“, wenn die wichtigen Apps fertig sind: Tabs im Terminal, aber schlicht wie heute für den, der sie nicht braucht.
 
 Beim nächsten Messbau zu prüfen (Ablauf in `docs/hardware.md`):
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
