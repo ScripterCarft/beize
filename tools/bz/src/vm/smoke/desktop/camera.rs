@@ -531,6 +531,18 @@ pub(in crate::vm::smoke) fn camera(paths: &Paths, installed: &Installed) -> Resu
     // WirePlumber starts anew: what it knew is gone, and no image comes.
     shell.capture("systemctl --user restart wireplumber")?;
     film.saw_nothing()?;
+    // It looks for the cameras first, 0.8 s and more: an app that films
+    // before it has found one has nothing to ask for.
+    shell.capture(
+        "for i in $(seq 300); do /run/t/pw-cli ls Node | grep -q Video/Source && break; \
+         sleep 0.1; [ $i -lt 300 ]; done",
+    )?;
+    // It looks for the cameras first, 0.8 s and more: an app that films
+    // before it has found one has nothing to ask for.
+    shell.capture(
+        "for i in $(seq 300); do /run/t/pw-cli ls Node | grep -q Video/Source && break; \
+         sleep 0.1; [ $i -lt 300 ]; done",
+    )?;
     let film = asks(&shell, "films-fifth")?;
     keys(qmp, &DENY)?;
     film.saw_nothing()?;
