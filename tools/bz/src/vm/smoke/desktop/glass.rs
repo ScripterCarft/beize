@@ -106,17 +106,6 @@ pub(super) fn control_center_glass(
     qmp: &Path,
     screen: (usize, usize),
 ) -> Result<()> {
-    let lines = shell.capture(PLACED)?;
-    let ((x, y), (w, _)) = lines
-        .iter()
-        .rev()
-        .find_map(|l| placement(l, "beize-terminal"))
-        .ok_or_else(|| anyhow::anyhow!("no terminal's window was placed"))?;
-    // Where the drag with the menu open left its title bar (`menus`).
-    let grip = by(
-        (i32::try_from(x + w / 2)?, i32::try_from(y + TITLE_BAR / 2)?),
-        MENU_DRAG_BY,
-    );
     let (left, top) = control_center_at(screen);
     // The network capsule, the first row.
     let capsule = (left..left + CAPSULE_WIDTH, top..top + CONTROL_CENTER_TILE);
@@ -130,7 +119,9 @@ pub(super) fn control_center_glass(
         top + 16..top + CONTROL_CENTER_TILE - 16,
     );
     let dark = |p: [u8; 3]| p.iter().map(|&c| u32::from(c)).sum::<u32>() / 3 < WINDOW_DARK;
-    click(qmp, screen, grip, 2)?;
+    // Not by a double click: bunched on a busy host, libinput takes its two
+    // for the bounce of one (1.1.2027).
+    keys(qmp, &["meta_l+up"])?;
     park(qmp, screen)?;
     let behind_at = (screen.0 - BAR_MARGIN - 4, top + CONTROL_CENTER_TILE / 2);
     wait_until_screen(machine, "glass-maximized", |shown| {
