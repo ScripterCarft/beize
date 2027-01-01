@@ -746,6 +746,17 @@ struct Failed {
     log: Option<PathBuf>,
 }
 
+/// A line for each scenario that is `done`, and one for what ran `beside`.
+fn kept_times(done: &[Done], beside: Duration) -> String {
+    let line = |name: &str, took: Duration, cpu: Duration| {
+        format!("{name} {} {}\n", took.as_secs(), cpu.as_secs())
+    };
+    done.iter()
+        .map(|d| line(&name(d.scenario), d.took, d.cpu))
+        .chain([line(usual::BESIDE, Duration::ZERO, beside)])
+        .collect()
+}
+
 impl Smoke<'_> {
     fn installed(&self) -> Result<&Installed> {
         self.installed
@@ -849,14 +860,7 @@ impl Smoke<'_> {
     /// What [`times_file`] keeps of this run; `beside` is the CPU
     /// time of what ran beside the machines, but for releases made anew.
     fn times(&self, beside: Duration) -> String {
-        let state = self.lock();
-        let line = |name: &str, took: Duration, cpu: Duration| {
-            format!("{name} {} {}\n", took.as_secs(), cpu.as_secs())
-        };
-        let done = state.done.iter();
-        done.map(|d| line(&name(d.scenario), d.took, d.cpu))
-            .chain([line(usual::BESIDE, Duration::ZERO, beside)])
-            .collect()
+        kept_times(&self.lock().done, beside)
     }
 
     fn cpu_of_machines(&self) -> Duration {
@@ -1173,6 +1177,25 @@ mod tests {
         // The fast mouse excuses its own moves, no key and nothing after it.
         assert!(lost(&[begins, moves, ends]).is_empty());
         assert_eq!(lost(&[begins, keys, ends, moves]), [keys, moves]);
+    }
+
+    /// What `usual.rs` judges, and it sees nothing else of a run.
+    #[test]
+    fn a_runs_times_are_kept_with_what_it_computed() {
+        let done = |scenario, took, cpu| Done {
+            scenario,
+            took: Duration::from_secs(took),
+            cpu: Duration::from_secs(cpu),
+            failed: None,
+            said: Vec::new(),
+        };
+        let times = kept_times(
+            &[done(Wifi, 70, 21), done(DesktopLock, 139, 88)],
+            Duration::from_secs(330),
+        );
+        assert_eq!(times, "wifi 70 21\ndesktop-lock 139 88\nbeside 0 330\n");
+        let slow = slower(&times.replace(" 21\n", " 210\n"));
+        assert!(slow.iter().any(|s| s.scenario.as_deref() == Some("wifi")));
     }
 
     #[test]

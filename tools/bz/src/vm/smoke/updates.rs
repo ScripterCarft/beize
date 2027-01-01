@@ -659,6 +659,12 @@ pub(super) fn forget_old_releases(paths: &Paths) -> Result<()> {
     Ok(())
 }
 
+/// What the release of `version` is made of: all that the disk image is.
+fn made_of(paths: &Paths, version: &str) -> Result<Fingerprint> {
+    let image = stamp::file(paths, &image::stamp_name(paths));
+    Ok(Fingerprint::new()?.file(&image)?.text(version))
+}
+
 /// The release of `version`, signed with the test keys `keys`; what building
 /// it says only if that fails. It is made of what the disk image is made of,
 /// and made anew whenever that is. No scenario may change it: one that needs
@@ -670,13 +676,10 @@ pub(super) fn test_release(
 ) -> Result<PathBuf> {
     let dir = kept_releases(paths).join(version);
     let image = image::stamp_name(paths);
-    let made_of = Fingerprint::new()?
-        .file(&stamp::file(paths, &image))?
-        .text(version);
     let stamp = Stamp::new(
         paths,
         &format!("{image}-release-{version}"),
-        made_of,
+        made_of(paths, version)?,
         &[&dir],
     );
     if stamp.is_current() {
@@ -920,4 +923,30 @@ fn refused_releases(
         ("an older version", older, NO_NEWER_UPDATE),
         ("another variant's release", other_variant, UNTRUSTED_UPDATE),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Kept beyond that, the updates would test what Beize was, and be green.
+    #[test]
+    fn a_release_is_made_anew_with_the_image() {
+        let work = std::env::temp_dir().join(format!("bz-release-{}", std::process::id()));
+        let paths = Paths {
+            work: work.clone(),
+            ..Paths::new(crate::variant::DEFAULT).unwrap()
+        };
+        let image = stamp::file(&paths, &image::stamp_name(&paths));
+        fs::create_dir_all(image.parent().unwrap()).unwrap();
+        let of = |built: &str, version: &str| {
+            fs::write(&image, built).unwrap();
+            made_of(&paths, version).unwrap().finish()
+        };
+        let first = of("one", "1");
+        assert_eq!(of("one", "1"), first);
+        assert_ne!(of("two", "1"), first, "another image");
+        assert_ne!(of("one", "2"), first, "another version");
+        fs::remove_dir_all(&work).unwrap();
+    }
 }

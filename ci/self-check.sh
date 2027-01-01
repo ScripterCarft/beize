@@ -61,6 +61,16 @@ fault 'a pause that guesses' 'wait for what you wait for' \
 fault 'a wait that counts by hand' 'cannot find function `wait_until_said`' \
     's/^    let said = paced_said(shell, UNIT)?;/    wait_until_said(shell, "", "x", 1)?;\n&/' $smoke/desktop/frames.rs \
     -- ./bz exec cargo check -q -p bz
+fault 'a pause whose time is put in' 'fixed pauses' \
+    's/^    home(&shell)?;/&\n    shell.capture(\&format!("sleep {}", AHEAD.as_secs()))?;/' $smoke/desktop/files.rs \
+    -- ./bz exec cargo test -q -p bz no_pause_is_added
+# What holds a push.
+fault 'a gate that lets go before it judged' 'before it is judged' \
+    's/^    let slow = still_slow(took, times, again)?;/    fs::write(passed(paths), tree)?;\n&/' tools/bz/src/check.rs \
+    -- ./bz exec cargo test -q -p bz a_slower_gate
+fault 'a run that does not say what it computed' 'a_runs_times_are_kept' \
+    's/line(&name(d.scenario), d.took, d.cpu)/line(\&name(d.scenario), d.took, Duration::ZERO)/' $smoke/mod.rs \
+    -- ./bz exec cargo test -q -p bz a_runs_times
 fault 'a window that ends by a guessed time' 'the window stays until the test ends it' \
     's|/run/t/beize-testclient --paced window|/run/t/beize-testclient --seconds 9 --paced window|' $smoke/desktop/frames.rs \
     -- ./bz exec cargo test -q -p bz no_window_ends

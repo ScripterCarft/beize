@@ -90,26 +90,40 @@ pub fn gate(paths: &Paths) -> Result<()> {
     let smoke = Instant::now();
     let times = vm::smoke(paths, false, &[], 1, None)?;
     let took = smoke.elapsed().as_secs();
-    let slow = still_slow(took, &times, |name| {
+    judge(paths, &tree, took, &times, |name| {
         util::step(&format!("Once more, alone: {name} was slower than usual"));
         vm::smoke(paths, false, &[name.to_owned()], 1, None)
     })?;
-    if !slow.is_empty() {
-        let slow: Vec<String> = slow.iter().map(ToString::to_string).collect();
-        let slow = slow.join("; ");
-        fs::write(slower(paths), format!("{tree}\n{slow}\n"))?;
-        bail!(
-            "everything is green, but SLOWER than usual: {slow}. Look why, then \
-             `./bz gate --slower \"CAUSE\"`; until then this may not be pushed"
-        );
-    }
-    fs::write(passed(paths), tree)?;
     let all = began.elapsed().as_secs();
     say!(
         "\n  ok: the gate passed in {all} s: checks {checked}, build {}, smoke test {took}",
         all.saturating_sub(checked + took)
     );
     Ok(())
+}
+
+/// The green run of `tree` may be pushed, or was slower than usual and may not
+/// until someone looked why.
+fn judge(
+    paths: &Paths,
+    tree: &str,
+    took: u64,
+    times: &str,
+    again: impl FnMut(&str) -> Result<String>,
+) -> Result<()> {
+    // Whatever stands there is not of this run.
+    forget(&passed(paths))?;
+    let slow = still_slow(took, times, again)?;
+    if slow.is_empty() {
+        return Ok(fs::write(passed(paths), tree)?);
+    }
+    let slow: Vec<String> = slow.iter().map(ToString::to_string).collect();
+    let slow = slow.join("; ");
+    fs::write(slower(paths), format!("{tree}\n{slow}\n"))?;
+    bail!(
+        "everything is green, but SLOWER than usual: {slow}. Look why, then \
+         `./bz gate --slower \"CAUSE\"`; until then this may not be pushed"
+    );
 }
 
 /// What holds the push of a green run: of what was `slow` in it, what is so
@@ -267,6 +281,36 @@ mod tests {
         assert!(signable("b", "a", Some("b")).is_err(), "not committed");
         assert!(signable("a", "a", Some("b")).is_err(), "built before");
         assert!(signable("a", "a", None).is_err(), "not built");
+    }
+
+    #[test]
+    fn a_slower_gate_may_not_be_pushed() {
+        let work = std::env::temp_dir().join(format!("bz-judge-{}", std::process::id()));
+        fs::create_dir_all(&work).unwrap();
+        let paths = Paths {
+            work: work.clone(),
+            ..Paths::new(crate::variant::DEFAULT).unwrap()
+        };
+        let judged = |alone: Result<String>| {
+            let mut alone = Some(alone);
+            fs::write(passed(&paths), "an older tree").unwrap();
+            let said = judge(&paths, "tree", 300, "wifi 200 20\n", |_| {
+                assert!(
+                    !passed(&paths).exists(),
+                    "may be pushed before it is judged"
+                );
+                alone.take().unwrap()
+            });
+            let may = fs::read_to_string(passed(&paths)).ok();
+            (said.is_ok(), may, slower(&paths).exists())
+        };
+        // Red the second time.
+        assert_eq!(judged(Err(anyhow::anyhow!("red"))), (false, None, false));
+        assert_eq!(judged(Ok("wifi 190 20\n".into())), (false, None, true));
+        fs::remove_file(slower(&paths)).unwrap();
+        let once = judged(Ok("wifi 60 20\n".into()));
+        assert_eq!(once, (true, Some("tree".into()), false));
+        fs::remove_dir_all(&work).unwrap();
     }
 
     #[test]

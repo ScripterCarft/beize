@@ -85,8 +85,9 @@ mod tests {
     /// raises the number in a commit that says why.
     const PAUSES: usize = 81;
     /// How many `sleep` of a second or more stand in the commands for a machine,
-    /// most of them a program that is meant to be slow.
-    const SLEEPS: usize = 17;
+    /// most of them a program that is meant to be slow; one whose time is put
+    /// in (`sleep {}`) counts, however short.
+    const SLEEPS: usize = 19;
 
     #[test]
     fn no_pause_is_added_unseen() {
@@ -96,7 +97,7 @@ mod tests {
         let sleeps = smoke_lines_that(|line| {
             line.split("sleep ")
                 .skip(1)
-                .any(|rest| rest.starts_with(|c: char| ('1'..='9').contains(&c)))
+                .any(|rest| rest.starts_with(|c: char| matches!(c, '1'..='9' | '{' | '$')))
         });
         for (found, usual, what) in [(pauses, PAUSES, "PAUSES"), (sleeps, SLEEPS, "SLEEPS")] {
             assert!(
