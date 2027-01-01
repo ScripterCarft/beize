@@ -38,9 +38,10 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 6. **Glas und Alt+Tab: ein Agent sucht das Ausgetüftelte** (Besitzer 1.1.), läuft seit dem 1.1., Ergebnis in `~/scratch/glas/`. Sein Auftrag:
    > Finde für Alt+Tab, Dock, Menü und Kontrollzentrum ein Aussehen, das mindestens so hochwertig wirkt wie heute und auf einer UHD 770 höchstens ein Fünftel
    > kostet. Jede Methode ist erlaubt, auch ohne Unschärfe. Was heute gilt: ADR 0028 §6, 0033 §6, `docs/berichte/last-gpu.md`.
-   **Gewählt (Besitzer 1.1.): „Porzellan“ oder „Hauch“,** ein Material für alle Flächen; offen ist nur noch, welches. Porzellan ist deckend und fast weiß, nur Licht,
-   Kante und Schatten. Hauch ist dasselbe mit sehr wenig Farbe des Hintergrundbilds und kostet höchstens 1 Punkt mehr; sein Haken: auch über einem schwarzen Terminal
-   bleibt das Menü vor einem roten Hintergrundbild leicht rot (Besitzer: „Will keine änderung“). Der Rest ist verworfen („übertrieben“).
+   **Entschieden (1.1.; der Besitzer hat die Wahl des Tons abgegeben): „Flieder“,** ein Material für alle Flächen: deckend, Licht, Kante und Schatten von „Porzellan“
+   (3D-Effekt 100, seine Wahl), dazu ein fester Ton wie „Hauch“ vor Beizes Hintergrundbild rechts: `bild=0 ton=280/30`, hell und dunkel. Fest, damit ein Menü über
+   einem schwarzen Terminal nie die Farbe eines Bilds hat, das man nicht sieht. Die Titelleiste bleibt neutral grau, denn darunter liegt der Inhalt der App.
+   „Elfenbein“ (`ton=75/30`) gefällt ihm auch („gemütlich“, „bodenständig“): später vielleicht als zweite Wahl in den Einstellungen. Vor dem Bauen sieht er ein Bild.
    Regler und Werte zum Bauen: `~/scratch/glas/auswahl3.html`, `bericht3.md` (Windows-Fotos darin: nicht ins Repo).
    **Kosten** (heute = 100 %; nur im Browser auf der RTX gemessen): bewegt sich etwas dahinter, 0 %, im Kontrollzentrum 20 %, dazu der Schatten mit 11 bis 23 %
    (heutiger: 6 bis 13 %), wenn sich unter seinem Rand etwas ändert. Die 0 % gibt es erst, wenn Beize das Verdeckte weglässt: `bericht2.md`, gelesen, nicht erprobt.
