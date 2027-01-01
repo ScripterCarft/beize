@@ -296,15 +296,23 @@ pub(super) fn locks(shell: &Shell, machine: &Machine, qmp: &Path) -> Result<()> 
     unlock(shell, qmp, &since, 2)?;
     said("animation: desktop arrived", 2)?;
     // Before sleep, which the kernel only plays here (pm_test): it freezes
-    // every process and thaws them 25 s later, longer than WatchdogSec=, as
+    // every process and thaws them later than WatchdogSec= (`WATCHDOG`), as
     // a USB device does that no longer answers. systemd once ended the
     // desktop then, before it could say that it runs.
-    let ran = "echo BEIZE-RAN $(systemctl --user show -P MainPID beize-compositor.service)";
+    let ran = "p() { systemctl --user show -P $1 beize-compositor.service; }; \
+               echo BEIZE-RAN $(p MainPID) $(p WatchdogUSec)";
     let before = shell.capture(ran)?;
-    shell.capture(
-        "run0 sh -c 'echo 25 > /sys/module/suspend/parameters/pm_test_delay && \
-         echo freezer > /sys/power/pm_test'",
-    )?;
+    ensure!(
+        before
+            .iter()
+            .any(|l| l.ends_with(&format!(" {}s", WATCHDOG.as_secs()))),
+        "the desktop's watchdog has another time, the sleep would prove nothing: {before:?}"
+    );
+    let frozen = WATCHDOG.as_secs() + 3;
+    shell.capture(&format!(
+        "run0 sh -c 'echo {frozen} > /sys/module/suspend/parameters/pm_test_delay && \
+         echo freezer > /sys/power/pm_test'"
+    ))?;
     // The power button's short press sleeps (beize-login.logind.conf); logind
     // would switch the computer off.
     console::power_button(qmp)?;

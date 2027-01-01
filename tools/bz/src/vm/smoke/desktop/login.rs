@@ -357,8 +357,41 @@ pub(super) fn crash_shows_greeter(shell: &Shell) -> Result<()> {
     Ok(())
 }
 
+/// How long the desktop and the lock screen may be silent in the scenarios
+/// that wait for their watchdog; they say that they run every half of it.
+/// The longest a machine stood still beside the others is 2.2 s
+/// (`NESTED_MEMORY_MIB`), so none is ended for that.
+pub(super) const WATCHDOG: Duration = Duration::from_secs(10);
+
+/// Gives the desktop and the lock screen `WATCHDOG` instead of the 20 s that
+/// Beize has, which it checks first. For what starts from here on: before
+/// signing in.
+pub(super) fn shorter_watchdogs(shell: &Shell) -> Result<()> {
+    // From the files: systemd names the time of a unit only once it runs.
+    const WATCHED: &str = "systemctl --user cat beize-compositor.service beize-lock.service \
+                           | found '^WatchdogSec='";
+    let shipped = shell.capture(WATCHED)?;
+    ensure!(
+        shipped == ["WatchdogSec=20", "WatchdogSec=20"],
+        "the desktop and the lock screen should have a watchdog of 20 s each: {shipped:?}"
+    );
+    let seconds = WATCHDOG.as_secs();
+    shell.capture(&format!(
+        "run0 sh -c 'for u in beize-compositor beize-lock; do d=/run/systemd/user/$u.service.d; \
+         mkdir -p $d && printf \"[Service]\\nWatchdogSec={seconds}\\n\" > $d/shorter.conf || exit; done' \
+         && systemctl --user daemon-reload"
+    ))?;
+    let shorter = &*format!("WatchdogSec={seconds}");
+    let now = shell.capture(WATCHED)?;
+    ensure!(
+        now == ["WatchdogSec=20", shorter, "WatchdogSec=20", shorter],
+        "the shorter watchdogs did not take: {now:?}"
+    );
+    Ok(())
+}
+
 /// The desktop hangs (its compositor stopped, `kill -STOP`): systemd's
-/// watchdog ends it (20 s, then SIGKILL 5 s after SIGABRT, which a stopped
+/// watchdog ends it (`WATCHDOG`, then SIGKILL 5 s after SIGABRT, which a stopped
 /// process does not take), and the greeter comes. Before, the desktop of a
 /// new login showed: news.
 pub(super) fn hang_shows_greeter(shell: &Shell, qmp: &Path) -> Result<()> {
@@ -369,7 +402,7 @@ pub(super) fn hang_shows_greeter(shell: &Shell, qmp: &Path) -> Result<()> {
          pkill -STOP -u $(id -u) -x beize-composito",
     )?;
     ensure!(
-        status == 0 && lines.first().is_some_and(|l| l == "20s"),
+        status == 0 && lines.first() == Some(&format!("{}s", WATCHDOG.as_secs())),
         "no compositor to stop, or none watched (WatchdogUSec): {lines:?}"
     );
     greeter_in_front(shell)?;

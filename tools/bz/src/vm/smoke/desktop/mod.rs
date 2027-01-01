@@ -544,6 +544,7 @@ pub(super) fn desktop_lock(paths: &Paths, installed: &Installed) -> Result<()> {
         passed: false,
     };
     let qmp = machine.qmp();
+    shorter_watchdogs(&shell)?;
     sign_in(&shell, &machine, &qmp)?;
     // An app behind the lock screen, still as the rest (`LOCKED`).
     keys(&qmp, &["ctrl+alt+t"])?;
@@ -578,6 +579,7 @@ pub(super) fn desktop_crash(paths: &Paths, installed: &Installed) -> Result<()> 
         passed: false,
     };
     let qmp = machine.qmp();
+    shorter_watchdogs(&shell)?;
     sign_in(&shell, &machine, &qmp)?;
     phases.done("boot and sign-in");
     reload_keeps_desktop(&shell)?;
