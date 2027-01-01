@@ -9,7 +9,7 @@ license.workspace = true
 
 [dependencies]
 # The connectors and modes, in the compositor's (Smithay's) version.
-drm = "0.14"
+drm = "0.15"
 
 [lints]
 workspace = true
