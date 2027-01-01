@@ -20,7 +20,12 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 **Ziel (Besitzer 30.12.):** „Eine App, selbst wenn sie geheime Scripts hat, soll nie viel erreichen.“ Beize fragt wie Apple bei dem, was wichtig ist,
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
-**Zuerst die CI des letzten Pushes ansehen**, dann mit 3 weitermachen.
+**Zuerst (Stand 31.12. abends):** Auf `main` liegen örtlich Zwischenablage, Startlicht, Mikrofon und Kamera, Punkt, Fensterregel mit Dock; nichts davon
+ist gepusht. `./bz check` ist grün, jeder Teil einzeln geprüft und gegengeprobt. Der Gate wurde mittendrin angehalten und muss ganz laufen.
+1. `./bz gate`, dazu auf dem letzten Stand `--only brave`, `--only one-password` und `--only one-password-pair` (nicht im Gate; dort hängt der Test der Links).
+2. 3 unten: nach einem Nein sagen, warum nichts geht. Danach der Gate noch einmal.
+3. Den Besitzer einmal um beide Pushes bitten: erst Smithay (`~/upstream/quellen/smithay`, Zweig `selection-can-receive`, `fff26874`) zu
+   `ScripterCarft/smithay`, denn Beize baut sonst in der CI nicht, dann `main`. CI ansehen, Messbau 0.5.171.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
