@@ -37,9 +37,12 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 6. **Glas und Alt+Tab: ein Agent sucht das Ausgetüftelte** (Besitzer 1.1.), läuft seit dem 1.1., Ergebnis in `~/scratch/glas/`. Sein Auftrag:
    > Finde für Alt+Tab, Dock, Menü und Kontrollzentrum ein Aussehen, das mindestens so hochwertig wirkt wie heute und auf einer UHD 770 höchstens ein Fünftel
    > kostet. Jede Methode ist erlaubt, auch ohne Unschärfe. Was heute gilt: ADR 0028 §6, 0033 §6, `docs/berichte/last-gpu.md`.
-   **Gewählt (Besitzer 1.1.): „Porzellan“ (D) ist die Grundlage,** ein Material für alle Flächen: deckend, nur Licht, Kante und Schatten, rund 0 % der Kosten von heute
-   (Kontrollzentrum 20 %), falls Beize das Verdeckte weglässt. Ihm ist es „sehr weiß“: Die zweite Runde zeigt D mit etwas Farbe des Hintergrundbilds und D mit
-   etwas Licht vom Rand, auch in Bewegung. Ist keine klar schöner, bleibt D. Gemessen ist nur im Browser auf der RTX; gebaut wird, wenn er die Bewegung gesehen hat.
+   **Gewählt (Besitzer 1.1.): „Porzellan“ oder „Hauch“,** ein Material für alle Flächen; offen ist nur noch, welches. Porzellan ist deckend und fast weiß, nur Licht,
+   Kante und Schatten. Hauch ist dasselbe mit sehr wenig Farbe des Hintergrundbilds und kostet höchstens 1 Punkt mehr; sein Haken: auch über einem schwarzen Terminal
+   bleibt das Menü vor einem roten Hintergrundbild leicht rot (Besitzer: „Will keine änderung“). Der Rest ist verworfen („übertrieben“).
+   Regler und Werte zum Bauen: `~/scratch/glas/auswahl3.html`, `bericht3.md` (Windows-Fotos darin: nicht ins Repo).
+   **Kosten** (heute = 100 %; nur im Browser auf der RTX gemessen): bewegt sich etwas dahinter, 0 %, im Kontrollzentrum 20 %, dazu der Schatten mit 11 bis 23 %
+   (heutiger: 6 bis 13 %), wenn sich unter seinem Rand etwas ändert. Die 0 % gibt es erst, wenn Beize das Verdeckte weglässt: `bericht2.md`, gelesen, nicht erprobt.
 7. **Versteckte Last suchen, nach dem nächsten Messbau** (Besitzer 1.1.). Niemand hatte geahnt, dass die Dateiliste beim Scrollen 6 ms je Bild rechnet.
    - **Der Messbau misst mit:** CPU und Arbeitsspeicher von Shell, Anmeldung, Sperre, Compositor, Dateien und Terminal, in Ruhe und in Benutzung (bisher gibt es
      nur Zahlen aus VMs), dazu späte und zu frühe Bilder je Bereich; es zählt der schlechteste.
