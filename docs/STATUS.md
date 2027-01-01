@@ -46,6 +46,10 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
    - **Ideen für Glas und Alt+Tab, schon vor dem Messbau** (Besitzer 1.1.: „er kann alles denken“): Ein Agent, frei in Technik und Gestaltung, sucht, wie Alt+Tab mit
      vielen Fenstern und das Glas gut aussehen und fast nichts kosten. Er liest zuerst ADR 0028 §6, 0033 §6 und `docs/berichte/last-gpu.md`, prüft, wie macOS, KWin
      und Windows es machen, und liefert wenige Vorschläge mit Aussehen, Kosten und Risiko. Gebaut wird erst, wenn der Besitzer es gesehen hat.
+     **Maßstab:** „Guck mal das Design, sieht gut aus? Ja? Es kostet 1/5 vom anderen beize, willste wissen wie.“ Gesucht ist das Ausgetüftelte ohne Nachteil,
+     nicht das Naheliegende (Hintergrund einfrieren, Vorschauen seltener erneuern): Das nimmt etwas weg. Der Besitzer sieht erst die Bilder nebeneinander, ohne
+     zu wissen, welches das billige ist, dann die Kosten. Schlechteres Aussehen scheidet aus, auch auf schwacher Hardware; kein zweites, ärmeres Design für sie.
+     Gedacht für heutige schwache PCs (UHD 770), nicht für Rechner von 2008.
    - **Danach liest ein Agent** Messung und Code zusammen und sucht, was ungewöhnlich viel braucht. Jeder Fund mit Messung vorher und nachher, das Bild bitgleich.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
