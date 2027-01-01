@@ -180,6 +180,7 @@ pub(super) fn bluetooth(paths: &Paths, installed: &Installed, repeat: usize) -> 
     let check = || {
         radios_come(&shell, &qmp)?;
         radio::bluetooth(&shell)?;
+        stranger(&shell, &qmp)?;
         pairing(&shell, &qmp)?;
         comes_back(&shell)?;
         // Which of the two sides is faster is chance: one run shows one order.
@@ -1195,6 +1196,59 @@ const LOST_KEY_TIMES: &str = "/tmp/beize-lost-key";
 /// NTP first sets it (seconds, back or ahead, ~2 min after the boot).
 pub(super) const JOURNAL_HERE: &str =
     "journalctl -n0 --show-cursor -q | sed -n 's/^-- cursor: //p'";
+
+/// A device that knows the computer's address cannot ask to pair once the list of
+/// devices is closed: then the kernel takes connections only from paired ones
+/// (`hci_conn_request_evt`, `HCI_CONNECTABLE`). Else the question could come at any time, and the
+/// Return of something else would pair it.
+fn stranger(shell: &Shell, qmp: &std::path::Path) -> Result<()> {
+    const UNIT: &str = "beize-bluetooth-stranger";
+    const GO: &str = "/run/user/1000/stranger-go";
+    // It knows the computer since its list was open once.
+    open_control_center(shell, qmp, SCREEN)?;
+    let tile = control(shell, SCREEN, "bluetooth")?;
+    until_shell_says(shell, "control center: module Devices", || {
+        click(qmp, SCREEN, tile, 1)
+    })?;
+    shell.capture(&format!(
+        "rm -f {GO}; systemd-run --user --quiet --collect --unit={UNIT} \
+         -p SyslogIdentifier={UNIT} {PEER} {THEIRS} {GO}"
+    ))?;
+    let lines = shell.capture(&format!(
+        "said() {{ journalctl --user -b -t {UNIT} -o cat; }}; for i in $(seq 150); do \
+         said | grep -q '^BEIZE-PEER found' && break; sleep 0.2; [ $i -lt 150 ]; done; said"
+    ))?;
+    ensure!(
+        lines.iter().any(|l| l == "BEIZE-PEER found"),
+        "the other device did not find the computer: {lines:?}"
+    );
+    until_shell_says(shell, "ControlCenter closed", || keys(qmp, &["esc", "esc"]))?;
+
+    shell.capture(&format!(
+        "for i in $(seq 50); do busctl get-property org.bluez {OURS} org.bluez.Adapter1 \
+         Discoverable | grep -q false && break; sleep 0.2; [ $i -lt 50 ]; done; touch {GO}"
+    ))?;
+    // Within the radio's page timeout, 5 s.
+    let lines = shell.capture(&format!(
+        "said() {{ journalctl --user -b -t {UNIT} -o cat; }}; \
+         asked() {{ journalctl --user -b -u beize-shell.service -o cat | grep '^Bluetooth asks: '; }}; \
+         for i in $(seq 150); do said | grep -q '^BEIZE-PEER ended' && break; \
+         asked && break; sleep 0.2; [ $i -lt 150 ]; done; said"
+    ))?;
+    ensure!(
+        !lines.iter().any(|l| l.starts_with("Bluetooth asks: ")),
+        "a device nobody asked for could ask to pair with the list closed: {lines:?}"
+    );
+    ensure!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("BEIZE-PEER ended: org.bluez.Error.ConnectionAttemptFailed")),
+        "the other device was not turned away: {lines:?}"
+    );
+    shell.capture(&format!("systemctl --user stop {UNIT}; rm -f {GO}"))?;
+    say!("  ok: with the list closed, a device that knows the computer cannot even ask to pair");
+    Ok(())
+}
 
 /// Bluetooth in the shell: hci1 found, paired with the same code on both
 /// sides, trusted and connected; switched off and on with the tile's button.

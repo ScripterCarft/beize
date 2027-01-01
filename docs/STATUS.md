@@ -74,9 +74,6 @@ Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine
 **Offen an den Sperren** (was Apps weiter sehen: ADR 0039 §3):
 - **Zwischenablage** (ADR 0039 §4): Apps lesen nur, was die Person bei ihnen mit Strg+V einfügt. Offen: Gezogenen Text liest jede App unter dem Zeiger (nicht zu
   schließen, ohne das Ziehen nach Brave kaputt zu machen, gemessen). In die Prüf-App: Tasten, Zwischenablage, ein Fenster genau vor dem Einfügen (ADR 0030).
-- **Eine Bluetooth-Frage mitten im Tippen** (Fund des Prüfers 1.1.): Wer die Adresse des PCs kennt, kann jederzeit „Pair with …?“ auslösen, auch über einem
-  Passwortdialog, und Return heißt dort „Pair“. Zu bauen: Sie wartet wie die Frage nach dem Mikrofon (`Shell::may_ask`), und Return zählt erst, wenn man sie
-  lesen konnte (`Dialog::for_something_else`, heute nur für Fragen mit Auswahl).
 - **Wiedererkennen** (Besitzer 31.12.): Beize ist ein Alltagssystem mit sehr guter Sicherheit, kein Hochsicherheitssystem. Gemacht wird, was einfach geht
   und nichts kaputt macht: die Tongeräte (unten), und der Anmeldename, falls daran nichts hängt (jede App bekommt denselben Pfad als Home). Die UUID des
   Dateisystems bleibt sichtbar: Sie ginge nur mit einem Kernel-Patch. Ebenso bleibt, was Funktionen braucht: Zeitzone, Sprache, Grafikkarte, Bildschirm.

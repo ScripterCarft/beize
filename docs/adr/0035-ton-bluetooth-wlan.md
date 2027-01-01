@@ -87,7 +87,8 @@ WLAN-Teil unter NetworkManager.
   Agent bei polkit (ADR 0031): mit `KeyboardDisplay` (zeigt Zahlen und nimmt sie, wie
   gnome-bluetooth) und als Standard-Agent, damit BlueZ sie auch fragt, wenn ein Gerät das
   Koppeln beginnt. Nur solange sie läuft, ist der Rechner koppelbar (BlueZ'
-  `AlwaysPairable=false`). AirPods koppeln ohne Frage („Just Works“, von uns begonnen); ein
+  `AlwaysPairable=false`), und fragen kann ein fremdes Gerät nur, solange die Liste offen ist:
+  Sonst nimmt der Kernel nur Verbindungen gekoppelter an. AirPods koppeln ohne Frage („Just Works“, von uns begonnen); ein
   Handy fragt, ob es dieselbe Zahl zeigt; alte Tastaturen zeigen eine Zahl zum Abtippen,
   alte Headsets wollen eine PIN – jede Frage hat ihren Dialog, eine nach der anderen (BlueZ
   fragt einen Agenten nur einmal zugleich, `agent.c`). Ablauf wie gnome-bluetooths
