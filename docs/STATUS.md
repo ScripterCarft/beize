@@ -39,7 +39,8 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
    > Finde für Alt+Tab, Dock, Menü und Kontrollzentrum ein Aussehen, das mindestens so hochwertig wirkt wie heute und auf einer UHD 770 höchstens ein Fünftel
    > kostet. Jede Methode ist erlaubt, auch ohne Unschärfe. Was heute gilt: ADR 0028 §6, 0033 §6, `docs/berichte/last-gpu.md`.
    **Entschieden (1.1.; der Besitzer hat die Wahl des Tons abgegeben): „Flieder“,** ein Material für alle Flächen: deckend, Licht, Kante und Schatten von „Porzellan“
-   (3D-Effekt 100, seine Wahl), dazu ein fester Ton wie „Hauch“ vor Beizes Hintergrundbild rechts: `bild=0 ton=280/30`, hell und dunkel. Fest, damit ein Menü über
+   (3D-Effekt 100, seine Wahl), dazu ein fester Ton wie „Hauch“ vor Beizes Hintergrundbild rechts: `bild=0 ton=280/30` im Hellen, im Dunkeln weniger
+   (Besitzer: eher 20); die Endwerte und der Bauplan: `~/scratch/glas/bericht4.md`, `bauplan.md`. Fest, damit ein Menü über
    einem schwarzen Terminal nie die Farbe eines Bilds hat, das man nicht sieht. Die Titelleiste bleibt neutral grau, denn darunter liegt der Inhalt der App.
    „Elfenbein“ (`ton=75/30`) gefällt ihm auch („gemütlich“, „bodenständig“): später vielleicht als zweite Wahl in den Einstellungen. Vor dem Bauen sieht er ein Bild.
    Regler und Werte zum Bauen: `~/scratch/glas/auswahl3.html`, `bericht3.md` (Windows-Fotos darin: nicht ins Repo).
