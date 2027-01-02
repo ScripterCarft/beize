@@ -5,7 +5,7 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 
 ## Stand (1.1.2027)
 
-- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.171**.
+- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.172** (RTX; Intel steht aus).
 - **Fertig und am PC abgenommen:** Fenster, Animationen, Glas, Skalierung, Kontrollzentrum, Ton, Bluetooth, WLAN, Anmeldung, Sperre, Schlafen,
   Updates übers Internet, Dateidialog, Mitteilungen. Der Start („sehr schnell, das wollen wir behalten“): Greeter 4,7 s nach dem Kernel,
   Passwort → Desktop 0,6 bis 0,9 s; jede Änderung misst sich daran.
@@ -20,14 +20,21 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 **Ziel (Besitzer 30.12.):** „Eine App, selbst wenn sie geheime Scripts hat, soll nie viel erreichen.“ Beize fragt wie Apple bei dem, was wichtig ist,
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
-**Zuerst (Stand 1.1., nach der Messung von 0.5.171):**
-1. **Der Link aus 1Password holt Brave nicht nach vorn:** behoben (ADR 0030, „Ein Link ohne Token“), dazu drei Lücken, durch die eine App Teile eines Passworts
-   hätte mitlesen können. Den echten Klick auf eine Adresse in einem Eintrag sieht erst der Besitzer am nächsten Messbau.
+**Zuerst (Stand 2.1.), in dieser Reihenfolge:**
+- **a) Intel messen** (Besitzer): 0.5.172 ist installiert, das Skript auf dem Stick berichtigt. Ablauf: `docs/hardware.md`, „Auf Intels Grafik messen“.
+- **b) Was hinter Kontrollzentrum und Mitteilungen passiert:** ein neuer Design-Agent mit `~/scratch/glas/AUFTRAG.md`, die Intel-Werte vorher eintragen. Der Besitzer will dabei
+  nicht mehr eingreifen („wenn ich wenig sage am Anfang und ein starker Prompt da ist, läuft es prima“): den Auftrag unverändert geben, ihm nur das Fertige zeigen.
+- **c) Das neue Aussehen bauen** (6), nach `~/scratch/glas/bauplan.md`, und mit demselben Messskript noch einmal messen.
+- **d)** Brave im Alltag, dann die versteckte Last (7).
+- **Der schwarze Start** (unten, „Nächster Messbau“) ist ungeklärt: bei jedem Start fragen, ob das Bild kam.
+
+Dazu der Stand im Einzelnen:
+1. **Der Link aus 1Password holt Brave nach vorn:** gebaut (ADR 0030, „Ein Link ohne Token“) und am PC gut (Besitzer 2.1.).
 2. **Die Tests umbauen,** bevor 0.5.172 beginnt (Besitzer 1.1.): `docs/tests-umbau.md`. Fertig: Suche, Fristen, Mitteilungen mit gestellter Uhr, und was nur
    Rechenzeit kostete, und die Lücken aus den 20 eingebauten Fehlern (erst 4 gefunden, jetzt alle). Unabhängig geprüft,
    auch unter Last wiederholt. Offen: die Bilder (Schritt 2).
 3. **Punkt, Dock und Hüpfer wie im Entwurf** (Besitzer 1.1.: „genauso“), der erste Teil von 0.5.172: gebaut (ADR 0028 §4, 0039 §4), vom Gestalter an Aufnahmen
-   aus der VM geprüft. Erst am PC zu beurteilen: Hüpfer, Punkt und Fenster zusammen in echter Geschwindigkeit, und ob das Menü des Punkts stärker aufspringen
+   aus der VM geprüft, am PC gut (Besitzer 2.1.: Hüpfer, blauer Punkt, Punkt und Kapsel fürs Mikrofon). Offen: ob das Menü des Punkts stärker aufspringen
    soll (Gestalter: von 94 % mit Feder 0,3 / 0,2; jetzt wie das Kontrollzentrum). Später dazu: der orange Film als Hintergrundbild, und für Beizes eigene
    Apps Symbole in der Art des Entwurfs, Notes aber mit eigenem Motiv (es gleicht dem von Apple).
 4. **Danach ein neuer Chat für „Brave im Alltag“** (Besitzer 1.1.), den Rest von 0.5.172: erst wenn 2 und 3 fertig, hochgeladen und aufgeräumt sind (keine
@@ -35,7 +42,7 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 5. **Ungeklärt: eine abgelehnte Verbindung im Gate** (1.1., `update-by-itself`, „Could not connect to server“). 18000 nachgestellte, die Hälfte unter voller
    Last, gingen alle durch. Beize versucht es seither noch einmal und nennt den Fehler des Systems; kommt es wieder vor, steht er als „note“ im Lauf.
 
-6. **Glas und Alt+Tab: ein Agent sucht das Ausgetüftelte** (Besitzer 1.1.), läuft seit dem 1.1., Ergebnis in `~/scratch/glas/`. Sein Auftrag:
+6. **Das neue Aussehen** (Besitzer 1.1.), Entwürfe in `~/scratch/glas/`. Der Auftrag, mit dem es gelang:
    > Finde für Alt+Tab, Dock, Menü und Kontrollzentrum ein Aussehen, das mindestens so hochwertig wirkt wie heute und auf einer UHD 770 höchstens ein Fünftel
    > kostet. Jede Methode ist erlaubt, auch ohne Unschärfe. Was heute gilt: ADR 0028 §6, 0033 §6, `docs/berichte/last-gpu.md`.
    **Entschieden (1.1.; der Besitzer hat die Wahl des Tons abgegeben): „Flieder“,** ein Material für alle Flächen: deckend, Licht, Kante und Schatten von „Porzellan“
@@ -43,6 +50,8 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
    (Besitzer: eher 20); die Endwerte und der Bauplan: `~/scratch/glas/bericht4.md`, `bauplan.md`. Fest, damit ein Menü über
    einem schwarzen Terminal nie die Farbe eines Bilds hat, das man nicht sieht. Die Titelleiste bleibt neutral grau, denn darunter liegt der Inhalt der App.
    „Elfenbein“ (`ton=75/30`) gefällt ihm auch („gemütlich“, „bodenständig“): später vielleicht als zweite Wahl in den Einstellungen. Vor dem Bauen sieht er ein Bild.
+   **Dazu entschieden (2.1.):** Die Menüleiste über großen Fenstern wird grau genau wie die Titelleiste; Mitteilungen liegen auf; „Notifications“ richtet sich nach ihrem Grund wie
+   die Uhr, weiß ohne Rand; der Stapel soll wirken wie heute am PC. Abgelehnt: der heutige Rauch (zu stark), ganz ohne, „Blass“ (Streifen beim Scrollen), der Stapel „Stufen“.
    Regler und Werte zum Bauen: `~/scratch/glas/auswahl3.html`, `bericht3.md` (Windows-Fotos darin: nicht ins Repo).
    **Kosten** (heute = 100 %; nur im Browser auf der RTX gemessen): bewegt sich etwas dahinter, 0 %, im Kontrollzentrum 20 %, dazu der Schatten mit 11 bis 23 %
    (heutiger: 6 bis 13 %), wenn sich unter seinem Rand etwas ändert. Die 0 % gibt es erst, wenn Beize das Verdeckte weglässt: `bericht2.md`, gelesen, nicht erprobt.
@@ -213,6 +222,16 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 
 ## Nächster Messbau (Besitzer misst)
 
+0.5.172 auf der RTX gemessen am 2.1. (`~/hw-logs/results/results-20270102-110638`): kein Absturz, keine Störung der Karte, alle Fragen mit Ja beantwortet. Es zählen
+`update-corrected.txt` und `scenes-corrected.txt`: Nach 11 s Schlaf lagen die Marken neben dem Journal (`/proc/uptime` läuft im Schlaf weiter; behoben, sie stehen jetzt im Journal).
+- **Zu späte Bilder** über einem bewegten Fenster, heutiges Glas: Alt+Tab 21,5 %, Kontrollzentrum 6,2 %, Liste 4,6 %, Dock im Vollbild 2,5 %, Menü 1,4 %, einzelne Mitteilung 0,6 %, ohne
+  Fläche 0,3 %. Alt+Tab in jedem Durchgang, die beiden anderen fast nur in je einem. Die GPU-Zeit trennt die Flächen nicht: 1,0 ms mit und ohne, im Vollbild 0,23; warum, ist offen.
+- **In Ruhe** brauchten Shell, Compositor und Terminal in 20 s keine messbare Rechenzeit (unter 10 ms).
+- **Schwarzer Start,** einmal, der erste nach „Update and Restart“: Der Greeter zeichnete nach 4,4 s, der Monitor blieb schwarz (vielleicht ohne Signal), auch als der Besitzer die Maus
+  bewegte. Nach 178 s drückte er die Einschalttaste (Schlaf), nach dem Aufwachen war das Bild da. Das Protokoll gleicht den guten Starts von 0.5.168 bis 0.5.171: Das Startlicht stellt
+  2560x1440 bei 239 Hz ein, der Compositor übernimmt den Modus, ohne ihn neu zu setzen. Danach setzt ihn bis zum Schlaf niemand mehr. Belegt ist nicht, woran es lag. Als Nächstes:
+  lesen, ob nouveau nach dem Umschalten prüft, dass die DisplayPort-Verbindung steht, und was es dabei ins Protokoll schreiben könnte.
+
 0.5.171 gemessen am 1.1. (`~/hw-logs/results/results-20270101-163946`): 12 grün, kein Absturz, keine Störung der Karte. Gut laut Besitzer: Einfügen und der
 Hinweis bei „Paste“, der Hinweis nach einem Nein, Tab halten, Minimieren, Scrollen mit dem Mausrad, 1Password neu öffnen; nichts kam ungewollt nach vorn. Offen daraus:
 - **Der Link aus 1Password** kam zweimal in Brave an, Brave blieb hinten: 1Passwords eigener Kern gibt kein Token mit (ADR 0030). Behoben, am PC noch zu sehen.
@@ -224,11 +243,9 @@ Hinweis bei „Paste“, der Hinweis nach einem Nein, Tab halten, Minimieren, Sc
 
 Beim nächsten Messbau zu prüfen (Ablauf in `docs/hardware.md`):
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
-- **0.5.172 liegt bereit** (2.1., Zweig und Tag `measure/desktop-0.5.172`, ganzer Smoke grün, auf GitHub und Stick): das heutige Glas als Vorher-Wert. `hw-test.sh` misst
-  auf der RTX, `hw-test.sh intel` auf der UHD 770, zweimal, das zweite Mal gebremst auf ein Notebook von 2018. Alle Flächen öffnet es selbst (`measure/hand.rs`, Maus und Tastatur über
-  uinput), `update.txt` nennt je Fläche die GPU-Zeit abzüglich derselben Szene ohne sie. Das Dock liest man an `full-dock` minus `full` ab: Bei `dock` liegt ein Teil des Fensters
-  außerhalb des Bildschirms. Der Bau mit dem neuen Aussehen nimmt dasselbe Skript; `hand.rs`, `BEIZE_LOAD_WHILE` im Lasttest und die Zeile in `ci/measure.sh` stecken nur in diesem
-  Zweig und müssen mit.
+- **0.5.172, `hw-test.sh intel`:** zweimal, das zweite Mal gebremst auf ein Notebook von 2018. Alle Flächen öffnet das Skript selbst (`measure/hand.rs`, Maus und Tastatur über
+  uinput), die Grafikkarte läuft vorher warm. Der Bau mit dem neuen Aussehen nimmt dasselbe Skript; `hand.rs`, `BEIZE_LOAD_WHILE` im Lasttest und die Zeile in `ci/measure.sh`
+  stecken nur im Zweig `measure/desktop-0.5.172` und müssen mit.
 - **Braves Grafikabsturz** (0.5.161: `gsp: mmu fault`, Karte verloren): wohl unser Mesa-Patch 0001, der einen Adressbereich zu früh zurückgab
   (`~/upstream/vorgaenge/nouveau-vmm-unref`), behoben, am PC nicht belegt. Kein `mmu fault` nach einer Stunde Brave mit Minimieren und Video, und
   `freed N GPU objects` unter 1 ms.
