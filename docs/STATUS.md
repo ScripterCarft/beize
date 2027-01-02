@@ -224,7 +224,11 @@ Hinweis bei „Paste“, der Hinweis nach einem Nein, Tab halten, Minimieren, Sc
 
 Beim nächsten Messbau zu prüfen (Ablauf in `docs/hardware.md`):
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
-- **Nicht in 0.5.169, `hw-test.sh intel`:** das Entsperren auf der Intel-Grafik des i7, gebremst auf ein Notebook von 2018; deren Treiber und der Teil im Skript stecken nur in `measure/desktop-0.5.168`.
+- **0.5.172 liegt bereit** (2.1., Zweig und Tag `measure/desktop-0.5.172`, ganzer Smoke grün, auf GitHub und Stick): das heutige Glas als Vorher-Wert. `hw-test.sh` misst
+  auf der RTX, `hw-test.sh intel` auf der UHD 770, zweimal, das zweite Mal gebremst auf ein Notebook von 2018. Alle Flächen öffnet es selbst (`measure/hand.rs`, Maus und Tastatur über
+  uinput), `update.txt` nennt je Fläche die GPU-Zeit abzüglich derselben Szene ohne sie. Das Dock liest man an `full-dock` minus `full` ab: Bei `dock` liegt ein Teil des Fensters
+  außerhalb des Bildschirms. Der Bau mit dem neuen Aussehen nimmt dasselbe Skript; `hand.rs`, `BEIZE_LOAD_WHILE` im Lasttest und die Zeile in `ci/measure.sh` stecken nur in diesem
+  Zweig und müssen mit.
 - **Braves Grafikabsturz** (0.5.161: `gsp: mmu fault`, Karte verloren): wohl unser Mesa-Patch 0001, der einen Adressbereich zu früh zurückgab
   (`~/upstream/vorgaenge/nouveau-vmm-unref`), behoben, am PC nicht belegt. Kein `mmu fault` nach einer Stunde Brave mit Minimieren und Video, und
   `freed N GPU objects` unter 1 ms.
