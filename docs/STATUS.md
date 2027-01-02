@@ -5,7 +5,7 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 
 ## Stand (1.1.2027)
 
-- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.172** (RTX). Auf Intel kam kein Bild; behoben in **0.5.173**.
+- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, zuletzt gemessen **0.5.172** (RTX) und **0.5.173** (Intel UHD 770, gleich bis auf eine Korrektur).
 - **Fertig und am PC abgenommen:** Fenster, Animationen, Glas, Skalierung, Kontrollzentrum, Ton, Bluetooth, WLAN, Anmeldung, Sperre, Schlafen,
   Updates übers Internet, Dateidialog, Mitteilungen. Der Start („sehr schnell, das wollen wir behalten“): Greeter 4,7 s nach dem Kernel,
   Passwort → Desktop 0,6 bis 0,9 s; jede Änderung misst sich daran.
@@ -21,17 +21,20 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
 **Zuerst (Stand 2.1.), in dieser Reihenfolge:**
-- **a) Intel messen** (Besitzer) mit **0.5.173** (gebaut, Smoke grün, Stick fertig; er signiert, veröffentlicht, aktualisiert auf der RTX und steckt dann um). Ablauf:
-  `docs/hardware.md`, „Auf Intels Grafik messen“. 0.5.172 zeigte dort nie ein Bild (2.1., `results-20270102-115820`): Intels Treiber wählte für den Bildschirm einen komprimierten
-  Puffer aus drei Teilen, Beize nimmt nur einteilige. 0.5.173 ist 0.5.172 mit genau dieser Korrektur, die RTX-Werte gelten also weiter. Kein Test hat echte Intel-Grafik.
-  Dabei gesehen: Das Startlicht fand einmal keinen Bildschirm („no screen“, 2,14 s nach dem Kernel) und fiel aus; im Start davor lief es. Ursache offen.
+- **a) Intel ist gemessen** (2.1., 0.5.173; Zahlen unten, „Nächster Messbau“), die Werte stehen im Auftrag von b. In 0.5.172 kam dort nie ein Bild: Intels Treiber wählte für den
+  Bildschirm einen komprimierten Puffer aus drei Teilen, Beize nimmt nur einteilige; behoben, der Besitzer fand Intel „sehr“ flüssig. Einmal fand das Startlicht keinen Bildschirm
+  („no screen“, 2,14 s nach dem Kernel) und fiel aus, im nächsten Start lief es. Ursache offen.
 - **b) Was hinter Kontrollzentrum und Mitteilungen passiert:** ein neuer Design-Agent mit `~/scratch/glas/AUFTRAG.md`, die Intel-Werte vorher eintragen. Der Besitzer will dabei
   nicht mehr eingreifen („wenn ich wenig sage am Anfang und ein starker Prompt da ist, läuft es prima“): den Auftrag unverändert geben, ihm nur das Fertige zeigen.
 - **c) Das neue Aussehen bauen** (6), nach `~/scratch/glas/bauplan.md`, und mit demselben Messskript noch einmal messen.
+  Vorher wählt der Besitzer an Bildern, wie plastisch: Er findet „Porzellan“ gut, aber „sehr 3d haft mit Verlauf, Schatten, Highlights“, mag auch Schlichtes und ist unsicher (2.1.).
+  Ein Material, zwei Stärken; steht im Auftrag von b. Matte Texturen: nein.
 - **d)** Brave im Alltag, dann die versteckte Last (7).
-- **Danach als Probe: Factorio** (Besitzer 2.1.: „um zu schauen wie schnell, verlieren wir nix“), die eigene Linux-Fassung des Herstellers ohne Steam, erst die freie
-  Demo. Wie schnell laufen Spiele? Derselbe Spielstand mit `--benchmark` unter Windows und Beize, dazu die Bilder je Sekunde. Vorher prüfen: Es zeichnet unter Linux mit OpenGL,
-  das gibt es in Beize nur über `zink` und ohne GLX (`recipes/mesa.toml`), also muss es über Wayland laufen; und es braucht eine Sandbox wie jede App (ADR 0039).
+- **Danach als Probe ein Spiel** (Besitzer 2.1.: „um zu schauen wie schnell“). Seine Bedingungen: beliebt, sparsam gebaut, das Original von der Seite seiner Entwickler, kein Nachbau
+  (also nicht OpenTTD), kein Launcher; Steam nur, wenn es ohne kaum etwas gibt. Factorio nicht: rund 30 € sind ihm zu viel, und im Forum stehen Abstürze unter Wayland.
+  **Gewählt: 0 A.D.** (Besitzer 2.1.: „perfekt“; play0ad.com, frei, AppImage, Release 28). Es zeichnet mit OpenGL 2.1 oder Vulkan (seit Alpha 27); Vulkan ist für Beize der gerade Weg,
+  OpenGL gäbe es nur über `zink` ohne GLX (`recipes/mesa.toml`). Es ist für langsame große Schlachten bekannt: den Vergleich mit Windows nehmen, nicht die Bilder je Sekunde allein.
+  Vorher prüfen: ob es ohne X11 auskommt, denn Beize hat keins; das AppImage; und die Sandbox wie bei jeder App (ADR 0039).
 - **Der schwarze Start** (unten, „Nächster Messbau“) ist ungeklärt: bei jedem Start fragen, ob das Bild kam.
 
 Dazu der Stand im Einzelnen:
@@ -232,7 +235,13 @@ jeder Schritt mit Messung vorher und nachher. Berichte: `docs/berichte/last-gpu.
 `update-corrected.txt` und `scenes-corrected.txt`: Nach 11 s Schlaf lagen die Marken neben dem Journal (`/proc/uptime` läuft im Schlaf weiter; behoben, sie stehen jetzt im Journal).
 - **Zu späte Bilder** über einem bewegten Fenster, heutiges Glas: Alt+Tab 21,5 %, Kontrollzentrum 6,2 %, Liste 4,6 %, Dock im Vollbild 2,5 %, Menü 1,4 %, einzelne Mitteilung 0,6 %, ohne
   Fläche 0,3 %. Alt+Tab in jedem Durchgang, die beiden anderen fast nur in je einem. Die GPU-Zeit trennt die Flächen nicht: 1,0 ms mit und ohne, im Vollbild 0,23; warum, ist offen.
-- **In Ruhe** brauchten Shell, Compositor und Terminal in 20 s keine messbare Rechenzeit (unter 10 ms).
+- **In Ruhe** brauchten Shell, Compositor und Terminal in 20 s keine messbare Rechenzeit (unter 10 ms), auf der RTX wie auf Intel.
+- **Intel UHD 770** (0.5.173, `results-20270102-125326-intel`): kein Absturz, keine Störung, „ja sehr“ flüssig, Entsperren „viel besser als früher“. Ein Bild hat bei 240 Hz 4,17 ms.
+  Hier trennt die GPU-Zeit die Flächen sauber: das bewegte Fenster allein 2,32 ms, dazu Menü 0,20, einzelne Mitteilung 0,22, Dock 0,74, Kontrollzentrum 1,49, Liste 1,66,
+  **Alt+Tab 6,00 ms**. Zu spät: Menü, Mitteilung und Dock unter 1 %, Kontrollzentrum 49 %, Liste und Alt+Tab fast jedes Bild (die Anzeige läuft dann gleichmäßig mit 120 Hz und darunter),
+  beim Entsperren 74 bis 95 %. Ziel für das neue Aussehen: Kontrollzentrum und Liste zusammen mit dem Fenster unter 3,4 ms, also je höchstens rund 1 ms.
+- **Intels Takt** blieb dabei bei 700 von 1600 MHz, auch wenn Bilder zu spät kamen (Alt+Tab 850 bis 1350). Darum gleicht der gebremste Durchgang (800 MHz) dem normalen, nur das Dock
+  wurde dort spät (92 %). Zu prüfen, vermutlich viel Gewinn für wenig: dem Kernel sagen, bis wann ein Bild fertig sein muss (`SYNC_IOC_SET_DEADLINE`), dann taktet i915 höher.
 - **Schwarzer Start,** einmal, der erste nach „Update and Restart“: Der Greeter zeichnete nach 4,4 s, der Monitor blieb schwarz (vielleicht ohne Signal), auch als der Besitzer die Maus
   bewegte. Nach 178 s drückte er die Einschalttaste (Schlaf), nach dem Aufwachen war das Bild da. Das Protokoll gleicht den guten Starts von 0.5.168 bis 0.5.171: Das Startlicht stellt
   2560x1440 bei 239 Hz ein, der Compositor übernimmt den Modus, ohne ihn neu zu setzen. Danach setzt ihn bis zum Schlaf niemand mehr. Belegt ist nicht, woran es lag. Als Nächstes:
