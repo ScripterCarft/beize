@@ -5,7 +5,7 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 
 ## Stand (1.1.2027)
 
-- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.172** (RTX; Intel steht aus).
+- **Der Desktop läuft** auf dem PC des Besitzers (RTX 3070 Ti, NVK, 2560×1440 @ 240 Hz). `main` ist 0.6, letzter gemessener Bau **0.5.172** (RTX). Auf Intel kam kein Bild; behoben in **0.5.173**.
 - **Fertig und am PC abgenommen:** Fenster, Animationen, Glas, Skalierung, Kontrollzentrum, Ton, Bluetooth, WLAN, Anmeldung, Sperre, Schlafen,
   Updates übers Internet, Dateidialog, Mitteilungen. Der Start („sehr schnell, das wollen wir behalten“): Greeter 4,7 s nach dem Kernel,
   Passwort → Desktop 0,6 bis 0,9 s; jede Änderung misst sich daran.
@@ -21,11 +21,17 @@ Was gerade gilt und was offen ist. Der Verlauf steht in den Commits (`git log -p
 und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 
 **Zuerst (Stand 2.1.), in dieser Reihenfolge:**
-- **a) Intel messen** (Besitzer): 0.5.172 ist installiert, das Skript auf dem Stick berichtigt. Ablauf: `docs/hardware.md`, „Auf Intels Grafik messen“.
+- **a) Intel messen** (Besitzer) mit **0.5.173** (gebaut, Smoke grün, Stick fertig; er signiert, veröffentlicht, aktualisiert auf der RTX und steckt dann um). Ablauf:
+  `docs/hardware.md`, „Auf Intels Grafik messen“. 0.5.172 zeigte dort nie ein Bild (2.1., `results-20270102-115820`): Intels Treiber wählte für den Bildschirm einen komprimierten
+  Puffer aus drei Teilen, Beize nimmt nur einteilige. 0.5.173 ist 0.5.172 mit genau dieser Korrektur, die RTX-Werte gelten also weiter. Kein Test hat echte Intel-Grafik.
+  Dabei gesehen: Das Startlicht fand einmal keinen Bildschirm („no screen“, 2,14 s nach dem Kernel) und fiel aus; im Start davor lief es. Ursache offen.
 - **b) Was hinter Kontrollzentrum und Mitteilungen passiert:** ein neuer Design-Agent mit `~/scratch/glas/AUFTRAG.md`, die Intel-Werte vorher eintragen. Der Besitzer will dabei
   nicht mehr eingreifen („wenn ich wenig sage am Anfang und ein starker Prompt da ist, läuft es prima“): den Auftrag unverändert geben, ihm nur das Fertige zeigen.
 - **c) Das neue Aussehen bauen** (6), nach `~/scratch/glas/bauplan.md`, und mit demselben Messskript noch einmal messen.
 - **d)** Brave im Alltag, dann die versteckte Last (7).
+- **Danach als Probe: Factorio** (Besitzer 2.1.: „um zu schauen wie schnell, verlieren wir nix“), die eigene Linux-Fassung des Herstellers ohne Steam, erst die freie
+  Demo. Wie schnell laufen Spiele? Derselbe Spielstand mit `--benchmark` unter Windows und Beize, dazu die Bilder je Sekunde. Vorher prüfen: Es zeichnet unter Linux mit OpenGL,
+  das gibt es in Beize nur über `zink` und ohne GLX (`recipes/mesa.toml`), also muss es über Wayland laufen; und es braucht eine Sandbox wie jede App (ADR 0039).
 - **Der schwarze Start** (unten, „Nächster Messbau“) ist ungeklärt: bei jedem Start fragen, ob das Bild kam.
 
 Dazu der Stand im Einzelnen:
@@ -245,7 +251,7 @@ Beim nächsten Messbau zu prüfen (Ablauf in `docs/hardware.md`):
 - **„Quit“** bei 1Password, dann sofort wieder öffnen; ein Klick neben Mitteilungen und Kontrollzentrum über einem laufenden Video.
 - **0.5.172, `hw-test.sh intel`:** zweimal, das zweite Mal gebremst auf ein Notebook von 2018. Alle Flächen öffnet das Skript selbst (`measure/hand.rs`, Maus und Tastatur über
   uinput), die Grafikkarte läuft vorher warm. Der Bau mit dem neuen Aussehen nimmt dasselbe Skript; `hand.rs`, `BEIZE_LOAD_WHILE` im Lasttest und die Zeile in `ci/measure.sh`
-  stecken nur im Zweig `measure/desktop-0.5.172` und müssen mit.
+  stecken nur im Zweig `measure/desktop-0.5.173` und müssen mit.
 - **Braves Grafikabsturz** (0.5.161: `gsp: mmu fault`, Karte verloren): wohl unser Mesa-Patch 0001, der einen Adressbereich zu früh zurückgab
   (`~/upstream/vorgaenge/nouveau-vmm-unref`), behoben, am PC nicht belegt. Kein `mmu fault` nach einer Stunde Brave mit Minimieren und Video, und
   `freed N GPU objects` unter 1 ms.

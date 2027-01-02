@@ -106,9 +106,10 @@ Der IRQ-Fix steckt in Linux 7.3.8; ohne `kernel/patches/0001` (EDID) hat `main` 
 
 Die Grafik im i7 (UHD 770) steht im BIOS ab Werk still, solange eine Karte steckt. Beize nimmt die Grafik, die auch das BIOS zuerst nimmt.
 
-1. PC aus. Das Kabel des Monitors von der RTX ans Mainboard (DisplayPort oder HDMI).
-2. Einschalten, `Entf` → „Advanced Mode“ (`F7`) → „Advanced“ → „System Agent (SA) Configuration“ → „Graphics Configuration“:
-   „iGPU Multi-Monitor“ auf „Enabled“, „Primary Display“ auf „CPU Graphics“. `F10`. Kein Bild: Kabel zurück an die RTX.
+1. Das Kabel bleibt zuerst an der RTX: Solange die Grafik des i7 still steht, kommt am Mainboard auch vom BIOS kein Bild (2.1.). Einschalten, `Entf` → „Advanced Mode“
+   (`F7`) → „Advanced“ → „System Agent (SA) Configuration“ → „Graphics Configuration“: „iGPU Multi-Monitor“ auf „Enabled“, „Primary Display“ auf „CPU Graphics“. `F10`.
+2. Der PC startet neu: ausschalten, das Kabel des Monitors ans Mainboard (DisplayPort oder HDMI), einschalten. Die Lüfter der RTX laufen hoch, bis ihr Treiber da ist.
+   Kein Bild nach zwei Minuten: Kabel zurück an die RTX.
 3. Beize starten (`F8` → Samsung), anmelden, Stick einhängen (unten, Schritt 6), dann `bash /run/stick/beize-test/hw-test.sh intel`.
    Nennt das Skript einen anderen Treiber, stimmt Schritt 1 oder 2 nicht.
 4. Zurück: beide Einstellungen wieder auf den alten Wert, Kabel an die RTX.
