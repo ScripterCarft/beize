@@ -27,8 +27,8 @@ und sonst nie; keine App wird gesperrt, alle funktionieren. Stabil, ohne Tricks.
 - **b) Was hinter Kontrollzentrum und Mitteilungen passiert:** ein neuer Design-Agent mit `~/scratch/glas/AUFTRAG.md`, die Intel-Werte vorher eintragen. Der Besitzer will dabei
   nicht mehr eingreifen („wenn ich wenig sage am Anfang und ein starker Prompt da ist, läuft es prima“): den Auftrag unverändert geben, ihm nur das Fertige zeigen.
 - **c) Das neue Aussehen bauen** (6), nach `~/scratch/glas/bauplan.md`, und mit demselben Messskript noch einmal messen.
-  Vorher wählt der Besitzer an Bildern, wie plastisch: Er findet „Porzellan“ gut, aber „sehr 3d haft mit Verlauf, Schatten, Highlights“, mag auch Schlichtes und ist unsicher (2.1.).
-  Ein Material, zwei Stärken; steht im Auftrag von b. Matte Texturen: nein.
+  Wie stark Lichtkante, Verlauf und Schatten sind, entscheidet der Agent aus b als Fachmann, mit einer Regel für alle Flächen. Der Besitzer sagt nur, was er sieht („plüschig“, der
+  graue Verlauf vielleicht zu stark, der Ton gut), und will keine Vorgaben machen (2.1.): seine Worte nie in Regeln übersetzen, ihm beides nebeneinander zeigen.
 - **d)** Brave im Alltag, dann die versteckte Last (7).
 - **Danach als Probe ein Spiel** (Besitzer 2.1.: „um zu schauen wie schnell“). Seine Bedingungen: beliebt, sparsam gebaut, das Original von der Seite seiner Entwickler, kein Nachbau
   (also nicht OpenTTD), kein Launcher; Steam nur, wenn es ohne kaum etwas gibt. Factorio nicht: rund 30 € sind ihm zu viel, und im Forum stehen Abstürze unter Wayland.
@@ -50,6 +50,9 @@ Dazu der Stand im Einzelnen:
    liegengebliebenen Klone, Aufnahmen und Protokolle in `~/scratch`). Beim Fortschritt zieht sich der Punkt im Dock selbst zum Balken auf (`dock_moves.rs`).
 5. **Ungeklärt: eine abgelehnte Verbindung im Gate** (1.1., `update-by-itself`, „Could not connect to server“). 18000 nachgestellte, die Hälfte unter voller
    Last, gingen alle durch. Beize versucht es seither noch einmal und nennt den Fehler des Systems; kommt es wieder vor, steht er als „note“ im Lauf.
+   **CI in der Nacht zum 2.1. rot** (Lauf 53284000610, nur „self“, alle Smoke-Teile grün): Der eingebaute Fehler „keys lost by a busy desktop“ wurde rot, aber ohne seinen Satz. Nach der
+   Anmeldung stand noch „the greeter shows“: wohl gingen schon Tasten des Passworts verloren, und dieser Weg sagt „keys or moves were lost“ nicht (`smoke/mod.rs`, `ci/self-check.sh`).
+   An Beize liegt es nicht. Zu tun: Das Protokoll lesen und den Satz auch dort sagen.
 
 6. **Das neue Aussehen** (Besitzer 1.1.), Entwürfe in `~/scratch/glas/`. Der Auftrag, mit dem es gelang:
    > Finde für Alt+Tab, Dock, Menü und Kontrollzentrum ein Aussehen, das mindestens so hochwertig wirkt wie heute und auf einer UHD 770 höchstens ein Fünftel
@@ -69,6 +72,9 @@ Dazu der Stand im Einzelnen:
      nur Zahlen aus VMs), dazu späte und zu frühe Bilder je Bereich; es zählt der schlechteste.
    - **`hw-test.sh intel`** im Messbau von 0.5.172 und wieder nach der Optimierung. Ziel: 1440p bei 240 Hz auch auf der UHD 770, und so gut es geht auf der CPU allein.
    - **Danach liest ein Agent** Messung und Code zusammen. Jeder Fund mit Messung vorher und nachher, das Bild bitgleich.
+     Freie Hand (Besitzer 2.1.: wie die Spiele von früher, „ich lass mich überraschen, aber er darf“). Zuerst Arbeit weglassen, das hilft jedem Rechner; ein höherer Takt erst danach.
+   - **Das Zusammensetzen eines Fensters** kostet auf der UHD 770 bei 1440p rund 2,3 ms je ganz neuem Bild, auch im Vollbild. Dort kann die Kopie wegfallen (Direct Scanout, F5 in
+     `docs/berichte/last-gpu.md`), im Fenster vielleicht über eine eigene Ebene des Bildschirms. Zu messen, was davon die Kopie selbst ist.
 
 Die Reihenfolge seit dem 30.12.: erst messen, was sich angesammelt hat, und eine Sperre erst bauen, wenn eine App da ist, die sie braucht. Ohne sie rät man.
 
