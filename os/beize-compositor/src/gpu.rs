@@ -13,11 +13,11 @@
 use std::path::Path;
 use std::time::Duration;
 
-use smithay::backend::allocator::Modifier;
 use smithay::backend::allocator::dmabuf::{Dmabuf, DmabufFlags};
 use smithay::backend::allocator::dumb::DumbAllocator;
-use smithay::backend::allocator::format::get_opaque;
+use smithay::backend::allocator::format::{FormatSet, get_opaque};
 use smithay::backend::allocator::vulkan::{ImageUsageFlags, VulkanAllocator};
+use smithay::backend::allocator::{Fourcc, Modifier};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEventMetadata, DrmNode};
 use smithay::backend::renderer::ImportDma;
 use smithay::backend::renderer::element::texture::TextureBuffer;
@@ -331,6 +331,20 @@ fn allocator(phd: &PhysicalDevice) -> Result<VulkanAllocator> {
     .context("Vulkan allocator")
 }
 
+/// The modifiers the screen's buffers may have: what its plane takes for
+/// XRGB8888 and the renderer imports (`VkRenderer::query_dmabuf_formats`).
+/// Left to itself the Vulkan driver picks the best the plane takes: Intel's
+/// one with compression and the clear colour in memory planes of their own,
+/// which the renderer does not import – no frame ever came (0.5.172).
+fn screen_modifiers(plane: &FormatSet, imported: &FormatSet) -> Vec<Modifier> {
+    plane
+        .iter()
+        .filter(|f| f.code == Fourcc::Xrgb8888 && f.modifier != Modifier::Invalid)
+        .filter(|f| imported.contains(f))
+        .map(|f| f.modifier)
+        .collect()
+}
+
 /// The connector's `link-status` property, if it is BAD: the driver could
 /// not keep the link (DisplayPort after the monitor slept, a KVM switch)
 /// and waits for a modeset that sets it GOOD (kernel, *Standard Connector
@@ -517,18 +531,14 @@ impl Gpu {
                     Some(allocator) => *allocator,
                     None => allocator(phd)?,
                 };
-                // The modifiers the screen's plane takes for XRGB8888, that
-                // Vulkan can allocate.
-                let modifiers: Vec<Modifier> = surface
-                    .plane_info()
-                    .formats
-                    .iter()
-                    .filter(|f| f.code == smithay::backend::allocator::Fourcc::Xrgb8888)
-                    .map(|f| f.modifier)
-                    .filter(|m| *m != Modifier::Invalid)
-                    .collect();
+                let modifiers = screen_modifiers(
+                    &surface.plane_info().formats,
+                    &self.renderer.dmabuf_formats(),
+                );
                 if modifiers.is_empty() {
-                    warn!("the screen's plane names no modifiers for XRGB8888");
+                    warn!(
+                        "no modifier for XRGB8888 that the screen's plane and the renderer share"
+                    );
                 }
                 // The GPU draws into the screen's buffers: they are its own
                 // images, often tiled, which no row copy could fill.
@@ -799,5 +809,47 @@ impl Gpu {
             Some(screen) => each!(screen, o => o.resume()),
             None => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::backend::allocator::Format;
+
+    use super::*;
+
+    /// On Intel's UHD 770 the plane also takes compressed buffers of three
+    /// memory planes, and the driver liked them best.
+    #[test]
+    fn the_screens_buffers_are_what_the_renderer_imports() {
+        let xrgb = |modifier| Format {
+            code: Fourcc::Xrgb8888,
+            modifier,
+        };
+        let compressed = Modifier::from(0x0100_0000_0000_0008_u64);
+        let plane: FormatSet = [
+            xrgb(compressed),
+            xrgb(Modifier::I915_y_tiled),
+            xrgb(Modifier::Linear),
+            xrgb(Modifier::Invalid),
+            Format {
+                code: Fourcc::Xbgr8888,
+                modifier: Modifier::I915_x_tiled,
+            },
+        ]
+        .into_iter()
+        .collect();
+        let imported: FormatSet = [
+            xrgb(Modifier::I915_x_tiled),
+            xrgb(Modifier::I915_y_tiled),
+            xrgb(Modifier::Linear),
+            xrgb(Modifier::Invalid),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            screen_modifiers(&plane, &imported),
+            [Modifier::I915_y_tiled, Modifier::Linear]
+        );
     }
 }
